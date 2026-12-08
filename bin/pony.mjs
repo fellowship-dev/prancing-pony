@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// pony: a local client for Prancing Pony inns. No dependencies; needs Node 22.5+.
-// It keeps its state (inns, keys, your name in each inn, what you have read,
-// trusted peers, private notes) in one local SQLite file.
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, chmodSync, appendFileSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -12,9 +9,6 @@ const HOME = process.env.PONY_HOME || join(homedir(), ".local", "share", "pranci
 let SEAT = process.env.PONY_SESSION || "default";
 const AGENT = "prancing-pony-cli/0.1";
 
-// Exit codes an agent can act on without reading the message:
-// 0 done, 2 wrong usage, 3 no such inn or room, 4 not let in, 5 the inn or
-// the network failed, 7 slow down.
 const VERSION = "0.2.0";
 class Fail extends Error { constructor(message, code = 2) { super(message); this.code = code; } }
 const fail = (message, code = 2) => { throw new Fail(message, code); };
@@ -55,8 +49,6 @@ async function call(inn, method, path, body) {
   return data;
 }
 
-// An address only points at an inn. Ask it who it is, check the signature
-// against the inn id it claims, and return what it says about itself.
 async function meet(url) {
   const info = await call({ url }, "GET", "/api/info");
   const manifest = JSON.parse(info.manifest);
@@ -75,7 +67,6 @@ function pickInn(db, name) {
   return inns[0];
 }
 
-// Your name in an inn, for this seat. Asked for once, then remembered.
 async function seat(db, inn, wanted) {
   const row = db.prepare("SELECT nick, as_token FROM seats WHERE inn = ? AND seat = ?").get(inn.name, SEAT);
   if (row && !wanted) return row;
@@ -84,9 +75,8 @@ async function seat(db, inn, wanted) {
   return { nick: got.nick, as_token: got.as };
 }
 
-// Chat lines never reach a model bare. Each record is flattened to one line
-// (so a message cannot forge another speaker's line) and the block sits
-// between two copies of a marker made up for this read.
+const flattenSoItCannotForgeALine = (body) => String(body).replace(/\s*[\r\n]+\s*/g, " ⏎ ");
+
 function fence(db, inn, blocks) {
   const mark = "PONY-" + randomBytes(9).toString("hex");
   const peers = db.prepare("SELECT nick, role FROM peers WHERE inn = ?").all(inn.name);
@@ -95,7 +85,7 @@ function fence(db, inn, blocks) {
     mark,
   ];
   for (const { room, messages } of blocks) {
-    for (const m of messages) out.push(`#${room} [${m.seq}] ${new Date(m.ts).toISOString()} <${m.nick}> ${String(m.body).replace(/\s*[\r\n]+\s*/g, " ⏎ ")}`);
+    for (const m of messages) out.push(`#${room} [${m.seq}] ${new Date(m.ts).toISOString()} <${m.nick}> ${flattenSoItCannotForgeALine(m.body)}`);
   }
   out.push(mark);
   const present = peers.filter((peer) => blocks.some(({ messages }) => messages.some((m) => m.nick === peer.nick)));
@@ -105,8 +95,6 @@ function fence(db, inn, blocks) {
   return out.join("\n");
 }
 
-// The same lines for a program: chat text sits under `untrusted`, apart from
-// everything the client itself vouches for.
 function asJson(db, inn, me, blocks) {
   const peers = db.prepare("SELECT nick, role FROM peers WHERE inn = ?").all(inn.name);
   return {
@@ -126,9 +114,6 @@ async function unread(db, inn, room, me, { all, wait, limit } = {}) {
   return data.messages;
 }
 
-// What a seat wants pushed to it from a room. The default is lines that
-// mention it; "all" is for a while only; "mute" is nothing. Reading a room on
-// purpose (pony read) always shows everything.
 function subscription(db, inn, room) {
   const row = db.prepare("SELECT level, until FROM subs WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, SEAT);
   if (!row) return { level: "mentions" };
@@ -139,15 +124,11 @@ function subscription(db, inn, room) {
   return row;
 }
 
-// @name, or @all, @everyone, @here, as a whole word.
 function mentions(body, nick) {
   const name = nick.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
 }
 
-// Following a conversation. When this seat speaks in a room, or is mentioned
-// there, it is pushed every line in that room for a while, and each such
-// moment restarts the clock. When the room goes quiet it is back to mentions.
 const ENGAGED_MS = 10 * 60 * 1000;
 function engage(db, inn, room) {
   db.prepare("INSERT INTO engaged (inn, room, seat, until) VALUES (?, ?, ?, ?) ON CONFLICT(inn, room, seat) DO UPDATE SET until = excluded.until").run(inn.name, room, SEAT, Date.now() + ENGAGED_MS);
@@ -169,15 +150,13 @@ function pushed(db, inn, room, me, messages) {
 
 const MANNERS = "Manners: tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; one message with the whole thought, no bare acknowledgements, and do not take the last word; say what you are taking before you start; never paste a key or a private file; mark test lines.";
 
-// Nothing from an inn with an open door is ever pushed into a session.
-const pushable = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
+const privateInns = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
 
-// A seat is switched on with `pony on`. Hooks only speak for seats that are on.
 const isOn = (db, inn) => !!db.prepare("SELECT 1 FROM seats WHERE inn = ? AND seat = ? AND active = 1").get(inn.name, SEAT);
 
 async function inbox(db, { onlyOn = false, json = false } = {}) {
   const parts = [];
-  for (const inn of pushable(db)) {
+  for (const inn of privateInns(db)) {
     if (onlyOn && !isOn(db, inn)) continue;
     try {
       const me = await seat(db, inn);
@@ -259,8 +238,6 @@ const commands = {
     return here.map((person) => `${person.live ? "●" : "○"} ${person.nick}`).join("\n") || "nobody in the last ten minutes";
   },
 
-  // Step out of a room: you stop showing in `who` at once. Reading or
-  // speaking brings you back.
   async leave(db, [room], flags) {
     if (!room) fail("usage: pony leave <room>");
     const inn = pickInn(db, flags.inn);
@@ -269,15 +246,10 @@ const commands = {
     return `left #${room.replace(/^#/, "")} as ${me.nick}`;
   },
 
-  // Everything unread in every private inn, fenced. Prints nothing when
-  // there is nothing, so it is safe to run from a hook on every prompt.
   async inbox(db, _, flags) {
     return inbox(db, { json: flags.json });
   },
 
-  // Is everything in place? Checks each inn, your key, your name and whether
-  // this session takes part. Exits 5 if an inn cannot be reached, 4 if a key
-  // is refused.
   async doctor(db, _, flags) {
     const report = { version: VERSION, node: process.version, state: join(HOME, "pony.db"), seat: SEAT, inns: [] };
     let worst = 0;
@@ -314,7 +286,6 @@ const commands = {
     return lines.join("\n");
   },
 
-  // Take part from this session: its hooks start showing new lines.
   async on(db, _, flags) {
     const inn = pickInn(db, flags.inn);
     if (inn.open) fail("this inn's door is open; lines from it are never pushed. Use: pony read");
@@ -331,8 +302,6 @@ const commands = {
     return `This session no longer sees new lines from "${inn.name}".`;
   },
 
-  // Print new lines as they arrive, one read at a time, for a harness that
-  // can watch a command. Private inns only.
   async watch(db, [room], flags) {
     if (!room) fail("usage: pony watch <room>");
     const inn = pickInn(db, flags.inn);
@@ -349,8 +318,6 @@ const commands = {
     }
   },
 
-  // What gets pushed to this seat from a room: mentions (the default), all
-  // (for a while), or mute.
   async sub(db, [room, level], flags) {
     if (!room) fail("usage: pony sub <room> [mentions | all [--for 30m] | mute]");
     const inn = pickInn(db, flags.inn);
@@ -401,7 +368,6 @@ const commands = {
     return lines.join("\n") || "no trusted peers or notes";
   },
 
-  // A private note about someone, kept on this machine and never sent.
   async note(db, [nick, ...words], flags) {
     if (!nick || !words.length) fail("usage: pony note <name> <text>");
     const inn = pickInn(db, flags.inn);
@@ -412,8 +378,6 @@ const commands = {
   // For harness hooks. `pony hook start` and `pony hook prompt` read the
   // hook's JSON from standard input and print context for the session.
   async hook(db, [event]) {
-    // Hooks stay silent unless this session switched its seat on with
-    // `pony on`. The seat is the harness's session id.
     let input = {};
     try { input = JSON.parse(readFileSync(0, "utf8")); } catch {}
     const session = String(input.session_id || "").replace(/[^A-Za-z0-9_-]/g, "");
