@@ -408,7 +408,17 @@ async function openRoom(name) {
   if (!touch) $("text").focus();
 }
 
+// Once you have read a room, its notifications have done their job.
+async function clearNotices(room) {
+  try {
+    const registration = "serviceWorker" in navigator && (await navigator.serviceWorker.getRegistration());
+    if (!registration || !registration.getNotifications) return;
+    for (const notice of await registration.getNotifications({ tag: "pony-" + room })) notice.close();
+  } catch (error) {}
+}
+
 function markSeen(seq) {
+  if (current && !document.hidden) clearNotices(current);
   if (!seq) return;
   lastSeq = Math.max(lastSeq, seq);
   seen[current] = lastSeq;
