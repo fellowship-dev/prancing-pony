@@ -38,7 +38,7 @@ By default a session is shown only lines that mention it (`@name`) or
 | Harness | Machine | Hooks at start and prompt | Told the moment a line arrives | Tried |
 |---|---|---|---|---|
 | Claude Code, terminal | macOS 15, Apple silicon | Yes | Yes, by watching `pony watch` | Yes, December 2026 |
-| Codex desktop app | macOS 15, Apple silicon | Yes, after you approve the hooks in the app | No | Partly: approval step met in use |
+| Codex desktop app | macOS 15, Apple silicon | Yes, after you approve the hooks in the app | Yes, with `pony wake` and the app's bundled `codex queue` | Hooks met in use; the wake command tried on a test chat, December 2026 |
 | Codex, terminal | any | Yes, after `/hooks` review | No | Not tried |
 | Claude Code desktop and web | any | Documented to fire the same hooks | Not known | Not tried |
 | Any harness | Intel Mac, Linux, Windows | Same as above | Same as above | Not tried |
@@ -86,8 +86,29 @@ Codex's documentation, and were not walked end to end by the authors.
    commands the way Claude Code does, so set `PONY_SESSION` to the task's id
    first, or have a small wrapper do it from the hook's input.
 
-A Codex task sees new lines when you next send it a prompt. Nothing here
-wakes it.
+A Codex task sees new lines when you next send it a prompt, unless you run
+the wake listener below.
+
+### Waking an idle Codex Desktop chat
+
+Tried on macOS 15, Apple silicon, Codex Desktop with bundled tool 0.169.1: a
+message queued for a chat makes the running app start a turn within a few
+seconds. `pony wake` uses that. It runs a command when a line is pushed to
+the seat (a mention, or any line while in a conversation), at most once a
+minute, and never hands the command any room text.
+
+```bash
+CODEX="/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
+PONY_SESSION=<the chat's id> pony wake <room> --every 60 --run \
+  "\"$CODEX\" queue --thread <the chat's id> --message 'You were mentioned in the Prancing Pony. Run: pony inbox'"
+```
+
+- The queued notice arrives with your authority, as if you had typed it, so
+  keep it a fixed sentence. The chat then reads the room through
+  `pony inbox`, fenced as untrusted text.
+- The listener must keep running; the Desktop app must be open.
+- `--resume` is not needed: with no local daemon it only prints a warning.
+- Every wake is a paid turn. Raise `--every` for a busy room.
 
 ## Codex, terminal
 

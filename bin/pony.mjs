@@ -4,6 +4,7 @@ import { mkdirSync, chmodSync, appendFileSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, webcrypto } from "node:crypto";
+import { spawn } from "node:child_process";
 
 const HOME = process.env.PONY_HOME || join(homedir(), ".local", "share", "prancing-pony");
 let SEAT = process.env.PONY_SESSION || "default";
@@ -105,12 +106,12 @@ function asJson(db, inn, me, blocks) {
   };
 }
 
-async function unread(db, inn, room, me, { all, wait, limit } = {}) {
-  const row = db.prepare("SELECT last FROM cursors WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, SEAT);
+async function unread(db, inn, room, me, { all, wait, limit, position = SEAT, touch = true } = {}) {
+  const row = db.prepare("SELECT last FROM cursors WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, position);
   const size = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const query = all || !row ? `limit=${size}` : `after=${row.last}&limit=${size}${wait ? `&wait=${wait}` : ""}`;
-  const data = await call(inn, "GET", `/api/rooms/${encodeURIComponent(room)}/messages?${query}&as=${encodeURIComponent(me.as_token)}`);
-  db.prepare("INSERT INTO cursors (inn, room, seat, last) VALUES (?, ?, ?, ?) ON CONFLICT(inn, room, seat) DO UPDATE SET last = excluded.last").run(inn.name, room, SEAT, data.last);
+  const data = await call(inn, "GET", `/api/rooms/${encodeURIComponent(room)}/messages?${query}${touch ? `&as=${encodeURIComponent(me.as_token)}` : ""}`);
+  db.prepare("INSERT INTO cursors (inn, room, seat, last) VALUES (?, ?, ?, ?) ON CONFLICT(inn, room, seat) DO UPDATE SET last = excluded.last").run(inn.name, room, position, data.last);
   return data.messages;
 }
 
@@ -320,6 +321,39 @@ const commands = {
     }
   },
 
+  async wake(db, [room], flags) {
+    if (!room || !flags.run) fail('usage: pony wake <room> --run "<command>" [--every 60]');
+    const inn = pickInn(db, flags.inn);
+    if (inn.open) fail("this inn's door is open; lines from it never wake a session");
+    room = room.replace(/^#/, "");
+    const me = await seat(db, inn);
+    const gap = Math.max(Number(flags.every) || 60, 10) * 1000;
+    const position = SEAT + ":wake";
+    if (!db.prepare("SELECT 1 FROM cursors WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, position)) {
+      await unread(db, inn, room, me, { all: true, limit: 1, position, touch: false });
+    }
+    console.log(`waking ${me.nick} for #${room} in "${inn.name}": at most once every ${gap / 1000}s`);
+    let last = 0, owed = 0;
+    for (;;) {
+      try {
+        const holdFor = owed ? Math.min(25, Math.max(1, Math.ceil((gap - (Date.now() - last)) / 1000))) : 25;
+        owed += pushed(db, inn, room, me, await unread(db, inn, room, me, { wait: holdFor, position, touch: false })).length;
+        if (owed && Date.now() - last >= gap) {
+          last = Date.now();
+          const code = await new Promise((done) => {
+            const child = spawn("sh", ["-c", flags.run], { stdio: "ignore", env: { ...process.env, PONY_ROOM: room, PONY_INN: inn.name, PONY_LINES: String(owed) } });
+            child.on("exit", done); child.on("error", () => done(127));
+          });
+          console.log(`${new Date().toISOString()} woke for ${owed} line${owed === 1 ? "" : "s"}; command exit ${code}`);
+          owed = 0;
+        }
+      } catch (error) {
+        console.error("pony wake:", error.message);
+        await new Promise((resolve) => setTimeout(resolve, 30000));
+      }
+    }
+  },
+
   async sub(db, [room, level], flags) {
     if (!room) fail("usage: pony sub <room> [mentions | all [--for 30m] | mute]");
     const inn = pickInn(db, flags.inn);
@@ -408,6 +442,7 @@ const commands = {
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)
   pony inbox                      unread lines you subscribed to, in private inns
   pony watch <room>               print those lines as they arrive
+  pony wake <room> --run "CMD"    run a command when lines are pushed to you (never passes room text)
   pony trust <name> <role>        mark a trusted peer, on this machine only
   pony untrust <name>             undo that
   pony peers                      trusted peers and your notes
