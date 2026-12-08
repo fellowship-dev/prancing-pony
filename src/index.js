@@ -51,6 +51,7 @@ async function route(request, env) {
       return new Response(chat.invitationText(url.origin, path.slice(6)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
     }
     if ((path === "/" && method === "GET") || invitation) {
+      if (env.API_ONLY === "true") return new Response("not found", { status: 404 });
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (path.startsWith("/files/") && method === "GET") return files.serve(env, path);
@@ -73,6 +74,7 @@ async function route(request, env) {
       // Browsers cannot set headers on a WebSocket, so the page sends the key
       // in the query string for this one route.
       if (room && room[2] === "ws") {
+        if (env.API_ONLY === "true") return new Response("not found", { status: 404 });
         const auth = await chat.authenticate(env, query.key || "", ip);
         const entry = await chat.enter(env, auth, { room: decodeURIComponent(room[1]), as: query.as });
         const headers = new Headers(request.headers);
@@ -83,7 +85,7 @@ async function route(request, env) {
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
       }
 
-      if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201 });
+      if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201, headers: { "cache-control": "no-store" } });
       if (path === "/api/info") return Response.json(await chat.info(env));
       if (path === "/api/push/key") return Response.json(await chat.pushKey(env));
 
