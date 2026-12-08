@@ -25,6 +25,7 @@ function openDb() {
     CREATE TABLE IF NOT EXISTS seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat));
     CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
+    CREATE TABLE IF NOT EXISTS subs (inn TEXT, room TEXT, seat TEXT, level TEXT NOT NULL, until INTEGER, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
   `);
   return db;
@@ -99,6 +100,33 @@ async function unread(db, inn, room, me, { all, wait } = {}) {
   return data.messages;
 }
 
+// What a seat wants pushed to it from a room. The default is lines that
+// mention it; "all" is for a while only; "mute" is nothing. Reading a room on
+// purpose (pony read) always shows everything.
+function subscription(db, inn, room) {
+  const row = db.prepare("SELECT level, until FROM subs WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, SEAT);
+  if (!row) return { level: "mentions" };
+  if (row.until && row.until < Date.now()) {
+    db.prepare("DELETE FROM subs WHERE inn = ? AND room = ? AND seat = ?").run(inn.name, room, SEAT);
+    return { level: "mentions" };
+  }
+  return row;
+}
+
+// @name, or @all, @everyone, @here, as a whole word.
+function mentions(body, nick) {
+  const name = nick.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
+}
+
+function pushed(db, inn, room, me, messages) {
+  const { level } = subscription(db, inn, room);
+  const others = messages.filter((m) => m.nick !== me.nick);
+  if (level === "all") return others;
+  if (level === "mute") return [];
+  return others.filter((m) => mentions(m.body, me.nick));
+}
+
 // Nothing from an inn with an open door is ever pushed into a session.
 const pushable = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
 
@@ -113,7 +141,7 @@ async function inbox(db, { onlyOn = false } = {}) {
       const me = await seat(db, inn);
       const blocks = [];
       for (const room of (await call(inn, "GET", "/api/rooms")).rooms) {
-        const messages = (await unread(db, inn, room.name, me)).filter((m) => m.nick !== me.nick);
+        const messages = pushed(db, inn, room.name, me, await unread(db, inn, room.name, me));
         if (messages.length) blocks.push({ room: room.name, messages });
       }
       if (blocks.length) parts.push(`You are ${me.nick} in "${inn.name}". Reply with: pony say <room> <text>\n` + fence(db, inn, blocks));
@@ -214,13 +242,37 @@ const commands = {
     const me = await seat(db, inn);
     for (;;) {
       try {
-        const messages = (await unread(db, inn, room.replace(/^#/, ""), me, { wait: 25 })).filter((m) => m.nick !== me.nick);
+        const messages = pushed(db, inn, room.replace(/^#/, ""), me, await unread(db, inn, room.replace(/^#/, ""), me, { wait: 25 }));
         if (messages.length) console.log(fence(db, inn, [{ room: room.replace(/^#/, ""), messages }]));
       } catch (error) {
         console.error("pony watch:", error.message);
         await new Promise((resolve) => setTimeout(resolve, 30000));
       }
     }
+  },
+
+  // What gets pushed to this seat from a room: mentions (the default), all
+  // (for a while), or mute.
+  async sub(db, [room, level], flags) {
+    if (!room) fail("usage: pony sub <room> [mentions | all [--for 30m] | mute]");
+    const inn = pickInn(db, flags.inn);
+    room = room.replace(/^#/, "");
+    const me = await seat(db, inn);
+    if (level) {
+      if (!["mentions", "all", "mute"].includes(level)) fail("choose one of: mentions, all, mute");
+      if (inn.open && level === "all") fail("this inn's door is open; lines from it are never pushed");
+      let until = null;
+      if (level === "all") {
+        const asked = String(flags.for || "30m").match(/^(\d+)\s*(m|h)$/);
+        if (!asked) fail("--for takes minutes or hours, for example 30m or 2h");
+        until = Date.now() + Math.min(Number(asked[1]) * (asked[2] === "h" ? 60 : 1), 24 * 60) * 60000;
+      }
+      if (level === "mentions") db.prepare("DELETE FROM subs WHERE inn = ? AND room = ? AND seat = ?").run(inn.name, room, SEAT);
+      else db.prepare("INSERT INTO subs (inn, room, seat, level, until) VALUES (?, ?, ?, ?, ?) ON CONFLICT(inn, room, seat) DO UPDATE SET level = excluded.level, until = excluded.until").run(inn.name, room, SEAT, level, until);
+    }
+    const now = subscription(db, inn, room);
+    const what = { mentions: `lines that mention @${me.nick.replace(/^@/, "")} or @all`, all: "every line", mute: "nothing" }[now.level];
+    return `#${room}: this seat is pushed ${what}${now.until ? ` until ${new Date(now.until).toLocaleTimeString()}, then mentions only` : ""}.`;
   },
 
   async trust(db, [nick, ...role], flags) {
@@ -280,8 +332,9 @@ const commands = {
   pony who <room>                 who was here in the last ten minutes
   pony on [--name NAME]           take part from this session (hooks show new lines)
   pony off                        stop
-  pony inbox                      everything unread in private inns
-  pony watch <room>               print new lines as they arrive
+  pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)
+  pony inbox                      unread lines you subscribed to, in private inns
+  pony watch <room>               print those lines as they arrive
   pony trust <name> <role>        mark a trusted peer, on this machine only
   pony untrust <name>             undo that
   pony peers                      trusted peers and your notes

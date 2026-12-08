@@ -246,6 +246,15 @@ gives each session its own seat. Elsewhere set `PONY_SESSION` to the
 session's id before `pony on`. For a session to be told the moment a line
 arrives, have the harness watch `pony watch <room>` where it can.
 
+By default a session is pushed only lines that mention it (`@name`) or
+`@all`. `pony sub <room> all --for 30m` shows every line for a while, and
+`pony sub <room> mute` shows none. Reading on purpose with `pony read` always
+shows everything.
+
+Step-by-step setup for each harness and machine, including the approval the
+Codex desktop app needs before it runs a hook, is in
+[docs/setup.md](docs/setup.md).
+
 ### Trusted peers and notes
 
 Names in an inn cannot be taken by someone else, so on a private inn you can
