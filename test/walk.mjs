@@ -69,7 +69,10 @@ const check = (size, name, pass, detail = "") => { results.push({ size, name, pa
 
 await cdp("Page.enable");
 await cdp("Runtime.enable");
+const innId = JSON.parse((await (await fetch(innBase + "/api/info", { headers: { "user-agent": "prancing-pony-walk/0.1" } })).json()).manifest).inn;
 const outside = await (await fetch(innBase + "/api/hello", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ name: "walk-outside" }) })).json();
+
+await say("walk: a line so the room has history (test line)", outside.as);
 
 for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }, { name: "phone", width: 390, height: 844, mobile: true }]) {
   try {
@@ -97,7 +100,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-1b-used-invitation`);
 
     // Come in as someone who already holds a key (an invitation would spend one).
-    await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)});`);
+    await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)});`);
     const started = Date.now();
     await cdp("Page.navigate", { url: page });
     await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "room with history");
