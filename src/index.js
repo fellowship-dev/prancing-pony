@@ -18,7 +18,6 @@ export default {
     }
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
-    if (path === "/api/info") return Response.json({ name: "The Prancing Pony", open: chat.isOpen(env) });
     if (!path.startsWith("/api/")) return new Response("not found", { status: 404 });
 
     try {
@@ -37,6 +36,8 @@ export default {
         headers.set("x-pony-rate", String(entry.perMinute));
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
       }
+
+      if (path === "/api/info") return Response.json(await chat.info(env), { headers: { "access-control-allow-origin": "*" } });
 
       const auth = await chat.authenticate(env, bearer(request), ip);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;

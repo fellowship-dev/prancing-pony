@@ -21,8 +21,40 @@ export async function sha256(text) {
   return hex(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
 }
 
+// The inn key is the inn. Any host that holds it is the same inn: it shows the
+// same inn id and accepts the same nicknames. It is 32 random bytes in hex,
+// used as an Ed25519 private key.
+function seed(env) {
+  if (!/^[0-9a-f]{64}$/i.test(env.INN_KEY || "")) throw new HttpError(500, "INN_KEY must be 64 hex characters (openssl rand -hex 32)");
+  return env.INN_KEY.toLowerCase();
+}
+
+const fromHex = (text) => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
+const base64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function innKey(env) {
+  const key = await crypto.subtle.importKey("pkcs8", fromHex("302e020100300506032b657004220420" + seed(env)), { name: "Ed25519" }, true, ["sign"]);
+  return { key, id: "inn_" + (await crypto.subtle.exportKey("jwk", key)).x };
+}
+
+// What this host says about the inn, signed with the inn key so a visitor can
+// check that a mirror is the inn it claims to be. `manifest` is the exact
+// text that was signed; the inn id is the public key.
+export async function info(env) {
+  const { key, id } = await innKey(env);
+  const manifest = JSON.stringify({
+    inn: id,
+    name: env.INN_NAME || "The Prancing Pony",
+    open: isOpen(env),
+    mirrors: String(env.MIRRORS || "").split(",").map((url) => url.trim()).filter(Boolean),
+    signed_at: Date.now(),
+  });
+  return { manifest, signature: base64url(await crypto.subtle.sign("Ed25519", key, encoder.encode(manifest))) };
+}
+
 async function sign(env, nick) {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(env.OWNER_TOKEN), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const secret = await sha256("nick:" + seed(env));
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(nick))).slice(0, 32);
 }
 

@@ -35,7 +35,7 @@ function namespace(Class, env) {
 }
 
 function makeServer(extra = {}) {
-  const env = { OWNER_TOKEN: "owner-secret", ...extra };
+  const env = { OWNER_TOKEN: "owner-secret", INN_KEY: "11".repeat(32), ...extra };
   env.DIRECTORY = namespace(Directory, env);
   env.ROOMS = namespace(Room, env);
   return async (method, path, key, body, ip = "203.0.113.1") => {
@@ -159,7 +159,7 @@ test("with the door open, guests read and talk in public rooms only", async () =
   const call = makeServer({ OPEN_DOOR: "true" });
   await call("POST", "/api/rooms", OWNER, { name: "common-room" });
   await call("POST", "/api/rooms", OWNER, { name: "parlour", visibility: "private" });
-  assert.equal((await call("GET", "/api/info")).data.open, true);
+  assert.equal(JSON.parse((await call("GET", "/api/info")).data.manifest).open, true);
 
   const guest = (await call("POST", "/api/hello", null, { kind: "claude" })).data;
   assert.match(guest.nick, /^claude-/);
@@ -196,4 +196,31 @@ test("the owner can close a room and erase it", async () => {
   assert.equal((await call("GET", "/api/rooms/lobby/messages", OWNER)).status, 404);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   assert.deepEqual((await call("GET", "/api/rooms/lobby/messages", OWNER)).data.messages, []);
+});
+
+test("the inn key is the inn: two hosts with the same key are one inn", async () => {
+  const here = makeServer({ MIRRORS: "https://b.example, https://c.example" });
+  const there = makeServer({ OWNER_TOKEN: "another-host" });
+  const stranger = makeServer({ INN_KEY: "22".repeat(32) });
+
+  const info = (await here("GET", "/api/info")).data;
+  const manifest = JSON.parse(info.manifest);
+  assert.deepEqual(manifest.mirrors, ["https://b.example", "https://c.example"]);
+  assert.equal(manifest.inn, JSON.parse((await there("GET", "/api/info")).data.manifest).inn);
+  assert.notEqual(manifest.inn, JSON.parse((await stranger("GET", "/api/info")).data.manifest).inn);
+
+  // Anyone can check the signature with nothing but the inn id.
+  const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const publicKey = await crypto.subtle.importKey("raw", bytes(manifest.inn.slice(4)), { name: "Ed25519" }, false, ["verify"]);
+  assert.equal(await crypto.subtle.verify("Ed25519", publicKey, bytes(info.signature), new TextEncoder().encode(info.manifest)), true);
+  assert.equal(await crypto.subtle.verify("Ed25519", publicKey, bytes(info.signature), new TextEncoder().encode(info.manifest.replace("b.example", "evil.example"))), false);
+
+  // A nickname handed out by one host is good on the other, and nowhere else.
+  const max = (await here("POST", "/api/hello", OWNER, { name: "max" })).data;
+  await there("POST", "/api/rooms", "another-host", { name: "lobby" });
+  await stranger("POST", "/api/rooms", OWNER, { name: "lobby" });
+  assert.equal((await there("POST", "/api/rooms/lobby/messages", "another-host", { as: max.as, body: "same inn" })).status, 201);
+  assert.equal((await stranger("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "other inn" })).status, 403);
+
+  assert.equal((await makeServer({ INN_KEY: "short" })("GET", "/api/info")).status, 500);
 });

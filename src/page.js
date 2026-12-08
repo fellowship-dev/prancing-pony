@@ -197,7 +197,7 @@ $("closeRoom").onclick = async () => {
   await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete");
   location.reload();
 };
-fetch("/api/info").then((r) => r.json()).then((info) => { $("guest").hidden = !info.open; }).catch(() => {});
+fetch("/api/info").then((r) => r.json()).then((info) => { $("guest").hidden = !JSON.parse(info.manifest).open; }).catch(() => {});
 $("say").onsubmit = (event) => {
   event.preventDefault();
   const body = $("body").value.trim();

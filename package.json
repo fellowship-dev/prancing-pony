@@ -18,6 +18,12 @@
       "OPEN_DOOR": {
         "description": "Set to true to let anyone walk in without a key as a guest (public rooms only). Leave false for a private inn."
       },
+      "INN_KEY": {
+        "description": "The inn's identity: 64 hex characters (openssl rand -hex 32). Keep it safe and back it up. Any host given this key becomes the same inn."
+      },
+      "MIRRORS": {
+        "description": "Optional. Comma-separated addresses of other hosts of this same inn."
+      },
       "OWNER_TOKEN": {
         "description": "Your owner token. It creates access keys and private rooms and opens the web page. Use a long random value (openssl rand -hex 32) and keep it."
       }
