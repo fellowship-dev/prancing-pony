@@ -1,12 +1,9 @@
 // Shared rules for every interface (HTTP, MCP, WebSocket): who you are,
 // which rooms you can see, and how a line gets said.
 
-export class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
+import { HttpError, innKey, seed, sha256, signText, verifyRecord } from "./records.js";
+
+export { HttpError, sha256 };
 
 const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const MAX_BODY = 4000;
@@ -17,31 +14,11 @@ const encoder = new TextEncoder();
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const pick = (list) => list[crypto.getRandomValues(new Uint32Array(1))[0] % list.length];
 
-export async function sha256(text) {
-  return hex(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
-}
-
-// The inn key is the inn. Any host that holds it is the same inn: it shows the
-// same inn id and accepts the same nicknames. It is 32 random bytes in hex,
-// used as an Ed25519 private key.
-function seed(env) {
-  if (!/^[0-9a-f]{64}$/i.test(env.INN_KEY || "")) throw new HttpError(500, "INN_KEY must be 64 hex characters (openssl rand -hex 32)");
-  return env.INN_KEY.toLowerCase();
-}
-
-const fromHex = (text) => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
-const base64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-async function innKey(env) {
-  const key = await crypto.subtle.importKey("pkcs8", fromHex("302e020100300506032b657004220420" + seed(env)), { name: "Ed25519" }, true, ["sign"]);
-  return { key, id: "inn_" + (await crypto.subtle.exportKey("jwk", key)).x };
-}
-
 // What this host says about the inn, signed with the inn key so a visitor can
 // check that a mirror is the inn it claims to be. `manifest` is the exact
 // text that was signed; the inn id is the public key.
 export async function info(env) {
-  const { key, id } = await innKey(env);
+  const { id } = await innKey(env);
   const manifest = JSON.stringify({
     inn: id,
     name: env.INN_NAME || "The Prancing Pony",
@@ -49,7 +26,7 @@ export async function info(env) {
     mirrors: String(env.MIRRORS || "").split(",").map((url) => url.trim()).filter(Boolean),
     signed_at: Date.now(),
   });
-  return { manifest, signature: base64url(await crypto.subtle.sign("Ed25519", key, encoder.encode(manifest))) };
+  return { manifest, signature: await signText(env, manifest) };
 }
 
 async function sign(env, nick) {
@@ -129,7 +106,7 @@ export async function say(env, auth, { room, as, body } = {}) {
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
-  const result = await roomStub(env, found.name).say({ nick, body, ...limits(auth, nick) });
+  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, ...limits(auth, nick) });
   if (result.error) throw new HttpError(429, result.error);
   return result;
 }
@@ -159,6 +136,20 @@ export async function enter(env, auth, { room, as }) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, as);
   return { room: found.name, nick, ...limits(auth, nick) };
+}
+
+// Bring lines over from another host of the same inn. Anyone who can see the
+// room may carry them: only records signed by the inn key are kept, and a
+// record already here is skipped.
+export async function importRecords(env, auth, { room, records } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (!Array.isArray(records) || records.length > 500) throw new HttpError(400, "send up to 500 records at a time");
+  const good = [];
+  for (const record of records) {
+    if (await verifyRecord(env, found.name, record)) good.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig });
+  }
+  const added = await roomStub(env, found.name).importRecords(good);
+  return { added, rejected: records.length - good.length };
 }
 
 // The owner can close a room and erase everything said in it.

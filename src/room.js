@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { makeRecord } from "./records.js";
 
 const ONLINE_MS = 10 * 60 * 1000; // "here" means seen in the last ten minutes
 
@@ -14,8 +15,8 @@ export class Room extends DurableObject {
 
   schema() {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
-      seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,
-      nick TEXT NOT NULL, body TEXT NOT NULL)`);
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+      ts INTEGER NOT NULL, nick TEXT NOT NULL, body TEXT NOT NULL, sig TEXT NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
   }
 
@@ -33,16 +34,17 @@ export class Room extends DurableObject {
     this.sql.exec("INSERT INTO seen (nick, ts) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET ts = excluded.ts", nick, Date.now());
   }
 
-  say({ nick, body, limiter = nick, perMinute = 30 }) {
+  async say({ room, nick, body, limiter = nick, perMinute = 30 }) {
     const now = Date.now();
     const times = (this.recent.get(limiter) || []).filter((t) => now - t < 60000);
     if (times.length >= perMinute) return { error: `slow down: ${perMinute} lines a minute` };
     times.push(now);
     this.recent.set(limiter, times);
 
-    const { seq } = this.sql.exec("INSERT INTO messages (ts, nick, body) VALUES (?, ?, ?) RETURNING seq", now, nick, body).one();
+    const record = await makeRecord(this.env, room, nick, body);
+    const { seq } = this.sql.exec("INSERT INTO messages (id, ts, nick, body, sig) VALUES (?, ?, ?, ?, ?) RETURNING seq", record.id, record.ts, nick, body, record.sig).one();
     this.touch(nick);
-    const message = { seq, ts: now, nick, body };
+    const message = { seq, ...record };
     const frame = JSON.stringify({ type: "message", message });
     for (const socket of this.ctx.getWebSockets()) {
       try { socket.send(frame); } catch {}
@@ -52,11 +54,24 @@ export class Room extends DurableObject {
     return message;
   }
 
+  // Records carried over from another host. They were checked by the Worker.
+  importRecords(records) {
+    let added = 0;
+    for (const r of records) {
+      added += this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig) VALUES (?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig).rowsWritten;
+    }
+    if (added) {
+      for (const wake of this.waiters) wake();
+      this.waiters.clear();
+    }
+    return added;
+  }
+
   select(after, limit) {
     if (after == null) {
-      return this.sql.exec("SELECT seq, ts, nick, body FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray().reverse();
+      return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray().reverse();
     }
-    return this.sql.exec("SELECT seq, ts, nick, body FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit).toArray();
+    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit).toArray();
   }
 
   // Without `after` you get the latest lines. With `after` and `wait`, the
@@ -91,17 +106,17 @@ export class Room extends DurableObject {
     if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ nick, limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30 });
+    server.serializeAttachment({ room: request.headers.get("x-pony-room"), nick, limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30 });
     this.touch(nick);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage(socket, data) {
-    const { nick, limiter, perMinute } = socket.deserializeAttachment() || {};
+  async webSocketMessage(socket, data) {
+    const { room, nick, limiter, perMinute } = socket.deserializeAttachment() || {};
     let body = "";
     try { body = String(JSON.parse(data).body || "").trim().slice(0, 4000); } catch {}
     if (!nick || !body) return;
-    const result = this.say({ nick, body, limiter, perMinute });
+    const result = await this.say({ room, nick, body, limiter, perMinute });
     if (result.error) socket.send(JSON.stringify({ type: "error", error: result.error }));
   }
 

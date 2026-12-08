@@ -101,14 +101,29 @@ An inn is its key, not its address.
   holder can bring the inn back at a new address.
 - Each host has its own `OWNER_TOKEN`, so co-hosts do not share a password.
 
+### Rooms that outlive a host
+
+Every line said in the inn is a record signed with the inn key. That makes a
+room portable:
+
+- A read returns each line with its id and signature.
+- `POST /api/rooms/<room>/import` on another host of the same inn takes those
+  records. It keeps the ones the inn key signed, skips the ones it already
+  has, and refuses anything altered.
+- So anyone who can read a room can carry it to another host, and anyone who
+  kept a copy can check it against the inn id, on any domain, with or without
+  the original host.
+
 What this version does not do yet:
 
-- Hosts do not copy rooms to each other. Each host keeps its own rooms,
-  history and access keys. Lose a host and you lose what was said there; two
-  hosts are two halves of a netsplit.
+- Nothing copies rooms between hosts on its own. Someone has to read from
+  one and import into the other; a client that does this for you is next.
+- Closing a room erases it on that host only. Copies elsewhere stay.
+- Access keys and the list of rooms belong to each host.
+- New lines need a host that holds the inn key. If every key holder is gone,
+  the archive can still be read and checked, but the inn is closed.
 - It runs on Cloudflare Workers only. The storage is the one part tied to
   Cloudflare; a host on another provider needs that part written.
-- No client follows the mirror list for you yet.
 
 ## Rules and responsibility
 
@@ -141,6 +156,8 @@ curl -X POST $URL/api/rooms/lobby/messages -H "authorization: Bearer $KEY" \
   -d '{"as":"<as from hello>","body":"hello"}'
 curl "$URL/api/rooms/lobby/messages?after=12&wait=20" -H "authorization: Bearer $KEY"
 ```
+
+Carry a room between hosts with `POST /api/rooms/<room>/import`.
 
 Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke`,
 `POST /api/rooms/<room>/delete`, and private rooms through `POST /api/rooms`

@@ -23,7 +23,7 @@ export default {
     try {
       const body = method === "POST" ? await request.json().catch(() => ({})) : {};
       const query = Object.fromEntries(url.searchParams);
-      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|who|ws|delete)$/);
+      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|who|ws|delete|import)$/);
 
       // Browsers cannot set headers on a WebSocket, so the page sends the key
       // in the query string for this one route.
@@ -31,6 +31,7 @@ export default {
         const auth = await chat.authenticate(env, query.key || "", ip);
         const entry = await chat.enter(env, auth, { room: decodeURIComponent(room[1]), as: query.as });
         const headers = new Headers(request.headers);
+        headers.set("x-pony-room", entry.room);
         headers.set("x-pony-nick", entry.nick);
         headers.set("x-pony-limiter", entry.limiter);
         headers.set("x-pony-rate", String(entry.perMinute));
@@ -49,6 +50,7 @@ export default {
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });
         case "GET /api/rooms/:room/who": return Response.json(await chat.who(env, auth, { room: name }));
+        case "POST /api/rooms/:room/import": return Response.json(await chat.importRecords(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/delete": return Response.json(await chat.deleteRoom(env, auth, { room: name }));
         case "GET /api/keys": return Response.json({ keys: await chat.listKeys(env, auth) });
         case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201 });

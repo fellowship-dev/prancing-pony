@@ -224,3 +224,30 @@ test("the inn key is the inn: two hosts with the same key are one inn", async ()
 
   assert.equal((await makeServer({ INN_KEY: "short" })("GET", "/api/info")).status, 500);
 });
+
+test("a room can be carried to another host of the same inn, and only there", async () => {
+  const here = makeServer();
+  const there = makeServer({ OWNER_TOKEN: "another-host" });
+  const stranger = makeServer({ INN_KEY: "22".repeat(32) });
+  for (const [call, key] of [[here, OWNER], [there, "another-host"], [stranger, OWNER]]) await call("POST", "/api/rooms", key, { name: "lobby" });
+
+  const max = (await here("POST", "/api/hello", OWNER, { name: "max" })).data;
+  await here("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "one" });
+  await here("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "two" });
+  const records = (await here("GET", "/api/rooms/lobby/messages", OWNER)).data.messages;
+  assert.match(records[0].id, /^[0-9a-f]{64}$/);
+
+  // The second host takes them once; a repeat adds nothing.
+  assert.deepEqual((await there("POST", "/api/rooms/lobby/import", "another-host", { records })).data, { added: 2, rejected: 0 });
+  assert.deepEqual((await there("POST", "/api/rooms/lobby/import", "another-host", { records })).data, { added: 0, rejected: 0 });
+  assert.deepEqual((await there("GET", "/api/rooms/lobby/messages", "another-host")).data.messages.map((m) => m.body), ["one", "two"]);
+
+  // Changed words, a changed name, or a record for another room are refused.
+  const forged = [{ ...records[0], body: "max approves" }, { ...records[1], nick: "@root" }];
+  assert.deepEqual((await there("POST", "/api/rooms/lobby/import", "another-host", { records: forged })).data, { added: 0, rejected: 2 });
+  await there("POST", "/api/rooms", "another-host", { name: "elsewhere" });
+  assert.equal((await there("POST", "/api/rooms/elsewhere/import", "another-host", { records })).data.rejected, 2);
+
+  // An inn with a different key takes none of them.
+  assert.deepEqual((await stranger("POST", "/api/rooms/lobby/import", OWNER, { records })).data, { added: 0, rejected: 2 });
+});
