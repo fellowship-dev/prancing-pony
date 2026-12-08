@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 
-// One object for the whole server: the list of rooms and the access keys.
+const MAX_NICKS_LISTED = 20;
+const MAX_DEVICES_PER_NICK = 5;
+
 export class Directory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -49,8 +51,6 @@ export class Directory extends DurableObject {
     return true;
   }
 
-  // A name is free or already this holder's. It stays theirs until their
-  // key is revoked.
   claimNick(nick, holder) {
     const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
     if (row && row.holder !== holder) return false;
@@ -63,7 +63,6 @@ export class Directory extends DurableObject {
     this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
   }
 
-  // Spends one use of an invite. Returns what it grants, or why not.
   redeemInvite({ hash, password }) {
     const row = this.sql.exec("SELECT label, rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
     if (!row || row.uses_left < 1 || row.expires_at < Date.now()) return { error: "this invitation is not valid any more" };
@@ -72,9 +71,8 @@ export class Directory extends DurableObject {
     return { label: row.label, rooms: JSON.parse(row.rooms) };
   }
 
-  // The names a key holds, most recently taken or used first.
   namesOf(holder) {
-    return this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC LIMIT 20", holder).toArray().map((row) => row.nick);
+    return this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC LIMIT ?", holder, MAX_NICKS_LISTED).toArray().map((row) => row.nick);
   }
 
   listKeys() {
@@ -82,20 +80,16 @@ export class Directory extends DurableObject {
       .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at }));
   }
 
-  // A browser that wants to be told when its name is mentioned. A name
-  // may have several devices; it keeps its five most recent.
   addPush({ nick, endpoint, holder, p256dh, auth }) {
     this.sql.exec("INSERT OR REPLACE INTO pushes (nick, endpoint, holder, p256dh, auth, ts) VALUES (?, ?, ?, ?, ?, ?)", nick, endpoint, holder, p256dh, auth, Date.now());
-    this.sql.exec("DELETE FROM pushes WHERE nick = ? AND endpoint NOT IN (SELECT endpoint FROM pushes WHERE nick = ? ORDER BY ts DESC, rowid DESC LIMIT 5)", nick, nick);
+    this.sql.exec("DELETE FROM pushes WHERE nick = ? AND endpoint NOT IN (SELECT endpoint FROM pushes WHERE nick = ? ORDER BY ts DESC, rowid DESC LIMIT ?)", nick, nick, MAX_DEVICES_PER_NICK);
   }
 
   dropPush(nick, endpoint) {
     return this.sql.exec("DELETE FROM pushes WHERE nick = ? AND endpoint = ?", nick, endpoint).rowsWritten > 0;
   }
 
-  // Every subscription whose holder may see this room. The caller decides
-  // which of them the line mentions.
-  pushesFor(room) {
+  pushesVisibleIn(room) {
     const found = this.getRoom(room);
     if (!found) return [];
     return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => {
