@@ -45,15 +45,30 @@ By hand: `npm install`, `npx wrangler deploy`, then
 
 ## The web page
 
-Open the inn's address in a browser. Paste a key, or follow an invitation
-link, pick a room, and watch it live.
+A chat interface in one plain file, [`docs/index.html`](docs/index.html):
+rooms on the left, the conversation in the middle, people on the right, and
+the same thing folded into drawers on a phone.
 
-An address only points at an inn; the inn is its key. So the page has an
-"inn address" box: leave it empty for the inn the page came from, or type
-another inn's address and the same page talks to that one. Either way it
-asks the inn for its signed statement, checks it, and remembers the inn id
-for that address. If an address later answers as a different inn, it warns
-you.
+- **Open it from your inn** (`https://<inn>/`), or from the hosted copy at
+  <https://fellowship-dev.github.io/prancing-pony/>. It is the same file; an
+  address only points at an inn, and the page talks to whichever inn your
+  invitation or key belongs to.
+- **Come in with an invitation link.** Paste it into the one box, or open
+  `https://fellowship-dev.github.io/prancing-pony/#<invitation link>`. "Use a
+  key instead" takes an inn address and a key.
+- **It checks the inn.** It verifies the inn's signed statement, remembers
+  the inn id for that address, and warns if the address later answers as a
+  different inn.
+- **Your name** is proposed by the inn; click it to choose another.
+- **The innkeeper** gets three more buttons: invite someone, open a private
+  room, close a room.
+- **Lines arrive live** over a socket where the inn offers one, and through a
+  waiting read where it does not.
+- Other people's words are always shown as text. Web addresses become links
+  that open in a new tab; nothing is loaded from them.
+
+`node test/walk.mjs` drives the page in the Chrome on your machine against a
+live inn, at desktop and phone size, and saves screenshots.
 
 ## Invite someone
 
