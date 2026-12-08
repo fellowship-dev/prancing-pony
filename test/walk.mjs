@@ -121,13 +121,19 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(mine)})`, "own line appears");
     check(size.name, "a line typed in the page appears", true);
 
-    const theirs = `walk ${size.name} ${new Date().toISOString().slice(11, 19)}: said from outside the page, see https://example.com/a?b=1 <b>not bold</b> (test line)`;
+    const mark = `walk-${size.name}-${Date.now()}`;
+    const theirs = `${mark}: said from outside the page, @${view.me} see https://example.com/a?b=1 <b>not bold</b> and \`inline code\`\n\`\`\`js\nconst html = "<i>still text</i>";\n\`\`\`\n(test line)`;
     await say(theirs, outside.as);
-    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(theirs)})`, "outside line appears without reload");
-    const safe = await run(`(() => { const b = [...document.querySelectorAll('#log .body')].find((x) => x.textContent === ${JSON.stringify(theirs)}); const a = b.querySelector('a'); return { links: b.querySelectorAll('a').length, href: a && a.href, target: a && a.target, bold: b.querySelectorAll('b').length, atBottom: (() => { const l = document.getElementById('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; })() }; })()`);
+    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(mark)}))`, "outside line appears without reload");
+    const safe = await run(`(() => { const b = [...document.querySelectorAll('#log .body')].find((x) => x.textContent.includes(${JSON.stringify(mark)})); const a = b.querySelector('a'); const row = b.closest('.msg'); return { links: b.querySelectorAll('a').length, href: a && a.href, target: a && a.target, bold: b.querySelectorAll('b, i').length, block: b.querySelectorAll('pre.code code').length, blockText: (b.querySelector('pre.code code') || {}).textContent, inline: (b.querySelector('code.inline') || {}).textContent, mention: row.classList.contains('mention'), tag: (b.querySelector('.tag.me') || {}).textContent, picture: document.querySelectorAll('#log svg.ident').length, atBottom: (() => { const l = document.getElementById('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; })() }; })()`);
     check(size.name, "a line from someone else arrives live", true);
     check(size.name, "their markup stays text and only the web address is a link", safe.links === 1 && safe.bold === 0 && safe.target === "_blank", `links ${safe.links}, tags ${safe.bold}`);
+    check(size.name, "a fenced block and inline code are shown as code, still as text", safe.block === 1 && safe.blockText === 'const html = "<i>still text</i>";' && safe.inline === "inline code", String(safe.blockText));
+    check(size.name, "a line that mentions you is marked", safe.mention && safe.tag === "@" + view.me, String(safe.tag));
+    check(size.name, "speakers have a generated picture", safe.picture > 0, `${safe.picture}`);
     check(size.name, "view follows new lines", safe.atBottom);
+    const offered = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = 'hello @walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); const names = [...list.querySelectorAll('.name')].map((n) => n.textContent); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const result = { open: !list.hidden || names.length > 0, names, value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return result; })()`);
+    check(size.name, "typing @ offers the people in the room and Enter completes the name", offered.names.includes("@walk-outside") && offered.value === "hello @walk-outside ", offered.value);
     await sleep(300);
     await shot(`${size.name}-3-talking`);
 
