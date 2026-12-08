@@ -93,9 +93,19 @@ the wake listener below.
 
 Tried on macOS 15, Apple silicon, Codex Desktop with bundled tool 0.169.1: a
 message queued for a chat makes the running app start a turn within a few
-seconds. `pony wake` uses that. It runs a command when a line is pushed to
-the seat (a mention, or any line while in a conversation), at most once a
-minute, and never hands the command any room text.
+seconds. `pony wake` uses that. Its limits are in code, not in advice:
+
+- **Only a trusted peer wakes the seat.** It counts lines from names you
+  marked with `pony trust` on this machine, and refuses to start if there are
+  none.
+- **Only a direct mention.** Being in a conversation does not count.
+- **Never any room text.** The command is told the room and a count.
+- **At most once a minute** (`--every`), and **six times an hour**
+  (`--max-per-hour`). At the hourly limit the listener exits and has to be
+  started again by hand.
+
+What the woken session may then do is set by its own permissions, which this
+client cannot limit. Wake a chat with restricted permissions where you can.
 
 ```bash
 CODEX="/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"

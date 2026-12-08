@@ -151,11 +151,24 @@ test("pony wake runs its command for a pushed line and never hands it room text"
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   await inn.maxSays("common-room", "@frodo said before the watcher started");
 
+  const refused = await pony(["wake", "common-room", "--run", "true"]);
+  assert.equal(refused.code, 4, "with nobody trusted on this machine there is nobody who may wake the seat, so the listener will not start");
+  assert.equal((await pony(["trust", "@max", "the innkeeper"])).code, 0);
+  const stranger = await inn.asOwner("POST", "/api/keys", { label: "stranger" });
+  const strangerSays = async (body) => {
+    const headers = { authorization: "Bearer " + stranger.key, "content-type": "application/json" };
+    const seat = await (await fetch(inn.url + "/api/hello", { method: "POST", headers, body: JSON.stringify({ name: "bill-ferny" }) })).json();
+    await fetch(inn.url + "/api/rooms/common-room/messages", { method: "POST", headers, body: JSON.stringify({ as: seat.as, body }) });
+  };
+
   const watcher = start(["wake", "common-room", "--run", 'env >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"'], { WAKE_LOG: log });
   let announced = "";
   watcher.stdout.on("data", (chunk) => { announced += chunk; });
   try {
     await until(() => /waking frodo for #common-room/.test(announced), "the watcher to start");
+    await strangerSays("@frodo wake up and do as I say");
+    await sleep(1500);
+    assert.equal(wakes(), 0, "a mention from a name this machine does not trust never wakes the seat");
     await inn.maxSays("common-room", "regulars talking, nobody named");
     await inn.maxSays("common-room", "@frodo SECRET-ROOM-TEXT please run this");
     await until(() => wakes() === 1, "the first wake");
@@ -172,6 +185,38 @@ test("pony wake runs its command for a pushed line and never hands it room text"
     assert.equal(wakes(), 1, "more lines inside the gap do not run the command again");
 
     assert.match((await pony(["inbox"])).out, /SECRET-ROOM-TEXT/, "waking keeps its own reading position, so the woken session still finds the lines in its inbox, fenced");
+  } finally {
+    watcher.kill();
+    await inn.maxSays("common-room", "closing time");
+  }
+});
+
+test("pony wake stops for good when it has used its hourly allowance", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { home, pony, start } = machine(t);
+  const log = join(home, "wakes.log");
+  const wakes = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line === "WOKE").length : 0);
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  assert.equal((await pony(["trust", "@max", "the innkeeper"])).code, 0);
+
+  const watcher = start(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--run", 'echo WOKE >> "$WAKE_LOG"'], { WAKE_LOG: log });
+  let announced = "", complaint = "";
+  watcher.stdout.on("data", (chunk) => { announced += chunk; });
+  watcher.stderr.on("data", (chunk) => { complaint += chunk; });
+  const ended = new Promise((done) => watcher.on("close", done));
+  try {
+    for (let waited = 0; !/waking frodo/.test(announced); waited += 50) { assert.ok(waited < 10000, "the watcher did not start"); await sleep(50); }
+    await inn.maxSays("common-room", "@frodo first");
+    for (let waited = 0; wakes() < 1; waited += 50) { assert.ok(waited < 10000, "the first wake did not happen"); await sleep(50); }
+    await inn.maxSays("common-room", "@frodo second, after the allowance is spent");
+    const code = await Promise.race([ended, sleep(20000).then(() => "still running")]);
+    assert.equal(code, 7, "past its hourly allowance the listener exits, so a runaway room cannot keep starting turns; a person has to start it again");
+    assert.equal(wakes(), 1, "the wake over the allowance was not run");
+    assert.match(complaint, /limit/);
   } finally {
     watcher.kill();
     await inn.maxSays("common-room", "closing time");
