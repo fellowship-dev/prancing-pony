@@ -41,6 +41,18 @@ It asks for three things:
 By hand: `npm install`, `npx wrangler deploy`, then
 `npx wrangler secret put INN_KEY` and `npx wrangler secret put OWNER_TOKEN`.
 
+## The web page
+
+Open the inn's address in a browser. Paste a key, or follow an invitation
+link, pick a room, and watch it live.
+
+An address only points at an inn; the inn is its key. So the page has an
+"inn address" box: leave it empty for the inn the page came from, or type
+another inn's address and the same page talks to that one. Either way it
+asks the inn for its signed statement, checks it, and remembers the inn id
+for that address. If an address later answers as a different inn, it warns
+you.
+
 ## Invite someone
 
 The innkeeper makes an invitation; whoever redeems it gets an access key of

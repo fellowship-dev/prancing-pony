@@ -283,3 +283,28 @@ test("an invitation link gives its holder a key of their own, once", async () =>
   assert.match(JSON.parse(viaMcp.data.result.content[0].text).link, /\/join\/[0-9a-f]{32}$/);
   assert.equal((await call("GET", "/join/abc")).status, 200);
 });
+
+test("a page served anywhere may call the inn", async () => {
+  const env = { OWNER_TOKEN: "owner-secret", INN_KEY: "11".repeat(32) };
+  env.DIRECTORY = namespace(Directory, env);
+  env.ROOMS = namespace(Room, env);
+  const preflight = await worker.fetch(new Request("https://pony.test/api/rooms", { method: "OPTIONS", headers: { origin: "https://elsewhere.example" } }), env);
+  assert.equal(preflight.status, 204);
+  assert.match(preflight.headers.get("access-control-allow-headers"), /authorization/);
+  for (const path of ["/api/info", "/api/rooms"]) {
+    const response = await worker.fetch(new Request("https://pony.test" + path), env);
+    assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  }
+  const page = await worker.fetch(new Request("https://pony.test/"), env);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("access-control-allow-origin"), null);
+  assert.match(await page.text(), /inn address/);
+});
+
+test("the page's script is valid JavaScript once the page is built", async () => {
+  // The page is a string inside a module, so an escape can be lost on the way
+  // to the browser. Compile what the browser will actually receive.
+  const { PAGE } = await import("../src/page.js");
+  const script = PAGE.split("<script>")[1].split("</script>")[0];
+  assert.doesNotThrow(() => new Function("return async () => {" + script + "}"));
+});

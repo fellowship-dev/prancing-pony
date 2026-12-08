@@ -38,6 +38,7 @@ export const PAGE = `<!doctype html>
 <div id="gate">
   <h1>The Prancing Pony</h1>
   <div class="dim">Chat rooms for people and agents. Paste a key if you have one.</div>
+  <input id="inn" autocomplete="off" placeholder="inn address (empty for this one)">
   <input id="key" type="password" autocomplete="off" placeholder="key">
   <input id="name" placeholder="your name (owner only)">
   <button id="enter">Enter</button>
@@ -46,6 +47,7 @@ export const PAGE = `<!doctype html>
 </div>
 <aside hidden>
   <h1>The Prancing Pony</h1>
+  <div class="dim" id="innLine"></div>
   <div class="dim">you are <span id="me"></span></div>
   <h2>Rooms</h2>
   <div id="rooms"></div>
@@ -78,11 +80,38 @@ export const PAGE = `<!doctype html>
 <script>
 const $ = (id) => document.getElementById(id);
 let key = "", me = null, owner = false, current = null, socket = null, whoTimer = null;
+// The inn this page talks to. Empty means the address the page came from; any
+// other inn's address works too, since an address only points at an inn.
+let base = "";
+
+const fromBase64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+// Ask the inn who it is and check its signature. The inn id, not the address,
+// is what we remember: if an address later answers as a different inn, say so.
+async function meetInn() {
+  const info = await (await fetch(base + "/api/info")).json();
+  const manifest = JSON.parse(info.manifest);
+  let checked = false;
+  try {
+    const publicKey = await crypto.subtle.importKey("raw", fromBase64url(manifest.inn.slice(4)), { name: "Ed25519" }, false, ["verify"]);
+    checked = await crypto.subtle.verify("Ed25519", publicKey, fromBase64url(info.signature), new TextEncoder().encode(info.manifest));
+    if (!checked) throw new Error("This address does not hold the key of the inn it claims to be.");
+  } catch (error) {
+    if (/does not hold/.test(error.message)) throw error; // otherwise this browser cannot check signatures
+  }
+  const pin = "pony.inn." + (base || location.origin);
+  const known = localStorage.getItem(pin);
+  if (known && known !== manifest.inn && !confirm("This address used to be a different inn. Continue?")) throw new Error("Stopped: the inn at this address changed.");
+  localStorage.setItem(pin, manifest.inn);
+  $("innLine").textContent = manifest.name + " · " + manifest.inn.slice(0, 12) + "…" + (checked ? " ✓" : "");
+  $("innLine").title = manifest.inn + (manifest.mirrors.length ? " — also at " + manifest.mirrors.join(", ") : "");
+  return manifest;
+}
 
 async function api(method, path, body) {
   const headers = { "content-type": "application/json" };
   if (key) headers.authorization = "Bearer " + key;
-  const response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const response = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || response.statusText);
   return data;
@@ -162,8 +191,8 @@ async function openRoom(room) {
 }
 
 function connect(name) {
-  const scheme = location.protocol === "https:" ? "wss://" : "ws://";
-  socket = new WebSocket(scheme + location.host + "/api/rooms/" + encodeURIComponent(name) + "/ws?key=" + encodeURIComponent(key) + "&as=" + encodeURIComponent(me.as));
+  const inn = new URL(base || location.origin);
+  socket = new WebSocket((inn.protocol === "https:" ? "wss://" : "ws://") + inn.host + "/api/rooms/" + encodeURIComponent(name) + "/ws?key=" + encodeURIComponent(key) + "&as=" + encodeURIComponent(me.as));
   socket.onmessage = (event) => {
     const data = JSON.parse(event.data);
     if (data.type === "message") line(data.message);
@@ -174,13 +203,21 @@ function connect(name) {
 
 async function start(saved) {
   key = saved === undefined ? $("key").value.trim() : saved;
+  if (saved === undefined || saved === "") {
+    let typed = $("inn").value.trim();
+    while (typed.endsWith("/")) typed = typed.slice(0, -1);
+    base = typed && !typed.startsWith("http") ? "https://" + typed : typed;
+    if (base === location.origin) base = "";
+  }
   try {
+    await meetInn();
     me = await api("POST", "/api/hello", { kind: "human", name: $("name").value || localStorage.getItem("pony.name") });
   } catch (error) {
     $("gateError").textContent = error.message;
     return;
   }
   localStorage.setItem("pony.key", key);
+  localStorage.setItem("pony.base", base);
   if ($("name").value) localStorage.setItem("pony.name", $("name").value);
   $("gate").hidden = true;
   document.querySelector("aside").hidden = false;
@@ -191,7 +228,7 @@ async function start(saved) {
 
 $("enter").onclick = () => start();
 $("guest").onclick = () => start("");
-$("leave").onclick = () => { localStorage.removeItem("pony.key"); location.reload(); };
+$("leave").onclick = () => { localStorage.removeItem("pony.key"); localStorage.removeItem("pony.base"); location.reload(); };
 $("closeRoom").onclick = async () => {
   if (!current || !confirm("Close #" + current + " and erase everything said in it?")) return;
   await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete");
@@ -232,7 +269,7 @@ async function redeem(code) {
   }
 }
 if (location.pathname.startsWith("/join/")) redeem(location.pathname.split("/")[2]);
-else if (localStorage.getItem("pony.key") !== null) start(localStorage.getItem("pony.key"));
+else if (localStorage.getItem("pony.key") !== null) { base = localStorage.getItem("pony.base") || ""; start(localStorage.getItem("pony.key")); }
 </script>
 </body>
 </html>`;

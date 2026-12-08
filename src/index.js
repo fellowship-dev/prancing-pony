@@ -7,8 +7,31 @@ export { Room } from "./room.js";
 
 const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
 
+// The inn's API can be called from a page served anywhere, so a web client
+// does not have to live on the inn it talks to. Keys travel in a header,
+// never in cookies, so any origin may ask.
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, content-type",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-max-age": "86400",
+};
+
 export default {
   async fetch(request, env) {
+    const path = new URL(request.url).pathname;
+    const shared = path.startsWith("/api/") || path === "/mcp";
+    if (shared && request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const response = await route(request, env);
+    if (!shared || response.status === 101) return response;
+    const copy = new Response(response.body, response);
+    for (const [name, value] of Object.entries(CORS)) copy.headers.set(name, value);
+    return copy;
+  },
+};
+
+async function route(request, env) {
+  {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const method = request.method;
@@ -39,7 +62,7 @@ export default {
       }
 
       if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201 });
-      if (path === "/api/info") return Response.json(await chat.info(env), { headers: { "access-control-allow-origin": "*" } });
+      if (path === "/api/info") return Response.json(await chat.info(env));
 
       const auth = await chat.authenticate(env, bearer(request), ip);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
@@ -63,5 +86,5 @@ export default {
       const status = error instanceof chat.HttpError ? error.status : 500;
       return Response.json({ error: status === 500 ? "server error" : error.message }, { status });
     }
-  },
-};
+  }
+}
