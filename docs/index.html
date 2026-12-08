@@ -99,7 +99,14 @@
   .who { font-weight: 600; }
   .who.owner::after { content: "innkeeper"; font-weight: 500; font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
   .time { color: var(--dim); font-size: 12px; margin-left: 8px; }
-  .body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 76ch; }
+  .body { overflow-wrap: anywhere; max-width: 68ch; line-height: 1.55; }
+  .body p { margin: 0 0 6px; white-space: pre-wrap; }
+  .body p:last-child, .body ul:last-child, .body ol:last-child { margin-bottom: 0; }
+  .body ul, .body ol { margin: 2px 0 6px; padding-left: 22px; }
+  .body li { margin: 2px 0; }
+  .body strong { font-weight: 600; }
+  .body.clip { max-height: 9.3em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+  .more { color: var(--link); font-size: 13px; padding: 2px 0 4px; }
   .body a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
   .note { color: var(--dim); font-size: 13px; text-align: center; margin: 10px 16px; }
   #empty { color: var(--dim); text-align: center; margin: 15vh 16px 0; }
@@ -490,11 +497,41 @@ function rich(text) {
       return;
     }
     if (index % 2 === 1) part = "```" + part;
-    part.split(/(`[^`\n]+`)/).forEach((piece) => {
-      if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) frag.append(el("code", "inline", piece.slice(1, -1)));
-      else frag.append(words(piece));
+    frag.append(prose(part));
+  });
+  return frag;
+}
+
+function inline(text) {
+  const frag = document.createDocumentFragment();
+  String(text).split(/(`[^`\n]+`)/).forEach((piece) => {
+    if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) return frag.append(el("code", "inline", piece.slice(1, -1)));
+    piece.split(/(\*\*[^*\n]+\*\*)/).forEach((bit) => {
+      if (bit.length > 4 && bit.startsWith("**") && bit.endsWith("**")) { const strong = el("strong"); strong.append(words(bit.slice(2, -2))); frag.append(strong); }
+      else frag.append(words(bit));
     });
   });
+  return frag;
+}
+
+const BULLET = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/;
+function prose(text) {
+  const frag = document.createDocumentFragment();
+  for (const block of String(text).split(/\n[ \t]*\n/)) {
+    if (!block.trim()) continue;
+    let list = null, lines = [];
+    const flush = () => { if (lines.length) { const p = el("p"); p.append(inline(lines.join("\n"))); frag.append(p); lines = []; } };
+    for (const line of block.split("\n")) {
+      if (BULLET.test(line)) {
+        flush();
+        if (!list) { list = el(/^\s*\d/.test(line) ? "ol" : "ul"); frag.append(list); }
+        const item = el("li"); item.append(inline(line.replace(BULLET, ""))); list.append(item);
+      } else if (list && /^\s{2,}\S/.test(line) && list.lastChild) {
+        list.lastChild.append(document.createTextNode(" "), inline(line.trim()));
+      } else { list = null; lines.push(line); }
+    }
+    flush();
+  }
   return frag;
 }
 
@@ -523,7 +560,14 @@ function paint(message) {
   }
   const body = el("div", "body");
   body.append(rich(message.body));
+  let more = null;
+  if (String(message.body).length > 600 || String(message.body).split("\n").length > 9) {
+    body.classList.add("clip");
+    more = el("button", "more", "Show more"); more.type = "button";
+    more.onclick = () => { const folded = body.classList.toggle("clip"); more.textContent = folded ? "Show more" : "Show less"; };
+  }
   right.append(body);
+  if (more) right.append(more);
   row.append(left, right);
   row.title = when.toLocaleString();
   log.append(row);
@@ -590,15 +634,17 @@ function connect(name) {
   };
 }
 
+const reading = () => (document.hidden ? "" : "&as=" + encodeURIComponent(me.as));
+
 async function catchUp(name) {
-  try { (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + "&as=" + encodeURIComponent(me.as))).messages.forEach(arrive); } catch (error) {}
+  try { (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages.forEach(arrive); } catch (error) {}
 }
 
 async function wait(name, turn) {
   let failures = 0;
   while (current === name && turn === watch) {
     try {
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + "&wait=25&as=" + encodeURIComponent(me.as));
+      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + "&wait=25" + reading());
       if (current !== name || turn !== watch) return;
       data.messages.forEach(arrive);
       failures = 0; $("status").hidden = true;

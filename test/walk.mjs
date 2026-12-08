@@ -130,6 +130,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run("(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); })()");
     let gone = false;
     for (let i = 0; i < 15 && !gone; i++) { await sleep(300); gone = !(await whoHas(mine0)); }
+    if (gone) { await sleep(3000); gone = !(await whoHas(mine0)); } // and it stays out while the page keeps listening
     check(size.name, "going to the background steps the page out of the room, so the next mention is pushed", gone);
     await run("(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); })()");
     let back = false;
@@ -147,6 +148,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "a line that mentions you is marked", safe.mention && safe.tag === "@" + view.me, String(safe.tag));
     check(size.name, "speakers have a generated picture", safe.picture > 0, `${safe.picture}`);
     check(size.name, "view follows new lines", safe.atBottom);
+    const shaped = `shape-${size.name}-${Date.now()}`;
+    await say(`${shaped} **Summary first.**\n\n- one point\n- a second point with \`code\`\n\nA closing line.`, outside.as);
+    await say(`${shaped}-long ` + "A long report that nobody asked for. ".repeat(30), outside.as);
+    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(shaped + "-long")}))`, "formatted lines appear");
+    const look = await run(`(() => { const bodies = [...document.querySelectorAll('#log .body')]; const a = bodies.find((b) => b.textContent.includes(${JSON.stringify(shaped + " ")})), long = bodies.find((b) => b.textContent.includes(${JSON.stringify(shaped + "-long")})); const more = long.parentElement.querySelector('.more'); const before = long.getBoundingClientRect().height; more.click(); const after = long.getBoundingClientRect().height; more.click(); return { strong: (a.querySelector('strong') || {}).textContent, items: a.querySelectorAll('ul li').length, paragraphs: a.querySelectorAll('p').length, code: (a.querySelector('li code.inline') || {}).textContent, markup: a.querySelectorAll('script, img, b').length, folded: long.classList.contains('clip'), button: more.textContent, grows: after > before }; })()`);
+    check(size.name, "bold, a list and paragraphs are shown as such, built from text", look.strong === "Summary first." && look.items === 2 && look.paragraphs === 2 && look.code === "code" && look.markup === 0, JSON.stringify(look).slice(0, 120));
+    check(size.name, "a long message is folded with Show more", look.folded && look.button === "Show more" && look.grows);
     const found = await run(`(() => { document.getElementById('findBtn').click(); const box = document.getElementById('find'); box.value = ${JSON.stringify(mark)}; box.dispatchEvent(new Event('input')); const all = document.querySelectorAll('#log .msg').length, seen = document.querySelectorAll('#log .msg:not(.miss)').length; document.getElementById('findBtn').click(); return { all, seen, restored: document.querySelectorAll('#log .msg.miss').length === 0, closed: box.hidden }; })()`);
     check(size.name, "search shows only the matching lines and clears again", found.seen === 1 && found.all > 1 && found.restored && found.closed, `${found.seen} of ${found.all}`);
     const offered = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = 'hello @walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); const names = [...list.querySelectorAll('.name')].map((n) => n.textContent); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const result = { open: !list.hidden || names.length > 0, names, value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return result; })()`);
