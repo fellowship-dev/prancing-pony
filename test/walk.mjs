@@ -39,6 +39,7 @@ const problems = [];
 socket.onmessage = (event) => {
   const message = JSON.parse(event.data);
   if (message.id && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); }
+  if (message.method === "Page.javascriptDialogOpening") socket.send(JSON.stringify({ id: ++nextId, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
   if (message.method === "Runtime.exceptionThrown") problems.push("page error: " + (message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text).split("\n")[0]);
   if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") problems.push("console error: " + message.params.args.map((a) => a.value || a.description || "").join(" ").slice(0, 200));
 };
@@ -99,12 +100,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const toRoom = Date.now() - started;
     await sleep(500);
     await shot(`${size.name}-2-room`);
-    const view = await run("(() => { const c = document.getElementById('text').getBoundingClientRect(), s = document.getElementById('send').getBoundingClientRect(), log = document.getElementById('log'); return { h: innerHeight, w: innerWidth, composerBottom: c.bottom, sendRight: s.right, lines: log.querySelectorAll('.msg').length, atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, title: document.getElementById('roomTitle').textContent, me: document.getElementById('me').textContent, inn: document.getElementById('innLine').textContent, overflowX: document.documentElement.scrollWidth > innerWidth, roomsShown: getComputedStyle(document.getElementById('rooms')).transform === 'none' && document.getElementById('rooms').getBoundingClientRect().left >= 0, peopleShown: document.getElementById('people').getBoundingClientRect().left < innerWidth }; })()");
+    const view = await run("(() => { const c = document.getElementById('text').getBoundingClientRect(), s = document.getElementById('send').getBoundingClientRect(), log = document.getElementById('log'); return { h: innerHeight, w: innerWidth, composerBottom: c.bottom, sendRight: s.right, lines: log.querySelectorAll('.msg').length, atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, title: document.getElementById('roomTitle').textContent, me: document.getElementById('me').textContent, inn: document.getElementById('innName').dataset.checked, overflowX: document.documentElement.scrollWidth > innerWidth, roomsShown: getComputedStyle(document.getElementById('rooms')).transform === 'none' && document.getElementById('rooms').getBoundingClientRect().left >= 0, peopleShown: document.getElementById('people').getBoundingClientRect().left < innerWidth }; })()");
     check(size.name, "lands in the room with history", view.lines > 0 && view.title.includes(room), `${view.lines} lines, "${view.title}", ${toRoom} ms`);
     check(size.name, "composer and Send are inside the screen", view.composerBottom <= view.h && view.sendRight <= view.w, `bottom ${Math.round(view.composerBottom)} of ${view.h}`);
     check(size.name, "view rests on the newest line", view.atBottom);
     check(size.name, "no sideways scroll", !view.overflowX);
-    check(size.name, "inn signature checked", view.inn.startsWith("✓"), view.inn);
+    check(size.name, "inn signature checked", view.inn === "yes");
     check(size.name, size.mobile ? "room and people lists are folded away" : "room and people lists are shown", size.mobile ? !view.roomsShown && !view.peopleShown : view.roomsShown && view.peopleShown);
 
     const mine = `walk ${size.name} ${new Date().toISOString().slice(11, 19)}: typed in the page (test line)`;
@@ -122,13 +123,42 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(300);
     await shot(`${size.name}-3-talking`);
 
+    // Opening a used invitation link again must not lock out someone whose key works.
+    await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
+    await sleep(300);
+    await cdp("Page.reload");
+    await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "still inside after a reload");
+    await run("window.confirm = () => true");
+    await run(`location.hash = ${JSON.stringify(innBase + "/join/" + "0".repeat(32))}`);
+    await sleep(500);
+    await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "back inside after the used invitation");
+    const kept = await run("({ inside: !document.getElementById('app').hidden, lines: document.querySelectorAll('#log .msg').length, key: localStorage.getItem('pony.key') !== null })");
+    check(size.name, "a used invitation does not lock out someone already inside", kept.inside && kept.lines > 0 && kept.key, `${kept.lines} lines`);
+
     if (size.mobile) {
       await run("document.getElementById('roomsBtn').click()");
       await sleep(350);
       const drawer = await run("(() => { const r = document.getElementById('rooms').getBoundingClientRect(); return { left: r.left, rows: document.querySelectorAll('#roomList .row').length, shade: !document.getElementById('shade').hidden }; })()");
       check(size.name, "room list opens from the header", drawer.left >= 0 && drawer.rows > 0 && drawer.shade, `${drawer.rows} rooms`);
       await shot(`${size.name}-4-rooms`);
-      await run("document.getElementById('shade').click()");
+      // A real tap in the middle of the first room row must reach the row, not the shade behind it.
+      const hit = await run("(() => { const r = document.querySelector('#roomList .row').getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { tag: top && top.closest('#rooms') ? 'drawer' : (top && top.id) || 'other', x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+      check(size.name, "a tap inside the room list reaches the list", hit.tag === "drawer", hit.tag);
+      await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: hit.x, y: hit.y }] });
+      await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sleep(300);
+      const cleared = await run("document.getElementById('rooms').getBoundingClientRect().right <= 0");
+      await until("document.querySelectorAll('#log .msg').length > 0", "room reloads after the tap");
+      const afterTap = await run("({ closed: document.getElementById('rooms').getBoundingClientRect().right <= 0, lines: document.querySelectorAll('#log .msg').length })");
+      check(size.name, "tapping a room opens it and folds the list away", cleared && afterTap.closed && afterTap.lines > 0, `${afterTap.lines} lines`);
+      await run("document.getElementById('roomsBtn').click()");
+      await sleep(350);
+      await run("document.getElementById('meBtn').click()");
+      await sleep(350);
+      const rename = await run("({ sheet: !document.getElementById('sheet').hidden, drawerClosed: document.getElementById('rooms').getBoundingClientRect().right <= 0 })");
+      check(size.name, "your name opens the rename sheet from the list", rename.sheet && rename.drawerClosed);
+      await shot(`${size.name}-4b-name`);
+      await run("document.querySelector('#sheet .acts button').click()");
       await sleep(350);
       await run("document.getElementById('peopleBtn').click()");
       await until("document.querySelectorAll('#peopleList .row').length > 0", "people list");
