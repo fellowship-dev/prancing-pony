@@ -1,6 +1,9 @@
 import * as chat from "./chat.js";
 import { handleMcp } from "./mcp.js";
-import { PAGE } from "./page.js";
+// The page is one plain HTML file. The inn serves it, and it can also be
+// hosted as a static file anywhere, since it talks to whichever inn it is
+// pointed at.
+import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.js";
 export { Room } from "./room.js";

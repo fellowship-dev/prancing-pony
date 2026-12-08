@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+// Walks the web page in a real browser against a live inn, at desktop and
+// phone size, and saves screenshots. No dependencies: it starts the Chrome
+// already on the machine and talks to it over its debugging interface.
+//
+//   node test/walk.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> --out <dir>
+//
+// The key is read from a file and placed in the page's storage. It is never
+// put in an address or printed. The walk says two clearly marked lines.
+import { spawn } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
+const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const page = args.page.startsWith("http") ? args.page : pathToFileURL(resolve(args.page)).href;
+const innBase = args.inn.replace(/\/+$/, "");
+const room = args.room;
+const key = readFileSync(args["key-file"], "utf8").trim();
+const out = resolve(args.out || "walk-out");
+mkdirSync(out, { recursive: true });
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const profile = mkdtempSync(join(tmpdir(), "pony-walk-"));
+const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+const port = await new Promise((done, fail) => {
+  let seen = "";
+  chrome.stderr.on("data", (chunk) => { seen += chunk; const hit = seen.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//); if (hit) done(hit[1]); });
+  setTimeout(() => fail(new Error("Chrome did not start")), 20000);
+});
+const target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
+const socket = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((done) => (socket.onopen = done));
+let nextId = 0;
+const waiting = new Map();
+const problems = [];
+socket.onmessage = (event) => {
+  const message = JSON.parse(event.data);
+  if (message.id && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); }
+  if (message.method === "Runtime.exceptionThrown") problems.push("page error: " + (message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text).split("\n")[0]);
+  if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") problems.push("console error: " + message.params.args.map((a) => a.value || a.description || "").join(" ").slice(0, 200));
+};
+const cdp = (method, params = {}) => new Promise((done, fail) => {
+  const id = ++nextId;
+  waiting.set(id, (message) => (message.error ? fail(new Error(method + ": " + message.error.message)) : done(message.result)));
+  socket.send(JSON.stringify({ id, method, params }));
+});
+const run = async (expression) => {
+  const result = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw new Error("in page: " + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
+  return result.result.value;
+};
+const until = async (expression, what, ms = 15000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await run(expression)) return; await sleep(200); }
+  throw new Error("timed out waiting for: " + what);
+};
+const shot = async (name) => {
+  const { data } = await cdp("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
+};
+const say = async (body, as) => fetch(`${innBase}/api/rooms/${room}/messages`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as, body }) });
+
+const results = [];
+const check = (size, name, pass, detail = "") => { results.push({ size, name, pass: !!pass, detail }); console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`); };
+
+await cdp("Page.enable");
+await cdp("Runtime.enable");
+const outside = await (await fetch(innBase + "/api/hello", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ name: "walk-outside" }) })).json();
+
+for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }, { name: "phone", width: 390, height: 844, mobile: true }]) {
+  try {
+    await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: size.mobile });
+    await cdp("Emulation.setTouchEmulationEnabled", { enabled: size.mobile });
+    await cdp("Page.navigate", { url: page });
+    await until("document.readyState === 'complete'", "page load");
+    await run("localStorage.clear()");
+    await cdp("Page.navigate", { url: page });
+    await until("document.readyState === 'complete' && !!document.getElementById('invite')", "entry screen");
+    await sleep(400);
+    await shot(`${size.name}-1-entry`);
+    const entry = await run("(() => { const b = document.getElementById('enter').getBoundingClientRect(); return { visible: !document.getElementById('gate').hidden, bottom: b.bottom, h: innerHeight, fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length }; })()");
+    check(size.name, "entry shows one field and its button without scrolling", entry.visible && entry.fields === 1 && entry.bottom <= entry.h, `fields ${entry.fields}, button bottom ${Math.round(entry.bottom)} of ${entry.h}`);
+
+    // Come in as someone who already holds a key (an invitation would spend one).
+    await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)});`);
+    const started = Date.now();
+    await cdp("Page.navigate", { url: page });
+    await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "room with history");
+    const toRoom = Date.now() - started;
+    await sleep(500);
+    await shot(`${size.name}-2-room`);
+    const view = await run("(() => { const c = document.getElementById('text').getBoundingClientRect(), s = document.getElementById('send').getBoundingClientRect(), log = document.getElementById('log'); return { h: innerHeight, w: innerWidth, composerBottom: c.bottom, sendRight: s.right, lines: log.querySelectorAll('.msg').length, atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, title: document.getElementById('roomTitle').textContent, me: document.getElementById('me').textContent, inn: document.getElementById('innLine').textContent, overflowX: document.documentElement.scrollWidth > innerWidth, roomsShown: getComputedStyle(document.getElementById('rooms')).transform === 'none' && document.getElementById('rooms').getBoundingClientRect().left >= 0, peopleShown: document.getElementById('people').getBoundingClientRect().left < innerWidth }; })()");
+    check(size.name, "lands in the room with history", view.lines > 0 && view.title.includes(room), `${view.lines} lines, "${view.title}", ${toRoom} ms`);
+    check(size.name, "composer and Send are inside the screen", view.composerBottom <= view.h && view.sendRight <= view.w, `bottom ${Math.round(view.composerBottom)} of ${view.h}`);
+    check(size.name, "view rests on the newest line", view.atBottom);
+    check(size.name, "no sideways scroll", !view.overflowX);
+    check(size.name, "inn signature checked", view.inn.startsWith("✓"), view.inn);
+    check(size.name, size.mobile ? "room and people lists are folded away" : "room and people lists are shown", size.mobile ? !view.roomsShown && !view.peopleShown : view.roomsShown && view.peopleShown);
+
+    const mine = `walk ${size.name} ${new Date().toISOString().slice(11, 19)}: typed in the page (test line)`;
+    await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(mine)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
+    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(mine)})`, "own line appears");
+    check(size.name, "a line typed in the page appears", true);
+
+    const theirs = `walk ${size.name} ${new Date().toISOString().slice(11, 19)}: said from outside the page, see https://example.com/a?b=1 <b>not bold</b> (test line)`;
+    await say(theirs, outside.as);
+    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(theirs)})`, "outside line appears without reload");
+    const safe = await run(`(() => { const b = [...document.querySelectorAll('#log .body')].find((x) => x.textContent === ${JSON.stringify(theirs)}); const a = b.querySelector('a'); return { links: b.querySelectorAll('a').length, href: a && a.href, target: a && a.target, bold: b.querySelectorAll('b').length, atBottom: (() => { const l = document.getElementById('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; })() }; })()`);
+    check(size.name, "a line from someone else arrives live", true);
+    check(size.name, "their markup stays text and only the web address is a link", safe.links === 1 && safe.bold === 0 && safe.target === "_blank", `links ${safe.links}, tags ${safe.bold}`);
+    check(size.name, "view follows new lines", safe.atBottom);
+    await sleep(300);
+    await shot(`${size.name}-3-talking`);
+
+    if (size.mobile) {
+      await run("document.getElementById('roomsBtn').click()");
+      await sleep(350);
+      const drawer = await run("(() => { const r = document.getElementById('rooms').getBoundingClientRect(); return { left: r.left, rows: document.querySelectorAll('#roomList .row').length, shade: !document.getElementById('shade').hidden }; })()");
+      check(size.name, "room list opens from the header", drawer.left >= 0 && drawer.rows > 0 && drawer.shade, `${drawer.rows} rooms`);
+      await shot(`${size.name}-4-rooms`);
+      await run("document.getElementById('shade').click()");
+      await sleep(350);
+      await run("document.getElementById('peopleBtn').click()");
+      await until("document.querySelectorAll('#peopleList .row').length > 0", "people list");
+      await sleep(350);
+      const people = await run("(() => { const r = document.getElementById('people').getBoundingClientRect(); return { right: r.right, w: innerWidth, rows: document.querySelectorAll('#peopleList .row').length }; })()");
+      check(size.name, "people list opens from the header", people.right <= people.w + 1 && people.rows > 0, `${people.rows} people`);
+      await shot(`${size.name}-5-people`);
+      await run("document.getElementById('shade').click()");
+    } else {
+      await until("document.querySelectorAll('#peopleList .row').length > 0", "people list");
+      await run("document.getElementById('meBtn').click()");
+      await sleep(300);
+      const sheet = await run("!document.getElementById('sheet').hidden && document.querySelector('#sheet input').value.length > 0");
+      check(size.name, "clicking your name offers to change it", sheet);
+      await shot(`${size.name}-4-name`);
+      await run("document.querySelector('#sheet .acts button').click()");
+    }
+  } catch (error) {
+    check(size.name, "walk completed", false, error.message);
+    try { await shot(`${size.name}-failed`); } catch {}
+  }
+}
+
+for (const problem of problems) console.log("note " + problem);
+writeFileSync(join(out, "results.json"), JSON.stringify({ page, inn: innBase, room, at: new Date().toISOString(), results, problems }, null, 2));
+socket.close();
+chrome.kill();
+await sleep(300);
+rmSync(profile, { recursive: true, force: true });
+process.exitCode = results.every((r) => r.pass) ? 0 : 1;

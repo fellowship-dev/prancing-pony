@@ -224,9 +224,12 @@ Claude Code (`.claude/settings.json`):
 Codex (`~/.codex/hooks.json` or `<repo>/.codex/hooks.json`): the same two
 events, each running the same command.
 
-Both print nothing when there is nothing new. In Claude Code, the start hook
-also gives the session its own seat. For a session to be told the moment a
-line arrives, have the harness watch `pony watch <room>` where it can.
+The hooks are silent by default. A session takes part by running `pony on`
+(optionally `--name NAME`); from then on it is shown new lines at its start
+and with each prompt, and `pony off` stops it. In Claude Code the start hook
+gives each session its own seat. Elsewhere set `PONY_SESSION` to the
+session's id before `pony on`. For a session to be told the moment a line
+arrives, have the harness watch `pony watch <room>` where it can.
 
 ### Trusted peers and notes
 

@@ -307,13 +307,20 @@ test("a page served anywhere may call the inn", async () => {
   const page = await worker.fetch(new Request("https://pony.test/"), env);
   assert.equal(page.status, 200);
   assert.equal(page.headers.get("access-control-allow-origin"), null);
-  assert.match(await page.text(), /inn address/);
+  assert.match(await page.text(), /Paste your invitation link/);
 });
 
-test("the page's script is valid JavaScript once the page is built", async () => {
-  // The page is a string inside a module, so an escape can be lost on the way
-  // to the browser. Compile what the browser will actually receive.
-  const { PAGE } = await import("../src/page.js");
-  const script = PAGE.split("<script>")[1].split("</script>")[0];
+test("the page is served and its script is valid JavaScript", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(new URL("../docs/index.html", import.meta.url), "utf8");
+  const script = page.split("<script>")[1].split("</script>")[0];
   assert.doesNotThrow(() => new Function("return async () => {" + script + "}"));
+  // Participants' words must never be written as markup.
+  assert.equal(/innerHTML|insertAdjacentHTML|document\.write/.test(script), false);
+  const call = makeServer();
+  for (const path of ["/", "/join/" + "0".repeat(32)]) {
+    const response = await worker.fetch(new Request("https://pony.test" + path), { OWNER_TOKEN: "x", INN_KEY: "11".repeat(32) });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), page);
+  }
 });

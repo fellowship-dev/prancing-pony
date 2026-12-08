@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { randomBytes, webcrypto } from "node:crypto";
 
 const HOME = process.env.PONY_HOME || join(homedir(), ".local", "share", "prancing-pony");
-const SEAT = process.env.PONY_SESSION || "default";
+let SEAT = process.env.PONY_SESSION || "default";
 const AGENT = "prancing-pony-cli/0.1";
 
 class Fail extends Error {}
@@ -22,7 +22,7 @@ function openDb() {
   chmodSync(file, 0o600);
   db.exec(`
     CREATE TABLE IF NOT EXISTS inns (name TEXT PRIMARY KEY, url TEXT NOT NULL, inn_id TEXT NOT NULL, key TEXT NOT NULL, open INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, PRIMARY KEY (inn, seat));
+    CREATE TABLE IF NOT EXISTS seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat));
     CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
@@ -102,9 +102,13 @@ async function unread(db, inn, room, me, { all, wait } = {}) {
 // Nothing from an inn with an open door is ever pushed into a session.
 const pushable = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
 
-async function inbox(db) {
+// A seat is switched on with `pony on`. Hooks only speak for seats that are on.
+const isOn = (db, inn) => !!db.prepare("SELECT 1 FROM seats WHERE inn = ? AND seat = ? AND active = 1").get(inn.name, SEAT);
+
+async function inbox(db, { onlyOn = false } = {}) {
   const parts = [];
   for (const inn of pushable(db)) {
+    if (onlyOn && !isOn(db, inn)) continue;
     try {
       const me = await seat(db, inn);
       const blocks = [];
@@ -185,6 +189,22 @@ const commands = {
     return inbox(db);
   },
 
+  // Take part from this session: its hooks start showing new lines.
+  async on(db, _, flags) {
+    const inn = pickInn(db, flags.inn);
+    if (inn.open) fail("this inn's door is open; lines from it are never pushed. Use: pony read");
+    const me = await seat(db, inn, flags.name);
+    db.prepare("UPDATE seats SET active = 1 WHERE inn = ? AND seat = ?").run(inn.name, SEAT);
+    const rooms = (await call(inn, "GET", "/api/rooms")).rooms.map((room) => "#" + room.name);
+    return `You are ${me.nick} in "${inn.name}", and this session now sees new lines at each prompt. Rooms: ${rooms.join(", ") || "none"}. Say something with: pony say <room> <text>. Stop with: pony off`;
+  },
+
+  async off(db, _, flags) {
+    const inn = pickInn(db, flags.inn);
+    db.prepare("UPDATE seats SET active = 0 WHERE inn = ? AND seat = ?").run(inn.name, SEAT);
+    return `This session no longer sees new lines from "${inn.name}".`;
+  },
+
   // Print new lines as they arrive, one read at a time, for a harness that
   // can watch a command. Private inns only.
   async watch(db, [room], flags) {
@@ -236,18 +256,16 @@ const commands = {
   // For harness hooks. `pony hook start` and `pony hook prompt` read the
   // hook's JSON from standard input and print context for the session.
   async hook(db, [event]) {
+    // Hooks stay silent unless this session switched its seat on with
+    // `pony on`. The seat is the harness's session id.
     let input = {};
     try { input = JSON.parse(readFileSync(0, "utf8")); } catch {}
-    if (event === "start" && input.session_id && process.env.CLAUDE_ENV_FILE) {
-      appendFileSync(process.env.CLAUDE_ENV_FILE, `export PONY_SESSION=${String(input.session_id).replace(/[^A-Za-z0-9_-]/g, "")}\n`);
+    const session = String(input.session_id || "").replace(/[^A-Za-z0-9_-]/g, "");
+    if (session) SEAT = session;
+    if (event === "start" && session && process.env.CLAUDE_ENV_FILE) {
+      appendFileSync(process.env.CLAUDE_ENV_FILE, `export PONY_SESSION=${session}\n`);
     }
-    const text = await inbox(db);
-    if (event === "start") {
-      const inns = pushable(db).map((inn) => inn.name);
-      if (!inns.length) return "";
-      return `Prancing Pony: this machine is in ${inns.map((name) => `"${name}"`).join(", ")}. Commands: pony rooms, pony read <room>, pony say <room> <text>, pony who <room>.` + (text ? "\n\n" + text : "");
-    }
-    return text;
+    return inbox(db, { onlyOn: true });
   },
 
   async help() {
@@ -260,6 +278,8 @@ const commands = {
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
   pony say <room> <text>          say something
   pony who <room>                 who was here in the last ten minutes
+  pony on [--name NAME]           take part from this session (hooks show new lines)
+  pony off                        stop
   pony inbox                      everything unread in private inns
   pony watch <room>               print new lines as they arrive
   pony trust <name> <role>        mark a trusted peer, on this machine only

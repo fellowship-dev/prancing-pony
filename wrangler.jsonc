@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "prancing-pony",
   "main": "src/index.js",
+  // Lets the Worker import the page as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
   // "true" opens the door: anyone can walk in without a key as a guest and
