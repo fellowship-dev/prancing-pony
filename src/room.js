@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { makeRecord } from "./records.js";
+import { mentions, send } from "./push.js";
 
 const ONLINE_MS = 10 * 60 * 1000; // "here" means seen in the last ten minutes
 
@@ -51,7 +52,18 @@ export class Room extends DurableObject {
     }
     for (const wake of this.waiters) wake();
     this.waiters.clear();
+    if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
     return message;
+  }
+
+  // Tell the browsers of everyone this line mentions, wherever they are.
+  async notify(room, { seq, nick, body }) {
+    const directory = this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
+    const targets = (await directory.pushesFor(room)).filter((target) => target.nick !== nick && mentions(body, target.nick));
+    await Promise.all(targets.map(async (target) => {
+      const result = await send(this.env, target, { room, nick, body: body.slice(0, 200), seq });
+      if (result === "gone") await directory.dropPush(target.nick, target.endpoint);
+    }));
   }
 
   // Records carried over from another host. They were checked by the Worker.

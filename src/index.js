@@ -72,6 +72,7 @@ async function route(request, env) {
 
       if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201 });
       if (path === "/api/info") return Response.json(await chat.info(env));
+      if (path === "/api/push/key") return Response.json(await chat.pushKey(env));
 
       const auth = await chat.authenticate(env, bearer(request), ip);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
@@ -87,6 +88,8 @@ async function route(request, env) {
         case "POST /api/rooms/:room/import": return Response.json(await chat.importRecords(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/delete": return Response.json(await chat.deleteRoom(env, auth, { room: name }));
         case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201 });
+        case "POST /api/push/subscribe": return Response.json(await chat.subscribePush(env, auth, body), { status: 201 });
+        case "POST /api/push/unsubscribe": return Response.json(await chat.unsubscribePush(env, auth, body));
         case "GET /api/keys": return Response.json({ keys: await chat.listKeys(env, auth) });
         case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201 });
         case "POST /api/keys/revoke": return Response.json(await chat.revokeKey(env, auth, body));

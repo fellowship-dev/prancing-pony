@@ -15,6 +15,9 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
+      nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
+      p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, endpoint))`);
   }
 
   listRooms() {
@@ -74,8 +77,32 @@ export class Directory extends DurableObject {
       .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at }));
   }
 
+  // A browser that wants to be told when its name is mentioned. A name
+  // may have several devices; it keeps its five most recent.
+  addPush({ nick, endpoint, holder, p256dh, auth }) {
+    this.sql.exec("INSERT OR REPLACE INTO pushes (nick, endpoint, holder, p256dh, auth, ts) VALUES (?, ?, ?, ?, ?, ?)", nick, endpoint, holder, p256dh, auth, Date.now());
+    this.sql.exec("DELETE FROM pushes WHERE nick = ? AND endpoint NOT IN (SELECT endpoint FROM pushes WHERE nick = ? ORDER BY ts DESC, rowid DESC LIMIT 5)", nick, nick);
+  }
+
+  dropPush(nick, endpoint) {
+    return this.sql.exec("DELETE FROM pushes WHERE nick = ? AND endpoint = ?", nick, endpoint).rowsWritten > 0;
+  }
+
+  // Every subscription whose holder may see this room. The caller decides
+  // which of them the line mentions.
+  pushesFor(room) {
+    const found = this.getRoom(room);
+    if (!found) return [];
+    return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => {
+      if (row.holder === "owner" || found.visibility === "public") return true;
+      const key = this.sql.exec("SELECT rooms FROM keys WHERE label = ?", row.holder).toArray()[0];
+      return !!key && JSON.parse(key.rooms).includes(room);
+    });
+  }
+
   revokeKey(label) {
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
   }
 }

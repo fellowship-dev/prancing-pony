@@ -2,6 +2,7 @@
 // which rooms you can see, and how a line gets said.
 
 import { HttpError, innKey, seed, sha256, signText, verifyRecord } from "./records.js";
+import { checkSubscription, publicKey } from "./push.js";
 
 export { HttpError, sha256 };
 
@@ -143,6 +144,22 @@ export async function who(env, auth, { room } = {}) {
 export async function leave(env, auth, { room, as } = {}) {
   const found = await findRoom(env, auth, room);
   return roomStub(env, found.name).leave(await nickFrom(env, as));
+}
+
+// Pushes to a closed page. A browser subscribes under a name; when a line
+// mentions that name in a room its key can see, the inn tells the browser.
+export const pushKey = async (env) => ({ key: await publicKey(env) });
+
+export async function subscribePush(env, auth, { as, subscription } = {}) {
+  if (auth.guest) throw new HttpError(403, "guests cannot subscribe; ask the innkeeper for a key");
+  const nick = await nickFrom(env, as);
+  await directory(env).addPush({ ...checkSubscription(subscription), nick, holder: auth.label });
+  return { subscribed: nick };
+}
+
+// Only the name that subscribed can remove its subscription.
+export async function unsubscribePush(env, auth, { as, endpoint } = {}) {
+  return { unsubscribed: await directory(env).dropPush(await nickFrom(env, as), String(endpoint || "")) };
 }
 
 // What an invitation link says to anything that is not a browser. It does

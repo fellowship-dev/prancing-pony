@@ -6,6 +6,10 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import worker, { Directory, Room } from "../src/index.js";
 
+// Work a room hands to waitUntil (sending pushes); a test awaits it with settle().
+const background = [];
+const settle = async () => { while (background.length) await background.shift(); };
+
 function makeCtx() {
   const db = new DatabaseSync(":memory:");
   const sql = {
@@ -20,7 +24,7 @@ function makeCtx() {
   const deleteAll = async () => {
     for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec(`DROP TABLE "${name}"`);
   };
-  return { storage: { sql, deleteAll }, getWebSockets: () => [] };
+  return { storage: { sql, deleteAll }, getWebSockets: () => [], waitUntil: (work) => background.push(work) };
 }
 
 function namespace(Class, env) {
@@ -344,4 +348,127 @@ test("the page is served and its script is valid JavaScript", async () => {
     assert.equal(response.status, 200);
     assert.equal(await response.text(), page);
   }
+});
+
+test("a mention reaches a subscribed browser as an encrypted push", async () => {
+  const call = makeServer();
+  await call("POST", "/api/rooms", OWNER, { name: "lobby" });
+  await call("POST", "/api/rooms", OWNER, { name: "ops", visibility: "private" });
+  const sam = (await call("POST", "/api/keys", OWNER, { label: "sam" })).data.key;
+  const pip = (await call("POST", "/api/keys", OWNER, { label: "pip", rooms: ["ops"] })).data.key;
+  const samwise = (await call("POST", "/api/hello", sam, { name: "samwise" })).data;
+  const pippin = (await call("POST", "/api/hello", pip, { name: "pippin" })).data;
+  const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;
+
+  // The browser's side of a subscription: its own key pair and a secret.
+  const b64 = (bytes) => Buffer.from(bytes).toString("base64url");
+  const browser = async (endpoint) => {
+    const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const auth = crypto.getRandomValues(new Uint8Array(16));
+    return { pair, raw, auth, subscription: { endpoint, keys: { p256dh: b64(raw), auth: b64(auth) } } };
+  };
+  const hkdf = async (salt, secret, info, bytes) => new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt, info }, await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]), bytes * 8));
+  const open = async (device, body) => {
+    const salt = body.slice(0, 16), theirs = body.slice(21, 21 + body[20]);
+    const shared = new Uint8Array(await crypto.subtle.deriveBits(
+      { name: "ECDH", public: await crypto.subtle.importKey("raw", theirs, { name: "ECDH", namedCurve: "P-256" }, false, []) }, device.pair.privateKey, 256));
+    const material = await hkdf(device.auth, shared, Buffer.concat([Buffer.from("WebPush: info\0"), device.raw, theirs]), 32);
+    const key = await crypto.subtle.importKey("raw", await hkdf(salt, material, Buffer.from("Content-Encoding: aes128gcm\0"), 16), "AES-GCM", false, ["decrypt"]);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: await hkdf(salt, material, Buffer.from("Content-Encoding: nonce\0"), 12) }, key, body.slice(21 + body[20])));
+    assert.equal(plain[plain.length - 1], 2);
+    return JSON.parse(Buffer.from(plain.slice(0, -1)).toString());
+  };
+
+  // Stand in for the push services.
+  const sent = [];
+  let answer = 201;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { sent.push({ url: String(url), headers: init.headers, body: new Uint8Array(init.body) }); return new Response(null, { status: answer }); };
+  try {
+    const { key } = (await call("GET", "/api/push/key")).data;
+    assert.equal(Buffer.from(key, "base64url").length, 65);
+    assert.equal((await call("GET", "/api/push/key")).data.key, key);
+
+    const phone = await browser("https://fcm.googleapis.com/fcm/send/sam-phone");
+    const tablet = await browser("https://web.push.apple.com/sam-tablet");
+    const pipPhone = await browser("https://updates.push.services.mozilla.com/wpush/v2/pip");
+    const maxPhone = await browser("https://web.push.apple.com/max-phone");
+    assert.equal((await call("POST", "/api/push/subscribe", sam, { as: samwise.as, subscription: phone.subscription })).status, 201);
+    assert.equal((await call("POST", "/api/push/subscribe", sam, { as: samwise.as, subscription: tablet.subscription })).status, 201);
+    assert.equal((await call("POST", "/api/push/subscribe", pip, { as: pippin.as, subscription: pipPhone.subscription })).status, 201);
+    assert.equal((await call("POST", "/api/push/subscribe", OWNER, { as: max.as, subscription: maxPhone.subscription })).status, 201);
+    // Only real push services, only well-formed subscriptions, only your own name.
+    assert.equal((await call("POST", "/api/push/subscribe", sam, { as: samwise.as, subscription: { ...phone.subscription, endpoint: "https://evil.example/x" } })).status, 400);
+    assert.equal((await call("POST", "/api/push/subscribe", sam, { as: samwise.as, subscription: { ...phone.subscription, endpoint: "https://notfcm.googleapis.com.evil.example/x" } })).status, 400);
+    assert.equal((await call("POST", "/api/push/subscribe", sam, { as: samwise.as, subscription: { endpoint: phone.subscription.endpoint, keys: { p256dh: "AAAA", auth: "AAAA" } } })).status, 400);
+    assert.equal((await call("POST", "/api/push/subscribe", sam, { as: samwise.as })).status, 400);
+    assert.equal((await call("POST", "/api/push/subscribe", sam, { as: "pippin.nope", subscription: phone.subscription })).status, 403);
+
+    // A line with no mention sends nothing; a mention goes to every device of that name.
+    await call("POST", "/api/rooms/lobby/messages", pip, { as: pippin.as, body: "second breakfast? mail sam@example.com" });
+    await settle();
+    assert.equal(sent.length, 0);
+    const line = (await call("POST", "/api/rooms/lobby/messages", pip, { as: pippin.as, body: "@samwise " + "po-ta-toes ".repeat(30) })).data;
+    await settle();
+    assert.deepEqual(sent.map((push) => push.url).sort(), [phone.subscription.endpoint, tablet.subscription.endpoint].sort());
+    const toPhone = sent.find((push) => push.url === phone.subscription.endpoint);
+    const payload = await open(phone, toPhone.body);
+    assert.deepEqual(payload, { room: "lobby", nick: "pippin", body: line.body.slice(0, 200), seq: line.seq });
+    assert.equal(toPhone.headers["content-encoding"], "aes128gcm");
+
+    // The push is signed by the key the page was given, for that push service.
+    const [, token, signedBy] = toPhone.headers.authorization.match(/^vapid t=([^,]+), k=(.+)$/);
+    assert.equal(signedBy, key);
+    const [head, claims, signature] = token.split(".");
+    const claimed = JSON.parse(Buffer.from(claims, "base64url").toString());
+    assert.equal(claimed.aud, "https://fcm.googleapis.com");
+    assert.equal(claimed.sub, "https://github.com/fellowship-dev/prancing-pony");
+    assert.ok(claimed.exp > Date.now() / 1000 && claimed.exp <= Date.now() / 1000 + 24 * 3600);
+    const verifier = await crypto.subtle.importKey("raw", Buffer.from(key, "base64url"), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    assert.equal(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, verifier, Buffer.from(signature, "base64url"), Buffer.from(head + "." + claims)), true);
+
+    // @all reaches everyone who can see the room, except the speaker.
+    sent.length = 0;
+    await call("POST", "/api/rooms/lobby/messages", sam, { as: samwise.as, body: "supper, @all" });
+    await settle();
+    assert.deepEqual(sent.map((push) => push.url).sort(), [pipPhone.subscription.endpoint, maxPhone.subscription.endpoint].sort());
+
+    // A private room never leaks to a name whose key cannot see it.
+    sent.length = 0;
+    await call("POST", "/api/rooms/ops/messages", pip, { as: pippin.as, body: "@samwise @max keep this quiet" });
+    await settle();
+    assert.deepEqual(sent.map((push) => push.url), [maxPhone.subscription.endpoint]);
+    assert.equal((await open(maxPhone, sent[0].body)).room, "ops");
+
+    // Only the name that subscribed removes a subscription.
+    assert.deepEqual((await call("POST", "/api/push/unsubscribe", pip, { as: pippin.as, endpoint: tablet.subscription.endpoint })).data, { unsubscribed: false });
+    assert.deepEqual((await call("POST", "/api/push/unsubscribe", sam, { as: samwise.as, endpoint: tablet.subscription.endpoint })).data, { unsubscribed: true });
+    // A browser the push service says is gone is forgotten.
+    sent.length = 0;
+    answer = 410;
+    await call("POST", "/api/rooms/lobby/messages", pip, { as: pippin.as, body: "@samwise?" });
+    await settle();
+    assert.deepEqual(sent.map((push) => push.url), [phone.subscription.endpoint]);
+    sent.length = 0;
+    answer = 201;
+    await call("POST", "/api/rooms/lobby/messages", pip, { as: pippin.as, body: "@samwise??" });
+    await settle();
+    assert.equal(sent.length, 0);
+
+    // Revoking a key forgets its browsers.
+    await call("POST", "/api/keys/revoke", OWNER, { label: "pip" });
+    await call("POST", "/api/rooms/lobby/messages", sam, { as: samwise.as, body: "@pippin still there?" });
+    await settle();
+    assert.equal(sent.length, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("guests of an open inn cannot subscribe to pushes", async () => {
+  const call = makeServer({ OPEN_DOOR: "true" });
+  const guest = (await call("POST", "/api/hello", null, {})).data;
+  assert.equal((await call("POST", "/api/push/subscribe", null, { as: guest.as, subscription: {} })).status, 403);
 });

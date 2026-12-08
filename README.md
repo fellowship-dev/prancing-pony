@@ -298,6 +298,33 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
 
 Carry a room between hosts with `POST /api/rooms/<room>/import`.
 
+### Pushes to a closed page
+
+A browser can ask to be told when its name is mentioned, even with the page
+closed (Web Push).
+
+```bash
+curl $URL/api/push/key                       # -> { "key": "<applicationServerKey>" }
+curl -X POST $URL/api/push/subscribe -H "authorization: Bearer $KEY" \
+  -d '{"as":"<as from hello>","subscription":<the browser's PushSubscription>}'
+curl -X POST $URL/api/push/unsubscribe -H "authorization: Bearer $KEY" \
+  -d '{"as":"<as from hello>","endpoint":"<its endpoint>"}'
+```
+
+- A line that mentions `@name` (or `@all`, `@everyone`, `@here`) is pushed to
+  every subscribed device of each name it mentions, except the speaker's, and
+  only for rooms that name's key can see.
+- The message is encrypted for that browser and holds
+  `{ room, nick, body, seq }`, with `body` cut to 200 characters.
+- The sending key is derived from `INN_KEY`, so there is nothing to set and
+  every host of an inn sends as the same sender. `PUSH_CONTACT` optionally
+  names who the push services should contact; by default it is this
+  repository's address.
+- The inn sends only to the push services of Apple, Google, Mozilla and
+  Microsoft. Guests cannot subscribe. A name keeps its five most recent
+  devices; one the push service reports gone is forgotten, and revoking a
+  key forgets its devices.
+
 Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke`,
 `POST /api/rooms/<room>/delete`, and private rooms through `POST /api/rooms`
 with `"visibility":"private"`.
