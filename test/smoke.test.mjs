@@ -317,6 +317,8 @@ test("an invitation link gives its holder a key of their own, once", async () =>
   assert.equal(told.status, 200);
   assert.match(told.headers.get("content-type"), /^text\/plain/);
   assert.ok((await told.text()).includes(`curl -X POST https://pony.test/api/invites/redeem -d '{"code":"${invite.code}"}'`));
+  const unknown = await (await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32)), env)).text();
+  assert.equal(unknown, (await (await worker.fetch(new Request(invite.link), env)).text()).replaceAll(invite.code, "0".repeat(32)));
   const odd = await (await worker.fetch(new Request("https://pony.test/join/<script>"), env)).text();
   assert.ok(odd.includes('{"code":"<code>"}') && !odd.includes("<script>"));
   assert.equal((await worker.fetch(new Request(invite.link, { method: "HEAD" }), env)).status, 200);
@@ -492,4 +494,42 @@ test("guests of an open inn cannot subscribe to pushes", async () => {
   const call = makeServer({ OPEN_DOOR: "true" });
   const guest = (await call("POST", "/api/hello", null, {})).data;
   assert.equal((await call("POST", "/api/push/subscribe", null, { as: guest.as, subscription: {} })).status, 403);
+});
+
+test("any page may call the inn because keys never travel as cookies", async () => {
+  const response = await worker.fetch(new Request("https://pony.test/api/info", { headers: { origin: "https://elsewhere.example" } }), { OWNER_TOKEN: "x", INN_KEY: "11".repeat(32) });
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.equal(response.headers.get("access-control-allow-credentials"), null);
+  assert.equal(response.headers.get("set-cookie"), null);
+});
+
+test("every host of an inn pushes as the same sender, to a name's five newest devices", async () => {
+  const here = makeServer({ PUSH_CONTACT: "mailto:innkeeper@example.com" });
+  const there = makeServer({ OWNER_TOKEN: "another-host" });
+  const stranger = makeServer({ INN_KEY: "22".repeat(32) });
+  const { key } = (await here("GET", "/api/push/key")).data;
+  assert.equal((await there("GET", "/api/push/key")).data.key, key);
+  assert.notEqual((await stranger("GET", "/api/push/key")).data.key, key);
+
+  await here("POST", "/api/rooms", OWNER, { name: "lobby" });
+  const sam = (await here("POST", "/api/keys", OWNER, { label: "sam" })).data.key;
+  const samwise = (await here("POST", "/api/hello", sam, { name: "samwise" })).data;
+  const max = (await here("POST", "/api/hello", OWNER, { name: "max" })).data;
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const keys = { p256dh: Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey)).toString("base64url"), auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url") };
+  const device = (n) => "https://fcm.googleapis.com/fcm/send/device-" + n;
+  for (let n = 1; n <= 6; n++) assert.equal((await here("POST", "/api/push/subscribe", sam, { as: samwise.as, subscription: { endpoint: device(n), keys } })).status, 201);
+
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { sent.push({ url: String(url), authorization: init.headers.authorization }); return new Response(null, { status: 201 }); };
+  try {
+    await here("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "@samwise" });
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.deepEqual(sent.map((push) => push.url).sort(), [2, 3, 4, 5, 6].map(device));
+  const claims = JSON.parse(Buffer.from(sent[0].authorization.match(/t=([^,]+)/)[1].split(".")[1], "base64url").toString());
+  assert.equal(claims.sub, "mailto:innkeeper@example.com");
 });
