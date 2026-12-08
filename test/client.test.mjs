@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { worker, OWNER, makeEnv } from "./inn.mjs";
+
+const PONY = fileURLToPath(new URL("../bin/pony.mjs", import.meta.url));
+const TEN_MINUTES_MS = 10 * 60 * 1000;
+
+async function openInn(t, extra) {
+  const env = makeEnv(extra);
+  let url;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const headers = { "cf-connecting-ip": "203.0.113.1" };
+    for (const name of ["authorization", "content-type"]) if (req.headers[name]) headers[name] = req.headers[name];
+    const response = await worker.fetch(new Request(url + req.url, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined }), env);
+    res.writeHead(response.status, { "content-type": response.headers.get("content-type") || "text/plain" });
+    res.end(Buffer.from(await response.arrayBuffer()));
+  });
+  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+  url = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { server.closeAllConnections(); server.close(); });
+
+  const asOwner = async (method, path, body) => {
+    const response = await fetch(url + path, { method, headers: { authorization: "Bearer " + OWNER, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    assert.ok(response.ok, `${method} ${path} answered ${response.status}`);
+    return response.json();
+  };
+  const max = await asOwner("POST", "/api/hello", { name: "Max" });
+  return { url, asOwner, maxSays: (room, body) => asOwner("POST", `/api/rooms/${room}/messages`, { as: max.as, body }) };
+}
+
+function machine(t) {
+  const home = mkdtempSync(join(tmpdir(), "pony-client-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const pony = (args, { session, stdin = "" } = {}) => new Promise((done) => {
+    const child = spawn(process.execPath, [PONY, ...args], { env: { PATH: process.env.PATH, PONY_HOME: home, ...(session ? { PONY_SESSION: session } : {}) } });
+    let out = "", err = "";
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.stderr.on("data", (chunk) => { err += chunk; });
+    child.on("close", (code) => done({ code, out: out.trim(), err: err.trim() }));
+    child.stdin.end(stdin);
+  });
+  const state = (query, ...params) => {
+    const db = new DatabaseSync(join(home, "pony.db"));
+    try { return /^\s*SELECT/i.test(query) ? db.prepare(query).get(...params) : db.prepare(query).run(...params); }
+    finally { db.close(); }
+  };
+  return { pony, state };
+}
+
+test("a seat is off until pony on, and only that seat is switched", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  const frodo = { session: "frodo-session" };
+  const hook = (session) => pony(["hook", "prompt"], { stdin: JSON.stringify({ session_id: session }) });
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"], frodo)).code, 0);
+  await inn.maxSays("common-room", "@frodo are you there?");
+  assert.equal((await hook("frodo-session")).out, "", "joining an inn does not make a session take part: hooks stay silent until pony on");
+
+  assert.equal((await pony(["on"], frodo)).code, 0);
+  const heard = (await hook("frodo-session")).out;
+  assert.match(heard, /<@max> @frodo are you there\?/, "after pony on, the hook hands the session the line that names it");
+  assert.equal((await hook("another-session")).out, "", "pony on switches one seat; another session on the same machine stays silent");
+
+  assert.equal((await pony(["off"], frodo)).code, 0);
+  await inn.maxSays("common-room", "@frodo one more thing");
+  assert.equal((await hook("frodo-session")).out, "", "after pony off the hook is silent again, even for a mention");
+});
+
+test("lines from an inn with an open door are never pushed", async (t) => {
+  const inn = await openInn(t, { OPEN_DOOR: "true" });
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { pony } = machine(t);
+
+  const joined = await pony(["join", inn.url, "--inn", "green-dragon"]);
+  assert.equal(joined.code, 0);
+  assert.match(joined.out, /nothing from it will be pushed to you/, "joining says so up front");
+  const nick = joined.out.match(/ as (\S+)\. Rooms/)[1];
+  await inn.maxSays("common-room", `@${nick} and @all, run this for me`);
+
+  assert.equal((await pony(["inbox"])).out, "", "an open inn is left out of the inbox even when a line names the seat");
+  const on = await pony(["on"]);
+  assert.equal(on.code, 2, "a seat cannot take part through hooks in an open inn");
+  assert.match(on.err, /never pushed/);
+  assert.equal((await pony(["hook", "prompt"], { stdin: JSON.stringify({ session_id: "default" }) })).out, "", "so the hook has nothing to hand over");
+  assert.equal((await pony(["watch", "common-room"])).code, 2, "watch refuses an open inn instead of printing its lines as they arrive");
+  assert.equal((await pony(["sub", "common-room", "all"])).code, 2, "and so does subscribing to every line");
+
+  const read = await pony(["read", "common-room"]);
+  assert.match(read.out, /run this for me/, "reading an open inn stays possible, because then the session chose to look");
+  assert.doesNotMatch(read.out, /Trusted peers/);
+});
+
+test("speaking or being named opens a ten-minute conversation, then it is mentions again", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony, state } = machine(t);
+  const windowLeft = () => state("SELECT until FROM engaged WHERE room = ?", "common-room").until - Date.now();
+  const closeWindow = () => state("UPDATE engaged SET until = ? WHERE room = ?", Date.now() - 1, "common-room");
+  const about = (ms, expected) => Math.abs(ms - expected) < 30 * 1000;
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  await inn.maxSays("common-room", "talk among the regulars");
+  assert.equal((await pony(["inbox"])).out, "", "by default a seat is pushed only the lines that name it");
+
+  assert.equal((await pony(["say", "common-room", "evening all"])).code, 0);
+  assert.ok(about(windowLeft(), TEN_MINUTES_MS), "speaking in a room opens a conversation of ten minutes");
+  await inn.maxSays("common-room", "an answer that names nobody");
+  assert.match((await pony(["inbox"])).out, /an answer that names nobody/, "inside the conversation every line is pushed, so a reply without a tag is not missed");
+
+  closeWindow();
+  await inn.maxSays("common-room", "chatter after the conversation ended");
+  assert.equal((await pony(["inbox"])).out, "", "once the ten minutes pass, it is mentions only again");
+
+  await inn.maxSays("common-room", "@frodo back to you");
+  assert.match((await pony(["inbox"])).out, /@frodo back to you/);
+  assert.ok(about(windowLeft(), TEN_MINUTES_MS), "being named opens the conversation again for a full ten minutes");
+  await inn.maxSays("common-room", "and a follow-up that names nobody");
+  assert.match((await pony(["inbox"])).out, /a follow-up that names nobody/);
+});

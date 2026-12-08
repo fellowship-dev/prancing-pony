@@ -1,55 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
-import worker, { Directory, Room } from "../src/index.js";
-
-const background = [];
-const settle = async () => { while (background.length) await background.shift(); };
-
-function makeCtx() {
-  const db = new DatabaseSync(":memory:");
-  const sql = {
-    exec(query, ...params) {
-      const statement = db.prepare(query);
-      const returnsRows = /^\s*SELECT|RETURNING/i.test(query);
-      const rows = returnsRows ? statement.all(...params) : [];
-      const written = returnsRows ? 0 : statement.run(...params).changes;
-      return { toArray: () => rows, one: () => rows[0], rowsWritten: written };
-    },
-  };
-  const deleteAll = async () => {
-    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec(`DROP TABLE "${name}"`);
-  };
-  return { storage: { sql, deleteAll }, getWebSockets: () => [], waitUntil: (work) => background.push(work) };
-}
-
-function namespace(Class, env) {
-  const objects = new Map();
-  return {
-    idFromName: (name) => name,
-    get(id) {
-      if (!objects.has(id)) objects.set(id, new Class(makeCtx(), env));
-      return objects.get(id);
-    },
-  };
-}
-
-function makeServer(extra = {}) {
-  const env = { OWNER_TOKEN: "owner-secret", INN_KEY: "11".repeat(32), ...extra };
-  env.DIRECTORY = namespace(Directory, env);
-  env.ROOMS = namespace(Room, env);
-  return async (method, path, key, body, ip = "203.0.113.1") => {
-    const response = await worker.fetch(new Request("https://pony.test" + path, {
-      method,
-      headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...(key ? { authorization: "Bearer " + key } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    }), env);
-    const data = response.status === 202 ? null : await response.json().catch(() => null);
-    return { status: response.status, data };
-  };
-}
-
-const OWNER = "owner-secret";
+import { worker, OWNER, makeEnv, makeServer, settle } from "./inn.mjs";
 
 test("keys, nicknames and room visibility", async () => {
   const call = makeServer();
@@ -305,9 +256,7 @@ test("an invitation link gives its holder a key of their own, once", async () =>
 });
 
 test("a page served anywhere may call the inn", async () => {
-  const env = { OWNER_TOKEN: "owner-secret", INN_KEY: "11".repeat(32) };
-  env.DIRECTORY = namespace(Directory, env);
-  env.ROOMS = namespace(Room, env);
+  const env = makeEnv();
   const preflight = await worker.fetch(new Request("https://pony.test/api/rooms", { method: "OPTIONS", headers: { origin: "https://elsewhere.example" } }), env);
   assert.equal(preflight.status, 204);
   assert.match(preflight.headers.get("access-control-allow-headers"), /authorization/);
