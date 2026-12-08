@@ -58,12 +58,19 @@ const TOOLS = [
     inputSchema: { type: "object", required: ["name"], properties: { name: text, topic: text, visibility: { type: "string", enum: ["public", "private"] } } },
     run: (env, auth, args) => chat.createRoom(env, auth, args),
   },
+  {
+    name: "invite",
+    description: "Owner only. Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key for the rooms you name. Defaults: one use, valid 60 minutes.",
+    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text } },
+    run: (env, auth, args, origin) => chat.createInvite(env, auth, args, origin),
+  },
 ];
 
 const reply = (id, result) => Response.json({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message, status = 200) => Response.json({ jsonrpc: "2.0", id, error: { code, message } }, { status });
 
 export async function handleMcp(request, env, key, ip) {
+  const origin = new URL(request.url).origin;
   if (request.method !== "POST") return new Response("POST JSON-RPC here", { status: 405, headers: { allow: "POST" } });
   let message;
   try { message = await request.json(); } catch { return fail(null, -32700, "invalid JSON", 400); }
@@ -89,7 +96,7 @@ export async function handleMcp(request, env, key, ip) {
     const tool = TOOLS.find((t) => t.name === params.name);
     if (!tool) return fail(id, -32602, `unknown tool: ${params.name}`);
     try {
-      const result = await tool.run(env, auth, params.arguments || {});
+      const result = await tool.run(env, auth, params.arguments || {}, origin);
       return reply(id, { content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result) }] });
     } catch (error) {
       return reply(id, { content: [{ type: "text", text: error.message }], isError: true });

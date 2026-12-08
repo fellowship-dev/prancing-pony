@@ -176,6 +176,39 @@ export async function createKey(env, auth, { label, rooms } = {}) {
   return { key, label, rooms: granted };
 }
 
+// An invitation is a one-time code the owner hands out, as a link. Whoever
+// redeems it gets a fresh access key of their own for the rooms it names.
+// It expires, it can carry a password, and the code itself is never stored.
+export async function createInvite(env, auth, { rooms, label, minutes, uses, password } = {}, origin = "") {
+  ownerOnly(auth);
+  const granted = (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
+  const code = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const lifetime = Math.min(Math.max(Number(minutes) || 60, 1), 7 * 24 * 60);
+  const count = Math.min(Math.max(Number(uses) || 1, 1), 100);
+  const expiresAt = Date.now() + lifetime * 60000;
+  await directory(env).createInvite({
+    hash: await sha256(code),
+    label: String(label || "guest").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
+    rooms: granted,
+    password: password ? await sha256(code + ":" + password) : null,
+    uses: count,
+    expiresAt,
+  });
+  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password };
+}
+
+// No key is needed to redeem: the code is the credential.
+export async function redeemInvite(env, { code, password } = {}) {
+  code = String(code || "");
+  if (!/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, "that is not an invitation code");
+  const result = await directory(env).redeemInvite({ hash: await sha256(code), password: password ? await sha256(code + ":" + password) : null });
+  if (result.error) throw new HttpError(result.needsPassword ? 401 : 410, result.error);
+  const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
+  const label = `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`;
+  await directory(env).createKey({ hash: await sha256(key), label, rooms: result.rooms });
+  return { key, label, rooms: result.rooms };
+}
+
 export async function listKeys(env, auth) {
   ownerOnly(auth);
   return directory(env).listKeys();

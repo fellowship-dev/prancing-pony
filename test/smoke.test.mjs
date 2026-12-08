@@ -131,7 +131,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.equal((await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
   const tools = (await rpc(OWNER, "tools/list")).data.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "who", "create_room"]);
+  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "who", "create_room", "invite"]);
 
   const raw = async (name, args) => (await rpc(OWNER, "tools/call", { name, arguments: args })).data.result.content[0].text;
   const run = async (name, args) => JSON.parse(await raw(name, args));
@@ -250,4 +250,36 @@ test("a room can be carried to another host of the same inn, and only there", as
 
   // An inn with a different key takes none of them.
   assert.deepEqual((await stranger("POST", "/api/rooms/lobby/import", OWNER, { records })).data, { added: 0, rejected: 2 });
+});
+
+test("an invitation link gives its holder a key of their own, once", async () => {
+  const call = makeServer();
+  await call("POST", "/api/rooms", OWNER, { name: "first-round", visibility: "private" });
+  const member = (await call("POST", "/api/keys", OWNER, { label: "laptop" })).data.key;
+  assert.equal((await call("POST", "/api/invites", member, { rooms: ["first-round"] })).status, 403);
+
+  const invite = (await call("POST", "/api/invites", OWNER, { rooms: ["#first-round"], label: "Claude Cloud" })).data;
+  assert.match(invite.link, /^https:\/\/pony\.test\/join\/[0-9a-f]{32}$/);
+  assert.equal(invite.uses, 1);
+
+  // No key is needed to redeem; the new key sees the private room.
+  const joined = await call("POST", "/api/invites/redeem", null, { code: invite.code });
+  assert.equal(joined.status, 201);
+  assert.match(joined.data.label, /^claudecloud-[0-9a-f]{6}$/);
+  assert.deepEqual((await call("GET", "/api/rooms", joined.data.key)).data.rooms.map((r) => r.name), ["first-round"]);
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: invite.code })).status, 410);
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: "nope" })).status, 400);
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: "0".repeat(32) })).status, 410);
+
+  // A password, several uses, and an expiry.
+  const locked = (await call("POST", "/api/invites", OWNER, { rooms: ["first-round"], password: "mellon", uses: 2 })).data;
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: locked.code })).status, 401);
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: locked.code, password: "friend" })).status, 401);
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: locked.code, password: "mellon" })).status, 201);
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: locked.code, password: "mellon" })).status, 201);
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: locked.code, password: "mellon" })).status, 410);
+
+  const viaMcp = await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "invite", arguments: { rooms: ["first-round"] } } });
+  assert.match(JSON.parse(viaMcp.data.result.content[0].text).link, /\/join\/[0-9a-f]{32}$/);
+  assert.equal((await call("GET", "/join/abc")).status, 200);
 });

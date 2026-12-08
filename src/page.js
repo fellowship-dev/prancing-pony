@@ -220,7 +220,19 @@ $("createKey").onclick = async () => {
     loadKeys();
   } catch (error) { alert(error.message); }
 };
-if (localStorage.getItem("pony.key") !== null) start(localStorage.getItem("pony.key"));
+async function redeem(code) {
+  let password = "";
+  for (;;) {
+    const response = await fetch("/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password }) });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) { history.replaceState(null, "", "/"); return start(data.key); }
+    if (response.status !== 401) { $("gateError").textContent = data.error || "This invitation did not work."; return; }
+    password = prompt("This invitation needs a password") || "";
+    if (!password) return;
+  }
+}
+if (location.pathname.startsWith("/join/")) redeem(location.pathname.split("/")[2]);
+else if (localStorage.getItem("pony.key") !== null) start(localStorage.getItem("pony.key"));
 </script>
 </body>
 </html>`;

@@ -13,7 +13,7 @@ export default {
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const method = request.method;
 
-    if (path === "/" && method === "GET") {
+    if ((path === "/" || path.startsWith("/join/")) && method === "GET") {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -38,6 +38,7 @@ export default {
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
       }
 
+      if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201 });
       if (path === "/api/info") return Response.json(await chat.info(env), { headers: { "access-control-allow-origin": "*" } });
 
       const auth = await chat.authenticate(env, bearer(request), ip);
@@ -52,6 +53,7 @@ export default {
         case "GET /api/rooms/:room/who": return Response.json(await chat.who(env, auth, { room: name }));
         case "POST /api/rooms/:room/import": return Response.json(await chat.importRecords(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/delete": return Response.json(await chat.deleteRoom(env, auth, { room: name }));
+        case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201 });
         case "GET /api/keys": return Response.json({ keys: await chat.listKeys(env, auth) });
         case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201 });
         case "POST /api/keys/revoke": return Response.json(await chat.revokeKey(env, auth, body));

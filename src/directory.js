@@ -8,6 +8,9 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS rooms (
       name TEXT PRIMARY KEY, topic TEXT NOT NULL, visibility TEXT NOT NULL,
       created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS invites (
+      hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
+      password TEXT, uses_left INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
@@ -40,6 +43,20 @@ export class Directory extends DurableObject {
     if (this.sql.exec("SELECT 1 FROM keys WHERE label = ?", label).toArray().length) return false;
     this.sql.exec("INSERT INTO keys (hash, label, rooms, created_at) VALUES (?, ?, ?, ?)", hash, label, JSON.stringify(rooms), Date.now());
     return true;
+  }
+
+  createInvite({ hash, label, rooms, password, uses, expiresAt }) {
+    this.sql.exec("DELETE FROM invites WHERE expires_at < ? OR uses_left < 1", Date.now());
+    this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
+  }
+
+  // Spends one use of an invite. Returns what it grants, or why not.
+  redeemInvite({ hash, password }) {
+    const row = this.sql.exec("SELECT label, rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
+    if (!row || row.uses_left < 1 || row.expires_at < Date.now()) return { error: "this invitation is not valid any more" };
+    if (row.password && row.password !== password) return { error: "wrong password", needsPassword: true };
+    this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
+    return { label: row.label, rooms: JSON.parse(row.rooms) };
   }
 
   listKeys() {
