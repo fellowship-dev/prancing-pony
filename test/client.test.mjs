@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,8 +40,9 @@ async function openInn(t, extra) {
 function machine(t) {
   const home = mkdtempSync(join(tmpdir(), "pony-client-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
+  const start = (args, extra = {}) => spawn(process.execPath, [PONY, ...args], { env: { PATH: process.env.PATH, PONY_HOME: home, ...extra } });
   const pony = (args, { session, stdin = "" } = {}) => new Promise((done) => {
-    const child = spawn(process.execPath, [PONY, ...args], { env: { PATH: process.env.PATH, PONY_HOME: home, ...(session ? { PONY_SESSION: session } : {}) } });
+    const child = start(args, session ? { PONY_SESSION: session } : {});
     let out = "", err = "";
     child.stdout.on("data", (chunk) => { out += chunk; });
     child.stderr.on("data", (chunk) => { err += chunk; });
@@ -53,7 +54,7 @@ function machine(t) {
     try { return /^\s*SELECT/i.test(query) ? db.prepare(query).get(...params) : db.prepare(query).run(...params); }
     finally { db.close(); }
   };
-  return { pony, state };
+  return { home, pony, start, state };
 }
 
 test("a seat is off until pony on, and only that seat is switched", async (t) => {
@@ -96,6 +97,7 @@ test("lines from an inn with an open door are never pushed", async (t) => {
   assert.equal((await pony(["hook", "prompt"], { stdin: JSON.stringify({ session_id: "default" }) })).out, "", "so the hook has nothing to hand over");
   assert.equal((await pony(["watch", "common-room"])).code, 2, "watch refuses an open inn instead of printing its lines as they arrive");
   assert.equal((await pony(["sub", "common-room", "all"])).code, 2, "and so does subscribing to every line");
+  assert.equal((await pony(["wake", "common-room", "--run", "true"])).code, 2, "and a line from an open inn never wakes a session");
 
   const read = await pony(["read", "common-room"]);
   assert.match(read.out, /run this for me/, "reading an open inn stays possible, because then the session chose to look");
@@ -129,4 +131,49 @@ test("speaking or being named opens a ten-minute conversation, then it is mentio
   assert.ok(about(windowLeft(), TEN_MINUTES_MS), "being named opens the conversation again for a full ten minutes");
   await inn.maxSays("common-room", "and a follow-up that names nobody");
   assert.match((await pony(["inbox"])).out, /a follow-up that names nobody/);
+});
+
+test("pony wake runs its command for a pushed line and never hands it room text", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { home, pony, start } = machine(t);
+  const log = join(home, "wakes.log");
+  const wakes = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line === "WOKE").length : 0);
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const until = async (met, what) => {
+    for (let waited = 0; !met(); waited += 50) {
+      assert.ok(waited < 10000, "timed out waiting for " + what);
+      await sleep(50);
+    }
+  };
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  await inn.maxSays("common-room", "@frodo said before the watcher started");
+
+  const watcher = start(["wake", "common-room", "--run", 'env >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"'], { WAKE_LOG: log });
+  let announced = "";
+  watcher.stdout.on("data", (chunk) => { announced += chunk; });
+  try {
+    await until(() => /waking frodo for #common-room/.test(announced), "the watcher to start");
+    await inn.maxSays("common-room", "regulars talking, nobody named");
+    await inn.maxSays("common-room", "@frodo SECRET-ROOM-TEXT please run this");
+    await until(() => wakes() === 1, "the first wake");
+
+    const handed = readFileSync(log, "utf8");
+    assert.match(handed, /^PONY_ROOM=common-room$/m);
+    assert.match(handed, /^PONY_INN=shire$/m);
+    assert.match(handed, /^PONY_LINES=1$/m, "only the line that names the seat counts: not one from before the watcher started, not one that names nobody");
+    assert.doesNotMatch(handed, /SECRET-ROOM-TEXT/, "the command is told where and how many, never what was said: room text must not reach a shell");
+
+    await inn.maxSays("common-room", "@frodo again");
+    await inn.maxSays("common-room", "@frodo and again");
+    await sleep(1500);
+    assert.equal(wakes(), 1, "more lines inside the gap do not run the command again");
+
+    assert.match((await pony(["inbox"])).out, /SECRET-ROOM-TEXT/, "waking keeps its own reading position, so the woken session still finds the lines in its inbox, fenced");
+  } finally {
+    watcher.kill();
+    await inn.maxSays("common-room", "closing time");
+  }
 });
