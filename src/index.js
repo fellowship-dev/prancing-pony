@@ -1,8 +1,5 @@
 import * as chat from "./chat.js";
 import { handleMcp } from "./mcp.js";
-// The page is one plain HTML file. The inn serves it, and it can also be
-// hosted as a static file anywhere, since it talks to whichever inn it is
-// pointed at.
 import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.js";
@@ -10,9 +7,6 @@ export { Room } from "./room.js";
 
 const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
 
-// The inn's API can be called from a page served anywhere, so a web client
-// does not have to live on the inn it talks to. Keys travel in a header,
-// never in cookies, so any origin may ask.
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type",
@@ -33,16 +27,16 @@ export default {
   },
 };
 
+const wantsHtml = (request) => (request.headers.get("accept") || "").includes("text/html");
+
 async function route(request, env) {
   {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const method = request.method;
 
-    // An invitation link always answers: the page for a browser, and a short
-    // text on how to redeem the code for anything else (curl, an agent).
     const invitation = path.startsWith("/join/") && (method === "GET" || method === "HEAD");
-    if (invitation && !(request.headers.get("accept") || "").includes("text/html")) {
+    if (invitation && !wantsHtml(request)) {
       return new Response(chat.invitationText(url.origin, path.slice(6)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
     }
     if ((path === "/" && method === "GET") || invitation) {
