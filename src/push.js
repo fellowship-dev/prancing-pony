@@ -89,8 +89,13 @@ export async function send(env, target, payload) {
       body: await seal(target, JSON.stringify(payload)),
       signal: AbortSignal.timeout(10000),
     });
-    return response.status === 404 || response.status === 410 ? "gone" : response.ok ? "sent" : "failed";
-  } catch {
+    if (response.status === 404 || response.status === 410) return "gone";
+    // The push service's answer is the first thing to read when a phone
+    // stays quiet, so a refusal goes to the host's log (wrangler tail).
+    if (!response.ok) console.warn(`push refused by ${new URL(target.endpoint).hostname}: ${response.status} ${(await response.text()).slice(0, 200)}`);
+    return response.ok ? "sent" : "failed";
+  } catch (error) {
+    console.warn(`push not sent: ${error.message}`);
     return "failed";
   }
 }
