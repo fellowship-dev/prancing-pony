@@ -72,6 +72,11 @@ export class Directory extends DurableObject {
     return { label: row.label, rooms: JSON.parse(row.rooms) };
   }
 
+  // The names a key holds, most recently taken or used first.
+  namesOf(holder) {
+    return this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC LIMIT 20", holder).toArray().map((row) => row.nick);
+  }
+
   listKeys() {
     return this.sql.exec("SELECT label, rooms, created_at FROM keys ORDER BY created_at").toArray()
       .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at }));

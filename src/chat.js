@@ -77,6 +77,13 @@ export async function hello(env, auth, { name } = {}) {
   throw new HttpError(503, "could not find a free name; try again");
 }
 
+// The names this key already holds, newest first, so a person coming back
+// on a new device can be given their own name again without being asked.
+export async function names(env, auth) {
+  if (auth.owner || auth.guest) return { names: [] };
+  return { names: await directory(env).namesOf(auth.label) };
+}
+
 async function nickFrom(env, as) {
   const text = String(as || "");
   const dot = text.lastIndexOf(".");

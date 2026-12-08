@@ -78,6 +78,7 @@ async function route(request, env) {
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
       const name = room ? decodeURIComponent(room[1]) : null;
       switch (route) {
+        case "GET /api/names": return Response.json(await chat.names(env, auth));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
         case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth) });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });

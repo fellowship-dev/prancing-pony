@@ -101,7 +101,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-1b-used-invitation`);
 
     // Come in as someone who already holds a key (an invitation would spend one).
-    await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)});`);
+    await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, ${JSON.stringify("walk-" + size.name)});`);
     const started = Date.now();
     await cdp("Page.navigate", { url: page });
     await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "room with history");

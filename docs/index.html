@@ -320,7 +320,10 @@ async function redeem(code) {
 
 async function open() {
   inn = await meetInn();
-  const wanted = store.get("name." + inn.inn) || "";
+  let wanted = store.get("name." + inn.inn) || "";
+  // A new device with a key that has been here before: take up the name the
+  // key last used, without asking. An older inn may not know this route.
+  if (!wanted && key) { try { wanted = (await api("GET", "/api/names")).names[0] || ""; } catch (error) {} }
   try { me = await api("POST", "/api/hello", wanted ? { name: wanted } : {}); }
   catch (error) { if (error.status !== 409) throw error; me = await api("POST", "/api/hello", {}); }
   store.set("base", base); store.set("key", key);

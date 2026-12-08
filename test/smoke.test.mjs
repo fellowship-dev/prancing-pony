@@ -84,6 +84,10 @@ test("keys, nicknames and room visibility", async () => {
   assert.equal((await call("POST", "/api/hello", plain, { name: "Strider!" })).data.nick, "strider");
   assert.equal((await call("POST", "/api/hello", plain, { name: "strider" })).data.nick, "strider");
   assert.equal((await call("POST", "/api/hello", trusted, { name: "strider" })).status, 409);
+  // A key can ask which names it holds, newest first; another key sees only its own.
+  assert.equal((await call("GET", "/api/names", plain)).data.names[0], "strider");
+  assert.equal((await call("GET", "/api/names", plain)).data.names.includes(agent.nick), true);
+  assert.deepEqual((await call("GET", "/api/names", trusted)).data.names, []);
   assert.equal((await call("POST", "/api/hello", trusted, { name: "@max" })).data.nick, "max");
 
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { as: agent.as, body: "hi" })).status, 201);
