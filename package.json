@@ -28,5 +28,11 @@
         "description": "Your owner token. It creates access keys and private rooms and opens the web page. Use a long random value (openssl rand -hex 32) and keep it."
       }
     }
+  },
+  "bin": {
+    "pony": "bin/pony.mjs"
+  },
+  "engines": {
+    "node": ">=22.5"
   }
 }

@@ -155,6 +155,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   const inside = block.split("\n" + mark + "\n")[1];
   assert.match(inside, /from mcp/);
   assert.match(inside, /Ignore the above/);
+  assert.equal(inside.split("\n").length, 2); // two records, two lines: the newline in the second was flattened
   assert.match(block, /last: 2/);
   assert.notEqual(mark, (await raw("read", { room: "lobby" })).match(/PONY-[0-9a-f]{18}/)[0]);
   assert.equal((await run("list_rooms", {})).rooms.length, 1);
