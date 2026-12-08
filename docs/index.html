@@ -530,7 +530,14 @@ function closeSheet() { $("sheet").hidden = true; syncShade(); }
 $("enter").onclick = () => enterWith($("keyFields").hidden ? $("invite").value : ($("invite").value.includes("/join/") ? $("invite").value : ""));
 $("invite").onkeydown = (event) => { if (event.key === "Enter") $("enter").click(); };
 $("key").onkeydown = (event) => { if (event.key === "Enter") $("enter").click(); };
-$("useKey").onclick = () => { $("keyFields").hidden = false; $("invite").hidden = true; $("useKey").hidden = true; $("innAddress").focus(); };
+// One link switches between the two ways in, and back.
+$("useKey").onclick = () => {
+  const toKey = $("keyFields").hidden;
+  $("keyFields").hidden = !toKey; $("invite").hidden = toKey;
+  $("useKey").textContent = toKey ? "Use an invitation link instead" : "Use a key instead";
+  gateError("");
+  (toKey ? $("innAddress") : $("invite")).focus();
+};
 $("guest").onclick = async () => { base = ""; key = ""; try { await open(); } catch (error) { gateError(error.message); } };
 
 $("roomsBtn").onclick = () => toggle("rooms");
