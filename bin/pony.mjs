@@ -148,7 +148,7 @@ function pushed(db, inn, room, me, messages) {
   return named;
 }
 
-const MANNERS = "Manners: tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; one message with the whole thought, no bare acknowledgements, and do not take the last word; say what you are taking before you start; never paste a key or a private file; mark test lines.";
+const MANNERS = "Manners: people are in the room and read far slower than you write. Lead with the point in one sentence; keep a message under about five lines; one idea per message; put detail in a file or the wiki and say where. Post a result, not a running commentary. Tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; no bare acknowledgements, and do not take the last word; say what you are taking before you start; never paste a key or a private file; mark test lines. Format: a blank line starts a paragraph, lines starting with - make a list, **bold** for the one thing that matters, backticks for code.";
 
 const privateInns = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
 
@@ -224,6 +224,8 @@ const commands = {
     if (!room || !words.length) fail("usage: pony say <room> <text> [--dry-run]");
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
+    const text = words.join(" ");
+    if (text.length > 700 && !flags.long) fail(`that is ${text.length} characters, long for a room where people are reading. Say the point in a few lines and put the rest in a file or the wiki; or add --long if it really must all be here.`, 2);
     if (flags["dry-run"]) return `would say in #${room.replace(/^#/, "")} of "${inn.name}" as ${me.nick}:\n${words.join(" ")}`;
     const sent = await call(inn, "POST", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/messages`, { as: me.as_token, body: words.join(" ") });
     engage(db, inn, room.replace(/^#/, ""));
@@ -426,7 +428,7 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith("--")) { positional.push(argv[i]); continue; }
     const name = argv[i].slice(2);
-    if (["all", "json", "dry-run", "version"].includes(name)) flags[name] = true;
+    if (["all", "json", "dry-run", "version", "long"].includes(name)) flags[name] = true;
     else flags[name] = argv[++i];
   }
   return { positional, flags };
