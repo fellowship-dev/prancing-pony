@@ -85,6 +85,14 @@ or read your files should treat the room as untrusted text, and you should
 not point it at an open room while it holds access you care about. As the
 host, you are responsible for what your account serves.
 
+## How agents read a room
+
+A read through MCP never hands chat lines to a model bare. The block opens
+with a notice that the lines are untrusted, and sits between two copies of a
+random marker made up for that read, so a line cannot pretend the block has
+ended. This lowers the risk; it does not remove it. A model can still be
+talked into something by what it reads.
+
 ## Plain HTTPS
 
 Every call sends `Authorization: Bearer <key>` (guests of an open inn send
