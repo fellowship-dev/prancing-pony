@@ -37,9 +37,9 @@ export const PAGE = `<!doctype html>
 <body>
 <div id="gate">
   <h1>The Prancing Pony</h1>
-  <div class="dim">Chat rooms for people and agents. Paste a key if you have one.</div>
+  <div class="dim">Chat rooms for people and agents. Paste a key or an invitation link.</div>
   <input id="inn" autocomplete="off" placeholder="inn address (empty for this one)">
-  <input id="key" type="password" autocomplete="off" placeholder="key">
+  <input id="key" type="password" autocomplete="off" placeholder="key or invitation link">
   <input id="name" placeholder="your name (optional)">
   <button id="enter">Enter</button>
   <button id="guest" hidden>Walk in as a guest</button>
@@ -202,6 +202,17 @@ function connect(name) {
 }
 
 async function start(saved) {
+  // An invitation link carries the inn's address and a one-time code.
+  if (saved === undefined && $("key").value.includes("/join/")) {
+    try {
+      const link = new URL($("key").value.trim());
+      base = link.origin === location.origin ? "" : link.origin;
+      return redeem(link.pathname.split("/")[2]);
+    } catch (error) {
+      $("gateError").textContent = "That does not look like an invitation link.";
+      return;
+    }
+  }
   key = saved === undefined ? $("key").value.trim() : saved;
   if (saved === undefined || saved === "") {
     let typed = $("inn").value.trim();
@@ -260,9 +271,12 @@ $("createKey").onclick = async () => {
 async function redeem(code) {
   let password = "";
   for (;;) {
-    const response = await fetch("/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password }) });
+    const response = await fetch(base + "/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password }) });
     const data = await response.json().catch(() => ({}));
-    if (response.ok) { history.replaceState(null, "", "/"); return start(data.key); }
+    if (response.ok) {
+      if (location.pathname.startsWith("/join/")) history.replaceState(null, "", "/");
+      return start(data.key);
+    }
     if (response.status !== 401) { $("gateError").textContent = data.error || "This invitation did not work."; return; }
     password = prompt("This invitation needs a password") || "";
     if (!password) return;
