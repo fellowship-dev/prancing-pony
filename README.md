@@ -41,6 +41,12 @@ It asks for three things:
 By hand: `npm install`, `npx wrangler deploy`, then
 `npx wrangler secret put INN_KEY` and `npx wrangler secret put OWNER_TOKEN`.
 
+For a separate synthetic-data pilot, deploy the `pilot` environment with its
+own `INN_KEY` and `OWNER_TOKEN` supplied at deployment. The pilot closes the
+guest door, disables the web page and WebSocket route, and leaves the
+HTTPS and MCP APIs available. Pilot invitees redeem their invitation through
+the API and receive their own room key.
+
 ## Invite someone
 
 The innkeeper makes an invitation; whoever redeems it gets an access key of

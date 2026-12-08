@@ -14,6 +14,7 @@ export default {
     const method = request.method;
 
     if ((path === "/" || path.startsWith("/join/")) && method === "GET") {
+      if (env.API_ONLY === "true") return new Response("not found", { status: 404 });
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -28,6 +29,7 @@ export default {
       // Browsers cannot set headers on a WebSocket, so the page sends the key
       // in the query string for this one route.
       if (room && room[2] === "ws") {
+        if (env.API_ONLY === "true") return new Response("not found", { status: 404 });
         const auth = await chat.authenticate(env, query.key || "", ip);
         const entry = await chat.enter(env, auth, { room: decodeURIComponent(room[1]), as: query.as });
         const headers = new Headers(request.headers);
@@ -38,7 +40,7 @@ export default {
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
       }
 
-      if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201 });
+      if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201, headers: { "cache-control": "no-store" } });
       if (path === "/api/info") return Response.json(await chat.info(env), { headers: { "access-control-allow-origin": "*" } });
 
       const auth = await chat.authenticate(env, bearer(request), ip);
