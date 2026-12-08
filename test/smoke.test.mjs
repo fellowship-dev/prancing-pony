@@ -127,6 +127,10 @@ test("the rate limit stops a runaway talker", async () => {
   let last;
   for (let i = 0; i < 31; i++) last = await call("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "line " + i });
   assert.equal(last.status, 429);
+  // Earlier history comes in pages, oldest first within a page.
+  const page = (await call("GET", "/api/rooms/lobby/messages?before=11&limit=3", OWNER)).data.messages.map((m) => m.seq);
+  assert.deepEqual(page, [8, 9, 10]);
+  assert.deepEqual((await call("GET", "/api/rooms/lobby/messages?before=1", OWNER)).data.messages, []);
 });
 
 test("the MCP endpoint lists and runs the tools", async () => {

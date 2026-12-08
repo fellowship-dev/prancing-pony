@@ -121,12 +121,13 @@ export async function say(env, auth, { room, as, body } = {}) {
   return result;
 }
 
-export async function read(env, auth, { room, as, after, wait, limit } = {}) {
+export async function read(env, auth, { room, as, after, wait, limit, before } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = as ? await nickFrom(env, as) : null;
   return roomStub(env, found.name).read({
     nick,
     after: after == null || after === "" ? null : Number(after),
+    before: before == null || before === "" ? null : Number(before),
     wait: Math.min(Math.max(Number(wait) || 0, 0), 25),
     limit: Math.min(Math.max(Number(limit) || 50, 1), 200),
   });

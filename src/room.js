@@ -67,7 +67,10 @@ export class Room extends DurableObject {
     return added;
   }
 
-  select(after, limit) {
+  select(after, limit, before) {
+    if (before != null) { // the lines just before a given one, for loading earlier history
+      return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?", before, limit).toArray().reverse();
+    }
     if (after == null) {
       return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray().reverse();
     }
@@ -76,10 +79,10 @@ export class Room extends DurableObject {
 
   // Without `after` you get the latest lines. With `after` and `wait`, the
   // call holds until someone speaks or the wait runs out.
-  async read({ nick, after, wait, limit }) {
+  async read({ nick, after, wait, limit, before }) {
     if (nick) this.touch(nick);
-    let messages = this.select(after, limit);
-    if (!messages.length && after != null && wait > 0) {
+    let messages = this.select(after, limit, before);
+    if (!messages.length && after != null && before == null && wait > 0) {
       await new Promise((resolve) => {
         const timer = setTimeout(() => { this.waiters.delete(wake); resolve(); }, wait * 1000);
         const wake = () => { clearTimeout(timer); resolve(); };
