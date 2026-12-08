@@ -15,7 +15,7 @@ export async function sha256(text) {
   return hex(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
 }
 
-export function seed(env) {
+export function innKeyHex(env) {
   if (!/^[0-9a-f]{64}$/i.test(env.INN_KEY || "")) throw new HttpError(500, "INN_KEY must be 64 hex characters (openssl rand -hex 32)");
   return env.INN_KEY.toLowerCase();
 }
@@ -23,7 +23,7 @@ export function seed(env) {
 const ED25519_PKCS8_PREFIX = "302e020100300506032b657004220420";
 const cache = new Map();
 export async function innKey(env) {
-  const hexSeed = seed(env);
+  const hexSeed = innKeyHex(env);
   if (!cache.has(hexSeed)) {
     const signer = await crypto.subtle.importKey("pkcs8", fromHex(ED25519_PKCS8_PREFIX + hexSeed), { name: "Ed25519" }, true, ["sign"]);
     const x = (await crypto.subtle.exportKey("jwk", signer)).x;
