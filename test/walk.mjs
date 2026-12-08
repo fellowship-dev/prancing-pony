@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Walks the web page in a real browser against a live inn, at desktop and
-// phone size, and saves screenshots. No dependencies: it starts the Chrome
-// already on the machine and talks to it over its debugging interface.
-//
-//   node test/walk.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> --out <dir>
-//
-// The key is read from a file and placed in the page's storage. It is never
-// put in an address or printed. The walk says two clearly marked lines.
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +6,10 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
+if (!args.page || !args.inn || !args.room || !args["key-file"]) {
+  console.error("usage: node test/walk.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> [--out <dir>]");
+  process.exit(2);
+}
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const page = args.page.startsWith("http") ? args.page : pathToFileURL(resolve(args.page)).href;
 const innBase = args.inn.replace(/\/+$/, "");
@@ -55,7 +51,6 @@ const run = async (expression) => {
 };
 const until = async (expression, what, ms = 15000) => {
   const end = Date.now() + ms;
-  // A page that is still loading has no elements yet; that is "not yet", not a failure.
   while (Date.now() < end) { try { if (await run(expression)) return; } catch {} await sleep(200); }
   throw new Error("timed out waiting for: " + what);
 };
@@ -89,18 +84,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const entry = await run("(() => { const b = document.getElementById('enter').getBoundingClientRect(); return { visible: !document.getElementById('gate').hidden, bottom: b.bottom, h: innerHeight, fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length }; })()");
     check(size.name, "entry shows one field and its button without scrolling", entry.visible && entry.fields === 1 && entry.bottom <= entry.h, `fields ${entry.fields}, button bottom ${Math.round(entry.bottom)} of ${entry.h}`);
 
-    // "Use a key instead" can be undone.
     const swap = await run("(() => { const b = document.getElementById('useKey'); b.click(); const key = { fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length, label: b.textContent }; b.click(); return { key, back: { fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length, label: b.textContent, invite: !document.getElementById('invite').hidden } }; })()");
     check(size.name, "switching to a key and back to a link works", swap.key.fields === 2 && swap.key.label === "Use an invitation link instead" && swap.back.fields === 1 && swap.back.invite && swap.back.label === "Use a key instead", `${swap.key.label} / ${swap.back.label}`);
 
-    // A spent or unknown invitation in the address explains itself and leaves the box ready.
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
     await until("document.getElementById('gateError').textContent.length > 0", "invitation answer");
     const refused = await run("({ text: document.getElementById('gateError').textContent, gate: !document.getElementById('gate').hidden, hash: location.hash })");
     check(size.name, "a used invitation link says so plainly", refused.gate && /already used or has expired/.test(refused.text) && refused.hash === "", refused.text);
     await shot(`${size.name}-1b-used-invitation`);
 
-    // Come in as someone who already holds a key (an invitation would spend one).
     await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, ${JSON.stringify("walk-" + size.name)});`);
     const started = Date.now();
     await cdp("Page.navigate", { url: page });
@@ -139,7 +131,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(300);
     await shot(`${size.name}-3-talking`);
 
-    // Opening a used invitation link again must not lock out someone whose key works.
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
     await sleep(300);
     await cdp("Page.reload");
@@ -148,7 +139,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run(`location.hash = ${JSON.stringify(innBase + "/join/" + "0".repeat(32))}`);
     await sleep(500);
     await until("!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0", "back inside after the used invitation");
-    await sleep(1500); // let the room finish opening before touching the menus
+    await sleep(1500);
     const kept = await run("({ inside: !document.getElementById('app').hidden, lines: document.querySelectorAll('#log .msg').length, key: localStorage.getItem('pony.key') !== null })");
     check(size.name, "a used invitation does not lock out someone already inside", kept.inside && kept.lines > 0 && kept.key, `${kept.lines} lines`);
 
@@ -158,7 +149,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const drawer = await run("(() => { const r = document.getElementById('rooms').getBoundingClientRect(); return { left: r.left, rows: document.querySelectorAll('#roomList .row').length, shade: !document.getElementById('shade').hidden }; })()");
       check(size.name, "room list opens from the header", drawer.left >= 0 && drawer.rows > 0 && drawer.shade, `${drawer.rows} rooms`);
       await shot(`${size.name}-4-rooms`);
-      // A real tap in the middle of the first room row must reach the row, not the shade behind it.
       const hit = await run("(() => { const r = document.querySelector('#roomList .row').getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { tag: top && top.closest('#rooms') ? 'drawer' : (top && top.id) || 'other', x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
       check(size.name, "a tap inside the room list reaches the list", hit.tag === "drawer", hit.tag);
       await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: hit.x, y: hit.y }] });
@@ -199,7 +189,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await shot(`${size.name}-4-name`);
       await run("document.querySelector('#sheet .acts button').click()");
     }
-    // Step the page's test seat out of the room so it does not linger in the people list.
     try { await run(`fetch(base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
   } catch (error) {
     check(size.name, "walk completed", false, error.message);
