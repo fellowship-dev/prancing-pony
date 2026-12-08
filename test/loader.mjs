@@ -7,7 +7,6 @@ export function resolve(specifier, context, next) {
   return next(specifier, context);
 }
 
-// The Worker imports the page as text; do the same here.
 export async function load(url, context, next) {
   if (url.endsWith(".html")) {
     const text = await readFile(new URL(url), "utf8");
