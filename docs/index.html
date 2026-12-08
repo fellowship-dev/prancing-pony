@@ -36,6 +36,8 @@
   svg { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
+  #boot { height: 100dvh; display: flex; align-items: center; justify-content: center; color: var(--dim); background: var(--side); }
+
   /* Entry */
   #gate { height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--side); }
   #gateCard { width: 100%; max-width: 400px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
@@ -148,6 +150,8 @@
 </style>
 </head>
 <body>
+
+<div id="boot" hidden><div>Opening the inn…</div></div>
 
 <div id="gate">
   <div id="gateCard">
@@ -302,7 +306,7 @@ async function enterWith(value, keep) {
       throw new Error("That does not look like an invitation link. It contains /join/.");
     }
     await open();
-  } catch (error) { $("app").hidden = true; $("gate").hidden = false; gateError(error.message); }
+  } catch (error) { $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; gateError(error.message); }
   busy(false);
 }
 
@@ -926,12 +930,20 @@ function readHash() { try { return decodeURIComponent(location.hash.slice(1)); }
   // 1. An invitation in the address: /join/<code> on an inn, or #<link> on a static copy.
   const hash = readHash();
   const keep = store.get("key") !== null ? { base: store.get("base") || "", key: store.get("key") } : null;
-  if (location.pathname.includes("/join/")) { const link = location.href.split("#")[0]; history.replaceState(null, "", "/"); return enterWith(link, keep); }
-  if (hash.includes("/join/")) { history.replaceState(null, "", location.pathname); return enterWith(hash, keep); }
+  if (location.pathname.includes("/join/") || hash.includes("/join/")) {
+    const link = hash.includes("/join/") ? hash : location.href.split("#")[0];
+    history.replaceState(null, "", hash.includes("/join/") ? location.pathname : "/");
+    $("gate").hidden = true; $("boot").hidden = false;
+    await enterWith(link, keep);
+    $("boot").hidden = true;
+    return;
+  }
   // 2. Someone who was already here.
   if (keep) {
     base = keep.base; key = keep.key; busy(true);
-    try { await open(); busy(false); return; } catch (error) { busy(false); gateError(error.message); $("gate").hidden = false; $("app").hidden = true; }
+    $("gate").hidden = true; $("boot").hidden = false; // no entry form flashing past on the way in
+    try { await open(); busy(false); $("boot").hidden = true; return; }
+    catch (error) { busy(false); $("boot").hidden = true; gateError(error.message); $("gate").hidden = false; $("app").hidden = true; }
   }
   // 3. A page served by an inn with an open door offers to walk in.
   try {
