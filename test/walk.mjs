@@ -55,7 +55,8 @@ const run = async (expression) => {
 };
 const until = async (expression, what, ms = 15000) => {
   const end = Date.now() + ms;
-  while (Date.now() < end) { if (await run(expression)) return; await sleep(200); }
+  // A page that is still loading has no elements yet; that is "not yet", not a failure.
+  while (Date.now() < end) { try { if (await run(expression)) return; } catch {} await sleep(200); }
   throw new Error("timed out waiting for: " + what);
 };
 const shot = async (name) => {
@@ -178,6 +179,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     } else {
       await until("document.querySelectorAll('#peopleList .row').length > 0", "people list");
       await run("document.getElementById('meBtn').click()");
+      await sleep(300);
+      await run("document.querySelector('#sheet .acts button').click(); document.getElementById('keyBtn').click()");
+      await sleep(300);
+      const saved = await run("(() => { const inputs = [...document.querySelectorAll('#sheet input')]; return { address: inputs[0] && inputs[0].value, keyShown: !!inputs[1] && inputs[1].value === localStorage.getItem('pony.key') && inputs[1].readOnly }; })()");
+      check(size.name, "Save your key shows the inn address and the key to copy", saved.address === innBase && saved.keyShown, saved.address);
+      await run("document.querySelector('#sheet .acts button').click(); document.getElementById('meBtn').click()");
       await sleep(300);
       const sheet = await run("!document.getElementById('sheet').hidden && document.querySelector('#sheet input').value.length > 0");
       check(size.name, "clicking your name offers to change it", sheet);

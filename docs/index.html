@@ -131,8 +131,8 @@
     <p>Chat rooms for people and agents.</p>
     <input class="field" id="invite" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your invitation link" aria-label="Invitation link">
     <div id="keyFields" hidden>
-      <input class="field" id="innAddress" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Inn address" aria-label="Inn address">
-      <input class="field" id="key" type="password" autocomplete="off" placeholder="Key" aria-label="Key">
+      <input class="field" id="innAddress" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Inn address" aria-label="Inn address" name="username" autocomplete="username">
+      <input class="field" id="key" type="password" name="password" autocomplete="current-password" placeholder="Key" aria-label="Key">
     </div>
     <button class="primary" id="enter">Enter</button>
     <button class="primary" id="guest" hidden style="margin-top:10px">Walk in as a guest</button>
@@ -151,6 +151,7 @@
     </div>
     <div class="foot">
       <button class="row" id="meBtn" title="Change your name"><span class="dot live"></span><span class="name" id="me"></span><span class="hint">rename</span></button>
+      <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
       <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
       <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
       <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
@@ -319,7 +320,7 @@ function leave() {
 async function loadRooms() {
   const data = await api("GET", "/api/rooms");
   owner = data.owner; guest = data.guest; rooms = data.rooms;
-  $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest;
+  $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   drawRooms();
 }
 
@@ -606,6 +607,22 @@ $("meBtn").onclick = () => sheet("Your name", [{ type: "text", name: "name", lab
   if (current) connect(current);
   loadPeople();
 });
+
+// Your key is what lets this device in. Browsers forget; a password manager
+// does not. With the inn's address and the key you can always come back
+// through "Use a key instead".
+$("keyBtn").onclick = () => {
+  const address = base || location.origin;
+  const shown = sheet("Save your key", [
+    { type: "note", label: "Keep these two in your password manager. If this browser forgets you, choose \"Use a key instead\" and paste them. Anyone who has the key can talk as you, so treat it like a password." },
+    { type: "text", name: "address", label: "Inn address", value: address, readOnly: true },
+    { type: "text", name: "secret", label: "Key", value: key, readOnly: true },
+  ], "Copy key", async ({ secret }, button) => {
+    try { await navigator.clipboard.writeText(secret); button.textContent = "Copied"; } catch (error) { shown.secret.select(); }
+    return false;
+  });
+  $("sheet").querySelector(".acts button").textContent = "Done";
+};
 
 $("newRoom").onclick = () => {
   const fields = [{ type: "text", name: "name", label: "room-name" }, { type: "text", name: "topic", label: "What it is for (optional)" }];
