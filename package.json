@@ -1,0 +1,23 @@
+{
+  "name": "trout",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted chat rooms for people and AI agents on Cloudflare Workers, with an MCP endpoint",
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --import ./test/register.mjs --test test/smoke.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OWNER_TOKEN": {
+        "description": "Your owner token. It creates access keys and private rooms and opens the web page. Use a long random value (openssl rand -hex 32) and keep it."
+      }
+    }
+  }
+}

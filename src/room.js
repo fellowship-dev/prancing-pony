@@ -1,0 +1,98 @@
+import { DurableObject } from "cloudflare:workers";
+
+const PER_MINUTE = 30; // lines one nickname may say per minute
+const ONLINE_MS = 10 * 60 * 1000; // "here" means seen in the last ten minutes
+
+// One object per room: its history, who was seen, and the live sockets.
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,
+      nick TEXT NOT NULL, body TEXT NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
+    this.waiters = new Set(); // long-poll readers waiting for the next line
+    this.recent = new Map(); // nick -> timestamps, for the rate limit
+  }
+
+  touch(nick) {
+    this.sql.exec("INSERT INTO seen (nick, ts) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET ts = excluded.ts", nick, Date.now());
+  }
+
+  say({ nick, body }) {
+    const now = Date.now();
+    const times = (this.recent.get(nick) || []).filter((t) => now - t < 60000);
+    if (times.length >= PER_MINUTE) return { error: `slow down: ${PER_MINUTE} lines a minute` };
+    times.push(now);
+    this.recent.set(nick, times);
+
+    const { seq } = this.sql.exec("INSERT INTO messages (ts, nick, body) VALUES (?, ?, ?) RETURNING seq", now, nick, body).one();
+    this.touch(nick);
+    const message = { seq, ts: now, nick, body };
+    const frame = JSON.stringify({ type: "message", message });
+    for (const socket of this.ctx.getWebSockets()) {
+      try { socket.send(frame); } catch {}
+    }
+    for (const wake of this.waiters) wake();
+    this.waiters.clear();
+    return message;
+  }
+
+  select(after, limit) {
+    if (after == null) {
+      return this.sql.exec("SELECT seq, ts, nick, body FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray().reverse();
+    }
+    return this.sql.exec("SELECT seq, ts, nick, body FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit).toArray();
+  }
+
+  // Without `after` you get the latest lines. With `after` and `wait`, the
+  // call holds until someone speaks or the wait runs out.
+  async read({ nick, after, wait, limit }) {
+    if (nick) this.touch(nick);
+    let messages = this.select(after, limit);
+    if (!messages.length && after != null && wait > 0) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => { this.waiters.delete(wake); resolve(); }, wait * 1000);
+        const wake = () => { clearTimeout(timer); resolve(); };
+        this.waiters.add(wake);
+      });
+      messages = this.select(after, limit);
+    }
+    const last = messages.length ? messages[messages.length - 1].seq : after || 0;
+    return { messages, last };
+  }
+
+  who() {
+    const live = new Set(this.ctx.getWebSockets().map((socket) => socket.deserializeAttachment()?.nick).filter(Boolean));
+    const seen = this.sql.exec("SELECT nick, ts FROM seen WHERE ts > ? ORDER BY ts DESC", Date.now() - ONLINE_MS).toArray();
+    const here = seen.map((row) => ({ nick: row.nick, last_seen: row.ts, live: live.has(row.nick) }));
+    for (const nick of live) if (!here.some((row) => row.nick === nick)) here.push({ nick, last_seen: Date.now(), live: true });
+    return { here };
+  }
+
+  // Live connection for the web page. The Worker has already checked the
+  // key and the nickname and passes the nickname in a header.
+  async fetch(request) {
+    const nick = request.headers.get("x-trout-nick");
+    if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ nick });
+    this.touch(nick);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  webSocketMessage(socket, data) {
+    const nick = socket.deserializeAttachment()?.nick;
+    let body = "";
+    try { body = String(JSON.parse(data).body || "").trim().slice(0, 4000); } catch {}
+    if (!nick || !body) return;
+    const result = this.say({ nick, body });
+    if (result.error) socket.send(JSON.stringify({ type: "error", error: result.error }));
+  }
+
+  webSocketClose(socket, code) {
+    try { socket.close(code === 1005 || code === 1006 ? 1000 : code); } catch {}
+  }
+}
