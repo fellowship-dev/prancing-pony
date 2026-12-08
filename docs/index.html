@@ -917,6 +917,11 @@ window.addEventListener("hashchange", () => {
 
 // Coming back to the tab: a phone may have dropped the connection silently.
 document.addEventListener("visibilitychange", () => {
+  // Going to the background: step out of the room, so the inn knows nobody is
+  // looking and pushes the next mention straight away.
+  if (document.hidden && current && me) {
+    try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
+  }
   if (document.hidden || !current) return;
   catchUp(current);
   if (pinned()) markSeen(lastSeq);
