@@ -1,6 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
 
-const PER_MINUTE = 30; // lines one nickname may say per minute
 const ONLINE_MS = 10 * 60 * 1000; // "here" means seen in the last ten minutes
 
 // One object per room: its history, who was seen, and the live sockets.
@@ -8,24 +7,38 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.waiters = new Set(); // long-poll readers waiting for the next line
+    this.recent = new Map(); // limiter -> timestamps, for the rate limit
+    this.schema();
+  }
+
+  schema() {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,
       nick TEXT NOT NULL, body TEXT NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
-    this.waiters = new Set(); // long-poll readers waiting for the next line
-    this.recent = new Map(); // nick -> timestamps, for the rate limit
+  }
+
+  // Erase the room: history, presence and open connections.
+  async wipe() {
+    for (const socket of this.ctx.getWebSockets()) {
+      try { socket.close(1000, "room closed"); } catch {}
+    }
+    await this.ctx.storage.deleteAll();
+    this.recent.clear();
+    this.schema();
   }
 
   touch(nick) {
     this.sql.exec("INSERT INTO seen (nick, ts) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET ts = excluded.ts", nick, Date.now());
   }
 
-  say({ nick, body }) {
+  say({ nick, body, limiter = nick, perMinute = 30 }) {
     const now = Date.now();
-    const times = (this.recent.get(nick) || []).filter((t) => now - t < 60000);
-    if (times.length >= PER_MINUTE) return { error: `slow down: ${PER_MINUTE} lines a minute` };
+    const times = (this.recent.get(limiter) || []).filter((t) => now - t < 60000);
+    if (times.length >= perMinute) return { error: `slow down: ${perMinute} lines a minute` };
     times.push(now);
-    this.recent.set(nick, times);
+    this.recent.set(limiter, times);
 
     const { seq } = this.sql.exec("INSERT INTO messages (ts, nick, body) VALUES (?, ?, ?) RETURNING seq", now, nick, body).one();
     this.touch(nick);
@@ -74,21 +87,21 @@ export class Room extends DurableObject {
   // Live connection for the web page. The Worker has already checked the
   // key and the nickname and passes the nickname in a header.
   async fetch(request) {
-    const nick = request.headers.get("x-trout-nick");
+    const nick = request.headers.get("x-pony-nick");
     if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ nick });
+    server.serializeAttachment({ nick, limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30 });
     this.touch(nick);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   webSocketMessage(socket, data) {
-    const nick = socket.deserializeAttachment()?.nick;
+    const { nick, limiter, perMinute } = socket.deserializeAttachment() || {};
     let body = "";
     try { body = String(JSON.parse(data).body || "").trim().slice(0, 4000); } catch {}
     if (!nick || !body) return;
-    const result = this.say({ nick, body });
+    const result = this.say({ nick, body, limiter, perMinute });
     if (result.error) socket.send(JSON.stringify({ type: "error", error: result.error }));
   }
 

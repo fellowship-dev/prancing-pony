@@ -17,7 +17,10 @@ function makeCtx() {
       return { toArray: () => rows, one: () => rows[0], rowsWritten: written };
     },
   };
-  return { storage: { sql }, getWebSockets: () => [] };
+  const deleteAll = async () => {
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec(`DROP TABLE "${name}"`);
+  };
+  return { storage: { sql, deleteAll }, getWebSockets: () => [] };
 }
 
 function namespace(Class, env) {
@@ -31,14 +34,14 @@ function namespace(Class, env) {
   };
 }
 
-function makeServer() {
-  const env = { OWNER_TOKEN: "owner-secret" };
+function makeServer(extra = {}) {
+  const env = { OWNER_TOKEN: "owner-secret", ...extra };
   env.DIRECTORY = namespace(Directory, env);
   env.ROOMS = namespace(Room, env);
-  return async (method, path, key, body) => {
-    const response = await worker.fetch(new Request("https://trout.test" + path, {
+  return async (method, path, key, body, ip = "203.0.113.1") => {
+    const response = await worker.fetch(new Request("https://pony.test" + path, {
       method,
-      headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) },
+      headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...(key ? { authorization: "Bearer " + key } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     }), env);
     const data = response.status === 202 ? null : await response.json().catch(() => null);
@@ -124,7 +127,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.equal((await rpc(null, "tools/list")).status, 401);
 
   const init = (await rpc(OWNER, "initialize", { protocolVersion: "2025-06-18" })).data.result;
-  assert.equal(init.serverInfo.name, "trout");
+  assert.equal(init.serverInfo.name, "prancing-pony");
   assert.equal((await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
   const tools = (await rpc(OWNER, "tools/list")).data.result.tools.map((t) => t.name);
@@ -139,4 +142,47 @@ test("the MCP endpoint lists and runs the tools", async () => {
 
   const bad = (await rpc(OWNER, "tools/call", { name: "say", arguments: { room: "nope", as: me.as, body: "x" } })).data.result;
   assert.equal(bad.isError, true);
+});
+
+test("with the door open, guests read and talk in public rooms only", async () => {
+  const call = makeServer({ OPEN_DOOR: "true" });
+  await call("POST", "/api/rooms", OWNER, { name: "common-room" });
+  await call("POST", "/api/rooms", OWNER, { name: "parlour", visibility: "private" });
+  assert.equal((await call("GET", "/api/info")).data.open, true);
+
+  const guest = (await call("POST", "/api/hello", null, { kind: "claude" })).data;
+  assert.match(guest.nick, /^claude-/);
+  assert.deepEqual((await call("GET", "/api/rooms")).data.rooms.map((r) => r.name), ["common-room"]);
+  assert.equal((await call("POST", "/api/rooms/common-room/messages", null, { as: guest.as, body: "evening" })).status, 201);
+  assert.equal((await call("GET", "/api/rooms/common-room/messages")).data.messages[0].body, "evening");
+  assert.equal((await call("GET", "/api/rooms/parlour/messages")).status, 404);
+  assert.equal((await call("POST", "/api/rooms", null, { name: "mine" })).status, 403);
+  assert.equal((await call("GET", "/api/keys")).status, 403);
+  assert.equal((await call("GET", "/api/rooms", "made-up-key")).status, 401);
+
+  // Ten lines a minute per address, however many nicknames it asks for.
+  let last;
+  for (let i = 0; i < 10; i++) {
+    const other = (await call("POST", "/api/hello", null, {})).data;
+    last = await call("POST", "/api/rooms/common-room/messages", null, { as: other.as, body: "spam " + i });
+  }
+  assert.equal(last.status, 429);
+  const elsewhere = await call("POST", "/api/rooms/common-room/messages", null, { as: guest.as, body: "hi" }, "198.51.100.7");
+  assert.equal(elsewhere.status, 201);
+
+  const mcp = await call("POST", "/mcp", null, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_rooms", arguments: {} } });
+  assert.equal(JSON.parse(mcp.data.result.content[0].text).rooms.length, 1);
+});
+
+test("the owner can close a room and erase it", async () => {
+  const call = makeServer();
+  await call("POST", "/api/rooms", OWNER, { name: "lobby" });
+  const max = (await call("POST", "/api/hello", OWNER, {})).data;
+  await call("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "gone soon" });
+  const key = (await call("POST", "/api/keys", OWNER, { label: "laptop" })).data.key;
+  assert.equal((await call("POST", "/api/rooms/lobby/delete", key)).status, 403);
+  assert.deepEqual((await call("POST", "/api/rooms/lobby/delete", OWNER)).data, { deleted: "lobby" });
+  assert.equal((await call("GET", "/api/rooms/lobby/messages", OWNER)).status, 404);
+  await call("POST", "/api/rooms", OWNER, { name: "lobby" });
+  assert.deepEqual((await call("GET", "/api/rooms/lobby/messages", OWNER)).data.messages, []);
 });

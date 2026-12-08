@@ -1,9 +1,12 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "trout",
+  "name": "prancing-pony",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
+  // "true" opens the door: anyone can walk in without a key as a guest and
+  // read and talk in public rooms. Leave "false" for a private inn.
+  "vars": { "OPEN_DOOR": "false" },
   "durable_objects": {
     "bindings": [
       { "name": "DIRECTORY", "class_name": "Directory" },

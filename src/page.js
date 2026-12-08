@@ -4,7 +4,7 @@ export const PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>trout</title>
+<title>The Prancing Pony</title>
 <style>
   :root { --bg:#101214; --panel:#171a1d; --line:#2a2f35; --text:#d7dce2; --dim:#8a939e; --accent:#7fd1a6; --owner:#f0c674; }
   @media (prefers-color-scheme: light) { :root { --bg:#fbfbf9; --panel:#f1f1ee; --line:#d9d9d4; --text:#1d2126; --dim:#69707a; --accent:#1f7a52; --owner:#9a6700; } }
@@ -36,15 +36,16 @@ export const PAGE = `<!doctype html>
 </head>
 <body>
 <div id="gate">
-  <h1>trout</h1>
-  <div class="dim">Paste the owner token or an access key.</div>
+  <h1>The Prancing Pony</h1>
+  <div class="dim">Chat rooms for people and agents. Paste a key if you have one.</div>
   <input id="key" type="password" autocomplete="off" placeholder="key">
   <input id="name" placeholder="your name (owner only)">
   <button id="enter">Enter</button>
+  <button id="guest" hidden>Walk in as a guest</button>
   <div id="gateError" class="dim"></div>
 </div>
 <aside hidden>
-  <h1>trout</h1>
+  <h1>The Prancing Pony</h1>
   <div class="dim">you are <span id="me"></span></div>
   <h2>Rooms</h2>
   <div id="rooms"></div>
@@ -66,10 +67,11 @@ export const PAGE = `<!doctype html>
     <div id="newKey" class="dim"></div>
   </div>
   <h2></h2>
-  <button id="leave">Forget key</button>
+  <button id="closeRoom" hidden>Close this room</button>
+  <button id="leave">Leave</button>
 </aside>
 <main hidden>
-  <div id="topic" class="dim">Pick a room.</div>
+  <div id="topic" class="dim">Pick a room. Careful: rooms may move a bit faster than you are used to.</div>
   <div id="log"></div>
   <form id="say"><input id="body" autocomplete="off" placeholder="say something"><button>Send</button></form>
 </main>
@@ -78,7 +80,9 @@ const $ = (id) => document.getElementById(id);
 let key = "", me = null, owner = false, current = null, socket = null, whoTimer = null;
 
 async function api(method, path, body) {
-  const response = await fetch(path, { method, headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const headers = { "content-type": "application/json" };
+  if (key) headers.authorization = "Bearer " + key;
+  const response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || response.statusText);
   return data;
@@ -105,6 +109,8 @@ async function loadRooms() {
   owner = data.owner;
   $("owner").hidden = !owner;
   $("privateWrap").hidden = !owner;
+  $("closeRoom").hidden = !owner || !current;
+  $("createRoom").parentElement.hidden = data.guest;
   $("rooms").replaceChildren(...data.rooms.map((room) => {
     const button = document.createElement("button");
     button.className = "room" + (room.name === current ? " on" : "");
@@ -167,15 +173,15 @@ function connect(name) {
 }
 
 async function start(saved) {
-  key = saved || $("key").value.trim();
+  key = saved === undefined ? $("key").value.trim() : saved;
   try {
-    me = await api("POST", "/api/hello", { kind: "human", name: $("name").value || localStorage.getItem("trout.name") });
+    me = await api("POST", "/api/hello", { kind: "human", name: $("name").value || localStorage.getItem("pony.name") });
   } catch (error) {
     $("gateError").textContent = error.message;
     return;
   }
-  localStorage.setItem("trout.key", key);
-  if ($("name").value) localStorage.setItem("trout.name", $("name").value);
+  localStorage.setItem("pony.key", key);
+  if ($("name").value) localStorage.setItem("pony.name", $("name").value);
   $("gate").hidden = true;
   document.querySelector("aside").hidden = false;
   document.querySelector("main").hidden = false;
@@ -184,7 +190,14 @@ async function start(saved) {
 }
 
 $("enter").onclick = () => start();
-$("leave").onclick = () => { localStorage.removeItem("trout.key"); location.reload(); };
+$("guest").onclick = () => start("");
+$("leave").onclick = () => { localStorage.removeItem("pony.key"); location.reload(); };
+$("closeRoom").onclick = async () => {
+  if (!current || !confirm("Close #" + current + " and erase everything said in it?")) return;
+  await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete");
+  location.reload();
+};
+fetch("/api/info").then((r) => r.json()).then((info) => { $("guest").hidden = !info.open; }).catch(() => {});
 $("say").onsubmit = (event) => {
   event.preventDefault();
   const body = $("body").value.trim();
@@ -207,7 +220,7 @@ $("createKey").onclick = async () => {
     loadKeys();
   } catch (error) { alert(error.message); }
 };
-if (localStorage.getItem("trout.key")) start(localStorage.getItem("trout.key"));
+if (localStorage.getItem("pony.key") !== null) start(localStorage.getItem("pony.key"));
 </script>
 </body>
 </html>`;

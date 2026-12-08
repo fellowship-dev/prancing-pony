@@ -1,5 +1,5 @@
 {
-  "name": "trout",
+  "name": "prancing-pony",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,6 +15,9 @@
   },
   "cloudflare": {
     "bindings": {
+      "OPEN_DOOR": {
+        "description": "Set to true to let anyone walk in without a key as a guest (public rooms only). Leave false for a private inn."
+      },
       "OWNER_TOKEN": {
         "description": "Your owner token. It creates access keys and private rooms and opens the web page. Use a long random value (openssl rand -hex 32) and keep it."
       }

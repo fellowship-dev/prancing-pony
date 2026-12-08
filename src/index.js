@@ -16,34 +16,39 @@ export default {
     if (path === "/" && method === "GET") {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
-    if (path === "/mcp") return handleMcp(request, env, bearer(request));
+    const ip = request.headers.get("cf-connecting-ip") || "unknown";
+    if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
+    if (path === "/api/info") return Response.json({ name: "The Prancing Pony", open: chat.isOpen(env) });
     if (!path.startsWith("/api/")) return new Response("not found", { status: 404 });
 
     try {
       const body = method === "POST" ? await request.json().catch(() => ({})) : {};
       const query = Object.fromEntries(url.searchParams);
-      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|who|ws)$/);
+      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|who|ws|delete)$/);
 
       // Browsers cannot set headers on a WebSocket, so the page sends the key
       // in the query string for this one route.
       if (room && room[2] === "ws") {
-        const auth = await chat.authenticate(env, query.key);
+        const auth = await chat.authenticate(env, query.key || "", ip);
         const entry = await chat.enter(env, auth, { room: decodeURIComponent(room[1]), as: query.as });
         const headers = new Headers(request.headers);
-        headers.set("x-trout-nick", entry.nick);
+        headers.set("x-pony-nick", entry.nick);
+        headers.set("x-pony-limiter", entry.limiter);
+        headers.set("x-pony-rate", String(entry.perMinute));
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
       }
 
-      const auth = await chat.authenticate(env, bearer(request));
+      const auth = await chat.authenticate(env, bearer(request), ip);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
       const name = room ? decodeURIComponent(room[1]) : null;
       switch (route) {
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
-        case "GET /api/rooms": return Response.json({ owner: auth.owner, rooms: await chat.listRooms(env, auth) });
+        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth) });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });
         case "GET /api/rooms/:room/who": return Response.json(await chat.who(env, auth, { room: name }));
+        case "POST /api/rooms/:room/delete": return Response.json(await chat.deleteRoom(env, auth, { room: name }));
         case "GET /api/keys": return Response.json({ keys: await chat.listKeys(env, auth) });
         case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201 });
         case "POST /api/keys/revoke": return Response.json(await chat.revokeKey(env, auth, body));

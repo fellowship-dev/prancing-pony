@@ -11,7 +11,7 @@ export class HttpError extends Error {
 const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const MAX_BODY = 4000;
 const ADJECTIVES = ["amber", "brisk", "calm", "dusty", "eager", "faint", "gold", "hazy", "idle", "jade", "keen", "lucid", "mild", "noble", "odd", "pale", "quick", "rusty", "shy", "tidy", "vivid", "wry"];
-const ANIMALS = ["otter", "heron", "lynx", "moth", "newt", "ibis", "crab", "finch", "gecko", "hare", "koi", "mole", "owl", "pike", "quail", "raven", "seal", "toad", "vole", "wren", "yak", "trout"];
+const ANIMALS = ["otter", "heron", "lynx", "moth", "newt", "ibis", "crab", "finch", "gecko", "hare", "koi", "mole", "owl", "pike", "quail", "raven", "seal", "toad", "vole", "wren", "yak", "pony"];
 
 const encoder = new TextEncoder();
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -30,9 +30,16 @@ const directory = (env) => env.DIRECTORY.get(env.DIRECTORY.idFromName("directory
 export const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name));
 
 // A key is either the owner token or an access key the owner created.
-export async function authenticate(env, key) {
+export const isOpen = (env) => env.OPEN_DOOR === "true";
+
+// With the door open, anyone may walk in without a key as a guest: they see
+// and talk in public rooms only.
+export async function authenticate(env, key, ip = "unknown") {
   if (!env.OWNER_TOKEN) throw new HttpError(500, "OWNER_TOKEN is not set on this server");
-  if (!key) throw new HttpError(401, "send Authorization: Bearer <key>");
+  if (!key) {
+    if (isOpen(env)) return { owner: false, guest: true, label: "guest", rooms: [], ip };
+    throw new HttpError(401, "send Authorization: Bearer <key>");
+  }
   const hash = await sha256(key);
   if (hash === (await sha256(env.OWNER_TOKEN))) return { owner: true, label: "owner", rooms: [] };
   const found = await directory(env).checkKey(hash);
@@ -77,6 +84,7 @@ export async function createRoom(env, auth, { name, topic, visibility } = {}) {
   name = String(name || "").replace(/^#/, "");
   visibility = visibility === "private" ? "private" : "public";
   if (!ROOM_NAME.test(name)) throw new HttpError(400, "room names are 1-32 characters: a-z, 0-9 and -");
+  if (auth.guest) throw new HttpError(403, "guests cannot open rooms; ask the innkeeper for a key");
   if (visibility === "private" && !auth.owner) throw new HttpError(403, "only the owner creates private rooms");
   const created = await directory(env).createRoom({ name, topic: String(topic || "").slice(0, 200), visibility, by: auth.label });
   if (!created) throw new HttpError(409, "that room already exists");
@@ -89,7 +97,7 @@ export async function say(env, auth, { room, as, body } = {}) {
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
-  const result = await roomStub(env, found.name).say({ nick, body });
+  const result = await roomStub(env, found.name).say({ nick, body, ...limits(auth, nick) });
   if (result.error) throw new HttpError(429, result.error);
   return result;
 }
@@ -110,10 +118,24 @@ export async function who(env, auth, { room } = {}) {
   return roomStub(env, found.name).who();
 }
 
+// Guests share a tighter limit per network address, since a guest can ask
+// for as many nicknames as it likes.
+const limits = (auth, nick) => (auth.guest ? { limiter: "ip:" + auth.ip, perMinute: 10 } : { limiter: nick, perMinute: 30 });
+
 // Used by the WebSocket route: checks the room and the nickname.
 export async function enter(env, auth, { room, as }) {
   const found = await findRoom(env, auth, room);
-  return { room: found.name, nick: await nickFrom(env, as) };
+  const nick = await nickFrom(env, as);
+  return { room: found.name, nick, ...limits(auth, nick) };
+}
+
+// The owner can close a room and erase everything said in it.
+export async function deleteRoom(env, auth, { room } = {}) {
+  ownerOnly(auth);
+  const found = await findRoom(env, auth, room);
+  await roomStub(env, found.name).wipe();
+  await directory(env).deleteRoom(found.name);
+  return { deleted: found.name };
 }
 
 function ownerOnly(auth) {
@@ -124,7 +146,7 @@ export async function createKey(env, auth, { label, rooms } = {}) {
   ownerOnly(auth);
   label = String(label || "").trim().slice(0, 40);
   if (!label) throw new HttpError(400, "give the key a label");
-  const key = "trout_" + hex(crypto.getRandomValues(new Uint8Array(24)));
+  const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const granted = (Array.isArray(rooms) ? rooms : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const stored = await directory(env).createKey({ hash: await sha256(key), label, rooms: granted });
   if (!stored) throw new HttpError(409, "a key with that label exists");

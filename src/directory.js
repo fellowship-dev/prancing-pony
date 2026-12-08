@@ -27,6 +27,10 @@ export class Directory extends DurableObject {
     return { name, topic, visibility };
   }
 
+  deleteRoom(name) {
+    this.sql.exec("DELETE FROM rooms WHERE name = ?", name);
+  }
+
   checkKey(hash) {
     const row = this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
     return row ? { label: row.label, rooms: JSON.parse(row.rooms) } : null;
