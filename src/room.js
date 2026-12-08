@@ -2,16 +2,15 @@ import { DurableObject } from "cloudflare:workers";
 import { makeRecord } from "./records.js";
 import { mentions, send } from "./push.js";
 
-const ONLINE_MS = 10 * 60 * 1000; // "here" means seen in the last ten minutes
-const WATCHING_MS = 60 * 1000; // read this room in the last minute: has it open, needs no push
+const HERE_WINDOW_MS = 10 * 60 * 1000;
+const READING_NOW_MS = 60 * 1000;
 
-// One object per room: its history, who was seen, and the live sockets.
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.waiters = new Set(); // long-poll readers waiting for the next line
-    this.recent = new Map(); // limiter -> timestamps, for the rate limit
+    this.longPollWakers = new Set();
+    this.sayTimesByLimiter = new Map();
     this.schema();
   }
 
@@ -22,14 +21,18 @@ export class Room extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
   }
 
-  // Erase the room: history, presence and open connections.
   async wipe() {
     for (const socket of this.ctx.getWebSockets()) {
       try { socket.close(1000, "room closed"); } catch {}
     }
     await this.ctx.storage.deleteAll();
-    this.recent.clear();
+    this.sayTimesByLimiter.clear();
     this.schema();
+  }
+
+  wakeLongPollers() {
+    for (const wake of this.longPollWakers) wake();
+    this.longPollWakers.clear();
   }
 
   touch(nick) {
@@ -38,10 +41,10 @@ export class Room extends DurableObject {
 
   async say({ room, nick, body, limiter = nick, perMinute = 30 }) {
     const now = Date.now();
-    const times = (this.recent.get(limiter) || []).filter((t) => now - t < 60000);
+    const times = (this.sayTimesByLimiter.get(limiter) || []).filter((t) => now - t < 60000);
     if (times.length >= perMinute) return { error: `slow down: ${perMinute} lines a minute` };
     times.push(now);
-    this.recent.set(limiter, times);
+    this.sayTimesByLimiter.set(limiter, times);
 
     const record = await makeRecord(this.env, room, nick, body);
     const { seq } = this.sql.exec("INSERT INTO messages (id, ts, nick, body, sig) VALUES (?, ?, ?, ?, ?) RETURNING seq", record.id, record.ts, nick, body, record.sig).one();
@@ -51,40 +54,36 @@ export class Room extends DurableObject {
     for (const socket of this.ctx.getWebSockets()) {
       try { socket.send(frame); } catch {}
     }
-    for (const wake of this.waiters) wake();
-    this.waiters.clear();
+    this.wakeLongPollers();
     if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
     return message;
   }
 
-  // Tell the browsers of everyone this line mentions, wherever they are,
-  // except a name that is reading this room right now: an open page shows
-  // the line itself. A page reads about every 25 seconds while it is open.
+  nicksSeenSince(time) {
+    return new Set(this.sql.exec("SELECT nick FROM seen WHERE ts > ?", time).toArray().map((row) => row.nick));
+  }
+
   async notify(room, { seq, nick, body }) {
     const directory = this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
-    const watching = new Set(this.sql.exec("SELECT nick FROM seen WHERE ts > ?", Date.now() - WATCHING_MS).toArray().map((row) => row.nick));
-    const targets = (await directory.pushesFor(room)).filter((target) => target.nick !== nick && !watching.has(target.nick) && mentions(body, target.nick));
+    const readingNow = this.nicksSeenSince(Date.now() - READING_NOW_MS);
+    const targets = (await directory.pushesVisibleIn(room)).filter((target) => target.nick !== nick && !readingNow.has(target.nick) && mentions(body, target.nick));
     await Promise.all(targets.map(async (target) => {
       const result = await send(this.env, target, { room, nick, body: body.slice(0, 200), seq });
       if (result === "gone") await directory.dropPush(target.nick, target.endpoint);
     }));
   }
 
-  // Records carried over from another host. They were checked by the Worker.
-  importRecords(records) {
+  importVerifiedRecords(records) {
     let added = 0;
     for (const r of records) {
       added += this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig) VALUES (?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig).rowsWritten;
     }
-    if (added) {
-      for (const wake of this.waiters) wake();
-      this.waiters.clear();
-    }
+    if (added) this.wakeLongPollers();
     return added;
   }
 
   select(after, limit, before) {
-    if (before != null) { // the lines just before a given one, for loading earlier history
+    if (before != null) {
       return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?", before, limit).toArray().reverse();
     }
     if (after == null) {
@@ -93,16 +92,14 @@ export class Room extends DurableObject {
     return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit).toArray();
   }
 
-  // Without `after` you get the latest lines. With `after` and `wait`, the
-  // call holds until someone speaks or the wait runs out.
   async read({ nick, after, wait, limit, before }) {
     if (nick) this.touch(nick);
     let messages = this.select(after, limit, before);
     if (!messages.length && after != null && before == null && wait > 0) {
       await new Promise((resolve) => {
-        const timer = setTimeout(() => { this.waiters.delete(wake); resolve(); }, wait * 1000);
+        const timer = setTimeout(() => { this.longPollWakers.delete(wake); resolve(); }, wait * 1000);
         const wake = () => { clearTimeout(timer); resolve(); };
-        this.waiters.add(wake);
+        this.longPollWakers.add(wake);
       });
       messages = this.select(after, limit);
     }
@@ -116,14 +113,12 @@ export class Room extends DurableObject {
 
   who() {
     const live = new Set(this.ctx.getWebSockets().map((socket) => socket.deserializeAttachment()?.nick).filter(Boolean));
-    const seen = this.sql.exec("SELECT nick, ts FROM seen WHERE ts > ? ORDER BY ts DESC", Date.now() - ONLINE_MS).toArray();
+    const seen = this.sql.exec("SELECT nick, ts FROM seen WHERE ts > ? ORDER BY ts DESC", Date.now() - HERE_WINDOW_MS).toArray();
     const here = seen.map((row) => ({ nick: row.nick, last_seen: row.ts, live: live.has(row.nick) }));
     for (const nick of live) if (!here.some((row) => row.nick === nick)) here.push({ nick, last_seen: Date.now(), live: true });
     return { here };
   }
 
-  // Live connection for the web page. The Worker has already checked the
-  // key and the nickname and passes the nickname in a header.
   async fetch(request) {
     const nick = request.headers.get("x-pony-nick");
     if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });
