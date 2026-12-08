@@ -408,15 +408,21 @@ function arrive(message) {
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
 }
 
+// Lines arrive over a live socket where the inn offers one. An inn without
+// that door still works: the page then holds a waiting read instead.
+let sockets = true, watch = 0;
+
 function connect(name) {
-  if (socket) { socket.onclose = null; socket.close(); }
+  const turn = ++watch;
+  if (socket) { socket.onclose = null; socket.close(); socket = null; }
+  if (!sockets) return wait(name, turn);
   const address = new URL(base || location.origin);
   const ws = new WebSocket((address.protocol === "https:" ? "wss://" : "ws://") + address.host + "/api/rooms/" + encodeURIComponent(name) + "/ws?key=" + encodeURIComponent(key) + "&as=" + encodeURIComponent(me.as));
   socket = ws;
+  let opened = false;
   ws.onopen = async () => {
-    if (retry) { // catch up on anything said while we were away
-      try { (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq)).messages.forEach(arrive); } catch (error) {}
-    }
+    opened = true;
+    if (retry) await catchUp(name); // anything said while we were away
     retry = 0;
   };
   ws.onmessage = (event) => {
@@ -424,10 +430,30 @@ function connect(name) {
     if (data.type === "message") arrive(data.message);
   };
   ws.onclose = () => {
-    if (current !== name || socket !== ws) return;
+    if (current !== name || turn !== watch) return;
+    if (!opened && !retry) { sockets = false; socket = null; return wait(name, turn); } // this inn has no live socket
     retry += 1;
-    setTimeout(() => { if (current === name && socket === ws) connect(name); }, Math.min(15000, 1000 * retry));
+    setTimeout(() => { if (current === name && turn === watch) connect(name); }, Math.min(15000, 1000 * retry));
   };
+}
+
+async function catchUp(name) {
+  try { (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + "&as=" + encodeURIComponent(me.as))).messages.forEach(arrive); } catch (error) {}
+}
+
+async function wait(name, turn) {
+  let failures = 0;
+  while (current === name && turn === watch) {
+    try {
+      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + "&wait=25&as=" + encodeURIComponent(me.as));
+      if (current !== name || turn !== watch) return;
+      data.messages.forEach(arrive);
+      failures = 0;
+    } catch (error) {
+      failures += 1;
+      await new Promise((done) => setTimeout(done, Math.min(15000, 1000 * failures)));
+    }
+  }
 }
 
 async function say(text) {

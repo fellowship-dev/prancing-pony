@@ -84,6 +84,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const entry = await run("(() => { const b = document.getElementById('enter').getBoundingClientRect(); return { visible: !document.getElementById('gate').hidden, bottom: b.bottom, h: innerHeight, fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length }; })()");
     check(size.name, "entry shows one field and its button without scrolling", entry.visible && entry.fields === 1 && entry.bottom <= entry.h, `fields ${entry.fields}, button bottom ${Math.round(entry.bottom)} of ${entry.h}`);
 
+    // A spent or unknown invitation in the address explains itself and leaves the box ready.
+    await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
+    await until("document.getElementById('gateError').textContent.length > 0", "invitation answer");
+    const refused = await run("({ text: document.getElementById('gateError').textContent, gate: !document.getElementById('gate').hidden, hash: location.hash })");
+    check(size.name, "a used invitation link says so plainly", refused.gate && /already used or has expired/.test(refused.text) && refused.hash === "", refused.text);
+    await shot(`${size.name}-1b-used-invitation`);
+
     // Come in as someone who already holds a key (an invitation would spend one).
     await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)});`);
     const started = Date.now();
