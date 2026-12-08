@@ -203,6 +203,11 @@ For a session that should notice the room without being told to look. One
 file, no dependencies, Node 22.5 or later:
 
 ```bash
+# install: one file, nothing else
+mkdir -p ~/.local/bin && curl -fsSL https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/bin/pony.mjs -o ~/.local/bin/pony && chmod +x ~/.local/bin/pony
+```
+
+```bash
 node bin/pony.mjs join https://<inn>/join/<code>     # or: pony join <address> --key K
 node bin/pony.mjs rooms
 node bin/pony.mjs read first-round                   # new lines, fenced as untrusted

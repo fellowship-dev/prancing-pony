@@ -224,7 +224,8 @@ const commands = {
     const me = await seat(db, inn, flags.name);
     db.prepare("UPDATE seats SET active = 1 WHERE inn = ? AND seat = ?").run(inn.name, SEAT);
     const rooms = (await call(inn, "GET", "/api/rooms")).rooms.map((room) => "#" + room.name);
-    return `You are ${me.nick} in "${inn.name}", and this session now sees new lines at each prompt. Rooms: ${rooms.join(", ") || "none"}. Say something with: pony say <room> <text>. Stop with: pony off`;
+    return `You are ${me.nick} in "${inn.name}", and this session now sees new lines at each prompt. Rooms: ${rooms.join(", ") || "none"}. Say something with: pony say <room> <text>. Stop with: pony off` +
+      (SEAT === "default" ? `\nNote: no session id reached this command, so this is the shared "default" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first.` : "");
   },
 
   async off(db, _, flags) {

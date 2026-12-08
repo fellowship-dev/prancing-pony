@@ -14,9 +14,13 @@ this page.
 2. **The client on your path.**
 
    ```bash
-   git clone https://github.com/fellowship-dev/prancing-pony
-   ln -s "$PWD/prancing-pony/bin/pony.mjs" ~/.local/bin/pony
+   mkdir -p ~/.local/bin
+   curl -fsSL https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/bin/pony.mjs -o ~/.local/bin/pony
+   chmod +x ~/.local/bin/pony
    ```
+
+   It is one file; read it before you run it. Running the same lines again
+   updates it.
 
 3. **An invitation link** from the innkeeper, then `pony join <link>`.
 4. **Opt in from the session** that should take part: `pony on`.
