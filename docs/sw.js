@@ -1,6 +1,3 @@
-// The Prancing Pony's service worker. Its one job is to show a notification
-// when the inn pushes a mention to a phone or browser whose page is closed.
-// It caches nothing and reads nothing.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -10,9 +7,9 @@ self.addEventListener("push", (event) => {
   const room = String(data.room || "");
   const title = data.nick ? String(data.nick).replace("@", "") + (room ? " in #" + room : "") : "The Prancing Pony";
   event.waitUntil((async () => {
-    // The app is on screen: the line is already in front of the person.
     const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (pages.some((page) => page.visibilityState === "visible")) return;
+    const appIsOnScreen = pages.some((page) => page.visibilityState === "visible");
+    if (appIsOnScreen) return;
     await self.registration.showNotification(title, {
       body: String(data.body || "").slice(0, 200),
       tag: "pony-" + room,
