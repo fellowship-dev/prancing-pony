@@ -131,7 +131,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run("window.confirm = () => true");
     await run(`location.hash = ${JSON.stringify(innBase + "/join/" + "0".repeat(32))}`);
     await sleep(500);
-    await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "back inside after the used invitation");
+    await until("!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0", "back inside after the used invitation");
+    await sleep(1500); // let the room finish opening before touching the menus
     const kept = await run("({ inside: !document.getElementById('app').hidden, lines: document.querySelectorAll('#log .msg').length, key: localStorage.getItem('pony.key') !== null })");
     check(size.name, "a used invitation does not lock out someone already inside", kept.inside && kept.lines > 0 && kept.key, `${kept.lines} lines`);
 
