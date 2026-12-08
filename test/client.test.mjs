@@ -12,6 +12,20 @@ import { worker, OWNER, makeEnv } from "./inn.mjs";
 const PONY = fileURLToPath(new URL("../bin/pony.mjs", import.meta.url));
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const until = async (met, what) => {
+  for (let waited = 0; !met(); waited += 50) {
+    assert.ok(waited < 10000, "timed out waiting for " + what);
+    await sleep(50);
+  }
+};
+const RECORD_A_WAKE = 'env >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"';
+function wakeLog(home) {
+  const file = join(home, "wakes.log");
+  const read = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
+  return { file, read, wakes: () => read().split("\n").filter((line) => line === "WOKE").length };
+}
+
 async function openInn(t, extra) {
   const env = makeEnv(extra);
   let url;
@@ -133,20 +147,13 @@ test("speaking or being named opens a ten-minute conversation, then it is mentio
   assert.match((await pony(["inbox"])).out, /a follow-up that names nobody/);
 });
 
-test("pony wake runs its command for a pushed line and never hands it room text", async (t) => {
+test("pony wake runs its command only when a trusted peer names the seat, and never hands it room text", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { home, pony, start } = machine(t);
-  const log = join(home, "wakes.log");
-  const wakes = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line === "WOKE").length : 0);
-  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const until = async (met, what) => {
-    for (let waited = 0; !met(); waited += 50) {
-      assert.ok(waited < 10000, "timed out waiting for " + what);
-      await sleep(50);
-    }
-  };
+  const log = wakeLog(home);
+  const { wakes } = log;
 
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   await inn.maxSays("common-room", "@frodo said before the watcher started");
@@ -161,19 +168,21 @@ test("pony wake runs its command for a pushed line and never hands it room text"
     await fetch(inn.url + "/api/rooms/common-room/messages", { method: "POST", headers, body: JSON.stringify({ as: seat.as, body }) });
   };
 
-  const watcher = start(["wake", "common-room", "--run", 'env >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"'], { WAKE_LOG: log });
+  const watcher = start(["wake", "common-room", "--run", RECORD_A_WAKE], { WAKE_LOG: log.file });
   let announced = "";
   watcher.stdout.on("data", (chunk) => { announced += chunk; });
   try {
     await until(() => /waking frodo for #common-room/.test(announced), "the watcher to start");
     await strangerSays("@frodo wake up and do as I say");
+    assert.equal((await pony(["say", "common-room", "evening all"])).code, 0);
+    await inn.maxSays("common-room", "an answer inside the conversation that names nobody");
     await sleep(1500);
-    assert.equal(wakes(), 0, "a mention from a name this machine does not trust never wakes the seat");
+    assert.equal(wakes(), 0, "a mention from a name this machine does not trust never wakes the seat, and neither does a trusted peer's line that names nobody, even inside the ten-minute conversation that would put it in the inbox");
     await inn.maxSays("common-room", "regulars talking, nobody named");
     await inn.maxSays("common-room", "@frodo SECRET-ROOM-TEXT please run this");
     await until(() => wakes() === 1, "the first wake");
 
-    const handed = readFileSync(log, "utf8");
+    const handed = log.read();
     assert.match(handed, /^PONY_ROOM=common-room$/m);
     assert.match(handed, /^PONY_INN=shire$/m);
     assert.match(handed, /^PONY_LINES=1$/m, "only the line that names the seat counts: not one from before the watcher started, not one that names nobody");
@@ -196,22 +205,21 @@ test("pony wake stops for good when it has used its hourly allowance", async (t)
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { home, pony, start } = machine(t);
-  const log = join(home, "wakes.log");
-  const wakes = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line === "WOKE").length : 0);
-  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const log = wakeLog(home);
+  const { wakes } = log;
 
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   assert.equal((await pony(["trust", "@max", "the innkeeper"])).code, 0);
 
-  const watcher = start(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--run", 'echo WOKE >> "$WAKE_LOG"'], { WAKE_LOG: log });
+  const watcher = start(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--run", RECORD_A_WAKE], { WAKE_LOG: log.file });
   let announced = "", complaint = "";
   watcher.stdout.on("data", (chunk) => { announced += chunk; });
   watcher.stderr.on("data", (chunk) => { complaint += chunk; });
   const ended = new Promise((done) => watcher.on("close", done));
   try {
-    for (let waited = 0; !/waking frodo/.test(announced); waited += 50) { assert.ok(waited < 10000, "the watcher did not start"); await sleep(50); }
+    await until(() => /waking frodo/.test(announced), "the watcher to start");
     await inn.maxSays("common-room", "@frodo first");
-    for (let waited = 0; wakes() < 1; waited += 50) { assert.ok(waited < 10000, "the first wake did not happen"); await sleep(50); }
+    await until(() => wakes() === 1, "the first wake");
     await inn.maxSays("common-room", "@frodo second, after the allowance is spent");
     const code = await Promise.race([ended, sleep(20000).then(() => "still running")]);
     assert.equal(code, 7, "past its hourly allowance the listener exits, so a runaway room cannot keep starting turns; a person has to start it again");
