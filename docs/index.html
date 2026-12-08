@@ -583,6 +583,14 @@ $("closeBtn").onclick = async () => {
   catch (error) { note(error.message); }
 };
 
+// An invitation pasted into the address bar of a page that is already open.
+window.addEventListener("hashchange", () => {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (!hash.includes("/join/")) return;
+  history.replaceState(null, "", location.pathname);
+  if (!$("gate").hidden || confirm("Use this invitation? You will leave the inn you are in on this device.")) { store.drop("key"); $("app").hidden = true; $("gate").hidden = false; enterWith(hash); }
+});
+
 document.addEventListener("visibilitychange", () => { if (!document.hidden && current && pinned()) markSeen(lastSeq); });
 
 /* ---------- start ---------- */
