@@ -20,6 +20,11 @@ function openDb() {
   const file = join(HOME, "pony.db");
   const db = new DatabaseSync(file);
   chmodSync(file, 0o600);
+  // Several pony processes (a watch, a hook, a say) share this file. Wait for
+  // each other instead of failing at once, and let readers and one writer
+  // overlap.
+  db.exec("PRAGMA busy_timeout = 5000");
+  try { db.exec("PRAGMA journal_mode = WAL"); } catch {}
   db.exec(`
     CREATE TABLE IF NOT EXISTS inns (name TEXT PRIMARY KEY, url TEXT NOT NULL, inn_id TEXT NOT NULL, key TEXT NOT NULL, open INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat));
