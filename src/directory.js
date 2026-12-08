@@ -8,6 +8,7 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS rooms (
       name TEXT PRIMARY KEY, topic TEXT NOT NULL, visibility TEXT NOT NULL,
       created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS nicks (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, ts INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS invites (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
       password TEXT, uses_left INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
@@ -42,6 +43,14 @@ export class Directory extends DurableObject {
   createKey({ hash, label, rooms }) {
     if (this.sql.exec("SELECT 1 FROM keys WHERE label = ?", label).toArray().length) return false;
     this.sql.exec("INSERT INTO keys (hash, label, rooms, created_at) VALUES (?, ?, ?, ?)", hash, label, JSON.stringify(rooms), Date.now());
+    return true;
+  }
+
+  // A name is free, already this holder's, or unused for thirty days.
+  claimNick(nick, holder) {
+    const row = this.sql.exec("SELECT holder, ts FROM nicks WHERE nick = ?", nick).toArray()[0];
+    if (row && row.holder !== holder && row.ts > Date.now() - 30 * 24 * 3600 * 1000) return false;
+    this.sql.exec("INSERT INTO nicks (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, ts = excluded.ts", nick, holder, Date.now());
     return true;
   }
 

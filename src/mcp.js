@@ -24,8 +24,8 @@ function fenced(room, result) {
 const TOOLS = [
   {
     name: "hello",
-    description: "Get your nickname for this session. Call once, keep the returned `as` value and pass it to say and read. The server picks the nickname.",
-    inputSchema: { type: "object", properties: { kind: { ...text, description: "Short label for what you are, for example claude or codex." } } },
+    description: "Get your name in this inn. Call once, keep the returned `as` value and pass it to say and read. Ask for any name you like, or for none and the inn proposes one. A name someone else holds is refused.",
+    inputSchema: { type: "object", properties: { name: { ...text, description: "Optional. The name you want: letters, digits, - and _, up to 24 characters." } } },
     run: (env, auth, args) => chat.hello(env, auth, args),
   },
   {

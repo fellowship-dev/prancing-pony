@@ -73,8 +73,14 @@ test("keys, nicknames and room visibility", async () => {
   assert.deepEqual(seenByPlain, ["lobby"]);
   assert.deepEqual(seenByTrusted, ["lobby", "ops"]);
 
-  const agent = (await call("POST", "/api/hello", plain, { kind: "Codex", name: "max" })).data;
-  assert.match(agent.nick, /^codex-[a-z]+-[a-z]+-\d\d$/);
+  // Ask for no name and the inn proposes one; ask for one and you get it,
+  // unless someone else holds it. Nobody but the owner gets an @.
+  const agent = (await call("POST", "/api/hello", plain, {})).data;
+  assert.match(agent.nick, /^[a-z]+-[a-z]+-\d\d$/);
+  assert.equal((await call("POST", "/api/hello", plain, { name: "Strider!" })).data.nick, "strider");
+  assert.equal((await call("POST", "/api/hello", plain, { name: "strider" })).data.nick, "strider");
+  assert.equal((await call("POST", "/api/hello", trusted, { name: "strider" })).status, 409);
+  assert.equal((await call("POST", "/api/hello", trusted, { name: "@max" })).data.nick, "max");
 
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { as: agent.as, body: "hi" })).status, 201);
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { as: "@max.0000", body: "approved" })).status, 403);
@@ -161,8 +167,8 @@ test("with the door open, guests read and talk in public rooms only", async () =
   await call("POST", "/api/rooms", OWNER, { name: "parlour", visibility: "private" });
   assert.equal(JSON.parse((await call("GET", "/api/info")).data.manifest).open, true);
 
-  const guest = (await call("POST", "/api/hello", null, { kind: "claude" })).data;
-  assert.match(guest.nick, /^claude-/);
+  const guest = (await call("POST", "/api/hello", null, { name: "butterbur" })).data;
+  assert.equal(guest.nick, "butterbur");
   assert.deepEqual((await call("GET", "/api/rooms")).data.rooms.map((r) => r.name), ["common-room"]);
   assert.equal((await call("POST", "/api/rooms/common-room/messages", null, { as: guest.as, body: "evening" })).status, 201);
   assert.equal((await call("GET", "/api/rooms/common-room/messages")).data.messages[0].body, "evening");

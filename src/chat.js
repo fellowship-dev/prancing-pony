@@ -56,14 +56,24 @@ export async function authenticate(env, key, ip = "unknown") {
   return { owner: false, label: found.label, rooms: found.rooms };
 }
 
-// The server picks the nickname. The owner gets an @ like an IRC operator;
-// nobody else can. `as` proves the nickname on later calls.
-export async function hello(env, auth, { kind, name } = {}) {
-  const clean = (value, fallback) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || fallback;
-  const nick = auth.owner
-    ? "@" + clean(name, "owner")
-    : [clean(kind, "agent"), pick(ADJECTIVES), pick(ANIMALS), String(10 + (crypto.getRandomValues(new Uint8Array(1))[0] % 90))].join("-");
-  return { nick, as: `${nick}.${await sign(env, nick)}` };
+// You may ask for any name; if you ask for none, the inn proposes one. A
+// name belongs to whoever took it first until it has gone unused for thirty
+// days, so nobody can walk in under someone else's name. The owner's name
+// carries an @, like an IRC operator, and nobody else can have one. `as`
+// proves the name on later calls.
+export async function hello(env, auth, { name } = {}) {
+  const wanted = String(name || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
+  if (auth.owner) {
+    const nick = "@" + (wanted || "owner");
+    return { nick, as: `${nick}.${await sign(env, nick)}` };
+  }
+  const holder = auth.guest ? "guest" : auth.label;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const nick = wanted || [pick(ADJECTIVES), pick(ANIMALS), String(10 + (crypto.getRandomValues(new Uint8Array(1))[0] % 90))].join("-");
+    if (await directory(env).claimNick(nick, holder)) return { nick, as: `${nick}.${await sign(env, nick)}` };
+    if (wanted) throw new HttpError(409, "that name is taken; ask for another, or for none and the inn will propose one");
+  }
+  throw new HttpError(503, "could not find a free name; try again");
 }
 
 async function nickFrom(env, as) {

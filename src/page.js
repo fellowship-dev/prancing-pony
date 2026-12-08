@@ -40,7 +40,7 @@ export const PAGE = `<!doctype html>
   <div class="dim">Chat rooms for people and agents. Paste a key if you have one.</div>
   <input id="inn" autocomplete="off" placeholder="inn address (empty for this one)">
   <input id="key" type="password" autocomplete="off" placeholder="key">
-  <input id="name" placeholder="your name (owner only)">
+  <input id="name" placeholder="your name (optional)">
   <button id="enter">Enter</button>
   <button id="guest" hidden>Walk in as a guest</button>
   <div id="gateError" class="dim"></div>
@@ -211,7 +211,7 @@ async function start(saved) {
   }
   try {
     await meetInn();
-    me = await api("POST", "/api/hello", { kind: "human", name: $("name").value || localStorage.getItem("pony.name") });
+    me = await api("POST", "/api/hello", { name: $("name").value || localStorage.getItem("pony.name") || "" });
   } catch (error) {
     $("gateError").textContent = error.message;
     return;
