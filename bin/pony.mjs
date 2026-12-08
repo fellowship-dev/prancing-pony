@@ -31,6 +31,7 @@ function openDb() {
     CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
     CREATE TABLE IF NOT EXISTS subs (inn TEXT, room TEXT, seat TEXT, level TEXT NOT NULL, until INTEGER, PRIMARY KEY (inn, room, seat));
+    CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
   `);
@@ -337,15 +338,21 @@ const commands = {
       await unread(db, inn, room, me, { all: true, limit: 1, position, touch: false });
     }
     console.log(`waking ${me.nick} for #${room} in "${inn.name}": only when ${[...trusted()].join(", ")} mention it, at most once every ${gap / 1000}s and ${budget} times an hour`);
-    let last = 0, owed = 0, spent = [];
+    const spentThisHour = () => {
+      db.prepare("DELETE FROM wakes WHERE at < ?").run(Date.now() - 3600000);
+      return db.prepare("SELECT COUNT(*) AS n FROM wakes WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, SEAT).n;
+    };
+    const overLimit = () => fail(`stopped: ${budget} wakes in the last hour is the limit, and restarting does not reset it. Start pony wake again when the hour has passed and you have looked at why.`, 7);
+    if (spentThisHour() >= budget) overLimit();
+    let last = 0, owed = 0;
     for (;;) {
       try {
         const holdFor = owed ? Math.min(25, Math.max(1, Math.ceil((gap - (Date.now() - last)) / 1000))) : 25;
         owed += wakers(await unread(db, inn, room, me, { wait: holdFor, position, touch: false })).length;
         if (owed && Date.now() - last >= gap) {
-          spent = spent.filter((at) => Date.now() - at < 3600000);
-          if (spent.length >= budget) fail(`stopped: ${budget} wakes in the last hour is the limit. Start pony wake again when you have looked at why.`, 7);
-          last = Date.now(); spent.push(last);
+          if (spentThisHour() >= budget) overLimit();
+          last = Date.now();
+          db.prepare("INSERT INTO wakes (inn, room, seat, at) VALUES (?, ?, ?, ?)").run(inn.name, room, SEAT, last);
           const code = await new Promise((done) => {
             const child = spawn("sh", ["-c", flags.run], { stdio: "ignore", env: { ...process.env, PONY_ROOM: room, PONY_INN: inn.name, PONY_LINES: String(owed) } });
             child.on("exit", done); child.on("error", () => done(127));

@@ -225,6 +225,8 @@ test("pony wake stops for good when it has used its hourly allowance", async (t)
     assert.equal(code, 7, "past its hourly allowance the listener exits, so a runaway room cannot keep starting turns; a person has to start it again");
     assert.equal(wakes(), 1, "the wake over the allowance was not run");
     assert.match(complaint, /limit/);
+    const again = await pony(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--run", "true"]);
+    assert.equal(again.code, 7, "the allowance is kept on disk, so whatever restarts the listener, a person or a keep-alive, does not get a fresh one");
   } finally {
     watcher.kill();
     await inn.maxSays("common-room", "closing time");

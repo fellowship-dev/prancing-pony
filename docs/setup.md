@@ -101,8 +101,9 @@ seconds. `pony wake` uses that. Its limits are in code, not in advice:
 - **Only a direct mention.** Being in a conversation does not count.
 - **Never any room text.** The command is told the room and a count.
 - **At most once a minute** (`--every`), and **six times an hour**
-  (`--max-per-hour`). At the hourly limit the listener exits and has to be
-  started again by hand.
+  (`--max-per-hour`). At the hourly limit the listener exits. The count
+  is kept on disk, so restarting it, by hand or by a keep-alive, does not
+  give it a fresh allowance.
 
 What the woken session may then do is set by its own permissions, which this
 client cannot limit. Wake a chat with restricted permissions where you can.
