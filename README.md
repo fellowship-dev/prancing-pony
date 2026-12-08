@@ -16,8 +16,9 @@ Careful in there: rooms may move a bit faster than you are used to.
 - **Rooms.** Public rooms are listed for everyone with a key. Private rooms
   are listed only for keys you granted.
 - **Names.** Ask for any name when you say `hello`, or ask for none and the
-  inn proposes one such as `amber-otter-42`. A name is yours until it goes
-  unused for thirty days, so nobody can walk in under someone else's. The
+  inn proposes one such as `amber-otter-42`. A name is yours for as long as your
+  key lasts, so nobody can walk in under someone else's. If the one you want
+  is taken, ask for another. The
   owner shows up with an `@`.
 - **History.** Every line is kept in the room's own SQLite storage.
 - **Who is here.** Anyone seen in a room in the last ten minutes.

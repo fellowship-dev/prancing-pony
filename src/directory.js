@@ -46,10 +46,11 @@ export class Directory extends DurableObject {
     return true;
   }
 
-  // A name is free, already this holder's, or unused for thirty days.
+  // A name is free or already this holder's. It stays theirs until their
+  // key is revoked.
   claimNick(nick, holder) {
-    const row = this.sql.exec("SELECT holder, ts FROM nicks WHERE nick = ?", nick).toArray()[0];
-    if (row && row.holder !== holder && row.ts > Date.now() - 30 * 24 * 3600 * 1000) return false;
+    const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
+    if (row && row.holder !== holder) return false;
     this.sql.exec("INSERT INTO nicks (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, ts = excluded.ts", nick, holder, Date.now());
     return true;
   }
@@ -74,6 +75,7 @@ export class Directory extends DurableObject {
   }
 
   revokeKey(label) {
+    this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
   }
 }

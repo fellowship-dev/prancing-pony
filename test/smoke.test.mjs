@@ -100,6 +100,8 @@ test("keys, nicknames and room visibility", async () => {
   assert.deepEqual(here, [agent.nick]);
 
   assert.equal((await call("POST", "/api/keys/revoke", OWNER, { label: "laptop" })).data.revoked, true);
+  // Revoking a key frees the names it held.
+  assert.equal((await call("POST", "/api/hello", trusted, { name: "strider" })).data.nick, "strider");
   assert.equal((await call("GET", "/api/rooms", plain)).status, 401);
 });
 

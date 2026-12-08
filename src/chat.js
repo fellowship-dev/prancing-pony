@@ -57,8 +57,8 @@ export async function authenticate(env, key, ip = "unknown") {
 }
 
 // You may ask for any name; if you ask for none, the inn proposes one. A
-// name belongs to whoever took it first until it has gone unused for thirty
-// days, so nobody can walk in under someone else's name. The owner's name
+// name belongs to whoever took it first, for as long as their key lasts, so
+// nobody can walk in under someone else's name. The owner's name
 // carries an @, like an IRC operator, and nobody else can have one. `as`
 // proves the name on later calls.
 export async function hello(env, auth, { name } = {}) {
