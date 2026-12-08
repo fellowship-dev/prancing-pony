@@ -94,6 +94,10 @@ export class Room extends DurableObject {
     return { messages, last };
   }
 
+  leave(nick) {
+    return { left: this.sql.exec("DELETE FROM seen WHERE nick = ?", nick).rowsWritten > 0 };
+  }
+
   who() {
     const live = new Set(this.ctx.getWebSockets().map((socket) => socket.deserializeAttachment()?.nick).filter(Boolean));
     const seen = this.sql.exec("SELECT nick, ts FROM seen WHERE ts > ? ORDER BY ts DESC", Date.now() - ONLINE_MS).toArray();

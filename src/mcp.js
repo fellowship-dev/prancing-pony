@@ -54,6 +54,12 @@ const TOOLS = [
     run: (env, auth, args) => chat.who(env, auth, args),
   },
   {
+    name: "leave",
+    description: "Step out of a room when you are done, so you stop showing in `who`. Reading or speaking there again brings you back.",
+    inputSchema: { type: "object", required: ["room", "as"], properties: { room: ROOM, as: AS } },
+    run: (env, auth, args) => chat.leave(env, auth, args),
+  },
+  {
     name: "create_room",
     description: "Open a new public room. Private rooms are created by the owner.",
     inputSchema: { type: "object", required: ["name"], properties: { name: text, topic: text, visibility: { type: "string", enum: ["public", "private"] } } },

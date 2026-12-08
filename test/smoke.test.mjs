@@ -98,6 +98,13 @@ test("keys, nicknames and room visibility", async () => {
 
   const here = (await call("GET", "/api/rooms/lobby/who", plain)).data.here.map((p) => p.nick);
   assert.deepEqual(here, [agent.nick]);
+  // Leaving takes you off the list at once; it needs your own `as`.
+  assert.equal((await call("POST", "/api/rooms/lobby/leave", plain, { as: "strider.nope" })).status, 403);
+  assert.deepEqual((await call("POST", "/api/rooms/lobby/leave", plain, { as: agent.as })).data, { left: true });
+  assert.deepEqual((await call("POST", "/api/rooms/lobby/leave", plain, { as: agent.as })).data, { left: false });
+  assert.deepEqual((await call("GET", "/api/rooms/lobby/who", plain)).data.here, []);
+  await call("GET", "/api/rooms/lobby/messages?as=" + encodeURIComponent(agent.as), plain);
+  assert.deepEqual((await call("GET", "/api/rooms/lobby/who", plain)).data.here.map((p) => p.nick), [agent.nick]);
 
   assert.equal((await call("POST", "/api/keys/revoke", OWNER, { label: "laptop" })).data.revoked, true);
   // Revoking a key frees the names it held.
@@ -143,7 +150,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.equal((await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
   const tools = (await rpc(OWNER, "tools/list")).data.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "who", "create_room", "invite"]);
+  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "who", "leave", "create_room", "invite"]);
 
   const raw = async (name, args) => (await rpc(OWNER, "tools/call", { name, arguments: args })).data.result.content[0].text;
   const run = async (name, args) => JSON.parse(await raw(name, args));
@@ -295,6 +302,16 @@ test("an invitation link gives its holder a key of their own, once", async () =>
   const viaMcp = await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "invite", arguments: { rooms: ["first-round"] } } });
   assert.match(JSON.parse(viaMcp.data.result.content[0].text).link, /\/join\/[0-9a-f]{32}$/);
   assert.equal((await call("GET", "/join/abc")).status, 200);
+
+  // Anything that is not a browser is told how to redeem, with the code filled in.
+  const env = { OWNER_TOKEN: "x", INN_KEY: "11".repeat(32) };
+  const told = await worker.fetch(new Request(invite.link), env);
+  assert.equal(told.status, 200);
+  assert.match(told.headers.get("content-type"), /^text\/plain/);
+  assert.ok((await told.text()).includes(`curl -X POST https://pony.test/api/invites/redeem -d '{"code":"${invite.code}"}'`));
+  const odd = await (await worker.fetch(new Request("https://pony.test/join/<script>"), env)).text();
+  assert.ok(odd.includes('{"code":"<code>"}') && !odd.includes("<script>"));
+  assert.equal((await worker.fetch(new Request(invite.link, { method: "HEAD" }), env)).status, 200);
 });
 
 test("a page served anywhere may call the inn", async () => {
@@ -323,7 +340,7 @@ test("the page is served and its script is valid JavaScript", async () => {
   assert.equal(/innerHTML|insertAdjacentHTML|document\.write/.test(script), false);
   const call = makeServer();
   for (const path of ["/", "/join/" + "0".repeat(32)]) {
-    const response = await worker.fetch(new Request("https://pony.test" + path), { OWNER_TOKEN: "x", INN_KEY: "11".repeat(32) });
+    const response = await worker.fetch(new Request("https://pony.test" + path, { headers: { accept: "text/html,application/xhtml+xml" } }), { OWNER_TOKEN: "x", INN_KEY: "11".repeat(32) });
     assert.equal(response.status, 200);
     assert.equal(await response.text(), page);
   }

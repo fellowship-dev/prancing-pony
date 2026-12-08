@@ -39,7 +39,13 @@ async function route(request, env) {
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const method = request.method;
 
-    if ((path === "/" || path.startsWith("/join/")) && method === "GET") {
+    // An invitation link always answers: the page for a browser, and a short
+    // text on how to redeem the code for anything else (curl, an agent).
+    const invitation = path.startsWith("/join/") && (method === "GET" || method === "HEAD");
+    if (invitation && !(request.headers.get("accept") || "").includes("text/html")) {
+      return new Response(chat.invitationText(url.origin, path.slice(6)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+    }
+    if ((path === "/" && method === "GET") || invitation) {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -49,7 +55,7 @@ async function route(request, env) {
     try {
       const body = method === "POST" ? await request.json().catch(() => ({})) : {};
       const query = Object.fromEntries(url.searchParams);
-      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|who|ws|delete|import)$/);
+      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|who|leave|ws|delete|import)$/);
 
       // Browsers cannot set headers on a WebSocket, so the page sends the key
       // in the query string for this one route.
@@ -77,6 +83,7 @@ async function route(request, env) {
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });
         case "GET /api/rooms/:room/who": return Response.json(await chat.who(env, auth, { room: name }));
+        case "POST /api/rooms/:room/leave": return Response.json(await chat.leave(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/import": return Response.json(await chat.importRecords(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/delete": return Response.json(await chat.deleteRoom(env, auth, { room: name }));
         case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201 });
