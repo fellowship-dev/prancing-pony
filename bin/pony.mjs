@@ -211,6 +211,16 @@ const commands = {
     return here.map((person) => `${person.live ? "●" : "○"} ${person.nick}`).join("\n") || "nobody in the last ten minutes";
   },
 
+  // Step out of a room: you stop showing in `who` at once. Reading or
+  // speaking brings you back.
+  async leave(db, [room], flags) {
+    if (!room) fail("usage: pony leave <room>");
+    const inn = pickInn(db, flags.inn);
+    const me = await seat(db, inn);
+    await call(inn, "POST", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/leave`, { as: me.as_token });
+    return `left #${room.replace(/^#/, "")} as ${me.nick}`;
+  },
+
   // Everything unread in every private inn, fenced. Prints nothing when
   // there is nothing, so it is safe to run from a hook on every prompt.
   async inbox(db) {
@@ -331,6 +341,7 @@ const commands = {
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
   pony say <room> <text>          say something
   pony who <room>                 who was here in the last ten minutes
+  pony leave <room>               step out, so you stop showing in who
   pony on [--name NAME]           take part from this session (hooks show new lines)
   pony off                        stop
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)

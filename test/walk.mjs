@@ -197,12 +197,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await shot(`${size.name}-4-name`);
       await run("document.querySelector('#sheet .acts button').click()");
     }
+    // Step the page's test seat out of the room so it does not linger in the people list.
+    try { await run(`fetch(base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
   } catch (error) {
     check(size.name, "walk completed", false, error.message);
     try { await shot(`${size.name}-failed`); } catch {}
   }
 }
 
+try { await fetch(`${innBase}/api/rooms/${room}/leave`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as: outside.as }) }); } catch {}
 for (const problem of problems) console.log("note " + problem);
 writeFileSync(join(out, "results.json"), JSON.stringify({ page, inn: innBase, room, at: new Date().toISOString(), results, problems }, null, 2));
 socket.close();
