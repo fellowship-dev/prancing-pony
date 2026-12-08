@@ -21,5 +21,27 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Directory", "Room"] },
     { "tag": "v2", "new_sqlite_classes": ["IrcSession"] }
-  ]
+  ],
+  "env": {
+    "pilot": {
+      "name": "prancing-pony-pilot",
+      "main": "pilot-entry.js",
+      "find_additional_modules": true,
+      "rules": [
+        { "type": "ESModule", "globs": ["src/*.js"], "fallthrough": true },
+        { "type": "Text", "globs": ["docs/index.html"], "fallthrough": true }
+      ],
+      "workers_dev": true,
+      "preview_urls": false,
+      "observability": { "enabled": false },
+      "vars": { "OPEN_DOOR": "false", "API_ONLY": "true", "MIRRORS": "" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "DIRECTORY", "class_name": "Directory" },
+          { "name": "ROOMS", "class_name": "Room" }
+        ]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directory", "Room"] }]
+    }
+  }
 }
