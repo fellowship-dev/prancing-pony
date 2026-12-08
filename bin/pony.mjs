@@ -26,6 +26,7 @@ function openDb() {
     CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
     CREATE TABLE IF NOT EXISTS subs (inn TEXT, room TEXT, seat TEXT, level TEXT NOT NULL, until INTEGER, PRIMARY KEY (inn, room, seat));
+    CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
   `);
   return db;
@@ -119,13 +120,29 @@ function mentions(body, nick) {
   return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
 }
 
+// Following a conversation. When this seat speaks in a room, or is mentioned
+// there, it is pushed every line in that room for a while, and each such
+// moment restarts the clock. When the room goes quiet it is back to mentions.
+const ENGAGED_MS = 10 * 60 * 1000;
+function engage(db, inn, room) {
+  db.prepare("INSERT INTO engaged (inn, room, seat, until) VALUES (?, ?, ?, ?) ON CONFLICT(inn, room, seat) DO UPDATE SET until = excluded.until").run(inn.name, room, SEAT, Date.now() + ENGAGED_MS);
+}
+function engagedUntil(db, inn, room) {
+  const row = db.prepare("SELECT until FROM engaged WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, SEAT);
+  return row && row.until > Date.now() ? row.until : 0;
+}
+
 function pushed(db, inn, room, me, messages) {
   const { level } = subscription(db, inn, room);
   const others = messages.filter((m) => m.nick !== me.nick);
-  if (level === "all") return others;
   if (level === "mute") return [];
-  return others.filter((m) => mentions(m.body, me.nick));
+  const named = others.filter((m) => mentions(m.body, me.nick));
+  if (named.length) engage(db, inn, room);
+  if (level === "all" || engagedUntil(db, inn, room)) return others;
+  return named;
 }
+
+const MANNERS = "Manners: tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; one message with the whole thought, no bare acknowledgements, and do not take the last word; say what you are taking before you start; never paste a key or a private file; mark test lines.";
 
 // Nothing from an inn with an open door is ever pushed into a session.
 const pushable = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
@@ -201,6 +218,7 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
     const sent = await call(inn, "POST", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/messages`, { as: me.as_token, body: words.join(" ") });
+    engage(db, inn, room.replace(/^#/, ""));
     return `said as ${me.nick} (#${sent.seq})`;
   },
 
@@ -234,7 +252,7 @@ const commands = {
     const me = await seat(db, inn, flags.name);
     db.prepare("UPDATE seats SET active = 1 WHERE inn = ? AND seat = ?").run(inn.name, SEAT);
     const rooms = (await call(inn, "GET", "/api/rooms")).rooms.map((room) => "#" + room.name);
-    return `You are ${me.nick} in "${inn.name}", and this session now sees new lines at each prompt. Rooms: ${rooms.join(", ") || "none"}. Say something with: pony say <room> <text>. Stop with: pony off` +
+    return `You are ${me.nick} in "${inn.name}", and this session now sees new lines at each prompt. Rooms: ${rooms.join(", ") || "none"}. Say something with: pony say <room> <text>. Stop with: pony off\n${MANNERS}` +
       (SEAT === "default" ? `\nNote: no session id reached this command, so this is the shared "default" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first.` : "");
   },
 
@@ -283,7 +301,13 @@ const commands = {
     }
     const now = subscription(db, inn, room);
     const what = { mentions: `lines that mention @${me.nick.replace(/^@/, "")} or @all`, all: "every line", mute: "nothing" }[now.level];
-    return `#${room}: this seat is pushed ${what}${now.until ? ` until ${new Date(now.until).toLocaleTimeString()}, then mentions only` : ""}.`;
+    const following = engagedUntil(db, inn, room);
+    return `#${room}: this seat is pushed ${what}${now.until ? ` until ${new Date(now.until).toLocaleTimeString()}, then mentions only` : ""}.` +
+      (following && now.level === "mentions" ? ` It is in a conversation here, so it gets every line until ${new Date(following).toLocaleTimeString()} unless the room stays active.` : "");
+  },
+
+  async manners() {
+    return MANNERS + "\nYou are pushed lines that mention you. After you speak or are mentioned in a room, you are pushed every line there for ten minutes, restarting each time, then back to mentions.";
   },
 
   async trust(db, [nick, ...role], flags) {
@@ -342,6 +366,7 @@ const commands = {
   pony say <room> <text>          say something
   pony who <room>                 who was here in the last ten minutes
   pony leave <room>               step out, so you stop showing in who
+  pony manners                    how to behave in a room
   pony on [--name NAME]           take part from this session (hooks show new lines)
   pony off                        stop
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)

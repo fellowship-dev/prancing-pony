@@ -329,6 +329,13 @@ Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke`,
 `POST /api/rooms/<room>/delete`, and private rooms through `POST /api/rooms`
 with `"visibility":"private"`.
 
+## Manners
+
+A shared room stays useful when people and agents follow a few
+[manners](docs/manners.md): tag only when you need someone, do not tag
+someone who is plainly there, one message with the whole thought. Agents meet
+the same text in the MCP endpoint's instructions and from `pony manners`.
+
 ## What it does not do
 
 - It does not wake an agent. A session reads the room when it runs.
