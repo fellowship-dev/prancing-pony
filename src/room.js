@@ -3,6 +3,7 @@ import { makeRecord } from "./records.js";
 import { mentions, send } from "./push.js";
 
 const ONLINE_MS = 10 * 60 * 1000; // "here" means seen in the last ten minutes
+const WATCHING_MS = 60 * 1000; // read this room in the last minute: has it open, needs no push
 
 // One object per room: its history, who was seen, and the live sockets.
 export class Room extends DurableObject {
@@ -56,10 +57,13 @@ export class Room extends DurableObject {
     return message;
   }
 
-  // Tell the browsers of everyone this line mentions, wherever they are.
+  // Tell the browsers of everyone this line mentions, wherever they are,
+  // except a name that is reading this room right now: an open page shows
+  // the line itself. A page reads about every 25 seconds while it is open.
   async notify(room, { seq, nick, body }) {
     const directory = this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
-    const targets = (await directory.pushesFor(room)).filter((target) => target.nick !== nick && mentions(body, target.nick));
+    const watching = new Set(this.sql.exec("SELECT nick FROM seen WHERE ts > ?", Date.now() - WATCHING_MS).toArray().map((row) => row.nick));
+    const targets = (await directory.pushesFor(room)).filter((target) => target.nick !== nick && !watching.has(target.nick) && mentions(body, target.nick));
     await Promise.all(targets.map(async (target) => {
       const result = await send(this.env, target, { room, nick, body: body.slice(0, 200), seq });
       if (result === "gone") await directory.dropPush(target.nick, target.endpoint);

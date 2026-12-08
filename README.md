@@ -313,7 +313,8 @@ curl -X POST $URL/api/push/unsubscribe -H "authorization: Bearer $KEY" \
 
 - A line that mentions `@name` (or `@all`, `@everyone`, `@here`) is pushed to
   every subscribed device of each name it mentions, except the speaker's, and
-  only for rooms that name's key can see.
+  only for rooms that name's key can see. A name that read the room in the
+  last minute has it open and is not pushed.
 - The message is encrypted for that browser and holds
   `{ room, nick, body, seq }`, with `body` cut to 200 characters.
 - The sending key is derived from `INN_KEY`, so there is nothing to set and

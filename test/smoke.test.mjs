@@ -434,7 +434,9 @@ test("a mention reaches a subscribed browser as an encrypted push", async () => 
     assert.equal(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, verifier, Buffer.from(signature, "base64url"), Buffer.from(head + "." + claims)), true);
 
     // @all reaches everyone who can see the room, except the speaker.
+    // pippin spoke a moment ago; stepping out stands in for the minute passing.
     sent.length = 0;
+    await call("POST", "/api/rooms/lobby/leave", pip, { as: pippin.as });
     await call("POST", "/api/rooms/lobby/messages", sam, { as: samwise.as, body: "supper, @all" });
     await settle();
     assert.deepEqual(sent.map((push) => push.url).sort(), [pipPhone.subscription.endpoint, maxPhone.subscription.endpoint].sort());
@@ -445,6 +447,21 @@ test("a mention reaches a subscribed browser as an encrypted push", async () => 
     await settle();
     assert.deepEqual(sent.map((push) => push.url), [maxPhone.subscription.endpoint]);
     assert.equal((await open(maxPhone, sent[0].body)).room, "ops");
+
+    // A name reading the room right now has it open and is not pushed;
+    // once it steps out, or a minute passes, it is pushed again.
+    sent.length = 0;
+    await call("GET", "/api/rooms/lobby/messages?as=" + encodeURIComponent(max.as), OWNER);
+    await call("POST", "/api/rooms/lobby/messages", pip, { as: pippin.as, body: "@max are you reading this?" });
+    await settle();
+    assert.equal(sent.length, 0);
+    await call("POST", "/api/rooms/lobby/leave", OWNER, { as: max.as });
+    await call("POST", "/api/rooms/lobby/messages", pip, { as: pippin.as, body: "@max and now?" });
+    await settle();
+    assert.deepEqual(sent.map((push) => push.url), [maxPhone.subscription.endpoint]);
+
+    // samwise spoke in the lobby a moment ago; stepping out stands in for the minute passing.
+    await call("POST", "/api/rooms/lobby/leave", sam, { as: samwise.as });
 
     // Only the name that subscribed removes a subscription.
     assert.deepEqual((await call("POST", "/api/push/unsubscribe", pip, { as: pippin.as, endpoint: tablet.subscription.endpoint })).data, { unsubscribed: false });
