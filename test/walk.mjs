@@ -113,6 +113,29 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(mine)})`, "own line appears");
     check(size.name, "a line typed in the page appears", true);
 
+    const entered = `enter-check ${size.name} ${Date.now()} (test line)`;
+    await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(entered)}; box.dispatchEvent(new Event('input')); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+    if (size.mobile) {
+      await sleep(1200);
+      const held = await run(`({ kept: document.getElementById('text').value === ${JSON.stringify(entered)}, sent: [...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(entered)}) })`);
+      check(size.name, "on a phone Enter makes a new line and only the button sends", held.kept && !held.sent);
+      await run("(() => { const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+    } else {
+      await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(entered)})`, "Enter sends on a keyboard");
+      check(size.name, "on a keyboard Enter sends the line", true);
+    }
+
+    const whoHas = async (nick) => (await (await fetch(`${innBase}/api/rooms/${room}/who`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).here.some((p) => p.nick === nick);
+    const mine0 = await run("me.nick");
+    await run("(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); })()");
+    let gone = false;
+    for (let i = 0; i < 15 && !gone; i++) { await sleep(300); gone = !(await whoHas(mine0)); }
+    check(size.name, "going to the background steps the page out of the room, so the next mention is pushed", gone);
+    await run("(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); })()");
+    let back = false;
+    for (let i = 0; i < 15 && !back; i++) { await sleep(300); back = await whoHas(mine0); }
+    check(size.name, "coming back puts the page in the room again", back);
+
     const mark = `walk-${size.name}-${Date.now()}`;
     const theirs = `${mark}: said from outside the page, @${view.me} see https://example.com/a?b=1 <b>not bold</b> and \`inline code\`\n\`\`\`js\nconst html = "<i>still text</i>";\n\`\`\`\n(test line)`;
     await say(theirs, outside.as);
