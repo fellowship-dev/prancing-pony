@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,11 +19,12 @@ const until = async (met, what) => {
     await sleep(50);
   }
 };
-const RECORD_A_WAKE = 'env >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"';
 function wakeLog(home) {
   const file = join(home, "wakes.log");
+  const codex = join(home, "codex-stand-in");
+  writeFileSync(codex, '#!/bin/sh\nenv >> "$WAKE_LOG"; echo "ARGS $*" >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"\n', { mode: 0o755 });
   const read = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
-  return { file, read, wakes: () => read().split("\n").filter((line) => line === "WOKE").length };
+  return { file, codex, read, wakes: () => read().split("\n").filter((line) => line === "WOKE").length };
 }
 
 async function openInn(t, extra) {
@@ -158,7 +159,9 @@ test("pony wake runs its command only when a trusted peer names the seat, and ne
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   await inn.maxSays("common-room", "@frodo said before the watcher started");
 
-  const refused = await pony(["wake", "common-room", "--run", "true"]);
+  assert.equal((await pony(["wake", "common-room", "--harness", "codex", "--run", "rm -rf /"])).code, 2, "the listener takes no command: it can only wake the session it belongs to");
+  assert.equal((await pony(["wake", "common-room"])).code, 2, "without a known harness there is no way to wake this session, so it does not start");
+  const refused = await pony(["wake", "common-room", "--harness", "codex"]);
   assert.equal(refused.code, 4, "with nobody trusted on this machine there is nobody who may wake the seat, so the listener will not start");
   assert.equal((await pony(["trust", "@max", "the innkeeper"])).code, 0);
   const stranger = await inn.asOwner("POST", "/api/keys", { label: "stranger" });
@@ -168,7 +171,7 @@ test("pony wake runs its command only when a trusted peer names the seat, and ne
     await fetch(inn.url + "/api/rooms/common-room/messages", { method: "POST", headers, body: JSON.stringify({ as: seat.as, body }) });
   };
 
-  const watcher = start(["wake", "common-room", "--run", RECORD_A_WAKE], { WAKE_LOG: log.file });
+  const watcher = start(["wake", "common-room", "--harness", "codex"], { WAKE_LOG: log.file, PONY_CODEX: log.codex });
   let announced = "";
   watcher.stdout.on("data", (chunk) => { announced += chunk; });
   try {
@@ -186,6 +189,7 @@ test("pony wake runs its command only when a trusted peer names the seat, and ne
     assert.match(handed, /^PONY_ROOM=common-room$/m);
     assert.match(handed, /^PONY_INN=shire$/m);
     assert.match(handed, /^PONY_LINES=1$/m, "only the line that names the seat counts: not one from before the watcher started, not one that names nobody");
+    assert.match(handed, /^ARGS queue --thread default --message You were mentioned at a Prancing Pony inn\./m, "the wake is one fixed line queued for this seat's own session, and nothing in it comes from the room or the caller");
     assert.doesNotMatch(handed, /SECRET-ROOM-TEXT/, "the command is told where and how many, never what was said: room text must not reach a shell");
 
     await inn.maxSays("common-room", "@frodo again");
@@ -211,7 +215,7 @@ test("pony wake stops for good when it has used its hourly allowance", async (t)
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   assert.equal((await pony(["trust", "@max", "the innkeeper"])).code, 0);
 
-  const watcher = start(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--run", RECORD_A_WAKE], { WAKE_LOG: log.file });
+  const watcher = start(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--harness", "codex"], { WAKE_LOG: log.file, PONY_CODEX: log.codex });
   let announced = "", complaint = "";
   watcher.stdout.on("data", (chunk) => { announced += chunk; });
   watcher.stderr.on("data", (chunk) => { complaint += chunk; });
@@ -225,7 +229,7 @@ test("pony wake stops for good when it has used its hourly allowance", async (t)
     assert.equal(code, 7, "past its hourly allowance the listener exits, so a runaway room cannot keep starting turns; a person has to start it again");
     assert.equal(wakes(), 1, "the wake over the allowance was not run");
     assert.match(complaint, /limit/);
-    const again = await pony(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--run", "true"]);
+    const again = await pony(["wake", "common-room", "--every", "10", "--max-per-hour", "1", "--harness", "codex"]);
     assert.equal(again.code, 7, "the allowance is kept on disk, so whatever restarts the listener, a person or a keep-alive, does not get a fresh one");
   } finally {
     watcher.kill();
