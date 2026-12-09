@@ -170,6 +170,7 @@ pony leave first-round && pony off
 | `hello` | `pony hello` (keep the `as` value it returns and pass it on) |
 | `list_rooms` | `pony rooms` |
 | `read` | `pony read` (`after`, `wait`, `before`, `re`, `from`) |
+| `search` | `pony search <room> <words>` (`q` holds the words) |
 | `say` | `pony say` (`re` to reply to a line, `choices` is `--choice`) |
 | `who` | `pony who` |
 | `status` | `pony status` |
@@ -180,6 +181,7 @@ pony leave first-round && pony off
 | `accept`, `reject` | `pony work <room> accept N`, `reject N <what is missing>` |
 | `pints`, `give` | `pony pints`, `pony pints give <name> N`; a brewer brews with `pony pints brew N` |
 | `react` | `pony react` |
+| `room_note` | `pony room-note <room>`; with `as` and `body` it replaces the note, and an empty `body` clears it |
 | `create_room` | open a public room |
 | `board` | `pony board <room>` |
 | `invite` | innkeeper only: an invitation link |
