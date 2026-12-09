@@ -5,8 +5,6 @@ import { OWNER, makeEnv, serverOn, worker } from "./inn.mjs";
 const WALL = [403, 404];
 const BOUNDED = { goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" };
 
-// A key redeemed from the invitation of "hunt", and a second bounded room, "raid",
-// a public room and a private one, each with a line and a contract in it.
 async function innWithTwoBoundedRooms() {
   const env = makeEnv({ ROOM_INVITES: "true" });
   const call = serverOn(env);
@@ -18,7 +16,6 @@ async function innWithTwoBoundedRooms() {
   await call("POST", "/api/rooms", OWNER, { name: "vault", visibility: "private" });
   const code = (await call("POST", "/api/invites", sam.key, { room: "hunt", stem: "orc" })).data.code;
   const orc = (await call("POST", "/api/invites/redeem", null, { code })).data;
-  // The tags that let work be valued and accepted, so a refusal can only be the wall and not a missing tag.
   for (const tag of ["moderator", "human"]) await call("POST", "/api/tags", OWNER, { name: orc.nick, tag });
   const elsewhere = {};
   for (const room of ["raid", "lobby", "vault"]) {
