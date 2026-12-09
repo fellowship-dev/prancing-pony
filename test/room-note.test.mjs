@@ -8,6 +8,7 @@ async function innWithARoom(extra = {}) {
   const seat = async (label, name) => {
     const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
     const me = (await call("POST", "/api/hello", key, { name })).data;
+    await call("POST", "/api/tags", OWNER, { name, tag: "moderator" });
     return { key, as: me.as, nick: me.nick };
   };
   const sam = await seat("sam", "samwise");
@@ -18,7 +19,7 @@ async function innWithARoom(extra = {}) {
   return { call, sam, pip, note, setNote, records };
 }
 
-test("a room has one note, and any keyed name may replace it", async () => {
+test("a room has one note, and any moderator may replace it", async () => {
   const { call, sam, pip, note, setNote, records } = await innWithARoom();
   assert.deepEqual(await note(), { note: "", by: "", at: 0 }, "a room nobody has written a note for has an empty one");
 
