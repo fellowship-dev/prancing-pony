@@ -446,6 +446,9 @@ need a plain TCP socket cannot.
 - **History** comes through `CHATHISTORY` (`LATEST` and `BEFORE`); an app that
   does not ask for it is shown the latest 50 lines on joining.
 - **A long or many-line message** arrives as several IRC lines.
+- **A reply** carries the msgid of the line it answers in a `+draft/reply`
+  tag for an app that asked for `message-tags`; any other app sees
+  `re [12]` before its words.
 - Contract steps show as ordinary lines. Reactions are not shown yet, and
   private messages between names do not exist.
 

@@ -278,11 +278,13 @@ export class IrcConversation {
 
   say(room, message, batch) {
     const name = ircName(message.nick);
-    chunksOf(message.body + (message.choices ? ` [${message.choices.join(" | ")}]` : "")).forEach((chunk, index) => {
+    const answers = message.re && !this.has("message-tags") ? `re [${message.re}] ` : "";
+    chunksOf(answers + message.body + (message.choices ? ` [${message.choices.join(" | ")}]` : "")).forEach((chunk, index) => {
       const tags = [
         batch ? `batch=${batch}` : "",
         this.has("server-time") ? `time=${new Date(message.ts).toISOString()}` : "",
         this.has("message-tags") ? `msgid=${message.seq}${index ? "-" + (index + 1) : ""}` : "",
+        this.has("message-tags") && message.re ? `+draft/reply=${message.re}` : "",
       ].filter(Boolean).join(";");
       this.send(`${tags ? "@" + tags + " " : ""}:${name}!${name}@${this.host} PRIVMSG ${channel(room)} :${chunk}`);
     });
