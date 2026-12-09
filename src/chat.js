@@ -511,13 +511,14 @@ export async function createKey(env, auth, { label, rooms } = {}) {
   return { key, label, rooms: granted };
 }
 
-export async function createInvite(env, auth, { rooms, label, minutes, uses, password } = {}, origin = "") {
+export async function createInvite(env, auth, { rooms, label, minutes, uses, password, stem } = {}, origin = "") {
   ownerOnly(auth);
   const granted = (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));
   const lifetime = Math.min(Math.max(Number(minutes) || 60, 1), 7 * 24 * 60);
   const count = Math.min(Math.max(Number(uses) || 1, 1), 100);
   const expiresAt = Date.now() + lifetime * 60000;
+  const nameStem = String(stem || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
   await directory(env).createInvite({
     hash: await sha256(code),
     label: String(label || "guest").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
@@ -525,8 +526,9 @@ export async function createInvite(env, auth, { rooms, label, minutes, uses, pas
     password: password ? await sha256(code + ":" + password) : null,
     uses: count,
     expiresAt,
+    stem: nameStem,
   });
-  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password };
+  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}) };
 }
 
 export async function redeemInvite(env, { code, password } = {}) {
@@ -535,9 +537,9 @@ export async function redeemInvite(env, { code, password } = {}) {
   const result = await directory(env).redeemInvite({ hash: await sha256(code), password: password ? await sha256(code + ":" + password) : null });
   if (result.error) throw new HttpError(result.needsPassword ? 401 : 410, result.error);
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
-  const label = `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`;
+  const label = result.name || `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`;
   await directory(env).createKey({ hash: await sha256(key), label, rooms: result.rooms });
-  return { key, label, rooms: result.rooms };
+  return { key, label, rooms: result.rooms, ...(result.name ? { nick: result.name, as: await asToken(env, result.name) } : {}) };
 }
 
 export async function listKeys(env, auth) {

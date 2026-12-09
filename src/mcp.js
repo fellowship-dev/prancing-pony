@@ -139,7 +139,7 @@ const TOOLS = [
   {
     name: "invite",
     description: "Owner only. Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key for the rooms you name. Defaults: one use, valid 60 minutes.",
-    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text } },
+    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." } } },
     run: (env, auth, args, origin) => chat.createInvite(env, auth, args, origin),
   },
 ];
