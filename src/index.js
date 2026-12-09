@@ -117,6 +117,7 @@ async function route(request, env) {
       const name = room ? decodeURIComponent(room[1]) : null;
       switch (route) {
         case "GET /api/names": return Response.json(await chat.names(env, auth));
+        case "POST /api/names/move": return Response.json(await chat.moveName(env, auth, body));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
         case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth, query), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), one_taker: chat.workHasOneTaker(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
