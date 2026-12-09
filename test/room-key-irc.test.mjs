@@ -17,7 +17,8 @@ async function innWithAnOrcOfTheHunt() {
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   await call("POST", "/api/rooms", OWNER, { name: "vault", visibility: "private" });
   for (const room of ["hunt", "raid"]) assert.equal((await call("POST", `/api/rooms/${room}/messages`, sam.key, { as: sam.as, body: `SECRET-OF-${room} said before the orc came` })).status, 201);
-  for (const room of ["lobby", "vault"]) assert.equal((await call("POST", `/api/rooms/${room}/messages`, OWNER, { as: "innkeeper", body: `SECRET-OF-${room} said before the orc came` })).status, 201);
+  const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;
+  for (const room of ["lobby", "vault"]) assert.equal((await call("POST", `/api/rooms/${room}/messages`, OWNER, { as: max.as, body: `SECRET-OF-${room} said before the orc came` })).status, 201);
   const code = (await call("POST", "/api/invites", sam.key, { room: "hunt", stem: "orc" })).data.code;
   const orc = (await call("POST", "/api/invites/redeem", null, { code })).data;
   const sit = async (client, name, key) => {
