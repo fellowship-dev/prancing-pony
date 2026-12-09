@@ -42,6 +42,7 @@ test("a board shows proven pieces per name even when nobody has won any reward",
 
 test("a cancelled piece does not count as proven", async () => {
   const { nob, pip, work, board, proven } = await room();
+  await work(nob, "", { title: "Keeps the room open" });
   const cancelled = await proven(pip, "Bring down a boar");
   await work(nob, `/${cancelled}/cancel`);
   assert.deepEqual((await board()).proven, [], "cancelled work was proven but is not counted");
