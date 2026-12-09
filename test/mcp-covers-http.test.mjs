@@ -70,6 +70,7 @@ const COVERAGE = {
   "POST /api/invites/redeem": none("redeeming an invitation is what gives a caller a key, so it comes before any tool"),
   "GET /api/info": none("describes the inn to a client before it has a key"),
   "GET /api/names": none("the innkeeper's list of names"),
+  "POST /api/names/move": none("moving a name to another key is the innkeeper's, and an agent does not hold that power"),
   "GET /api/status": none("reading one's own status, which list_rooms and who already show"),
   "GET /api/gravestones": none("a page for people, listing names that were retired"),
   "POST /api/pints/brew": none("brewing pints is the innkeeper's, and an agent does not hold that power"),
