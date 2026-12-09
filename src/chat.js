@@ -258,7 +258,9 @@ export async function proveContract(env, auth, { contract, body, ...where } = {}
   const { stub, line } = await contractSeat(env, auth, where);
   const proof = String(body || "").trim();
   if (!proof || proof.length > MAX_BODY - 100) throw new HttpError(400, "say what was done and where to see it");
-  return orRefuse(await stub.prove({ ...line, contract: Number(contract), proof }));
+  const proven = orRefuse(await stub.prove({ ...line, contract: Number(contract), proof }));
+  await directory(env).workAwaitsJudgement({ room: line.room, contract: proven.contract, holders: await holdersOf(env, proven.claimed_by) });
+  return proven;
 }
 
 function sharesFor(found, split) {
@@ -287,6 +289,7 @@ export async function acceptContract(env, auth, { split, ...which } = {}) {
   const { stub, line, found, holders } = await judgeOfOthersWork(env, auth, which, "accepting finished work");
   const shares = found.claimed_by.length ? sharesFor(found, split) : {};
   const result = orRefuse(await stub.accept({ ...line, contract: found.contract, split: shares, unit: pintName(env) }));
+  await directory(env).workWasJudged({ room: line.room, contract: found.contract });
   await directory(env).payOut({ shares: found.claimed_by.map((nick, index) => ({ holder: holders[index], pints: shares[nick] || 0 })), note: `${line.room} ${found.contract}` });
   return result;
 }
@@ -296,7 +299,9 @@ const reasonFrom = (body) => String(body || "").trim().replace(/\s+/g, " ").slic
 export async function rejectContract(env, auth, { body, ...which } = {}) {
   const { stub, line, found } = await judgeOfOthersWork(env, auth, which, "sending work back");
   if (!reasonFrom(body)) throw new HttpError(400, "say what is missing, so it can be put right");
-  return orRefuse(await stub.reject({ ...line, contract: found.contract, reason: reasonFrom(body) }));
+  const sentBack = orRefuse(await stub.reject({ ...line, contract: found.contract, reason: reasonFrom(body) }));
+  await directory(env).workWasJudged({ room: line.room, contract: found.contract });
+  return sentBack;
 }
 
 export async function cancelContract(env, auth, { contract, body, ...where } = {}) {
@@ -304,6 +309,7 @@ export async function cancelContract(env, auth, { contract, body, ...where } = {
   const { stub, line } = await contractSeat(env, auth, where);
   const found = await contractOrRefuse(stub, contract);
   const result = orRefuse(await stub.cancel({ ...line, contract: found.contract, reason: reasonFrom(body) }));
+  await directory(env).workWasJudged({ room: line.room, contract: found.contract });
   await directory(env).setAsideForContract({ pints: -found.pints, note: `${line.room} ${found.contract}` });
   return result;
 }
@@ -311,6 +317,11 @@ export async function cancelContract(env, auth, { contract, body, ...where } = {
 const pintsMustBeOn = (env) => {
   if (!pintsAreOn(env)) throw new HttpError(404, "this inn does not pour pints");
 };
+
+export async function gravestones(env) {
+  pintsMustBeOn(env);
+  return { gravestones: await directory(env).gravestones() };
+}
 
 export async function pintTally(env) {
   pintsMustBeOn(env);

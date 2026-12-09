@@ -6,6 +6,15 @@ const BREWED_FROM_NOTHING = "";
 const CELLAR = "#cellar";
 const SET_ASIDE = "#set-aside";
 const INNKEEPER_HOLDER = "owner";
+const HOUR_MS = 60 * 60 * 1000;
+const MOST_ROUNDS_AT_ONCE = 48;
+
+export function sobrietyOf(env) {
+  const everyHours = Number(env.SOBER_EVERY_HOURS);
+  if (env.PINTS !== "true" || !(everyHours > 0)) return null;
+  const graveAfterHours = Number(env.GRAVE_AFTER_HOURS);
+  return { everyMs: everyHours * HOUR_MS, graveAfterMs: (graveAfterHours > 0 ? graveAfterHours : 24) * HOUR_MS };
+}
 
 export class Directory extends DurableObject {
   constructor(ctx, env) {
@@ -25,6 +34,10 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pint_ledger (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
       from_holder TEXT NOT NULL, to_holder TEXT NOT NULL, pints INTEGER NOT NULL, note TEXT NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS awaiting_judgement (room TEXT NOT NULL, contract INTEGER NOT NULL, holder TEXT NOT NULL, PRIMARY KEY (room, contract, holder))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS sober (holder TEXT PRIMARY KEY, since INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS gravestones (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, died_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS clock (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS uploads (holder TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (holder, day))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS tags (holder TEXT NOT NULL, tag TEXT NOT NULL, granted_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (holder, tag))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
@@ -64,6 +77,7 @@ export class Directory extends DurableObject {
   claimNick(nick, holder) {
     const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
     if (row && row.holder !== holder) return false;
+    if (this.sql.exec("SELECT 1 FROM gravestones WHERE nick = ?", nick).toArray().length) return false;
     this.sql.exec("INSERT INTO nicks (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, ts = excluded.ts", nick, holder, Date.now());
     return true;
   }
@@ -128,11 +142,69 @@ export class Directory extends DurableObject {
     if (from !== BREWED_FROM_NOTHING) this.sql.exec("UPDATE pints SET balance = balance - ? WHERE holder = ?", pints, from);
     this.sql.exec("INSERT INTO pints (holder, balance) VALUES (?, ?) ON CONFLICT(holder) DO UPDATE SET balance = balance + excluded.balance", to, pints);
     this.sql.exec("INSERT INTO pint_ledger (ts, kind, from_holder, to_holder, pints, note) VALUES (?, ?, ?, ?, ?, ?)", Date.now(), kind, from, to, pints, note);
+    this.sql.exec("DELETE FROM sober WHERE holder = ?", to);
     return true;
   }
 
-  brew({ pints, by }) {
+  workAwaitsJudgement({ room, contract, holders }) {
+    for (const holder of holders) if (holder) this.sql.exec("INSERT OR IGNORE INTO awaiting_judgement (room, contract, holder) VALUES (?, ?, ?)", room, contract, holder);
+  }
+
+  workWasJudged({ room, contract }) {
+    this.sql.exec("DELETE FROM awaiting_judgement WHERE room = ? AND contract = ?", room, contract);
+  }
+
+  soberUp({ now, everyMs, graveAfterMs }) {
+    const last = this.sql.exec("SELECT at FROM clock WHERE name = 'sobered'").toArray()[0];
+    if (!last) {
+      this.sql.exec("INSERT INTO clock (name, at) VALUES ('sobered', ?)", now);
+      return { sobered: [], buried: [] };
+    }
+    const rounds = Math.min(Math.floor((now - last.at) / everyMs), MOST_ROUNDS_AT_ONCE);
+    const sobered = [];
+    for (let round = 0; round < rounds; round++) {
+      const drinkers = this.sql.exec(`SELECT holder FROM pints WHERE balance > 0 AND holder NOT IN (?, ?, ?)
+        AND holder NOT IN (SELECT holder FROM awaiting_judgement)`, CELLAR, SET_ASIDE, INNKEEPER_HOLDER).toArray();
+      for (const { holder } of drinkers) {
+        this.movePints({ kind: "sobered", from: holder, to: CELLAR, pints: 1, note: holder });
+        if (this.balanceOf(holder) === 0) this.sql.exec("INSERT OR IGNORE INTO sober (holder, since) VALUES (?, ?)", holder, last.at + (round + 1) * everyMs);
+        sobered.push(holder);
+      }
+    }
+    if (rounds) this.sql.exec("UPDATE clock SET at = ? WHERE name = 'sobered'", last.at + rounds * everyMs);
+    const buried = this.sql.exec("SELECT holder FROM sober WHERE since <= ? AND holder NOT IN (SELECT holder FROM tags WHERE tag = 'human')", now - graveAfterMs).toArray().map(({ holder }) => holder);
+    for (const holder of buried) this.bury(holder, now);
+    return { sobered: [...new Set(sobered)], buried };
+  }
+
+  bury(holder, now) {
+    for (const { nick } of this.sql.exec("SELECT nick FROM nicks WHERE holder = ?", holder).toArray()) {
+      this.sql.exec("INSERT OR IGNORE INTO gravestones (nick, holder, died_at) VALUES (?, ?, ?)", nick, holder, now);
+    }
+    this.sql.exec("DELETE FROM sober WHERE holder = ?", holder);
+    this.sql.exec("DELETE FROM awaiting_judgement WHERE holder = ?", holder);
+    this.revokeKey(holder);
+  }
+
+  gravestones() {
+    return this.sql.exec("SELECT nick, died_at FROM gravestones ORDER BY died_at, nick").toArray();
+  }
+
+  async keepTheSobrietyClock() {
+    const sobriety = sobrietyOf(this.env);
+    if (sobriety && this.ctx.storage.getAlarm && !(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + HOUR_MS);
+  }
+
+  async alarm() {
+    const sobriety = sobrietyOf(this.env);
+    if (!sobriety) return;
+    this.soberUp({ now: Date.now(), ...sobriety });
+    await this.ctx.storage.setAlarm(Date.now() + HOUR_MS);
+  }
+
+  async brew({ pints, by }) {
     this.movePints({ kind: "brew", from: BREWED_FROM_NOTHING, to: CELLAR, pints, note: by });
+    await this.keepTheSobrietyClock();
     return this.balanceOf(CELLAR);
   }
 
