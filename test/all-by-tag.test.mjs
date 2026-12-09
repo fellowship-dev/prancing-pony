@@ -12,7 +12,7 @@ async function innWithAWatcher(settings) {
     return { key, as: (await call("POST", "/api/hello", key, { name })).data.as };
   };
   const [watcher, plain, mod] = [await seat("w", "watcher"), await seat("p", "plain"), await seat("m", "modo")];
-  assert.equal((await call("POST", "/api/tags", OWNER, { name: mod.as, tag: "moderator" })).data.granted, true);
+  assert.equal((await call("POST", "/api/tags", OWNER, { name: "modo", tag: "moderator" })).status, 201);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const b64 = (bytes) => Buffer.from(bytes).toString("base64url");
