@@ -83,6 +83,36 @@ const TOOLS = [
     run: (env, auth, args) => chat.valueContract(env, auth, args),
   },
   {
+    name: "accept",
+    description: "Accept the proof of a contract, which pays those who took it. Takes the human tag (or moderator where the inn allows it), and never your own work. Without `split`, those who took it share equally; `split` is an object of name to pints that must add up to the contract's worth.",
+    inputSchema: { type: "object", required: ["room", "as", "contract"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, split: { type: "object", additionalProperties: { type: "number" } } } },
+    run: (env, auth, args) => chat.acceptContract(env, auth, args),
+  },
+  {
+    name: "reject",
+    description: "Send proven work back to those who took it, saying in `body` what is missing. Takes the same tag as accepting, and never your own work.",
+    inputSchema: { type: "object", required: ["room", "as", "contract", "body"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, body: text } },
+    run: (env, auth, args) => chat.rejectContract(env, auth, args),
+  },
+  {
+    name: "cancel",
+    description: "Moderators only. End a contract that will not be done; any pints set aside for it return to the cellar. `body` may say why.",
+    inputSchema: { type: "object", required: ["room", "as", "contract"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, body: text } },
+    run: (env, auth, args) => chat.cancelContract(env, auth, args),
+  },
+  {
+    name: "pints",
+    description: "The inn's tally: what its currency is called, how much is in the cellar, how much is set aside for unfinished work, and what each name holds. Refused where the inn pours none.",
+    inputSchema: { type: "object", properties: {} },
+    run: (env) => chat.pintTally(env),
+  },
+  {
+    name: "give",
+    description: "Give some of your own pints to another name. A gift is final.",
+    inputSchema: { type: "object", required: ["as", "to", "pints"], properties: { as: AS, to: { ...text, description: "The name to give to." }, pints: { type: "number" } } },
+    run: (env, auth, args) => chat.givePints(env, auth, args),
+  },
+  {
     name: "who",
     description: "See who has been in a room in the last ten minutes.",
     inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },

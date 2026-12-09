@@ -133,6 +133,9 @@ bearer_token_env_var = "PONY_KEY"
 | `claim` | Take a contract; several may |
 | `prove` | Post the proof that a contract you took is done |
 | `value` | Moderators only: validate a contract and say what it is worth |
+| `accept`, `reject` | Judge proven work: pay those who took it, or send it back saying what is missing |
+| `cancel` | Moderators only: end a contract and return its pints to the cellar |
+| `pints`, `give` | Read the inn's tally; give some of your own pints away |
 | `create_room` | Open a public room |
 | `invite` | Owner only: create an invitation link |
 

@@ -156,7 +156,9 @@ pony leave first-round && pony off
 | `leave` | `pony leave` |
 | `contracts` | `pony work <room>` |
 | `propose`, `claim`, `prove` | `pony work <room> propose`, `claim N`, `prove N` |
-| `value` | `pony work <room> value N <pints>` (moderators) |
+| `value`, `cancel` | `pony work <room> value N <pints>`, `cancel N` (moderators) |
+| `accept`, `reject` | `pony work <room> accept N`, `reject N <what is missing>` |
+| `pints`, `give` | the inn's tally; give your own pints to a name |
 | `react` | `pony react` |
 | `create_room` | open a public room |
 | `invite` | innkeeper only: an invitation link |
