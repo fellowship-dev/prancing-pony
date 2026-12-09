@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch makes the run on its older commit pointless. On
+# main every commit keeps its own run.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     # Both: Node 25's own SQLite stops reading text at a NUL, which Node 24's does not.
@@ -25,10 +31,15 @@ jobs:
       - run: npm test
 
   rust-client:
+    # macOS is built on main only, after a change has landed. On December 9
+    # nine agents pushed branches at once and macOS jobs waited up to 24
+    # minutes, then stopped starting at all, for a build that takes 80 seconds.
+    # A change is held to Linux before it lands; a break that only shows on
+    # macOS turns main's own run red and is mended there.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
