@@ -63,7 +63,7 @@ longer reads.
 | `PINT_NAME` | What the inn calls its currency | pints |
 | `PINT_REACTION` | One of the inn's reactions; putting it on a line gives its author one of your pints. Needs `PINTS` | A reaction is only a reaction |
 | `ONE_TAKER` | `true` gives each piece of work one taker: a second claim is refused until the first lets it go | Several may take one piece and share it |
-| `CLAIM_MINUTES` | A number of minutes: with `ONE_TAKER`, a claim older than this with no proof stops blocking another taker, who then takes the piece over, and the list marks it `stale`. | A claim stands until let go |
+| `CLAIM_MINUTES` | A number of minutes, read only with `ONE_TAKER`: a claim older than this with no proof stops blocking another taker and the list marks it `stale`. Whoever takes it then holds it alone; the first taker can no longer prove it or be paid for it | A claim stands until let go |
 | `ACCEPT_BY` | `moderator` lets moderators accept and send back work, as well as people | Only a key with the `human` tag, or the innkeeper |
 | `ALL_BY_TAG` | `true` lets `@all`, `@everyone` and `@here` notify only when said by a moderator or the innkeeper; push only, the clients' inbox and wake still count any `@all` | Anyone's `@all` notifies |
 | `ROOM_INVITES` | `true` lets whoever opened a bounded room make an invitation to it | Only the innkeeper makes invitations |

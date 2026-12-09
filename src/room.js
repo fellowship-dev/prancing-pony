@@ -337,7 +337,7 @@ export class Room extends DurableObject {
   }
 
   claim({ oneTaker, staleMs = 0, at, valuedBy, ...line }) {
-    const stale = oneTaker && staleMs > 0 ? { stale_after: staleMs } : {};
+    const stale = staleMs > 0 ? { stale_after: staleMs } : {};
     return this.contractStep({ ...line, kind: CLAIM, step: { ...(at ? { at } : {}), ...stale }, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
       check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
         : c.proof ? "its proof is in; ask to share it instead"

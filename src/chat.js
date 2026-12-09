@@ -391,7 +391,7 @@ export async function claimContract(env, auth, { contract, at, ...where } = {}) 
 }
 
 export const workHasOneTaker = (env) => env.ONE_TAKER === "true";
-const claimGoesStaleAfterMs = (env) => (Number(env.CLAIM_MINUTES) > 0 ? Number(env.CLAIM_MINUTES) * 60_000 : 0);
+const claimGoesStaleAfterMs = (env) => (workHasOneTaker(env) && Number(env.CLAIM_MINUTES) > 0 ? Number(env.CLAIM_MINUTES) * 60_000 : 0);
 
 export async function releaseContract(env, auth, { contract, ...where } = {}) {
   const { stub, line } = await contractSeat(env, auth, where);
