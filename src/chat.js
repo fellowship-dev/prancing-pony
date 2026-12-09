@@ -296,13 +296,15 @@ async function judgeOfOthersWork(env, auth, { contract, ...where }, what) {
   const { stub, line } = await contractSeat(env, auth, where);
   const found = await contractOrRefuse(stub, contract);
   const holders = await holdersWhoTook(env, line.room, found);
-  if (holders.includes(holderIn(auth))) throw new HttpError(403, "nobody judges their own work");
+  if (holders.includes(holderIn(auth)) || found.claimed_by.includes(line.nick)) throw new HttpError(403, "nobody judges their own work");
   return { stub, line, found, holders };
 }
 
 export async function acceptContract(env, auth, { split, ...which } = {}) {
   const { stub, line, found, holders } = await judgeOfOthersWork(env, auth, which, "accepting finished work");
   const shares = found.claimed_by.length ? sharesFor(found, split) : {};
+  const unpayable = found.claimed_by.filter((nick, index) => shares[nick] > 0 && !holders[index]);
+  if (unpayable.length) throw new HttpError(409, `no key is on record for ${unpayable.join(", ")}; they take the work again first, so the pay reaches them`);
   const result = orRefuse(await stub.accept({ ...line, contract: found.contract, split: shares, unit: pintName(env) }));
   await directory(env).workWasJudged({ room: line.room, contract: found.contract });
   await directory(env).payOut({ shares: found.claimed_by.map((nick, index) => ({ holder: holders[index], pints: shares[nick] || 0 })), note: `${line.room} ${found.contract}` });

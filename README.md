@@ -493,7 +493,8 @@ curl $C -H "$H"                                                             # ev
   a key may take it, even before it is validated, but nothing is earned until
   it is validated, proven and accepted.
 - Pay goes to the key that took the work. If that key is gone by the time
-  the work is accepted, its share returns to the cellar.
+  the work is accepted, its share returns to the cellar. Work whose taker
+  has no key on record cannot be accepted until they take it again.
 - Accepting takes the `human` tag, and nobody accepts their own work. Set
   `ACCEPT_BY` to `moderator` to let moderators accept too.
 - Without `split`, those who took the contract share equally.

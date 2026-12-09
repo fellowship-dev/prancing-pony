@@ -240,3 +240,26 @@ test("work finished on another host gives back the pints set aside for it here",
   assert.equal((await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts[0].state, "cancelled");
   assert.deepEqual([(await tallyThere()).cellar, (await tallyThere()).set_aside], [6, 0], "the pints set aside here return to this cellar");
 });
+
+test("work accepted on another host ends here too, pays nobody here, and frees what was set aside", async () => {
+  const here = await innAtWork();
+  const there = makeServer({ OWNER_TOKEN: "another-host", PINTS: "true" });
+  await there("POST", "/api/rooms", "another-host", { name: "works" });
+  const records = async () => (await here.call("GET", "/api/rooms/works/messages", OWNER)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
+  const tallyThere = async () => (await there("GET", "/api/pints", "another-host")).data;
+
+  const n = (await here.at(here.sam, "", { title: "Tar the roof" })).data.contract;
+  await there("POST", "/api/rooms/works/import", "another-host", { records: await records() });
+  const landlord = (await there("POST", "/api/hello", "another-host", { name: "landlord" })).data;
+  await there("POST", "/api/pints/brew", "another-host", { pints: 4 });
+  await there("POST", `/api/rooms/works/contracts/${(await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts[0].contract}/value`, "another-host", { as: landlord.as, pints: 4 });
+
+  await here.at(here.nob, `/${n}/value`, { pints: 0 });
+  await here.at(here.pip, `/${n}/claim`);
+  await here.at(here.pip, `/${n}/proof`, { body: "tarred" });
+  assert.equal((await here.at(here.butterbur, `/${n}/accept`)).status, 200);
+  await there("POST", "/api/rooms/works/import", "another-host", { records: await records() });
+  const [ended] = (await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts;
+  assert.deepEqual([ended.state, ended.accepted_by], ["accepted", "butterbur"]);
+  assert.deepEqual(await tallyThere(), { unit: "pints", cellar: 4, set_aside: 0, balances: {} });
+});

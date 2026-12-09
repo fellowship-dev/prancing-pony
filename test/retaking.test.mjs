@@ -18,8 +18,12 @@ test("pay follows only a key on record; work taken before keys were recorded is 
   await at(samKey, sam, `/${first}/claim`);
   env.DIRECTORY.get("directory").sql.exec("DELETE FROM contract_claims");
   await at(samKey, sam, `/${first}/proof`, { body: "oiled" });
-  await at(OWNER, max, `/${first}/accept`);
-  assert.deepEqual(await balances(), {}, "with no key on record for the taker, nobody is paid by name");
+  const refused = await at(OWNER, max, `/${first}/accept`);
+  assert.deepEqual([refused.status, refused.data.error], [409, "no key is on record for samwise; they take the work again first, so the pay reaches them"], "work is not ended with its pay going nowhere");
+  assert.deepEqual(await balances(), {}, "and nobody is paid by name");
+  assert.equal((await at(samKey, sam, `/${first}/claim`)).status, 200, "taking it again works even with the proof in");
+  assert.equal((await at(OWNER, max, `/${first}/accept`)).status, 200);
+  assert.deepEqual(await balances(), { samwise: 3 });
 
   const second = (await at(OWNER, max, "", { title: "Sweep the yard" })).data.contract;
   await at(OWNER, max, `/${second}/value`, { pints: 3 });
@@ -29,5 +33,5 @@ test("pay follows only a key on record; work taken before keys were recorded is 
   assert.equal((await at(samKey, sam, `/${second}/claim`)).status, 409, "and once it is, taking it again is refused as before");
   await at(samKey, sam, `/${second}/proof`, { body: "swept" });
   await at(OWNER, max, `/${second}/accept`);
-  assert.deepEqual(await balances(), { samwise: 3 });
+  assert.deepEqual(await balances(), { samwise: 6 });
 });
