@@ -256,8 +256,10 @@ export async function valueContract(env, auth, { contract, pints, ...where } = {
   }
   const result = await stub.value({ ...line, contract: before.contract, pints: worth, unit: pintName(env) });
   if (result.error) await directory(env).setAsideForContract({ pints: before.pints - worth, note });
-  else if (result.proof) await directory(env).workAwaitsJudgement({ room: line.room, contract: result.contract, holders: await holdersWhoTook(env, line.room, result) });
-  return orRefuse(result);
+  const { valued, worthBefore } = orRefuse(result);
+  await directory(env).setAsideForContract({ pints: before.pints - worthBefore, note });
+  if (valued.proof) await directory(env).workAwaitsJudgement({ room: line.room, contract: valued.contract, holders: await holdersWhoTook(env, line.room, valued) });
+  return valued;
 }
 
 export async function claimContract(env, auth, { contract, ...where } = {}) {
@@ -329,7 +331,7 @@ export async function cancelContract(env, auth, { contract, body, ...where } = {
   const found = await contractOrRefuse(stub, contract);
   const result = orRefuse(await stub.cancel({ ...line, contract: found.contract, reason: reasonFrom(body) }));
   await directory(env).workWasJudged({ room: line.room, contract: found.contract });
-  await directory(env).setAsideForContract({ pints: -found.pints, note: `${line.room} ${found.contract}` });
+  await directory(env).setAsideForContract({ pints: -result.pints, note: `${line.room} ${found.contract}` });
   return result;
 }
 

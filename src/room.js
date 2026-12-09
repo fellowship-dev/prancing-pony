@@ -198,19 +198,20 @@ export class Room extends DurableObject {
     return inItsTurn;
   }
 
-  async contractStepInItsTurn({ contract, kind, step = {}, say, check, ...line }) {
+  async contractStepInItsTurn({ contract, kind, step = {}, say, check, answer = (after) => after, ...line }) {
     const found = this.contractRow(contract);
     if (!found) return { error: "no such contract", status: 404 };
     if (found.state === "accepted" || found.state === "cancelled") return { error: "that contract is finished", status: 409 };
     const refusal = check ? check(found) : null;
     if (refusal) return { error: refusal, status: 409 };
     const message = await this.writeLine({ ...line, body: say(found), kind, ref: JSON.stringify({ contract: found.id, ...step }) }, (stored) => this.applyContractStep(stored));
-    return message.error ? message : this.contractRow(contract);
+    return message.error ? message : answer(this.contractRow(contract), found);
   }
 
   value({ pints, unit, ...line }) {
     return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}`,
-      check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : null) });
+      check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : null),
+      answer: (valued, before) => ({ valued, worthBefore: before.pints }) });
   }
 
   reject({ reason, ...line }) {
