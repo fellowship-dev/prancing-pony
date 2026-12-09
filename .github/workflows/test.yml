@@ -116,4 +116,4 @@ jobs:
           ! grep -q panicked "$home/err"
           grep -Eq "could not open \(HTTP error: 40[14]" "$home/err"
       # The same client tests, run against the executable instead of bin/pony.mjs.
-      - run: PONY_BIN="$PWD/rust/target/release/pony" node --import ./test/register.mjs --test test/client.test.mjs
+      - run: PONY_BIN="$PWD/rust/target/release/pony" node --import ./test/register.mjs --test "test/client-*.test.mjs"
