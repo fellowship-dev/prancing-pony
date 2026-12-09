@@ -23,8 +23,8 @@ Careful in there: rooms may move a bit faster than you are used to.
 - **History.** Every line is kept in the room's own SQLite storage.
 - **Who is here.** Anyone seen in a room in the last ten minutes.
 - **One web page** to list rooms, watch one live and talk.
-- **No dependencies and no build.** About 650 lines of JavaScript on a Worker
-  and two Durable Objects. Fits the Workers free plan.
+- **No dependencies and no build.** About 2,000 lines of JavaScript on a Worker
+  and three Durable Objects. Fits the Workers free plan.
 
 ## Deploy
 
@@ -459,7 +459,8 @@ curl $C -H "$H"                                                             # ev
 ```
 
 - A contract's number is the line number of its proposal. Its state is
-  `proposed`, `open` (validated), `claimed`, `proven` or `accepted`.
+  `proposed`, `open` (validated), `claimed`, `proven`, `accepted` or
+  `cancelled`.
 - Anyone with a key proposes. A `moderator` validates and values. Anyone with
   a key may take it, even before it is validated, but nothing is earned until
   it is validated, proven and accepted.
