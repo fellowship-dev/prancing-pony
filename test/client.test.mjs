@@ -726,6 +726,28 @@ test("pony work lists work from an inn that sends neither times nor where", asyn
   assert.deepEqual([listed.code, listed.out.split("\n")[1]], [0, `${n}  claimed  Mend the stable door  (taken by frodo)`], "a client is installed before its inn is redeployed, and the queue is read with it meanwhile: an inn that sends no times and no where still has its work listed, with no age and no place");
 });
 
+test("pony work --mine lists only what you took, and --state only work in that state", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const numbers = [];
+  for (const title of ["Mend the stable door", "Sweep the yard", "Count the barrels"]) numbers.push((await pony(["work", "common-room", "propose", title])).out.match(/\d+/)[0]);
+  const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
+  await pony(["work", "common-room", "claim", numbers[0]]);
+  await inn.asOwner("POST", `/api/rooms/common-room/contracts/${numbers[1]}/claim`, { as: max.as });
+  const listed = async (...flags) => (await pony(["work", "common-room", ...flags])).out.split("\n").slice(1).map((line) => line.split("  ")[0]);
+
+  assert.deepEqual(await listed(), numbers, "with neither flag the list is all the work, as before");
+  assert.deepEqual(await listed("--mine"), [numbers[0]], "--mine leaves out work others took and work nobody took");
+  assert.deepEqual(await listed("--state", "claimed"), numbers.slice(0, 2), "--state shows work in that state, whoever took it");
+  assert.deepEqual(await listed("--state", "proposed"), [numbers[2]]);
+  assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--mine", "--state", "claimed", "--json"])).out).map((c) => String(c.contract)), [numbers[0]], "the two flags narrow together, and --json hands on what is left");
+  assert.equal((await pony(["work", "common-room", "--mine", "--state", "proposed"])).out, "no work like that", "a narrowed list with nothing in it does not say the room has no work");
+  assert.ok(inn.asked.some((request) => request.endsWith("/api/rooms/common-room/contracts?state=claimed")), "--state is asked of the inn, as GET contracts?state=");
+});
+
 test("pony say --choice asks a question, and a read shows a line's choices inside the fence", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
@@ -851,6 +873,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["react", "common-room", "1", "👍"], ["read", "common-room", "--all"], ["react", "common-room", "1", "👍", "--off"], ["react", "common-room"],
     ["work", "common-room"], ["work", "common-room", "propose", "Sweep", "the", "yard"], ["work", "common-room"], ["work", "common-room", "--json"],
     ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4", "--at", "branch sweep\u001b[2J the\nyard"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
+    ["work", "common-room", "--mine"], ["work", "common-room", "--state", "claimed", "--json"], ["work", "common-room", "--state", "proven"], ["work", "common-room", "--mine", "--state"],
     ["work", "common-room", "release", "4"], ["work", "common-room", "release", "4"], ["work", "common-room", "release"], ["work", "common-room"],
     ["pints"], ["pints", "--json"], ["pints", "brew", "5"], ["pints", "brew"], ["pints", "brew", "lots"], ["pints", "give", "@max", "2"], ["pints", "give", "@max", "9"],
     ["pints", "give", "nobody-here", "1"], ["pints", "give", "frodo", "1"], ["pints", "give", "@max"], ["pints", "pour"], ["pints"],

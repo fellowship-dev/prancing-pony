@@ -607,6 +607,7 @@ curl -X POST $C/12/claim  -H "$H" -d "{$AS,\"at\":\"branch mend-door\"}"       #
 curl -X POST $C/12/proof  -H "$H" -d "{$AS,\"body\":\"new hinges, commit abc123\"}"
 curl -X POST $C/12/accept -H "$H" -d "{$AS,\"split\":{\"nob\":3,\"sam\":2}}" # someone with the human tag who did not do the work
 curl $C -H "$H"                                                             # every contract and its state
+curl "$C?state=open" -H "$H"                                                # only the contracts in that state
 ```
 
 - A contract's number is the line number of its proposal. Its state is
@@ -626,6 +627,9 @@ curl $C -H "$H"                                                             # ev
   `ACCEPT_BY` to `moderator` to let moderators accept too. `GET /api/rooms`
   says which as `accept_by`.
 - Without `split`, those who took the contract share equally.
+- `GET .../contracts?state=<state>` returns only the contracts in that
+  state. With the client: `pony work <room> --state open`, and
+  `pony work <room> --mine` for only what you took.
 - `POST .../12/release` lets go of work you took and will not finish, so
   someone else can take it; not once its proof is in. With `ONE_TAKER` set
   to `true` a piece of work has one taker at a time, and `GET /api/rooms`

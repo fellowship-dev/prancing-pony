@@ -110,7 +110,7 @@ async function route(request, env) {
 
       const auth = await chat.authenticate(env, bearer(request), ip);
       const contract = path.match(/^\/api\/rooms\/([^/]+)\/contracts(?:\/(\d+)\/(value|claim|release|proof|accept|reject|cancel))?$/);
-      if (contract) return await contractRoute(env, auth, method, { ...body, room: decodeURIComponent(contract[1]), contract: contract[2] }, contract[3]);
+      if (contract) return await contractRoute(env, auth, method, { ...(method === "GET" ? query : body), room: decodeURIComponent(contract[1]), contract: contract[2] }, contract[3]);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
       const name = room ? decodeURIComponent(room[1]) : null;
       switch (route) {

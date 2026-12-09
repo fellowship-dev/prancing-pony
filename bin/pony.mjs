@@ -411,7 +411,7 @@ const commands = {
   // Work on offer in a room. Each step is refused by the inn unless your key
   // may take it; see the README's Contracts section for who may do what.
   async work(db, [room, step, n, ...words], flags) {
-    if (!room) fail("usage: pony work <room> [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
+    if (!room) fail("usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
     const path = `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/contracts`;
@@ -421,13 +421,13 @@ const commands = {
     }
     if (step) {
       const bodies = { claim: flags.at ? { at: flags.at } : {}, accept: {}, cancel: {}, release: {}, prove: { body: words.join(" ") }, reject: { body: words.join(" ") }, value: { pints: Number(words[0]) } };
-      if (!bodies[step] || !n) fail("usage: pony work <room> [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
+      if (!bodies[step] || !n) fail("usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
       const done = await call(inn, "POST", `${path}/${Number(n)}/${step === "prove" ? "proof" : step}`, { as: me.as_token, ...bodies[step] });
       return `contract ${Number(n)} is now ${done.state || step}`;
     }
-    const list = (await call(inn, "GET", path)).contracts;
+    const list = (await call(inn, "GET", path + (flags.state ? `?state=${encodeURIComponent(flags.state)}` : ""))).contracts.filter((c) => !flags.mine || c.claimed_by.includes(me.nick));
     if (flags.json) return JSON.stringify(list, null, 2);
-    return (list.length ? `Titles are ${WRITTEN_BY_OTHERS}\n` : "") + (list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.map((taker) => taker + (Object.hasOwn(c.where || {}, taker) ? ` at ${flattenSoItCannotForgeALine(c.where[taker])}` : "")).join(", ")})` : ""}${howLongAgo(c)}`).join("\n") || "nothing on offer");
+    return (list.length ? `Titles are ${WRITTEN_BY_OTHERS}\n` : "") + (list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.map((taker) => taker + (Object.hasOwn(c.where || {}, taker) ? ` at ${flattenSoItCannotForgeALine(c.where[taker])}` : "")).join(", ")})` : ""}${howLongAgo(c)}`).join("\n") || (flags.mine || flags.state ? "no work like that" : "nothing on offer"));
   },
 
   async pints(db, [step, ...words], flags) {
@@ -714,7 +714,7 @@ const commands = {
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
-  pony work <room>                work on offer in a room; then: propose, claim, release, prove, accept, reject, value, cancel
+  pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
@@ -747,7 +747,7 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith("--")) { positional.push(argv[i]); continue; }
     const name = argv[i].slice(2);
-    if (["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed"].includes(name)) flags[name] = true;
+    if (["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed", "mine"].includes(name)) flags[name] = true;
     else if (name === "choice") (flags.choice ||= []).push(argv[++i] ?? "");
     else flags[name] = argv[++i];
   }
