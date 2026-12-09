@@ -254,6 +254,11 @@ fn in_a_name(ch: char) -> bool {
     ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_' || ch == '-'
 }
 
+// A line names you when it says @you, or when it is a reply to a line of yours.
+fn names(line: &Value, nick: &str) -> bool {
+    mentions(&text_of(line, "body"), nick) || text_of(line, "re_nick") == nick
+}
+
 fn mentions(body: &str, nick: &str) -> bool {
     let body = body.to_ascii_lowercase();
     let name = nick.strip_prefix('@').unwrap_or(nick).to_ascii_lowercase();
@@ -592,7 +597,7 @@ fn pushed(ctx: &Ctx, inn: &Inn, room: &str, me: &Me, messages: Vec<Value>) -> Ou
     if level == "mute" {
         return Ok(Vec::new());
     }
-    let named: Vec<Value> = others.iter().filter(|m| mentions(&text_of(m, "body"), &me.nick)).cloned().collect();
+    let named: Vec<Value> = others.iter().filter(|m| names(m, &me.nick)).cloned().collect();
     if !named.is_empty() {
         engage(ctx, inn, room)?;
     }
@@ -1424,7 +1429,7 @@ fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
             if from <= to { hour >= from && hour < to } else { hour >= from || hour < to }
         }
     };
-    let wakers = |messages: Vec<Value>| -> Vec<String> { messages.iter().filter(|m| text_of(m, "nick") != me.nick && allowed(&text_of(m, "nick")) && mentions(&text_of(m, "body"), &me.nick)).map(|m| text_of(m, "nick")).collect() };
+    let wakers = |messages: Vec<Value>| -> Vec<String> { messages.iter().filter(|m| text_of(m, "nick") != me.nick && allowed(&text_of(m, "nick")) && names(m, &me.nick)).map(|m| text_of(m, "nick")).collect() };
     // A person is the innkeeper or a name holding the human tag. With --chain N
     // a mention wakes nothing when the last N lines in the room are all from
     // anyone else, unless a person's own mention is among the ones that woke it.
