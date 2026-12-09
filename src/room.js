@@ -313,7 +313,9 @@ export class Room extends DurableObject {
 
   accept({ split, unit, ...line }) {
     return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts contract ${c.contract}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
-      check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet" : null) });
+      check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet"
+        : Object.values(split).reduce((sum, share) => sum + share, 0) !== c.pints ? "its worth changed as you accepted it; accept it again"
+        : null) });
   }
 
   note() {

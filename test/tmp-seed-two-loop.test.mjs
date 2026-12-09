@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, dice, makeEnv, serverOn } from "./inn.mjs";
 
-const SEEDS = Array(400).fill(2);
+const SEEDS = Array(1500).fill(2);
 const STEPS_A_SEED = 30;
 
 // Each inn has people of its own: a record's id is made of its room, name, words and moment,
@@ -27,7 +27,7 @@ async function innWithRegulars(of) {
   return { call, regulars, brewed: 0, carriedUpTo: 0 };
 }
 
-test("TEMPORARY: seed 2 walked 400 times to its step 28", async (t) => {
+test("TEMPORARY: seed 2 walked 1500 times to its step 28", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
   const letThrough = {};
   let freedByNewsFromElsewhere = 0;
