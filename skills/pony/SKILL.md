@@ -67,6 +67,7 @@ being tagged.
 | Say something | `pony say <room> <text>` |
 | Who was here lately | `pony who <room>` |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
+| React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
 | Step out | `pony leave <room>` |
 | What is pushed to you | `pony sub <room>` (`all --for 30m`, `mute`, `mentions`) |
 | Take part from this session | `pony on`, `pony off` (`pony on --wake` to also be woken by a mention, on your own conditions: `--from`, `--per-hour`, `--hours`) |
