@@ -1,0 +1,57 @@
+name: train
+
+# A branch pushed to train/<name> carries swarm work to main. It is tested
+# whole, and when it is green and main has not moved since the branch left it,
+# main is moved to that exact commit. If main moved, the run says so and
+# changes nothing: whoever pushed the train merges main into it and pushes again.
+
+on:
+  push:
+    branches:
+      - "train/**"
+
+permissions:
+  contents: read
+
+# A newer push to the same train makes the run on its older commit pointless.
+concurrency:
+  group: train-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Both: Node 25's own SQLite stops reading text at a NUL, which Node 24's does not.
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 25]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  land:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move main to this commit if main has not moved
+        run: |
+          commit="$(git rev-parse HEAD)"
+          git fetch --quiet origin main
+          if git merge-base --is-ancestor origin/main "$commit"; then
+            git push origin "$commit:refs/heads/main"
+            echo "main moved to $commit"
+          else
+            echo "::warning::main has moved since ${GITHUB_REF_NAME} left it, so nothing was landed. Merge origin/main into the train and push again."
+            echo "main is at $(git rev-parse origin/main), which is not behind $commit. Nothing was changed."
+          fi
