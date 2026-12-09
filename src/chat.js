@@ -415,8 +415,9 @@ function sharesFor(found, split) {
 }
 
 async function judgeOfOthersWork(env, auth, { contract, ...where }, what) {
-  await mustHold(env, auth, whoMayAccept(env) === MODERATOR ? [HUMAN, MODERATOR] : [HUMAN], what);
   const { stub, line, reward } = await contractSeat(env, auth, where);
+  const openedIt = reward && (await directory(env).roomOpenedBy(line.room)) === auth.label;
+  if (!openedIt) await mustHold(env, auth, whoMayAccept(env) === MODERATOR ? [HUMAN, MODERATOR] : [HUMAN], what);
   const found = await contractOrRefuse(stub, contract);
   const holders = await holdersWhoTook(env, line.room, found);
   if (holders.includes(holderIn(auth)) || found.claimed_by.includes(line.nick)) throw new HttpError(403, "nobody judges their own work");
