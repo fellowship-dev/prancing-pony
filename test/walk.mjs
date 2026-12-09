@@ -318,6 +318,24 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "searching the room asks the inn and lists lines with every word", finds.n > 0 && finds.all, JSON.stringify(finds));
       await run("closeSheet()");
     }
+    const secret = `fold-${size.name}-${Date.now()}`;
+    await say(`theirs ${secret} (test line)`, outside.as);
+    await typeAndSend(`mine ${secret} (test line)`);
+    await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`mine ${secret} (test line)`)})`, "the lines to hide appear");
+    const pair = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=10`, { headers: asWalk })).json()).messages;
+    const theirLine = pair.find((m) => m.body === `theirs ${secret} (test line)`).seq, myLine = pair.find((m) => m.body === `mine ${secret} (test line)`).seq;
+    if ((await post(`/api/rooms/${room}/messages/${theirLine}/hide`, {})).ok) {
+      const bodyOf = (seq) => `chipRows.get(${seq}).chips.closest('.msg').querySelector('.body')`;
+      await until(`${bodyOf(theirLine)}.textContent === "hidden by walk-outside · tap to read"`, "a hidden line folds at once");
+      const folded = await run(`(() => { const body = ${bodyOf(theirLine)}; const before = document.getElementById('log').textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelector('.fold').click(); const open = body.textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelectorAll('.fold')[0].click(); return { before, open, again: body.textContent === "hidden by walk-outside · tap to read" }; })()`);
+      check(size.name, "a hidden line folds to who hid it, one tap reads its words, another folds it again", !folded.before && folded.open && folded.again, JSON.stringify(folded));
+      const offers = await run(`(() => { const has = (seq, label) => { openPicker(seq, chipRows.get(seq).chips.closest('.msg').querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === label); closePicker(); return there; }; return { mine: has(${myLine}, 'Hide this line'), theirs: has(${theirLine}, 'Show this line again') }; })()`);
+      await run(`hideOrShow(${myLine}, "hide")`);
+      await until(`${bodyOf(myLine)}.querySelector('.fold') !== null`, "the page hides its own line");
+      await post(`/api/rooms/${room}/messages/${theirLine}/show`, {});
+      await until(`${bodyOf(theirLine)}.textContent === ${JSON.stringify(`theirs ${secret} (test line)`)}`, "a line shown again reads as before");
+      check(size.name, "you can hide your own line and not unhide what another hid; a line shown again reads as before", offers.mine && !offers.theirs, JSON.stringify(offers));
+    }
     const keptFile = innBase + "/files/" + "ab".repeat(16) + "/map.png";
     await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.includes("/api/files?name=")) return new Response(JSON.stringify({ url: ${JSON.stringify(keptFile)} }), { status: 201 }); if (where.endsWith("/api/transcribe")) return new Response(JSON.stringify({ text: "dictated in the walk" })); const answer = await real(asked, how); if (where.endsWith("/api/rooms") && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), files: true, speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] }); window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
     await run("loadRooms()");

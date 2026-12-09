@@ -116,6 +116,8 @@
   .msg.step .body { color: var(--dim); }
   .msg.step { cursor: pointer; }
   .msg.aside .body { color: var(--dim); }
+  .fold { color: var(--dim); font-style: italic; text-decoration: underline; text-underline-offset: 3px; padding: 2px 0; }
+  .folded { color: var(--dim); }
   .found { display: block; width: 100%; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .found small { color: var(--dim); display: block; }
   .quote { display: block; max-width: 100%; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid var(--line); padding-left: 8px; margin: 2px 0; }
@@ -658,6 +660,12 @@ function openPicker(seq, anchor) {
     button.onclick = () => react(seq, emoji, !(mine[emoji] || []).includes(me.nick));
     return button;
   }));
+  const line = chipRows.get(seq).message, moderate = owner || (tagsOf[me.nick] || []).includes("moderator");
+  if (!guest && (!line.kind || line.kind === "ask") && (line.hidden ? moderate || line.hidden.by === me.nick : moderate || line.nick === me.nick)) {
+    const fold = el("button", null, line.hidden ? "👁" : "🙈"); fold.type = "button"; fold.setAttribute("aria-label", line.hidden ? "Show this line again" : "Hide this line");
+    fold.onclick = () => hideOrShow(seq, line.hidden ? "show" : "hide");
+    picker.append(fold);
+  }
   if (!guest) {
     const reply = el("button", null, "↩"); reply.type = "button"; reply.setAttribute("aria-label", "Reply to this line");
     reply.onclick = () => { closePicker(); replyTo(seq); };
@@ -699,7 +707,7 @@ function paint(message) {
   if (!lastShown || lastShown.day !== day) { const sep = el("div", "day"); sep.append(el("span", null, when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))); log.append(sep); }
   const step = WORK_STEPS.includes(message.kind);
   const first = !lastShown || lastShown.day !== day || lastShown.nick !== message.nick || message.ts - lastShown.ts > 5 * 60000;
-  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : message.kind === "note" || message.kind === "unsay" ? " aside" : ""));
+  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : ["note", "hide", "show"].includes(message.kind) ? " aside" : ""));
   if (step) row.onclick = (event) => { if (!event.target.closest("button, a")) openWork(); };
   const left = el("div");
   const right = el("div");
@@ -718,7 +726,7 @@ function paint(message) {
     right.append(quote);
   }
   const body = el("div", "body");
-  body.append(rich(message.body));
+  fillBody(body, message);
   let more = null;
   if (String(message.body).length > 600 || String(message.body).split("\n").length > 9) {
     body.classList.add("clip");
@@ -727,7 +735,7 @@ function paint(message) {
   }
   right.append(body);
   if (more) right.append(more);
-  if (message.seq && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
+  if (message.seq && !message.hidden && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
     const offered = el("div", "choices");
     for (const choice of message.choices.slice(0, 4).map((one) => String(one).slice(0, 60))) {
       const pick = el("button", null, choice); pick.type = "button";
@@ -808,6 +816,7 @@ function arrive(message) {
   draw(message);
   if (WORK_STEPS.includes(message.kind) && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork();
   if (message.kind === "note") loadNote(current);
+  if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -879,6 +888,35 @@ async function say(text) {
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
   try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); return true; }
   catch (error) { unsent.set(text, { once, at: Date.now() }); note("Not sent: " + error.message); return false; }
+}
+
+function fillBody(body, message) {
+  if (!message.hidden) return body.replaceChildren(rich(message.body));
+  const fold = el("button", "fold", "hidden by " + String(message.hidden.by).replace("@", "") + " · tap to read"); fold.type = "button";
+  fold.onclick = (event) => {
+    event.stopPropagation();
+    const words = el("div", "folded"); words.append(rich(message.body));
+    const again = el("button", "fold", "fold it again"); again.type = "button";
+    again.onclick = (click) => { click.stopPropagation(); fillBody(body, message); };
+    body.replaceChildren(words, again);
+  };
+  body.replaceChildren(fold);
+}
+
+function foldOrUnfold(step) {
+  const line = shown.find((one) => one.id === step.ref), there = line && chipRows.get(line.seq);
+  if (!there) return;
+  line.hidden = step.kind === "hide" ? { by: step.nick, at: step.ts } : null;
+  const row = there.chips.closest(".msg"), stick = pinned();
+  fillBody(row.querySelector(".body"), line);
+  row.querySelectorAll(".choices").forEach((offered) => (offered.hidden = !!line.hidden));
+  if (stick) toBottom();
+}
+
+async function hideOrShow(seq, what) {
+  closePicker();
+  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages/" + seq + "/" + what, { as: me.as }); await catchUp(current); }
+  catch (error) { note((what === "hide" ? "Not hidden: " : "Not shown again: ") + error.message); }
 }
 
 function replyTo(seq) {
