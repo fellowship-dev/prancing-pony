@@ -96,3 +96,11 @@ test("the MCP door keeps every hostile line said as a reply on one line, under t
     assert.ok(shown.startsWith(`[${said[at].seq}] re [${question.seq}] `) && shown.endsWith(`Z <${said[at].nick}> «${line.shown}»`), `${line.kind}, ${line.why}: a reply is fenced as any line is, and only the inn writes which line it answers; the door showed ${JSON.stringify(shown.slice(0, 300))}`);
   });
 });
+
+test("a reply may answer a question with choices", async () => {
+  const { says, reads } = await innWithALobby();
+  const question = (await says("more tea?", { choices: ["yes", "no"] })).data;
+  const reply = await says("yes", { re: question.seq });
+  assert.equal(reply.status, 201, "a question with choices is a line, and any line may be answered");
+  assert.deepEqual((await reads(`?re=${question.seq}`)).map((m) => [m.body, m.choices, m.re]), [["more tea?", ["yes", "no"], undefined], ["yes", undefined, question.seq]], "read with its replies, the question still offers its choices");
+});
