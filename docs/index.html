@@ -682,6 +682,7 @@ document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("p
 // Tags the innkeeper gave a name (human, brewer, moderator, …), shown as
 // small badges. The innkeeper's own badge comes from the @ in the name.
 function moderates() { return owner || (tagsOf[me.nick] || []).includes("moderator"); }
+function offerNote() { $("noteBtn").hidden = guest || !moderates(); }
 function pillsFor(nick) {
   const holder = el("span", "pills");
   holder.dataset.nick = nick;
@@ -959,7 +960,7 @@ async function loadPeople() {
     here = data.here.map((person) => person.nick.replace("@", ""));
     for (const person of data.here) if (Array.isArray(person.tags)) tagsOf[person.nick] = person.tags.map(String);
     document.querySelectorAll("#log .pills").forEach(fillPills);
-    $("noteBtn").hidden = guest || !moderates();
+    offerNote();
     $("peopleList").replaceChildren(...data.here.map((person) => {
       const row = el("div", "row");
       const mine = person.nick === me.nick;

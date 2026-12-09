@@ -299,8 +299,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await post("/api/status", { status: "walking " + noted });
       await run("loadPeople()");
       await until(`[...document.querySelectorAll('#peopleList .doing')].some((d) => d.textContent === ${JSON.stringify("walking " + noted)})`, "a status shows beside a name");
-      const noteDoor = await run(`(() => { document.getElementById('roomNote').click(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; closeSheet(); return { button: !document.getElementById('noteBtn').hidden, edits, moderator: moderates() }; })()`);
-      check(size.name, "only a moderator or the innkeeper is offered to change the room's note; anyone reads it", noteDoor.button === noteDoor.moderator && noteDoor.edits === noteDoor.moderator, JSON.stringify(noteDoor));
+      const noteDoor = await run(`(() => { const was = [owner, tagsOf[me.nick]]; const look = () => { offerNote(); document.getElementById('roomNote').click(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; closeSheet(); return { button: !document.getElementById('noteBtn').hidden, edits }; }; owner = false; tagsOf[me.nick] = []; const plain = look(); tagsOf[me.nick] = ["moderator"]; const moderator = look(); owner = was[0]; tagsOf[me.nick] = was[1]; offerNote(); return { plain, moderator }; })()`);
+      check(size.name, "only a moderator or the innkeeper is offered to change the room's note; anyone reads it", !noteDoor.plain.button && !noteDoor.plain.edits && noteDoor.moderator.button && noteDoor.moderator.edits, JSON.stringify(noteDoor));
       check(size.name, "what someone says they are doing shows beside their name", true);
       await post("/api/status", { status: "" });
 
