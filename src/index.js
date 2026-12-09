@@ -31,7 +31,7 @@ async function contractRoute(env, auth, method, input, step) {
   if (method === "GET" && !step) return Response.json(await chat.listContracts(env, auth, input));
   if (method !== "POST") return Response.json({ error: "not found" }, { status: 404 });
   if (!step) return Response.json(await chat.proposeContract(env, auth, input), { status: 201 });
-  const steps = { value: chat.valueContract, claim: chat.claimContract, proof: chat.proveContract, accept: chat.acceptContract };
+  const steps = { value: chat.valueContract, claim: chat.claimContract, proof: chat.proveContract, accept: chat.acceptContract, reject: chat.rejectContract, cancel: chat.cancelContract };
   return Response.json(await steps[step](env, auth, input));
 }
 
@@ -77,7 +77,7 @@ async function route(request, env) {
       if (path === "/api/push/key") return Response.json(await chat.pushKey(env));
 
       const auth = await chat.authenticate(env, bearer(request), ip);
-      const contract = path.match(/^\/api\/rooms\/([^/]+)\/contracts(?:\/(\d+)\/(value|claim|proof|accept))?$/);
+      const contract = path.match(/^\/api\/rooms\/([^/]+)\/contracts(?:\/(\d+)\/(value|claim|proof|accept|reject|cancel))?$/);
       if (contract) return await contractRoute(env, auth, method, { ...body, room: decodeURIComponent(contract[1]), contract: contract[2] }, contract[3]);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
       const name = room ? decodeURIComponent(room[1]) : null;

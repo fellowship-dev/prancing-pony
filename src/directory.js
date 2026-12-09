@@ -132,7 +132,9 @@ export class Directory extends DurableObject {
   }
 
   payOut({ shares, note }) {
-    for (const { holder, pints } of shares) if (pints > 0) this.movePints({ kind: "earned", from: SET_ASIDE, to: holder, pints, note });
+    for (const { holder, pints } of shares) {
+      this.movePints(holder ? { kind: "earned", from: SET_ASIDE, to: holder, pints, note } : { kind: "returned", from: SET_ASIDE, to: CELLAR, pints, note });
+    }
   }
 
   give({ from, to, pints, note }) {

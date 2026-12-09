@@ -13,6 +13,9 @@ const VALUE = "value";
 const CLAIM = "claim";
 const PROOF = "proof";
 const ACCEPT = "accept";
+const REJECT = "reject";
+const CANCEL = "cancel";
+const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL];
 const withoutKindOnPlainLines = ({ kind, ref, ...line }) => (kind === SAY ? line : { ...line, kind, ref });
 
 export class Room extends DurableObject {
@@ -28,18 +31,20 @@ export class Room extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
       ts INTEGER NOT NULL, nick TEXT NOT NULL, body TEXT NOT NULL, sig TEXT NOT NULL)`);
-    this.addColumnToRoomsMadeBeforeIt("kind TEXT NOT NULL DEFAULT 'say'");
-    this.addColumnToRoomsMadeBeforeIt("ref TEXT NOT NULL DEFAULT ''");
+    this.addColumnToRoomsMadeBeforeIt("messages", "kind TEXT NOT NULL DEFAULT 'say'");
+    this.addColumnToRoomsMadeBeforeIt("messages", "ref TEXT NOT NULL DEFAULT ''");
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS reactions (target INTEGER NOT NULL, emoji TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (target, emoji, nick))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS contracts (
       seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, proposed_by TEXT NOT NULL,
       validated INTEGER NOT NULL DEFAULT 0, pints INTEGER NOT NULL DEFAULT 0, claimed_by TEXT NOT NULL DEFAULT '[]',
       proof TEXT NOT NULL DEFAULT '', accepted_by TEXT NOT NULL DEFAULT '', split TEXT NOT NULL DEFAULT '{}')`);
+    this.addColumnToRoomsMadeBeforeIt("contracts", "valued_by TEXT NOT NULL DEFAULT ''");
+    this.addColumnToRoomsMadeBeforeIt("contracts", "cancelled_by TEXT NOT NULL DEFAULT ''");
   }
 
-  addColumnToRoomsMadeBeforeIt(column) {
-    try { this.sql.exec("ALTER TABLE messages ADD COLUMN " + column); } catch {}
+  addColumnToRoomsMadeBeforeIt(table, column) {
+    try { this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`); } catch {}
   }
 
   async wipe() {
@@ -106,8 +111,8 @@ export class Room extends DurableObject {
     const row = this.sql.exec("SELECT * FROM contracts WHERE seq = ?", seq).toArray()[0];
     if (!row) return null;
     const claimed_by = JSON.parse(row.claimed_by);
-    const state = row.accepted_by ? "accepted" : row.proof ? "proven" : claimed_by.length ? "claimed" : row.validated ? "open" : "proposed";
-    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, claimed_by, proof: row.proof, accepted_by: row.accepted_by, split: JSON.parse(row.split) };
+    const state = row.cancelled_by ? "cancelled" : row.accepted_by ? "accepted" : row.proof ? "proven" : claimed_by.length ? "claimed" : row.validated ? "open" : "proposed";
+    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split) };
   }
 
   contracts() {
@@ -122,7 +127,9 @@ export class Room extends DurableObject {
     const step = JSON.parse(ref);
     const row = this.sql.exec("SELECT seq, claimed_by FROM contracts WHERE id = ?", step.contract).toArray()[0];
     if (!row) return;
-    if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ? WHERE seq = ?", step.pints, row.seq);
+    if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ?, valued_by = ? WHERE seq = ?", step.pints, nick, row.seq);
+    if (kind === REJECT) this.sql.exec("UPDATE contracts SET proof = '' WHERE seq = ?", row.seq);
+    if (kind === CANCEL) this.sql.exec("UPDATE contracts SET cancelled_by = ? WHERE seq = ?", nick, row.seq);
     if (kind === CLAIM) this.sql.exec("UPDATE contracts SET claimed_by = ? WHERE seq = ?", JSON.stringify([...new Set([...JSON.parse(row.claimed_by), nick])]), row.seq);
     if (kind === PROOF) this.sql.exec("UPDATE contracts SET proof = ? WHERE seq = ?", step.proof, row.seq);
     if (kind === ACCEPT) this.sql.exec("UPDATE contracts SET accepted_by = ?, split = ? WHERE seq = ?", nick, JSON.stringify(step.split), row.seq);
@@ -136,7 +143,7 @@ export class Room extends DurableObject {
   async contractStep({ contract, kind, step = {}, say, check, ...line }) {
     const found = this.contractRow(contract);
     if (!found) return { error: "no such contract", status: 404 };
-    if (found.state === "accepted") return { error: "that contract is finished", status: 409 };
+    if (found.state === "accepted" || found.state === "cancelled") return { error: "that contract is finished", status: 409 };
     const refusal = check ? check(found) : null;
     if (refusal) return { error: refusal, status: 409 };
     const message = await this.writeLine({ ...line, body: say(found), kind, ref: JSON.stringify({ contract: found.id, ...step }) }, (stored) => this.applyContractStep(stored));
@@ -144,7 +151,17 @@ export class Room extends DurableObject {
   }
 
   value({ pints, unit, ...line }) {
-    return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}` });
+    return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}`,
+      check: (c) => (c.proof ? "its proof is in, so its worth is settled" : null) });
+  }
+
+  reject({ reason, ...line }) {
+    return this.contractStep({ ...line, kind: REJECT, step: { reason }, say: (c) => `↩️ sends contract ${c.contract} back: ${reason}`,
+      check: (c) => (c.proof ? null : "there is no proof to send back") });
+  }
+
+  cancel({ reason, ...line }) {
+    return this.contractStep({ ...line, kind: CANCEL, step: { reason }, say: (c) => `🚫 cancels contract ${c.contract}` + (reason ? `: ${reason}` : "") });
   }
 
   claim(line) {
@@ -207,7 +224,7 @@ export class Room extends DurableObject {
     for (const r of records) {
       const isNew = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").rowsWritten > 0;
       if (isNew && (r.kind === REACT || r.kind === UNREACT)) this.applyReaction(r);
-      if (isNew && [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT].includes(r.kind)) this.applyContractStep(r, this.sql.exec("SELECT seq FROM messages WHERE id = ?", r.id).one().seq, r.id);
+      if (isNew && CONTRACT_STEPS.includes(r.kind)) this.applyContractStep(r, this.sql.exec("SELECT seq FROM messages WHERE id = ?", r.id).one().seq, r.id);
       added += isNew ? 1 : 0;
     }
     if (added) this.wakeLongPollers();

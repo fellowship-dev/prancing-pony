@@ -375,6 +375,12 @@ curl $C -H "$H"                                                             # ev
 - Accepting takes the `human` tag, and nobody accepts their own work. Set
   `ACCEPT_BY` to `moderator` to let moderators accept too.
 - Without `split`, those who took the contract share equally.
+- `POST .../12/reject` with a `body` saying what is missing sends proven work
+  back to those who took it; it takes the same tag as accepting.
+  `POST .../12/cancel` by a moderator ends a contract and returns its pints
+  to the cellar.
+- Nobody sets the worth of work they have taken, whoever set it does not
+  take it, and the worth cannot change once the proof is in.
 - The innkeeper can do every step. Guests take no part.
 
 ### Pints

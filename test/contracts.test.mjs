@@ -71,7 +71,7 @@ test("shares are equal unless the one who accepts says otherwise, and nobody acc
   await at(max, `/${n}/value`, { pints: 5 });
   for (const who of [sam, pip, butterbur]) await at(who, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "barrels are up" });
-  assert.equal((await at(butterbur, `/${n}/accept`)).status, 403, "nobody accepts their own work");
+  assert.equal((await at(butterbur, `/${n}/accept`)).status, 403, "nobody judges their own work");
   assert.equal((await at(max, `/${n}/accept`)).status, 200);
   assert.deepEqual((await tally()).balances, { samwise: 2, pippin: 2, butterbur: 1 }, "an uneven remainder goes to those who took it first");
 
@@ -129,4 +129,36 @@ test("guests take no part in contracts, and a contract travels with its room", a
   assert.deepEqual((await there("POST", "/api/rooms/works/import", "another-host", { records })).data, { added: 3, rejected: 0 });
   const carried = (await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts;
   assert.deepEqual(carried.map((c) => [c.title, c.state, c.validated, c.claimed_by]), [["Mind the gate", "claimed", true, ["samwise"]]]);
+});
+
+test("a contract can be sent back or cancelled, and nobody sets the worth of work they do", async () => {
+  const { call, max, butterbur, nob, sam, pip, at, tally } = await innAtWork();
+  await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
+
+  const first = (await at(sam, "", { title: "Thatch the roof" })).data.contract;
+  await at(nob, `/${first}/claim`);
+  assert.equal((await at(nob, `/${first}/value`, { pints: 9 })).status, 403, "nobody values work they have taken");
+  await at(max, `/${first}/value`, { pints: 4 });
+  assert.equal((await at(max, `/${first}/claim`)).status, 403, "whoever set its worth does not take it");
+  await at(pip, `/${first}/claim`);
+  await at(pip, `/${first}/proof`, { body: "half the roof" });
+  assert.equal((await at(max, `/${first}/value`, { pints: 9 })).status, 409, "once the proof is in, the worth is settled");
+  assert.equal((await at(sam, `/${first}/reject`, { body: "not done" })).status, 403, "sending work back takes the human tag");
+  assert.equal((await at(butterbur, `/${first}/reject`, {})).status, 400);
+  assert.equal((await at(butterbur, `/${first}/reject`, { body: "the east side is still open" })).data.state, "claimed", "work sent back is still theirs to finish");
+  assert.equal((await at(butterbur, `/${first}/accept`)).status, 409);
+  await at(pip, `/${first}/proof`, { body: "the whole roof" });
+
+  await call("POST", "/api/keys/revoke", OWNER, { label: "pip" });
+  assert.equal((await at(butterbur, `/${first}/accept`)).status, 200);
+  assert.deepEqual(await tally(), { unit: "pints", cellar: 8, set_aside: 0, balances: { nob: 2 } }, "the share of someone whose key is gone goes back to the cellar");
+
+  const second = (await at(sam, "", { title: "Dig a second well" })).data.contract;
+  await at(max, `/${second}/value`, { pints: 6 });
+  assert.equal((await tally()).set_aside, 6);
+  assert.equal((await at(sam, `/${second}/cancel`)).status, 403, "cancelling takes a moderator");
+  const cancelled = (await at(nob, `/${second}/cancel`, { body: "the first well is enough" })).data;
+  assert.deepEqual([cancelled.state, cancelled.cancelled_by], ["cancelled", "nob"]);
+  assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [8, 0], "a cancelled contract's pints go back to the cellar");
+  assert.equal((await at(sam, `/${second}/claim`)).status, 409);
 });
