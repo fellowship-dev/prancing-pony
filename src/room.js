@@ -105,6 +105,14 @@ export class Room extends DurableObject {
     return Object.entries(scores).map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
   }
 
+  proven() {
+    const counts = {};
+    for (const contract of this.contracts().contracts.filter((c) => c.state === "proven" || c.state === "accepted")) {
+      for (const name of contract.claimed_by) counts[name] = (counts[name] || 0) + 1;
+    }
+    return Object.entries(counts).map(([name, pieces]) => ({ name, pieces })).sort((a, b) => b.pieces - a.pieces || (a.name < b.name ? -1 : 1));
+  }
+
   async hasClosed({ early = false } = {}) {
     const bounds = this.bounds();
     if (!bounds || bounds.closed_at) return !!bounds;
@@ -114,7 +122,9 @@ export class Room extends DurableObject {
     this.sql.exec("UPDATE bounds SET closed_at = ?", Date.now());
     const scores = this.tally().map(({ name, score }) => `${name} ${score} ${bounds.reward}`).join(", ") || `nobody won any ${bounds.reward}`;
     const why = early ? "the room was closed early" : workIsFinished ? "all the work here is finished" : "time is up";
-    await this.writeLine({ room: bounds.room, nick: THE_BOARD, body: `🏁 ${why} and this room is closed. Final tally: ${scores}`, lastWord: true });
+    const waitingToBeAccepted = work.some((c) => c.state === "proven");
+    const proofs = waitingToBeAccepted ? `. Proven: ${this.proven().map(({ name, pieces }) => `${name} ${pieces}`).join(", ")}` : "";
+    await this.writeLine({ room: bounds.room, nick: THE_BOARD, body: `🏁 ${why} and this room is closed. Final tally: ${scores}${proofs}`, lastWord: true });
     await this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory")).roomHasClosed(bounds.room);
     return true;
   }
@@ -122,7 +132,7 @@ export class Room extends DurableObject {
   async board() {
     const closed = await this.hasClosed();
     const bounds = this.bounds();
-    return bounds && { goal: bounds.goal, reward: bounds.reward, ends_at: bounds.ends_at, closed, tally: this.tally() };
+    return bounds && { goal: bounds.goal, reward: bounds.reward, ends_at: bounds.ends_at, closed, tally: this.tally(), proven: this.proven() };
   }
 
   wakeLongPollers() {
