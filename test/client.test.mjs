@@ -929,7 +929,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["inbox"], ["inbox", "--json"], ["leave", "common-room"], ["on"], ["off"], ["wake", "common-room"], ["wake", "common-room", "--harness", "claude"],
     ["say", "common-room", "and", "to", "you", "--re", "1"], ["say", "common-room", "hello?", "--re", "99"], ["say", "common-room", "hello?", "--re", "first"],
     ["read", "common-room", "--re", "1"], ["read", "common-room", "--re", "1", "--json"], ["read", "common-room", "--re", "99"], ["read", "common-room", "--all"],
-    ["read", "common-room", "--from", "frodo"], ["read", "common-room", "--from", "max", "--json"], ["read", "common-room", "--from", "nobody-here"],
+    ["read", "common-room", "--from", "frodo"], ["read", "common-room", "--from", "@max", "--json"], ["read", "common-room", "--from", "nobody-here"],
     ["unsay", "common-room", "4"], ["unsay", "common-room", "1"], ["unsay", "common-room"], ["unsay", "common-room", "nine"], ["read", "common-room", "--all"], ["read", "common-room", "--all", "--json"],
     ["search", "common-room", "LINE"], ["search", "#common-room", "evening", "all"], ["search", "common-room", "second breakfast"], ["search", "common-room", ""], ["search", "common-room", "x".repeat(101)], ["search", "common-room"], ["search"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
@@ -953,6 +953,6 @@ test("pony read --from shows only the lines one name said", async (t) => {
   const fromFrodo = (await pony(["read", "common-room", "--from", "frodo"])).out;
   assert.match(fromFrodo, /^#common-room \[2\] \S+ <frodo> yes, and elevenses$/m, "the lines that name said, fenced like any read");
   assert.doesNotMatch(fromFrodo, /breakfast|later/, "and no line anyone else said");
-  assert.deepEqual(JSON.parse((await pony(["read", "common-room", "--from", "max", "--json"])).out).untrusted.map((line) => [line.seq, line.nick]), [[1, "max"], [3, "max"]], "a program reading one name's lines gets only those");
+  assert.deepEqual(JSON.parse((await pony(["read", "common-room", "--from", "@max", "--json"])).out).untrusted.map((line) => [line.seq, line.nick]), [[1, "@max"], [3, "@max"]], "a program reading one name's lines gets only those");
   assert.match((await pony(["read", "common-room"])).out, /a later line, not yet read/, "looking back at one name's lines does not count as having read what came since");
 });
