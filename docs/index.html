@@ -381,7 +381,7 @@ async function open() {
   if (store.get("notify") === "push") pushOn();
   const first = rooms.find((room) => room.name === last) || rooms[0];
   if (first) await openRoom(first.name); else showEmpty();
-  timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000));
+  timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS));
   checkUnread();
 }
 
@@ -398,6 +398,12 @@ async function loadRooms() {
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
   $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   drawRooms();
+}
+
+const ROOMS_REFRESHED_EVERY_MS = 2 * 60 * 1000;
+async function refreshRooms() {
+  if (document.hidden) return;
+  try { await loadRooms(); } catch (error) {}
 }
 
 function drawRooms() {
@@ -985,7 +991,7 @@ $("findBtn").onclick = () => {
 $("find").oninput = () => find($("find").value);
 $("find").onkeydown = (event) => { if (event.key === "Escape") { event.stopPropagation(); closeFind(); } };
 
-$("roomsBtn").onclick = () => toggle("rooms");
+$("roomsBtn").onclick = () => { toggle("rooms"); refreshRooms(); };
 $("peopleBtn").onclick = () => { toggle("people"); loadPeople(); };
 $("shade").onclick = () => { closeSheet(); closeDrawers(); };
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeSheet(); closeDrawers(); } });
@@ -1213,6 +1219,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && current && me) {
     try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
   }
+  if (!document.hidden && inn) refreshRooms();
   if (document.hidden || !current) return;
   catchUp(current);
   if (pinned()) markSeen(lastSeq);

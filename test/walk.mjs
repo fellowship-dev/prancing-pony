@@ -265,6 +265,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const asked = await run("window.waitingReads");
       check(size.name, "after a reaction the page goes back to waiting, and does not ask again and again", asked <= 2, `${asked} waiting reads in 3 seconds`);
     }
+    const listed = await run("document.querySelectorAll('#roomList .row').length");
+    await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (String(asked).endsWith("/api/rooms") && how.method === "GET") { window.fetch = real; const data = await answer.json(); return new Response(JSON.stringify({ ...data, rooms: [...data.rooms, { name: "opened-since", topic: "", visibility: "public" }] })); } return answer; }; document.dispatchEvent(new Event('visibilitychange')); })()`);
+    await until(`[...document.querySelectorAll('#roomList .name')].some((n) => n.textContent === "opened-since")`, "a room opened since the page loaded appears in the list");
+    check(size.name, "coming back to the page shows a room that was opened since", (await run("document.querySelectorAll('#roomList .row').length")) === listed + 1);
+    await run("loadRooms()");
     const question = `choice-${size.name}-${Date.now()}`;
     await run(`arrive({ seq: lastSeq + 1, nick: "walk-outside", ts: Date.now(), body: ${JSON.stringify(question + " ship it? (test line)")}, choices: ["yes", ${JSON.stringify("not yet " + question)}] }); lastSeq -= 1; shown.pop();`);
     const offeredChoices = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(question)})); const buttons = [...row.querySelectorAll('.choices button')]; buttons[1].click(); return { labels: buttons.map((b) => b.textContent), off: buttons.every((b) => b.disabled) }; })()`);
