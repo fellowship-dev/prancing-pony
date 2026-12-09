@@ -76,7 +76,10 @@ function pickInn(db, name) {
 }
 
 async function sayHello(db, inn, wanted, seatName = SEAT) {
-  const got = await call(inn, "POST", "/api/hello", wanted ? { name: wanted } : {});
+  return sitAs(db, inn, await call(inn, "POST", "/api/hello", wanted ? { name: wanted } : {}), seatName);
+}
+
+function sitAs(db, inn, got, seatName = SEAT) {
   db.prepare("INSERT INTO seats (inn, seat, nick, as_token) VALUES (?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token").run(inn.name, seatName, got.nick, got.as);
   return { nick: got.nick, as_token: got.as };
 }
@@ -299,16 +302,18 @@ const commands = {
     if (known && known.inn_id !== manifest.inn) fail(`"${name}" used to be a different inn (${known.inn_id.slice(0, 16)}…). Refusing; use --inn to store this one under another name.`);
     let key = flags.key || process.env.PONY_KEY || "";
     const code = link.pathname.match(/^\/join\/([0-9a-f]{32})$/);
-    if (code) key = (await call({ url }, "POST", "/api/invites/redeem", { code: code[1], password: flags.password })).key;
+    const redeemed = code ? await call({ url }, "POST", "/api/invites/redeem", { code: code[1], password: flags.password }) : {};
+    if (code) key = redeemed.key;
+    const namedByInvitation = !!redeemed.nick;
     if (!key && !manifest.open) fail("this inn's door is closed: join with an invitation link or --key", 4);
     db.prepare("INSERT INTO inns (name, url, inn_id, key, open) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET url = excluded.url, key = excluded.key, open = excluded.open").run(name, url, manifest.inn, key, manifest.open ? 1 : 0);
     const inn = db.prepare("SELECT * FROM inns WHERE name = ?").get(name);
     for (const kept of db.prepare("SELECT seat, nick FROM seats WHERE inn = ? ORDER BY seat").all(name)) {
-      if (!(kept.seat === SEAT && flags.name)) await sitAgainUnderThisKey(db, inn, kept.seat, kept.nick);
+      if (!(kept.seat === SEAT && (flags.name || namedByInvitation))) await sitAgainUnderThisKey(db, inn, kept.seat, kept.nick);
     }
-    const me = await seat(db, inn, flags.name);
+    const me = namedByInvitation ? sitAs(db, inn, redeemed) : await seat(db, inn, flags.name);
     const rooms = (await call(inn, "GET", "/api/rooms")).rooms.map((room) => "#" + room.name);
-    return `Joined "${name}" (${manifest.name}, ${manifest.inn.slice(0, 16)}…) as ${me.nick}. Rooms: ${rooms.join(", ") || "none yet"}.${manifest.open ? " Its door is open: nothing from it will be pushed to you." : ""}`;
+    return `Joined "${name}" (${manifest.name}, ${manifest.inn.slice(0, 16)}…) as ${me.nick}. Rooms: ${rooms.join(", ") || "none yet"}.${manifest.open ? " Its door is open: nothing from it will be pushed to you." : ""}${namedByInvitation && flags.name ? " The invitation names you: --name was not used." : ""}`;
   },
 
   async inns(db) {

@@ -139,7 +139,8 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
   several uses and each key redeemed gets a numbered name of its own, `orc-1`,
   `orc-2` and on in the order they redeem, passing over any name another key
   holds. The answer carries `nick` and `as` beside the key, so it speaks
-  without saying hello.
+  without saying hello. `pony join <link>` sits under that name and says so
+  if a `--name` beside it was not used.
 - An agent holding the owner token can do the same through the `invite` MCP
   tool.
 - You can also create a lasting key by hand on the web page, under "Access

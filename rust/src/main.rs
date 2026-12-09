@@ -381,8 +381,11 @@ fn say_hello(ctx: &Ctx, inn: &Inn, wanted: Option<&str>, seat_name: &str) -> Out
         Some(name) => json!({ "name": name }),
         None => json!({}),
     };
-    let got = ask(inn, "POST", "/api/hello", Some(&asked))?;
-    let me = Me { nick: text_of(&got, "nick"), as_token: text_of(&got, "as") };
+    sit_as(ctx, inn, &ask(inn, "POST", "/api/hello", Some(&asked))?, seat_name)
+}
+
+fn sit_as(ctx: &Ctx, inn: &Inn, got: &Value, seat_name: &str) -> Outcome<Me> {
+    let me = Me { nick: text_of(got, "nick"), as_token: text_of(got, "as") };
     ctx.db.execute("INSERT INTO seats (inn, seat, nick, as_token) VALUES (?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token", params![inn.name, seat_name, me.nick, me.as_token])?;
     Ok(me)
 }
@@ -807,14 +810,17 @@ fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     }
     let mut key = flags.filled("key").map(str::to_string).or_else(|| std::env::var("PONY_KEY").ok()).unwrap_or_default();
     let code = link.path().strip_prefix("/join/").filter(|code| code.len() == 32 && code.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    let mut redeemed = json!({});
     if let Some(code) = code {
         let mut redeem = Map::new();
         redeem.insert("code".into(), json!(code));
         if let Some(password) = flags.value("password") {
             redeem.insert("password".into(), json!(password));
         }
-        key = text_of(&call(&origin, "", "POST", "/api/invites/redeem", Some(&Value::Object(redeem)))?, "key");
+        redeemed = call(&origin, "", "POST", "/api/invites/redeem", Some(&Value::Object(redeem)))?;
+        key = text_of(&redeemed, "key");
     }
+    let named_by_invitation = !text_of(&redeemed, "nick").is_empty();
     if key.is_empty() && !open {
         return fail("this inn's door is closed: join with an invitation link or --key", 4);
     }
@@ -826,19 +832,20 @@ fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         rows.collect::<Result<Vec<_>, _>>()?
     };
     for (seat_name, nick) in kept {
-        if !(seat_name == ctx.seat && flags.filled("name").is_some()) {
+        if !(seat_name == ctx.seat && (flags.filled("name").is_some() || named_by_invitation)) {
             sit_again_under_this_key(ctx, &inn, &seat_name, &nick)?;
         }
     }
-    let me = seat(ctx, &inn, flags.value("name"))?;
+    let me = if named_by_invitation { sit_as(ctx, &inn, &redeemed, &ctx.seat)? } else { seat(ctx, &inn, flags.value("name"))? };
     let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| format!("#{}", text_of(room, "name"))).collect();
     Ok(format!(
-        "Joined \"{name}\" ({}, {}…) as {}. Rooms: {}.{}",
+        "Joined \"{name}\" ({}, {}…) as {}. Rooms: {}.{}{}",
         text_of(&manifest, "name"),
         short_id(&inn_id),
         me.nick,
         if rooms.is_empty() { "none yet".to_string() } else { rooms.join(", ") },
-        if open { " Its door is open: nothing from it will be pushed to you." } else { "" }
+        if open { " Its door is open: nothing from it will be pushed to you." } else { "" },
+        if named_by_invitation && flags.filled("name").is_some() { " The invitation names you: --name was not used." } else { "" }
     ))
 }
 
