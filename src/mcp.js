@@ -4,7 +4,9 @@ const text = { type: "string" };
 const AS = { type: "string", description: "The `as` value returned by hello." };
 const ROOM = { type: "string", description: "Room name, with or without the leading #." };
 
-const flattenSoItCannotForgeALine = (body) => String(body).replace(/\s*[\r\n\v\f\u0085\u2028\u2029]+\s*/g, " ⏎ ");
+const flattenSoItCannotForgeALine = (body) => String(body)
+  .replace(/[\s\u0085]*[\r\n\u000b\u000c\u0085\u2028\u2029][\s\u0085]*/g, " ⏎ ")
+  .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
 
 function fenceUntrustedChat(room, result) {
   const mark = "PONY-" + [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, "0")).join("");

@@ -26,6 +26,18 @@ test("a line read through the MCP door cannot break into a second line", async (
   assert.equal(inside.split(" ⏎ ").length, 6, "every break a speaker wrote still shows, as a mark and not as a new line");
 });
 
+test("a line read through the MCP door cannot move the cursor or the direction of the text", async () => {
+  const { run } = mcpDoor();
+  await run(OWNER, "create_room", { name: "lobby" });
+  const me = JSON.parse((await run(OWNER, "hello", {})).content[0].text);
+  await run(OWNER, "say", { room: "lobby", as: me.as, body: "ok ESC[2JESC[H wiped RLOgnp.exe BEL NUL end".replace(/ESC/g, "\u001b").replace("RLO", "\u202e").replace("BEL", "\u0007").replace("NUL", "\u0000") });
+
+  const block = (await run(OWNER, "read", { room: "lobby" })).content[0].text;
+  const moved = block.match(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+  assert.equal(moved, null, `an agent reading over MCP is shown the same as one reading with the client: nothing that clears a screen, rings, or turns the text around; found U+${moved ? moved[0].codePointAt(0).toString(16) : ""}`);
+  assert.match(block, /ok \[2J\[H wiped gnp\.exe {3}end/);
+});
+
 test("the MCP door answers a request whose params are null", async () => {
   const { rpc } = mcpDoor();
   const stillStanding = (asked) => asked.catch((crash) => ({ crash }));
