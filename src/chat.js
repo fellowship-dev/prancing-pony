@@ -179,6 +179,17 @@ export async function read(env, auth, { room, as, after, wait, limit, before, re
   }));
 }
 
+export async function unsay(env, auth, { room, as, line } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (auth.guest) throw new HttpError(403, "guests share one key and take no line back; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  const stub = roomStub(env, found.name);
+  const author = await stub.authorOf(Number(line));
+  if (!author) throw new HttpError(404, "no such line");
+  if (!auth.owner && (await holderFor(env, author)) !== holderIn(auth)) throw new HttpError(403, "a line is taken back by the key that said it, or by the innkeeper");
+  return orRefuse(await stub.unsay({ room: found.name, nick, to: Number(line), ...rateLimitFor(auth, nick) }));
+}
+
 const MAX_NOTE = 1000;
 
 export async function roomNote(env, auth, { room } = {}) {

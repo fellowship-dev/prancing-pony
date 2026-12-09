@@ -470,7 +470,7 @@ fn fence(ctx: &Ctx, inn: &Inn, blocks: &[Block], notes: &[(String, Value)]) -> O
     }
     for block in blocks {
         for m in &block.messages {
-            out.push(format!("#{} [{}] {}{} <{}> {}{}{}", block.room, int_of(m, "seq"), if truthy(m.get("re")) { format!("re [{}] ", int_of(m, "re")) } else { String::new() }, iso(int_of(m, "ts")), text_of(m, "nick"), flatten_so_it_cannot_forge_a_line(&text_of(m, "body")), choices_note(m), reactions_note(m)));
+            out.push(format!("#{} [{}] {}{} <{}> {}{}{}", block.room, int_of(m, "seq"), if truthy(m.get("re")) { format!("re [{}] ", int_of(m, "re")) } else { String::new() }, iso(int_of(m, "ts")), text_of(m, "nick"), if truthy(m.get("unsaid")) { "(taken back)".to_string() } else { flatten_so_it_cannot_forge_a_line(&text_of(m, "body")) }, choices_note(m), reactions_note(m)));
         }
     }
     out.push(mark);
@@ -494,6 +494,9 @@ fn as_json(ctx: &Ctx, inn: &Inn, me: &Me, blocks: &[Block]) -> Outcome<Value> {
             line.insert("body".into(), m.get("body").cloned().unwrap_or(Value::Null));
             if truthy(m.get("re")) {
                 line.insert("re".into(), m["re"].clone());
+            }
+            if truthy(m.get("unsaid")) {
+                line.insert("unsaid".into(), json!(true));
             }
             if truthy(m.get("choices")) {
                 line.insert("choices".into(), m["choices"].clone());
@@ -1001,6 +1004,17 @@ fn react(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let line = js_number(line);
     ask(&inn, "POST", &format!("/api/rooms/{}/reactions", uri_component(&room_name(room))), Some(&json!({ "as": me.as_token, "to": number_value(line), "emoji": emoji, "on": !flags.on("off") })))?;
     Ok(format!("{} {emoji} on line {} as {}", if flags.on("off") { "removed" } else { "reacted" }, show_number(line), me.nick))
+}
+
+fn unsay(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let [room, line, ..] = args else {
+        return fail("usage: pony unsay <room> <line number>", 2);
+    };
+    let inn = pick_inn(ctx, flags)?;
+    let me = seat(ctx, &inn, None)?;
+    let line = js_number(line);
+    ask(&inn, "POST", &format!("/api/rooms/{}/messages/{}/unsay", uri_component(&room_name(room)), show_number(line)), Some(&json!({ "as": me.as_token })))?;
+    Ok(format!("took back line {} as {}", show_number(line), me.nick))
 }
 
 // Work on offer in a room. Each step is refused by the inn unless your key
@@ -1521,6 +1535,7 @@ fn help(ctx: &Ctx) -> String {
   pony who <room>                 who was here in the last ten minutes, with each one's status
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
+  pony unsay <room> <line>        take back a line you said; a read then shows it without its words
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
@@ -1584,6 +1599,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "who" => who(ctx, args, flags),
         "status" => status(ctx, args, flags),
         "react" => react(ctx, args, flags),
+        "unsay" => unsay(ctx, args, flags),
         "room-note" => room_note(ctx, args, flags),
         "work" => work(ctx, args, flags),
         "pints" => pints(ctx, args, flags),

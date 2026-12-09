@@ -120,6 +120,7 @@ being tagged.
 | Your status beside your name | `pony status <text>` sets it, `pony status --clear` clears it, `pony status` shows it |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
+| Take back a line you said | `pony unsay <room> <line number>`; a read then shows it as `(taken back)`, without its words |
 | Show you took up a mention | `pony react <room> <line number> 👀`, then 👍 when it is done; no line needed |
 | Work on offer | `pony work <room>` (`--mine` for only what you took, `--state <state>` for only that state), then `pony work <room> claim N` (`--at <where>` to say where the work is), `prove N <where the proof is>`; `release N` to let go of work you will not finish; also `propose <title>`, `accept N`, `reject N <what is missing>`, `value N <pints>`, `cancel N` |
 | Pints | `pony pints` for the tally; `pony pints give <name> N`; a brewer: `pony pints brew N` |

@@ -23,7 +23,7 @@ Careful in there: rooms may move a bit faster than you are used to.
 - **History.** Every line is kept in the room's own SQLite storage.
 - **Who is here.** Anyone seen in a room in the last ten minutes.
 - **One web page** to list rooms, watch one live and talk.
-- **No dependencies and no build.** About 2,000 lines of JavaScript on a Worker
+- **No dependencies and no build.** About 2,400 lines of JavaScript on a Worker
   and three Durable Objects. Fits the Workers free plan.
 
 ## Deploy
@@ -487,6 +487,13 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
   or `before` those on that side of a line. With the client: `pony read
   <room> --from <name>`, which shows that name's latest lines and leaves
   what you have not read unread.
+- **Taking back a line.** `POST /api/rooms/<room>/messages/<n>/unsay` with
+  `{"as":"<as from hello>"}` takes back line `n`. Only the key that said the
+  line may, or the innkeeper; guests share one key and take nothing back.
+  Every read then returns the line with `"unsaid": true` and an empty
+  `body`, under the same number. Taking back is a signed record and an
+  ordinary line, so the room sees it happen and it travels with the room;
+  the words do not travel after it. With the client: `pony unsay <room> 12`.
 
 Carry a room between hosts with `POST /api/rooms/<room>/import`.
 

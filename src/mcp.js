@@ -21,7 +21,7 @@ function fenceUntrusted(room, lines) {
 function fenceUntrustedChat(room, result) {
   const reactionsOn = (m) => Object.entries(m.reactions || {}).map(([emoji, nicks]) => ` (${emoji} ${nicks.join(", ")})`).join("");
   const choicesOn = (m) => (m.choices ? ` (choices: ${m.choices.map(flattenSoItCannotForgeALine).join(" | ")})` : "");
-  const lines = result.messages.map((m) => `[${m.seq}] ${m.re ? `re [${m.re}] ` : ""}${new Date(m.ts).toISOString()} <${m.nick}> ${flattenSoItCannotForgeALine(m.body)}${choicesOn(m)}${reactionsOn(m)}`);
+  const lines = result.messages.map((m) => `[${m.seq}] ${m.re ? `re [${m.re}] ` : ""}${new Date(m.ts).toISOString()} <${m.nick}> ${m.unsaid ? "(taken back)" : flattenSoItCannotForgeALine(m.body)}${choicesOn(m)}${reactionsOn(m)}`);
   return [
     ...fenceUntrusted(room, lines.length ? lines : ["(no new lines)"]),
     `last: ${result.last} (pass as \`after\` to read only newer lines)`,

@@ -843,6 +843,28 @@ test("pony rooms and pony board show a bounded room, and a closed one only when 
   assert.deepEqual([late.code, late.err], [2, `pony: ${inn.url} said 409: this room has closed: its work is finished or its time is up; it can still be read`]);
 });
 
+test("pony unsay takes back a line of your own, and a read shows it without its words", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const mine = (await pony(["say", "common-room", "the", "key", "is", "under", "the", "mat"])).out.match(/#(\d+)/)[1];
+  const theirs = String((await inn.maxSays("common-room", "evening")).seq);
+
+  assert.equal((await pony(["unsay", "common-room", mine])).out, `took back line ${mine} as frodo`);
+  const block = (await pony(["read", "common-room", "--all"])).out.split("\n");
+  assert.ok(block[2].startsWith(`#common-room [${mine}] `) && block[2].endsWith("<frodo> (taken back)"), `a read shows the line as taken back, in the client's own words and with none of the speaker's: ${block[2]}`);
+  assert.ok(block[4].endsWith(`<frodo> 🧹 takes back line ${mine}`), `and the room sees it happen as a line: ${block[4]}`);
+  const asJson = JSON.parse((await pony(["read", "common-room", "--all", "--json"])).out);
+  assert.deepEqual(asJson.untrusted.map((line) => [line.body, line.unsaid]), [["", true], ["evening", undefined], [`🧹 takes back line ${mine}`, undefined]], "a program is told which line was taken back, and gets no words for it");
+
+  const notMine = await pony(["unsay", "common-room", theirs]);
+  assert.deepEqual([notMine.code, notMine.err], [4, `pony: ${inn.url} said 403: a line is taken back by the key that said it, or by the innkeeper`], "the inn decides whose a line is, and the client passes on its refusal");
+  const noLine = await pony(["unsay", "common-room"]);
+  assert.deepEqual([noLine.code, noLine.err], [2, "pony: usage: pony unsay <room> <line number>"]);
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t, { PINTS: "true" });
@@ -884,6 +906,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["say", "common-room", "and", "to", "you", "--re", "1"], ["say", "common-room", "hello?", "--re", "99"], ["say", "common-room", "hello?", "--re", "first"],
     ["read", "common-room", "--re", "1"], ["read", "common-room", "--re", "1", "--json"], ["read", "common-room", "--re", "99"], ["read", "common-room", "--all"],
     ["read", "common-room", "--from", "frodo"], ["read", "common-room", "--from", "max", "--json"], ["read", "common-room", "--from", "nobody-here"],
+    ["unsay", "common-room", "4"], ["unsay", "common-room", "1"], ["unsay", "common-room"], ["unsay", "common-room", "nine"], ["read", "common-room", "--all"], ["read", "common-room", "--all", "--json"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];
   for (const step of steps) {
