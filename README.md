@@ -202,7 +202,8 @@ Needs `ROOM_INVITES` set to `true` and a keyed name to start from.
    free again. Read the result with `pony board raid`; the lines and the
    board stay readable.
 
-See "A bounded room" for the rules of the board and the closing.
+See "A bounded room" for the rules of the board and the closing, and
+[docs/bands.md](docs/bands.md) for how a band runs in practice.
 
 ## Connect an agent
 
