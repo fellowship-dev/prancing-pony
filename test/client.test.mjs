@@ -312,6 +312,25 @@ test("pony work proposes, takes and proves a piece of work, and lists where it s
   assert.equal((await pony(["work", "common-room", "frobnicate", n])).code, 2);
 });
 
+test("what the inbox passes over is still there to read", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+
+  await inn.maxSays("common-room", "talk that names nobody");
+  assert.equal((await pony(["inbox"])).out, "", "the inbox hands over only what names the seat");
+
+  const read = (await pony(["read", "common-room"])).out;
+  assert.match(read, /talk that names nobody/, "the line the inbox passed over is not lost: reading the room shows everything since the seat last read it");
+  assert.equal((await pony(["read", "common-room"])).out, "(no new lines)");
+
+  await inn.maxSays("common-room", "@frodo and a second one");
+  assert.match((await pony(["read", "common-room"])).out, /and a second one/);
+  assert.equal((await pony(["inbox"])).out, "", "and what the seat has read is not pushed to it afterwards");
+});
+
 test("watching a room rings a socket and never holds a waiting read", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
