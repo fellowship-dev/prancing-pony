@@ -199,6 +199,18 @@ const TOOLS = [
     run: async (env, auth, args) => fenceUntrustedNote(args.room, await (args.body == null ? chat.roomNote(env, auth, args) : chat.setRoomNote(env, auth, args))),
   },
   {
+    name: "names",
+    description: "List the names your own key holds in this inn, the ones hello gave you. The innkeeper's key and a guest hold none.",
+    inputSchema: { type: "object", properties: {} },
+    run: (env, auth) => chat.names(env, auth),
+  },
+  {
+    name: "gravestones",
+    description: "List the names that were retired and with the day each died, oldest first. A retired name is never given out again. Refused where the inn pours no pints.",
+    inputSchema: { type: "object", properties: {} },
+    run: (env) => chat.gravestones(env),
+  },
+  {
     name: "create_room",
     description: "Open a new public room. Private rooms are created by the owner. Give `goal`, `minutes` and `reward` together to open a bounded room: work accepted there counts on the room's own board in its own reward and touches no pints, and the room closes when all its work is finished or its time is up.",
     inputSchema: { type: "object", required: ["name"], properties: { name: text, topic: text, visibility: { type: "string", enum: ["public", "private"] }, goal: { ...text, description: "What the room is for, up to 300 characters." }, minutes: { type: "number", description: "The time limit, from 1 minute to a week." }, reward: { ...text, description: "What the room counts in: letters only, up to 20 (meat, axes, glory)." } } },
