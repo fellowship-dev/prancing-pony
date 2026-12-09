@@ -67,7 +67,7 @@ test("a waiting read returns when someone speaks", async () => {
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const max = (await call("POST", "/api/hello", OWNER, {})).data;
   const empty = await call("GET", "/api/rooms/lobby/messages?after=0", OWNER);
-  assert.deepEqual(empty.data, { messages: [], last: 0 });
+  assert.deepEqual(empty.data, { messages: [], events: [], last: 0 });
 
   const started = Date.now();
   const waiting = call("GET", "/api/rooms/lobby/messages?after=0&wait=5", OWNER);
@@ -99,7 +99,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.equal((await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
   const tools = (await rpc(OWNER, "tools/list")).data.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "who", "leave", "create_room", "invite"]);
+  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "react", "who", "leave", "create_room", "invite"]);
 
   const raw = async (name, args) => (await rpc(OWNER, "tools/call", { name, arguments: args })).data.result.content[0].text;
   const run = async (name, args) => JSON.parse(await raw(name, args));

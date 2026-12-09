@@ -49,7 +49,7 @@ async function route(request, env) {
     try {
       const body = method === "POST" ? await request.json().catch(() => ({})) : {};
       const query = Object.fromEntries(url.searchParams);
-      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|who|leave|ws|delete|import)$/);
+      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|reactions|who|leave|ws|delete|import)$/);
 
       // Browsers cannot set headers on a WebSocket, so the page sends the key
       // in the query string for this one route.
@@ -74,10 +74,11 @@ async function route(request, env) {
       switch (route) {
         case "GET /api/names": return Response.json(await chat.names(env, auth));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
-        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth) });
+        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), reactions: chat.reactionPalette(env) });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });
+        case "POST /api/rooms/:room/reactions": return Response.json(await chat.react(env, auth, { ...body, room: name }));
         case "GET /api/rooms/:room/who": return Response.json(await chat.who(env, auth, { room: name }));
         case "POST /api/rooms/:room/leave": return Response.json(await chat.leave(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/import": return Response.json(await chat.importRecords(env, auth, { ...body, room: name }));
@@ -85,6 +86,9 @@ async function route(request, env) {
         case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201 });
         case "POST /api/push/subscribe": return Response.json(await chat.subscribePush(env, auth, body), { status: 201 });
         case "POST /api/push/unsubscribe": return Response.json(await chat.unsubscribePush(env, auth, body));
+        case "GET /api/tags": return Response.json(await chat.listTags(env));
+        case "POST /api/tags": return Response.json(await chat.grantTag(env, auth, body), { status: 201 });
+        case "POST /api/tags/revoke": return Response.json(await chat.revokeTag(env, auth, body));
         case "GET /api/keys": return Response.json({ keys: await chat.listKeys(env, auth) });
         case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201 });
         case "POST /api/keys/revoke": return Response.json(await chat.revokeKey(env, auth, body));

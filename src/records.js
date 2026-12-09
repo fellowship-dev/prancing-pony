@@ -37,10 +37,12 @@ export async function signText(env, text) {
   return base64url(await crypto.subtle.sign("Ed25519", (await innKey(env)).signer, encoder.encode(text)));
 }
 
-const recordId = (room, { ts, nick, body }) => sha256(["pony1", room, ts, nick, body].join("\n"));
+export const SAY = "say";
+const recordId = (room, { ts, nick, body, kind = SAY, ref = "" }) =>
+  sha256((kind === SAY ? ["pony1", room, ts, nick, body] : ["pony2", room, ts, nick, kind, ref, body]).join("\n"));
 
-export async function makeRecord(env, room, nick, body) {
-  const record = { ts: Date.now(), nick, body };
+export async function makeRecord(env, room, nick, body, kind = SAY, ref = "") {
+  const record = kind === SAY ? { ts: Date.now(), nick, body } : { ts: Date.now(), nick, body, kind, ref };
   record.id = await recordId(room, record);
   record.sig = await signText(env, record.id);
   return record;
@@ -48,6 +50,7 @@ export async function makeRecord(env, room, nick, body) {
 
 export async function verifyRecord(env, room, record) {
   if (!record || typeof record.body !== "string" || typeof record.nick !== "string" || !Number.isFinite(record.ts)) return false;
+  if (typeof (record.kind ?? "") !== "string" || typeof (record.ref ?? "") !== "string") return false;
   if (record.id !== (await recordId(room, record))) return false;
   try {
     return await crypto.subtle.verify("Ed25519", (await innKey(env)).verifier, fromBase64url(String(record.sig)), encoder.encode(record.id));

@@ -1,9 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { makeRecord } from "./records.js";
+import { SAY, makeRecord } from "./records.js";
 import { mentions, send } from "./push.js";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
+const REACT = "react";
+const UNREACT = "unreact";
+const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -18,7 +21,14 @@ export class Room extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
       ts INTEGER NOT NULL, nick TEXT NOT NULL, body TEXT NOT NULL, sig TEXT NOT NULL)`);
+    this.addColumnToRoomsMadeBeforeIt("kind TEXT NOT NULL DEFAULT 'say'");
+    this.addColumnToRoomsMadeBeforeIt("ref TEXT NOT NULL DEFAULT ''");
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS reactions (target INTEGER NOT NULL, emoji TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (target, emoji, nick))");
+  }
+
+  addColumnToRoomsMadeBeforeIt(column) {
+    try { this.sql.exec("ALTER TABLE messages ADD COLUMN " + column); } catch {}
   }
 
   async wipe() {
@@ -39,24 +49,62 @@ export class Room extends DurableObject {
     this.sql.exec("INSERT INTO seen (nick, ts) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET ts = excluded.ts", nick, Date.now());
   }
 
-  async say({ room, nick, body, limiter = nick, perMinute = 30 }) {
+  overRateLimit(limiter, perMinute) {
     const now = Date.now();
     const times = (this.sayTimesByLimiter.get(limiter) || []).filter((t) => now - t < 60000);
-    if (times.length >= perMinute) return { error: `slow down: ${perMinute} lines a minute` };
+    if (times.length >= perMinute) return true;
     times.push(now);
     this.sayTimesByLimiter.set(limiter, times);
+    return false;
+  }
 
-    const record = await makeRecord(this.env, room, nick, body);
-    const { seq } = this.sql.exec("INSERT INTO messages (id, ts, nick, body, sig) VALUES (?, ?, ?, ?, ?) RETURNING seq", record.id, record.ts, nick, body, record.sig).one();
-    this.touch(nick);
-    const message = { seq, ...record };
-    const frame = JSON.stringify({ type: "message", message });
+  store(record) {
+    return this.sql.exec("INSERT INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+      record.id, record.ts, record.nick, record.body, record.sig, record.kind || SAY, record.ref || "").one().seq;
+  }
+
+  tellEveryoneHere(frame) {
+    const text = JSON.stringify(frame);
     for (const socket of this.ctx.getWebSockets()) {
-      try { socket.send(frame); } catch {}
+      try { socket.send(text); } catch {}
     }
     this.wakeLongPollers();
+  }
+
+  async say({ room, nick, body, limiter = nick, perMinute = 30 }) {
+    if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute` };
+    const record = await makeRecord(this.env, room, nick, body);
+    const message = { seq: this.store(record), ...record };
+    this.touch(nick);
+    this.tellEveryoneHere({ type: "message", message });
     if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
     return message;
+  }
+
+  hasReacted(target, emoji, nick) {
+    return this.sql.exec("SELECT 1 FROM reactions WHERE target = ? AND emoji = ? AND nick = ?", target, emoji, nick).toArray().length > 0;
+  }
+
+  applyReaction({ kind, ref, body, nick }) {
+    const line = this.sql.exec("SELECT seq FROM messages WHERE id = ? AND kind = ?", ref, SAY).toArray()[0];
+    if (!line) return null;
+    if (kind === REACT) this.sql.exec("INSERT OR IGNORE INTO reactions (target, emoji, nick) VALUES (?, ?, ?)", line.seq, body, nick);
+    else this.sql.exec("DELETE FROM reactions WHERE target = ? AND emoji = ? AND nick = ?", line.seq, body, nick);
+    return line.seq;
+  }
+
+  async react({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30 }) {
+    const line = this.sql.exec("SELECT id FROM messages WHERE seq = ? AND kind = ?", to, SAY).toArray()[0];
+    if (!line) return { error: "no such line", status: 404 };
+    const reaction = { to, emoji, nick, on };
+    if (this.hasReacted(to, emoji, nick) === on) return reaction;
+    if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute`, status: 429 };
+    const record = await makeRecord(this.env, room, nick, emoji, on ? REACT : UNREACT, line.id);
+    const seq = this.store(record);
+    this.applyReaction(record);
+    this.touch(nick);
+    this.tellEveryoneHere({ type: "reaction", seq, ...reaction });
+    return { seq, ...reaction };
   }
 
   nicksSeenSince(time) {
@@ -76,35 +124,75 @@ export class Room extends DurableObject {
   importVerifiedRecords(records) {
     let added = 0;
     for (const r of records) {
-      added += this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig) VALUES (?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig).rowsWritten;
+      const isNew = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").rowsWritten > 0;
+      if (isNew && (r.kind === REACT || r.kind === UNREACT)) this.applyReaction(r);
+      added += isNew ? 1 : 0;
     }
     if (added) this.wakeLongPollers();
     return added;
   }
 
-  select(after, limit, before) {
-    if (before != null) {
-      return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?", before, limit).toArray().reverse();
+  linesBefore(seq, limit) {
+    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE kind = ? AND seq < ? ORDER BY seq DESC LIMIT ?", SAY, seq, limit).toArray().reverse();
+  }
+
+  latestLines(limit) {
+    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE kind = ? ORDER BY seq DESC LIMIT ?", SAY, limit).toArray().reverse();
+  }
+
+  linesAfter(seq, limit) {
+    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE kind = ? AND seq > ? ORDER BY seq LIMIT ?", SAY, seq, limit).toArray();
+  }
+
+  eventsBetween(after, upTo) {
+    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE kind != ? AND seq > ? AND seq <= ? ORDER BY seq LIMIT 500`, SAY, after, upTo).toArray().map((record) => {
+      if (record.kind !== REACT && record.kind !== UNREACT) return record;
+      const line = this.sql.exec("SELECT seq FROM messages WHERE id = ?", record.ref).toArray()[0];
+      return { ...record, to: line ? line.seq : null, emoji: record.body, on: record.kind === REACT };
+    });
+  }
+
+  withReactions(lines) {
+    if (!lines.length) return lines;
+    const byLine = new Map();
+    for (const row of this.sql.exec("SELECT target, emoji, nick FROM reactions WHERE target >= ? AND target <= ? ORDER BY rowid", lines[0].seq, lines[lines.length - 1].seq).toArray()) {
+      const reactions = byLine.get(row.target) || byLine.set(row.target, {}).get(row.target);
+      (reactions[row.emoji] ||= []).push(row.nick);
     }
-    if (after == null) {
-      return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray().reverse();
-    }
-    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", after, limit).toArray();
+    return lines.map((line) => (byLine.has(line.seq) ? { ...line, reactions: byLine.get(line.seq) } : line));
+  }
+
+  newestSeq() {
+    return this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS seq FROM messages").one().seq;
+  }
+
+  whatHappenedAfter(after, limit) {
+    const lines = this.linesAfter(after, limit);
+    const upTo = lines.length === limit ? lines[lines.length - 1].seq : this.newestSeq();
+    return { messages: this.withReactions(lines), events: this.eventsBetween(after, upTo), last: Math.max(upTo, after) };
+  }
+
+  waitForSomethingNew(seconds) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.longPollWakers.delete(wake); resolve(); }, seconds * 1000);
+      const wake = () => { clearTimeout(timer); resolve(); };
+      this.longPollWakers.add(wake);
+    });
   }
 
   async read({ nick, after, wait, limit, before }) {
     if (nick) this.touch(nick);
-    let messages = this.select(after, limit, before);
-    if (!messages.length && after != null && before == null && wait > 0) {
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => { this.longPollWakers.delete(wake); resolve(); }, wait * 1000);
-        const wake = () => { clearTimeout(timer); resolve(); };
-        this.longPollWakers.add(wake);
-      });
-      messages = this.select(after, limit);
+    if (before != null) {
+      const messages = this.withReactions(this.linesBefore(before, limit));
+      return { messages, last: messages.length ? messages[messages.length - 1].seq : after || 0 };
     }
-    const last = messages.length ? messages[messages.length - 1].seq : after || 0;
-    return { messages, last };
+    if (after == null) return { messages: this.withReactions(this.latestLines(limit)), last: this.newestSeq() };
+    let news = this.whatHappenedAfter(after, limit);
+    if (!news.messages.length && !news.events.length && wait > 0) {
+      await this.waitForSomethingNew(wait);
+      news = this.whatHappenedAfter(after, limit);
+    }
+    return news;
   }
 
   leave(nick) {

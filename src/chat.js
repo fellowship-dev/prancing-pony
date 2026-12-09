@@ -128,7 +128,58 @@ export async function read(env, auth, { room, as, after, wait, limit, before } =
 
 export async function who(env, auth, { room } = {}) {
   const found = await findRoom(env, auth, room);
-  return roomStub(env, found.name).who();
+  const { here } = await roomStub(env, found.name).who();
+  const granted = await directory(env).tagsByNick();
+  return { here: here.map((person) => ({ ...person, tags: tagsOf(person.nick, granted) })) };
+}
+
+const INNKEEPER = "innkeeper";
+const TAG_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
+const isInnkeeperName = (nick) => nick.startsWith("@");
+const tagsOf = (nick, granted) => (isInnkeeperName(nick) ? [INNKEEPER] : granted[nick] || []);
+
+export async function listTags(env) {
+  return { tags: await directory(env).tagsByNick() };
+}
+
+async function taggableHolder(env, { name, tag }) {
+  const nick = String(name || "");
+  tag = String(tag || "").toLowerCase();
+  if (!TAG_NAME.test(tag) || tag === INNKEEPER) throw new HttpError(400, "a tag is 1-24 characters: a-z, 0-9 and -; innkeeper is not one you can grant");
+  if (isInnkeeperName(nick)) throw new HttpError(400, "the innkeeper holds every tag already");
+  const holder = await directory(env).holderOf(nick);
+  if (!holder) throw new HttpError(404, "nobody holds that name");
+  if (holder === "guest") throw new HttpError(400, "guests share one key; give them a key of their own first");
+  return { holder, tag, nick };
+}
+
+export async function grantTag(env, auth, body = {}) {
+  ownerOnly(auth);
+  const { holder, tag, nick } = await taggableHolder(env, body);
+  await directory(env).grantTag({ holder, tag, by: auth.label });
+  return { name: nick, tag, granted: true };
+}
+
+export async function revokeTag(env, auth, body = {}) {
+  ownerOnly(auth);
+  const { holder, tag, nick } = await taggableHolder(env, body);
+  return { name: nick, tag, revoked: await directory(env).revokeTag({ holder, tag }) };
+}
+
+const DEFAULT_REACTIONS = "👍,❤️,😂,🎉,👀,🍺";
+const MAX_REACTIONS = 40;
+const MAX_REACTION_LENGTH = 32;
+export const reactionPalette = (env) =>
+  [...new Set(String(env.REACTIONS || DEFAULT_REACTIONS).split(",").map((emoji) => emoji.trim()).filter((emoji) => emoji && emoji.length <= MAX_REACTION_LENGTH))].slice(0, MAX_REACTIONS);
+
+export async function react(env, auth, { room, as, to, emoji, on } = {}) {
+  const found = await findRoom(env, auth, room);
+  const nick = await nickFrom(env, as);
+  if (!reactionPalette(env).includes(emoji)) throw new HttpError(400, "this inn's reactions are: " + reactionPalette(env).join(" "));
+  if (!Number.isInteger(Number(to))) throw new HttpError(400, "say which line with `to`: its number");
+  const result = await roomStub(env, found.name).react({ room: found.name, nick, to: Number(to), emoji, on: on !== false && on !== "false", ...rateLimitFor(auth, nick) });
+  if (result.error) throw new HttpError(result.status, result.error);
+  return result;
 }
 
 export async function leave(env, auth, { room, as } = {}) {
@@ -188,7 +239,7 @@ export async function importRecords(env, auth, { room, records } = {}) {
   if (!Array.isArray(records) || records.length > 500) throw new HttpError(400, "send up to 500 records at a time");
   const innSigned = [];
   for (const record of records) {
-    if (await verifyRecord(env, found.name, record)) innSigned.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig });
+    if (await verifyRecord(env, found.name, record)) innSigned.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig, kind: record.kind, ref: record.ref });
   }
   const added = await roomStub(env, found.name).importVerifiedRecords(innSigned);
   return { added, rejected: records.length - innSigned.length };

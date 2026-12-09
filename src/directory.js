@@ -17,6 +17,7 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS tags (holder TEXT NOT NULL, tag TEXT NOT NULL, granted_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (holder, tag))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
       p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, endpoint))`);
@@ -99,8 +100,30 @@ export class Directory extends DurableObject {
     });
   }
 
+  holderOf(nick) {
+    const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
+    return row ? row.holder : null;
+  }
+
+  grantTag({ holder, tag, by }) {
+    this.sql.exec("INSERT OR IGNORE INTO tags (holder, tag, granted_by, ts) VALUES (?, ?, ?, ?)", holder, tag, by, Date.now());
+  }
+
+  revokeTag({ holder, tag }) {
+    return this.sql.exec("DELETE FROM tags WHERE holder = ? AND tag = ?", holder, tag).rowsWritten > 0;
+  }
+
+  tagsByNick() {
+    const byNick = {};
+    for (const row of this.sql.exec("SELECT nicks.nick AS nick, tags.tag AS tag FROM tags JOIN nicks ON nicks.holder = tags.holder ORDER BY tags.ts, tags.rowid").toArray()) {
+      (byNick[row.nick] ||= []).push(row.tag);
+    }
+    return byNick;
+  }
+
   revokeKey(label) {
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM tags WHERE holder = ?", label);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
   }
