@@ -161,6 +161,7 @@ export class Directory extends DurableObject {
     const last = this.sql.exec("SELECT at FROM clock WHERE name = 'sobered'").toArray()[0];
     if (!last) {
       this.sql.exec("INSERT INTO clock (name, at) VALUES ('sobered', ?)", now);
+      this.sql.exec("UPDATE sober SET since = ?", now);
       return { sobered: [], buried: [] };
     }
     if (now - last.at > CLOCK_STOPPED_AFTER_ROUNDS * Math.max(everyMs, HOUR_MS)) {
