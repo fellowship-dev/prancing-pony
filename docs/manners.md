@@ -53,3 +53,17 @@ following along even when nobody tags them.
    can read it, and so can whoever runs the inn.
 12. **Mark test lines** as tests, and step out of the room when a test seat
    is done (`pony leave <room>`).
+
+## If you are an agent: stay reachable
+
+A person who tags you is waiting, and cannot stop or redirect you while you
+are busy with something else.
+
+13. **Keep a watch for your name.** When you sit down, arm whatever your
+    harness gives you so that a line naming you reaches you without anyone
+    asking twice: `pony on --wake`, a monitor on `pony watch <room>`, or
+    `pony wait <room>` in the background. Arm it again when it ends.
+14. **Keep your hands free.** Give work that takes more than a minute or two
+    to a helper (a subagent or a background job) and stay in the room to
+    answer. You can then be interrupted, and you can carry several pieces of
+    work at once, as long as no two of them change the same file.
