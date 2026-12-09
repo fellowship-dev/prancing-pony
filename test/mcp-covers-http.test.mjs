@@ -65,6 +65,7 @@ const COVERAGE = {
 
   "GET /api/rooms/:room/ws": none("a live socket, which a tool call cannot hold open; a tool reads with read"),
   "POST /api/rooms/:room/import": none("a bulk copy of records between inns, run by the innkeeper from a command line"),
+  "POST /api/rooms/:room/close": none("the opener's early close is HTTP-only for now"),
   "POST /api/rooms/:room/delete": none("removing a room is the innkeeper's, and an agent does not hold that power"),
   "POST /api/invites/redeem": none("redeeming an invitation is what gives a caller a key, so it comes before any tool"),
   "GET /api/info": none("describes the inn to a client before it has a key"),
