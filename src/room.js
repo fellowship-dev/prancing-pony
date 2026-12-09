@@ -53,6 +53,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("contracts", "valued_by TEXT NOT NULL DEFAULT ''");
     this.addColumnToRoomsMadeBeforeIt("contracts", "cancelled_by TEXT NOT NULL DEFAULT ''");
     this.addColumnToRoomsMadeBeforeIt("contracts", "step_times TEXT NOT NULL DEFAULT '{}'");
+    this.addColumnToRoomsMadeBeforeIt("contracts", "work_is_at TEXT NOT NULL DEFAULT '{}'");
   }
 
   addColumnToRoomsMadeBeforeIt(table, column) {
@@ -179,7 +180,7 @@ export class Room extends DurableObject {
     if (!row) return null;
     const claimed_by = JSON.parse(row.claimed_by);
     const state = row.cancelled_by ? "cancelled" : row.accepted_by ? "accepted" : row.proof ? "proven" : claimed_by.length ? "claimed" : row.validated ? "open" : "proposed";
-    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
+    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, where: JSON.parse(row.work_is_at), proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
   }
 
   contracts() {
@@ -195,11 +196,12 @@ export class Room extends DurableObject {
     const row = this.sql.exec("SELECT seq, claimed_by, step_times FROM contracts WHERE id = ?", step.contract).toArray()[0];
     if (!row) return;
     this.sql.exec("UPDATE contracts SET step_times = ? WHERE seq = ?", JSON.stringify({ ...JSON.parse(row.step_times), [kind]: ts }), row.seq);
-    if (kind === RELEASE) this.sql.exec("UPDATE contracts SET claimed_by = ? WHERE seq = ?", JSON.stringify(JSON.parse(row.claimed_by).filter((taker) => taker !== nick)), row.seq);
+    if (kind === RELEASE) this.sql.exec("UPDATE contracts SET claimed_by = ?, work_is_at = json_patch(work_is_at, ?) WHERE seq = ?", JSON.stringify(JSON.parse(row.claimed_by).filter((taker) => taker !== nick)), JSON.stringify({ [nick]: null }), row.seq);
     if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ?, valued_by = ? WHERE seq = ?", step.pints, nick, row.seq);
     if (kind === REJECT) this.sql.exec("UPDATE contracts SET proof = '' WHERE seq = ?", row.seq);
     if (kind === CANCEL) this.sql.exec("UPDATE contracts SET cancelled_by = ? WHERE seq = ?", nick, row.seq);
     if (kind === CLAIM) this.sql.exec("UPDATE contracts SET claimed_by = ? WHERE seq = ?", JSON.stringify([...new Set([...JSON.parse(row.claimed_by), nick])]), row.seq);
+    if (kind === CLAIM && step.at) this.sql.exec("UPDATE contracts SET work_is_at = json_patch(work_is_at, ?) WHERE seq = ?", JSON.stringify({ [nick]: step.at }), row.seq);
     if (kind === PROOF) this.sql.exec("UPDATE contracts SET proof = ? WHERE seq = ?", step.proof, row.seq);
     if (kind === ACCEPT) this.sql.exec("UPDATE contracts SET accepted_by = ?, split = ? WHERE seq = ?", nick, JSON.stringify(step.split), row.seq);
   }
@@ -240,8 +242,8 @@ export class Room extends DurableObject {
     return this.contractStep({ ...line, kind: CANCEL, step: { reason }, say: (c) => `🚫 cancels contract ${c.contract}` + (reason ? `: ${reason}` : "") });
   }
 
-  claim({ oneTaker, ...line }) {
-    return this.contractStep({ ...line, kind: CLAIM, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
+  claim({ oneTaker, at, ...line }) {
+    return this.contractStep({ ...line, kind: CLAIM, step: at ? { at } : {}, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
       check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
         : c.proof ? "its proof is in; ask to share it instead"
         : oneTaker && c.claimed_by.length ? `${c.claimed_by[0]} has taken it; here one piece of work has one taker, until they let it go`

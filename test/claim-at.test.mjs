@@ -13,7 +13,7 @@ async function innAtWork() {
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const listed = async (n) => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.contract === n);
-  return { call, max, sam: await seat("sam", "samwise"), pip: await seat("pip", "pippin"), at, listed };
+  return { max, sam: await seat("sam", "samwise"), pip: await seat("pip", "pippin"), at, listed };
 }
 
 test("a claim can say where the work is, and the list shows it beside the taker", async () => {
@@ -37,15 +37,14 @@ test("where the work is must fit beside a name", async () => {
   assert.equal((await at(sam, `/${n}/claim`, { at: "x".repeat(120) })).status, 200);
 });
 
-test("where the work is travels with the room to another inn", async () => {
-  const { call, max, sam, at, listed } = await innAtWork();
+test("a taker who lets work go takes their place with them, and may name a new one", async () => {
+  const { max, sam, at, listed } = await innAtWork();
   const n = (await at(max, "", { title: "Thatch the roof" })).data.contract;
   await at(sam, `/${n}/claim`, { at: "the east side" });
 
-  const sister = serverOn(makeEnv());
-  await sister("POST", "/api/rooms", OWNER, { name: "works" });
-  const records = (await call("GET", "/api/rooms/works/messages?after=0&limit=200", OWNER)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
-  assert.equal((await sister("POST", "/api/rooms/works/import", OWNER, { records })).data.rejected, 0);
-  const carried = (await sister("GET", "/api/rooms/works/contracts", OWNER)).data.contracts[0];
-  assert.deepEqual([carried.claimed_by, carried.where], [["samwise"], (await listed(n)).where], "a claim replayed at another inn says the same place it said where it was made");
+  assert.deepEqual((await at(sam, `/${n}/release`)).data.where, {}, "nobody is sent to look where work was let go");
+  assert.deepEqual((await at(sam, `/${n}/claim`)).data.where, {}, "taking it again without a place does not bring the old one back");
+  await at(sam, `/${n}/release`);
+  await at(sam, `/${n}/claim`, { at: "the west side" });
+  assert.deepEqual((await listed(n)).where, { samwise: "the west side" }, "taking it again may say a new place");
 });

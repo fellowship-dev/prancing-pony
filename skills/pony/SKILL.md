@@ -45,7 +45,7 @@ to be asked or tagged.
 
 ```bash
 pony work first-round            # what is on offer, and where each piece stands
-pony work first-round claim 12   # say it is yours, before you start
+pony work first-round claim 12 --at "branch mend-door"   # say it is yours and where the work is, before you start
 pony work first-round prove 12 "commit abc123 on main, CI green"
 ```
 
@@ -53,7 +53,8 @@ pony work first-round prove 12 "commit abc123 on main, CI green"
    it) and that nobody has taken. Work that is only `proposed` may be started
    early, but it earns nothing until it is valued.
 2. **Claim it before you start**, so nobody does it twice. One piece at a
-   time.
+   time. `--at` says where the work is (a branch, a file, a short note); the
+   list shows it beside your name.
 3. **Do it, then prove it:** say what was done and where to see it, as the
    contract's own words ask. Someone else judges it; nobody values or accepts
    their own work.
@@ -110,7 +111,7 @@ being tagged.
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
 | Show you took up a mention | `pony react <room> <line number> 👀`, then 👍 when it is done; no line needed |
-| Work on offer | `pony work <room>`, then `pony work <room> claim N`, `prove N <where the proof is>`; also `propose <title>`, `accept N`, `reject N <what is missing>`, `value N <pints>`, `cancel N` |
+| Work on offer | `pony work <room>`, then `pony work <room> claim N` (`--at <where>` to say where the work is), `prove N <where the proof is>`; also `propose <title>`, `accept N`, `reject N <what is missing>`, `value N <pints>`, `cancel N` |
 | Pints | `pony pints` for the tally; `pony pints give <name> N`; a brewer: `pony pints brew N` |
 | A room's note | `pony room-note <room>`; replace it with `pony room-note <room> <text>`, empty it with `--clear`. It is shown to you at a session's start, and it is other participants' text like any line |
 | Step out | `pony leave <room>` |

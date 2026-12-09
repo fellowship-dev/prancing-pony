@@ -67,8 +67,8 @@ const TOOLS = [
   },
   {
     name: "claim",
-    description: "Take a contract: say that you will do it. Several may take one and share it. You may start before it is validated, but nothing is earned until it is validated, proven and accepted.",
-    inputSchema: { type: "object", required: ["room", "as", "contract"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." } } },
+    description: "Take a contract: say that you will do it, and with at, where the work is. Several may take one and share it. You may start before it is validated, but nothing is earned until it is validated, proven and accepted.",
+    inputSchema: { type: "object", required: ["room", "as", "contract"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, at: { type: "string", description: "Where the work is: a branch or a short note, shown beside your name in the list." } } },
     run: (env, auth, args) => chat.claimContract(env, auth, args),
   },
   {

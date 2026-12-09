@@ -377,7 +377,7 @@ const commands = {
   // Work on offer in a room. Each step is refused by the inn unless your key
   // may take it; see the README's Contracts section for who may do what.
   async work(db, [room, step, n, ...words], flags) {
-    if (!room) fail("usage: pony work <room> [propose <title> | claim N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
+    if (!room) fail("usage: pony work <room> [propose <title> | claim N [--at <where>] | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
     const path = `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/contracts`;
@@ -386,14 +386,14 @@ const commands = {
       return `proposed as contract ${made.contract}`;
     }
     if (step) {
-      const bodies = { claim: {}, accept: {}, cancel: {}, prove: { body: words.join(" ") }, reject: { body: words.join(" ") }, value: { pints: Number(words[0]) } };
-      if (!bodies[step] || !n) fail("usage: pony work <room> [propose <title> | claim N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
+      const bodies = { claim: flags.at ? { at: flags.at } : {}, accept: {}, cancel: {}, prove: { body: words.join(" ") }, reject: { body: words.join(" ") }, value: { pints: Number(words[0]) } };
+      if (!bodies[step] || !n) fail("usage: pony work <room> [propose <title> | claim N [--at <where>] | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
       const done = await call(inn, "POST", `${path}/${Number(n)}/${step === "prove" ? "proof" : step}`, { as: me.as_token, ...bodies[step] });
       return `contract ${Number(n)} is now ${done.state || step}`;
     }
     const list = (await call(inn, "GET", path)).contracts;
     if (flags.json) return JSON.stringify(list, null, 2);
-    return (list.length ? `Titles are ${WRITTEN_BY_OTHERS}\n` : "") + (list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.join(", ")})` : ""}`).join("\n") || "nothing on offer");
+    return (list.length ? `Titles are ${WRITTEN_BY_OTHERS}\n` : "") + (list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.map((taker) => taker + (Object.hasOwn(c.where, taker) ? ` at ${flattenSoItCannotForgeALine(c.where[taker])}` : "")).join(", ")})` : ""}`).join("\n") || "nothing on offer");
   },
 
   async pints(db, [step, ...words], flags) {
