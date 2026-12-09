@@ -32,13 +32,13 @@ function openDb() {
     CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
     CREATE TABLE IF NOT EXISTS subs (inn TEXT, room TEXT, seat TEXT, level TEXT NOT NULL, until INTEGER, PRIMARY KEY (inn, room, seat));
-    CREATE TABLE IF NOT EXISTS sessions (seat TEXT PRIMARY KEY, harness TEXT NOT NULL, wake INTEGER NOT NULL DEFAULT 0, wake_from TEXT, wake_per_hour INTEGER, wake_hours TEXT);
+    CREATE TABLE IF NOT EXISTS sessions (seat TEXT PRIMARY KEY, harness TEXT NOT NULL, wake INTEGER NOT NULL DEFAULT 0, wake_from TEXT, wake_per_hour INTEGER, wake_hours TEXT, wake_chain INTEGER);
     CREATE TABLE IF NOT EXISTS listeners (seat TEXT, inn TEXT, room TEXT, pid INTEGER NOT NULL, PRIMARY KEY (seat, inn, room));
     CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
   `);
-  for (const column of ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT"]) {
+  for (const column of ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT", "wake_chain INTEGER"]) {
     try { db.exec("ALTER TABLE sessions ADD COLUMN " + column); } catch {}
   }
   return db;
@@ -285,7 +285,8 @@ function wakeTerms(flags, stored = {}) {
   const perHour = Math.max(Number(flags["per-hour"] ?? stored.wake_per_hour) || 0, 0);
   const span = String(flags.hours ?? stored.wake_hours ?? "").match(/^(\d{1,2})-(\d{1,2})$/);
   if ((flags.hours ?? stored.wake_hours) && !span) fail("--hours takes a range such as 9-18, in this machine's local time");
-  return { from, perHour, hours: span ? [Number(span[1]) % 24, Number(span[2]) % 24] : null };
+  const chain = Math.floor(Math.max(Number(flags.chain ?? stored.wake_chain) || 0, 0));
+  return { from, perHour, chain, hours: span ? [Number(span[1]) % 24, Number(span[2]) % 24] : null };
 }
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -544,10 +545,10 @@ const commands = {
       const session = db.prepare("SELECT harness FROM sessions WHERE seat = ?").get(SEAT);
       wakeCommand(session && session.harness);
       const terms = wakeTerms(flags);
-      db.prepare("UPDATE sessions SET wake = 1, wake_from = ?, wake_per_hour = ?, wake_hours = ? WHERE seat = ?").run(terms.from.join(",") || null, terms.perHour || null, terms.hours ? terms.hours.join("-") : null, SEAT);
+      db.prepare("UPDATE sessions SET wake = 1, wake_from = ?, wake_per_hour = ?, wake_hours = ?, wake_chain = ? WHERE seat = ?").run(terms.from.join(",") || null, terms.perHour || null, terms.hours ? terms.hours.join("-") : null, terms.chain || null, SEAT);
       stopListeners(db, inn.name);
       startListeners(db, inn, rooms.map((room) => room.slice(1)));
-      woken = ` A mention from ${terms.from.length ? terms.from.join(", ") : "anyone in the room"} will also wake this session with one fixed line${terms.perHour ? `, up to ${terms.perHour} times an hour` : ""}${terms.hours ? `, between ${terms.hours[0]}:00 and ${terms.hours[1]}:00` : ""}. These are your conditions; change them by running pony on --wake again.`;
+      woken = ` A mention from ${terms.from.length ? terms.from.join(", ") : "anyone in the room"} will also wake this session with one fixed line${terms.perHour ? `, up to ${terms.perHour} times an hour` : ""}${terms.hours ? `, between ${terms.hours[0]}:00 and ${terms.hours[1]}:00` : ""}${terms.chain ? `, unless the last ${terms.chain} lines are all from names without the human tag (a person's mention always wakes)` : ""}. These are your conditions; change them by running pony on --wake again.`;
     }
     return `You are ${me.nick} in "${inn.name}", and this session now sees new lines at each prompt. Rooms: ${rooms.join(", ") || "none"}. Say something with: pony say <room> <text>. Stop with: pony off${woken}\n${MANNERS}` +
       (SEAT === "default" ? `\nNote: no session id reached this command, so this is the shared "default" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first.` : "");
@@ -583,7 +584,7 @@ const commands = {
   async wake(db, [room], flags) {
     if (!room) fail("usage: pony wake <room>   (normally started for you by: pony on --wake, which also sets your conditions)");
     if (flags.run) fail("pony wake takes no command: it wakes the session it belongs to, and nothing else", 2);
-    const recorded = db.prepare("SELECT harness, wake_from, wake_per_hour, wake_hours FROM sessions WHERE seat = ?").get(SEAT) || {};
+    const recorded = db.prepare("SELECT harness, wake_from, wake_per_hour, wake_hours, wake_chain FROM sessions WHERE seat = ?").get(SEAT) || {};
     const command = wakeCommand(flags.harness || recorded.harness);
     const inn = pickInn(db, flags.inn);
     if (inn.open) fail("this inn's door is open; lines from it never wake a session");
@@ -594,6 +595,17 @@ const commands = {
     const allowed = (nick) => !terms.from.length || terms.from.includes(nick.replace(/^@/, "").toLowerCase());
     const inHours = () => { if (!terms.hours) return true; const h = new Date().getHours(), [a, b] = terms.hours; return a <= b ? h >= a && h < b : h >= a || h < b; };
     const wakers = (messages) => messages.filter((m) => m.nick !== me.nick && allowed(m.nick) && mentions(m.body, me.nick));
+    // A person is the innkeeper or a name holding the human tag. With --chain N
+    // a mention wakes nothing when the last N lines in the room are all from
+    // anyone else, unless a person's own mention is among the ones that woke it.
+    const looping = async (found) => {
+      if (!terms.chain || !found.length) return false;
+      const { tags } = await call(inn, "GET", "/api/tags");
+      const person = (nick) => nick.startsWith("@") || (tags[nick] || []).includes("human");
+      if (found.some((m) => person(m.nick))) return false;
+      const latest = (await call(inn, "GET", `/api/rooms/${encodeURIComponent(room)}/messages?limit=${Math.min(terms.chain, 200)}`)).messages;
+      return latest.length >= terms.chain && !latest.some((m) => person(m.nick));
+    };
     const spentThisHour = () => {
       db.prepare("DELETE FROM wakes WHERE at < ?").run(Date.now() - 3600000);
       return db.prepare("SELECT COUNT(*) AS n FROM wakes WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, SEAT).n;
@@ -612,8 +624,8 @@ const commands = {
       if (!stillWanted()) { bell.hangUp(); return `stopped: this session is no longer taking part in "${inn.name}"`; }
       const listening = await bell.listening();
       try {
-        const owed = wakers(await unread(db, inn, room, me, { position, touch: false, ...(listening ? {} : { wait: 25 }) })).length;
-        if (owed && inHours()) await wakeFor(owed);
+        const found = wakers(await unread(db, inn, room, me, { position, touch: false, ...(listening ? {} : { wait: 25 }) }));
+        if (found.length && inHours() && !(await looping(found))) await wakeFor(found.length);
       } catch (error) {
         if (error instanceof Fail && error.code === 7 && /^stopped:/.test(error.message)) { bell.hangUp(); throw error; }
         console.error("pony wake:", error.message);
@@ -751,6 +763,7 @@ const commands = {
   pony watch <room>               print those lines as they arrive
   pony on --wake                  also be woken by a mention: one fixed line, to this session only.
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
+                                  --chain N (no wake when the last N lines are all from names without the human tag)
                                   (Codex; needs the start hook to say --harness codex)
   pony trust <name> <role>        mark a trusted peer, on this machine only
   pony untrust <name>             undo that

@@ -343,13 +343,13 @@ fn open_db(home: &PathBuf) -> Outcome<Connection> {
          CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
          CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
          CREATE TABLE IF NOT EXISTS subs (inn TEXT, room TEXT, seat TEXT, level TEXT NOT NULL, until INTEGER, PRIMARY KEY (inn, room, seat));
-         CREATE TABLE IF NOT EXISTS sessions (seat TEXT PRIMARY KEY, harness TEXT NOT NULL, wake INTEGER NOT NULL DEFAULT 0, wake_from TEXT, wake_per_hour INTEGER, wake_hours TEXT);
+         CREATE TABLE IF NOT EXISTS sessions (seat TEXT PRIMARY KEY, harness TEXT NOT NULL, wake INTEGER NOT NULL DEFAULT 0, wake_from TEXT, wake_per_hour INTEGER, wake_hours TEXT, wake_chain INTEGER);
          CREATE TABLE IF NOT EXISTS listeners (seat TEXT, inn TEXT, room TEXT, pid INTEGER NOT NULL, PRIMARY KEY (seat, inn, room));
          CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
          CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);",
     )?;
-    for column in ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT"] {
+    for column in ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT", "wake_chain INTEGER"] {
         let _ = db.execute(&format!("ALTER TABLE sessions ADD COLUMN {column}"), []);
     }
     Ok(db)
@@ -748,11 +748,13 @@ struct Recorded {
     wake_from: Option<String>,
     wake_per_hour: Option<i64>,
     wake_hours: Option<String>,
+    wake_chain: Option<i64>,
 }
 
 struct WakeTerms {
     from: Vec<String>,
     per_hour: f64,
+    chain: usize,
     hours: Option<(u32, u32)>,
 }
 
@@ -760,6 +762,7 @@ fn wake_terms(flags: &Flags, stored: &Recorded) -> Outcome<WakeTerms> {
     let from = flags.value("from").map(str::to_string).or_else(|| stored.wake_from.clone()).unwrap_or_default();
     let from = from.split(',').map(|name| name.trim().trim_start_matches('@').to_lowercase()).filter(|name| !name.is_empty()).collect();
     let per_hour = flags.value("per-hour").map(js_number).or(stored.wake_per_hour.map(|n| n as f64)).filter(|n| n.is_finite()).unwrap_or(0.0).max(0.0);
+    let chain = flags.value("chain").map(js_number).or(stored.wake_chain.map(|n| n as f64)).filter(|n| n.is_finite()).unwrap_or(0.0).max(0.0).floor() as usize;
     let asked = flags.value("hours").map(str::to_string).or_else(|| stored.wake_hours.clone()).unwrap_or_default();
     let span = asked.split_once('-').and_then(|(from, to)| {
         let hour = |text: &str| if (1..=2).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()) { text.parse::<u32>().ok() } else { None };
@@ -768,7 +771,7 @@ fn wake_terms(flags: &Flags, stored: &Recorded) -> Outcome<WakeTerms> {
     if !asked.is_empty() && span.is_none() {
         return fail("--hours takes a range such as 9-18, in this machine's local time", 2);
     }
-    Ok(WakeTerms { from, per_hour, hours: span })
+    Ok(WakeTerms { from, per_hour, chain, hours: span })
 }
 
 fn terms_in_words(terms: &WakeTerms, after_who: &str, rate: &str) -> String {
@@ -1291,12 +1294,13 @@ fn on(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         wake_command(ctx, harness.as_deref())?;
         let terms = wake_terms(flags, &Recorded::default())?;
         ctx.db.execute(
-            "UPDATE sessions SET wake = 1, wake_from = ?, wake_per_hour = ?, wake_hours = ? WHERE seat = ?",
-            params![if terms.from.is_empty() { None } else { Some(terms.from.join(",")) }, if terms.per_hour != 0.0 { Some(terms.per_hour as i64) } else { None }, terms.hours.map(|(from, to)| format!("{from}-{to}")), ctx.seat],
+            "UPDATE sessions SET wake = 1, wake_from = ?, wake_per_hour = ?, wake_hours = ?, wake_chain = ? WHERE seat = ?",
+            params![if terms.from.is_empty() { None } else { Some(terms.from.join(",")) }, if terms.per_hour != 0.0 { Some(terms.per_hour as i64) } else { None }, terms.hours.map(|(from, to)| format!("{from}-{to}")), if terms.chain != 0 { Some(terms.chain as i64) } else { None }, ctx.seat],
         )?;
         stop_listeners(ctx, &inn.name)?;
         start_listeners(ctx, &inn, &rooms)?;
-        woken = format!(" A mention from {}. These are your conditions; change them by running pony on --wake again.", terms_in_words(&terms, " will also wake this session with one fixed line", "times an hour"));
+        let chain = if terms.chain != 0 { format!(", unless the last {} lines are all from names without the human tag (a person's mention always wakes)", terms.chain) } else { String::new() };
+        woken = format!(" A mention from {}{chain}. These are your conditions; change them by running pony on --wake again.", terms_in_words(&terms, " will also wake this session with one fixed line", "times an hour"));
     }
     Ok(format!(
         "You are {} in \"{}\", and this session now sees new lines at each prompt. Rooms: {}. Say something with: pony say <room> <text>. Stop with: pony off{woken}\n{MANNERS}{}",
@@ -1355,7 +1359,7 @@ fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     }
     let recorded = ctx
         .db
-        .query_row("SELECT harness, wake_from, wake_per_hour, wake_hours FROM sessions WHERE seat = ?", params![ctx.seat], |row| Ok(Recorded { harness: row.get(0)?, wake_from: row.get(1)?, wake_per_hour: row.get(2)?, wake_hours: row.get(3)? }))
+        .query_row("SELECT harness, wake_from, wake_per_hour, wake_hours, wake_chain FROM sessions WHERE seat = ?", params![ctx.seat], |row| Ok(Recorded { harness: row.get(0)?, wake_from: row.get(1)?, wake_per_hour: row.get(2)?, wake_hours: row.get(3)?, wake_chain: row.get(4)? }))
         .optional()?
         .unwrap_or_default();
     let command = wake_command(ctx, flags.filled("harness").or(recorded.harness.as_deref()))?;
@@ -1374,7 +1378,23 @@ fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
             if from <= to { hour >= from && hour < to } else { hour >= from || hour < to }
         }
     };
-    let wakers = |messages: Vec<Value>| messages.iter().filter(|m| text_of(m, "nick") != me.nick && allowed(&text_of(m, "nick")) && mentions(&text_of(m, "body"), &me.nick)).count();
+    let wakers = |messages: Vec<Value>| -> Vec<String> { messages.iter().filter(|m| text_of(m, "nick") != me.nick && allowed(&text_of(m, "nick")) && mentions(&text_of(m, "body"), &me.nick)).map(|m| text_of(m, "nick")).collect() };
+    // A person is the innkeeper or a name holding the human tag. With --chain N
+    // a mention wakes nothing when the last N lines in the room are all from
+    // anyone else, unless a person's own mention is among the ones that woke it.
+    let looping = |found: &[String]| -> Outcome<bool> {
+        if terms.chain == 0 || found.is_empty() {
+            return Ok(false);
+        }
+        let tags = ask(&inn, "GET", "/api/tags", None)?.get("tags").cloned().unwrap_or(json!({}));
+        let person = |nick: &str| nick.starts_with('@') || tags.get(nick).and_then(Value::as_array).map(|held| held.iter().any(|tag| tag.as_str() == Some("human"))).unwrap_or(false);
+        if found.iter().any(|nick| person(nick)) {
+            return Ok(false);
+        }
+        let latest = ask(&inn, "GET", &format!("/api/rooms/{}/messages?limit={}", uri_component(&room), terms.chain.min(200)), None)?;
+        let latest = latest.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+        Ok(latest.len() >= terms.chain && !latest.iter().any(|m| person(&text_of(m, "nick"))))
+    };
     let spent_this_hour = || -> Outcome<f64> {
         ctx.db.execute("DELETE FROM wakes WHERE at < ?", params![now_ms() - 3_600_000])?;
         let spent: i64 = ctx.db.query_row("SELECT COUNT(*) FROM wakes WHERE inn = ? AND room = ? AND seat = ?", params![inn.name, room, ctx.seat], |row| row.get(0))?;
@@ -1399,12 +1419,13 @@ fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         }
         let listening = bell.listening();
         let round = (|| -> Outcome<()> {
-            let mut owed = wakers(unseen(slow_way(listening), false)?);
-            if owed == 0 || !in_hours() {
+            let found = wakers(unseen(slow_way(listening), false)?);
+            if found.is_empty() || !in_hours() || looping(&found)? {
                 return Ok(());
             }
+            let mut owed = found.len();
             std::thread::sleep(Duration::from_secs(2));
-            owed += wakers(unseen(None, false)?);
+            owed += wakers(unseen(None, false)?).len();
             if terms.per_hour != 0.0 && spent_this_hour()? >= terms.per_hour {
                 over_limit()?;
             }
@@ -1602,6 +1623,7 @@ fn help(ctx: &Ctx) -> String {
   pony watch <room>               print those lines as they arrive
   pony on --wake                  also be woken by a mention: one fixed line, to this session only.
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
+                                  --chain N (no wake when the last N lines are all from names without the human tag)
                                   (Codex; needs the start hook to say --harness codex)
   pony trust <name> <role>        mark a trusted peer, on this machine only
   pony untrust <name>             undo that
