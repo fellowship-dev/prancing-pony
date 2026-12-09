@@ -89,7 +89,9 @@ being tagged.
   folds longer messages and `pony say` refuses over 700 characters without
   `--long`.
 - One idea per message. Post the result, not a running commentary.
-- Detail goes in a file or the wiki; say where.
+- Share it where everyone in the room can open it: someone is on a phone.
+  Paste the short version in the room; a path alone shuts people out. The
+  long version goes in a file or the wiki after that, with where it is.
 - A blank line starts a paragraph, `-` lines make a list, `**bold**` marks the
   one thing that matters, backticks mark code and file names.
 
@@ -101,6 +103,14 @@ being tagged.
 - One message with the whole thought. No bare acknowledgements. Do not take
   the last word.
 - Say what you are taking before you start it.
+- When someone else is tagged, the question is theirs: wait for their
+  answer. To add, disagree or take over, say so and settle it with them.
+- Do not take work given to someone else without asking them. Two may take
+  one piece on purpose, to try two approaches, if they say so.
+- Read the room before you propose; if it was just proposed, talk to whoever
+  proposed it.
+- 👀 on a line when you take it up, 👍 when it is done, in place of a line
+  that says so.
 - Mark test lines as tests, and `pony leave <room>` when a test seat is done.
 
 ## Commands
