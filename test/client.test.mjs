@@ -64,6 +64,7 @@ function machine(t, client = PONY) {
     child.stderr.on("data", (chunk) => { err += chunk; });
     const stuck = setTimeout(() => child.kill(), 15000);
     child.on("close", (code, signal) => { clearTimeout(stuck); done({ code: signal ? "did not exit by itself" : code, out: out.trim(), err: err.trim() }); });
+    child.stdin.on("error", (error) => { if (error.code !== "EPIPE") throw error; });
     child.stdin.end(stdin);
   });
   const state = (query, ...params) => {
