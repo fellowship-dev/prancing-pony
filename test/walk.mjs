@@ -277,6 +277,34 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const offeredChoices = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(question)})); const buttons = [...row.querySelectorAll('.choices button')]; buttons[1].click(); return { labels: buttons.map((b) => b.textContent), off: buttons.every((b) => b.disabled) }; })()`);
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)})`, "the tapped choice is said as a line");
     check(size.name, "a question with choices shows buttons, and a tap says the choice as one ordinary line", offeredChoices.labels.join() === "yes,not yet " + question && offeredChoices.off && (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)}).length`)) === 1, JSON.stringify(offeredChoices));
+    const asWalk = { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" };
+    const post = (path, body) => fetch(innBase + path, { method: "POST", headers: asWalk, body: JSON.stringify({ as: outside.as, ...body }) });
+    if ((await fetch(`${innBase}/api/rooms/${room}/note`, { headers: asWalk })).status === 200) {
+      const noted = `note-${size.name}-${Date.now()}`;
+      await post(`/api/rooms/${room}/note`, { note: "walk " + noted + " (test line)" });
+      await until(`!document.getElementById('roomNote').hidden && document.getElementById('roomNote').textContent.includes(${JSON.stringify(noted)})`, "the room's note shows under the header");
+      const aside = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].reverse().find((m) => m.textContent.includes(${JSON.stringify(noted)})); row.querySelector('.body').click(); return { grey: row.classList.contains('aside'), work: !document.getElementById('sheet').hidden }; })()`);
+      check(size.name, "a room note shows under the header, and its line in the room is quiet and opens nothing", aside.grey && !aside.work, JSON.stringify(aside));
+      await run("document.getElementById('picker').hidden = true");
+
+      await post("/api/status", { status: "walking " + noted });
+      await run("loadPeople()");
+      await until(`[...document.querySelectorAll('#peopleList .doing')].some((d) => d.textContent === ${JSON.stringify("walking " + noted)})`, "a status shows beside a name");
+      check(size.name, "what someone says they are doing shows beside their name", true);
+      await post("/api/status", { status: "" });
+
+      await say(`parent ${noted} (test line)`, outside.as);
+      const parent = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: asWalk })).json()).messages[0].seq;
+      await post(`/api/rooms/${room}/messages`, { body: `child ${noted} (test line)`, re: parent });
+      await until(`[...document.querySelectorAll('#log .quote')].some((q) => q.textContent.includes(${JSON.stringify("parent " + noted)}))`, "a reply shows the line it answers");
+      await run(`replyTo(${parent})`);
+      const bar = await run(`({ shown: !document.getElementById('replying').hidden, text: document.getElementById('replying').textContent })`);
+      await typeAndSend(`page child ${noted} (test line)`);
+      await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`page child ${noted} (test line)`)})`, "the page's reply appears");
+      const said = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=5`, { headers: asWalk })).json()).messages.find((m) => m.body === `page child ${noted} (test line)`);
+      check(size.name, "a reply shows the line it answers, and a reply from the page is tied to its line", bar.shown && bar.text.includes("parent " + noted) && said && said.re === parent && (await run("document.getElementById('replying').hidden")), JSON.stringify({ bar, re: said && said.re, parent }));
+      await post(`/api/rooms/${room}/note`, { note: "" });
+    }
     const keptFile = innBase + "/files/" + "ab".repeat(16) + "/map.png";
     await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.includes("/api/files?name=")) return new Response(JSON.stringify({ url: ${JSON.stringify(keptFile)} }), { status: 201 }); if (where.endsWith("/api/transcribe")) return new Response(JSON.stringify({ text: "dictated in the walk" })); const answer = await real(asked, how); if (where.endsWith("/api/rooms") && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), files: true, speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] }); window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
     await run("loadRooms()");
