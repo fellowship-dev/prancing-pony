@@ -616,7 +616,8 @@ curl $C -H "$H"                                                             # ev
   to `true` a piece of work has one taker at a time, and `GET /api/rooms`
   says so as `one_taker`.
 - Each contract carries `times`: when it was proposed, valued, taken, let
-  go, proven and judged, in milliseconds.
+  go, proven and judged, in milliseconds. `pony work` ends each line
+  with how long ago the step behind its state happened (`taken 5m ago`).
 - `POST .../12/reject` with a `body` saying what is missing sends proven work
   back to those who took it; it takes the same tag as accepting.
   `POST .../12/cancel` by a moderator ends a contract and returns its pints
