@@ -632,7 +632,6 @@ export async function createKey(env, auth, { label, rooms } = {}) {
 }
 
 export async function moveName(env, auth, { name, to } = {}) {
-  ownerOnly(auth);
   name = String(name || "").toLowerCase();
   to = String(to || "");
   if (isInnkeeperName(name)) throw new HttpError(400, "the innkeeper's own names do not move");
