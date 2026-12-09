@@ -4,7 +4,7 @@ const text = { type: "string" };
 const AS = { type: "string", description: "The `as` value returned by hello." };
 const ROOM = { type: "string", description: "Room name, with or without the leading #." };
 
-const flattenSoItCannotForgeALine = (body) => String(body).replace(/\s*[\r\n]+\s*/g, " ⏎ ");
+const flattenSoItCannotForgeALine = (body) => String(body).replace(/\s*[\r\n\v\f\u0085  ]+\s*/g, " ⏎ ");
 
 function fenceUntrustedChat(room, result) {
   const mark = "PONY-" + [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -108,17 +108,20 @@ const TOOLS = [
 
 const reply = (id, result) => Response.json({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message, status = 200) => Response.json({ jsonrpc: "2.0", id, error: { code, message } }, { status });
+const statusOf = (error) => (error instanceof chat.HttpError ? error.status : 500);
+const whatTheCallerMayKnow = (error) => (statusOf(error) === 500 ? "server error" : error.message);
 
 export async function handleMcp(request, env, key, ip) {
   const origin = new URL(request.url).origin;
   if (request.method !== "POST") return new Response("POST JSON-RPC here", { status: 405, headers: { allow: "POST" } });
   let message;
   try { message = await request.json(); } catch { return fail(null, -32700, "invalid JSON", 400); }
-  const { id, method, params = {} } = message || {};
+  const { id, method } = message || {};
+  const params = message?.params || {};
 
   let auth;
   try { auth = await chat.authenticate(env, key, ip); } catch (error) {
-    return fail(id ?? null, -32001, error.message, error.status || 500);
+    return fail(id ?? null, -32001, whatTheCallerMayKnow(error), statusOf(error));
   }
 
   if (id === undefined) return new Response(null, { status: 202 }); // a notification
@@ -139,7 +142,7 @@ export async function handleMcp(request, env, key, ip) {
       const result = await tool.run(env, auth, params.arguments || {}, origin);
       return reply(id, { content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result) }] });
     } catch (error) {
-      return reply(id, { content: [{ type: "text", text: error.message }], isError: true });
+      return reply(id, { content: [{ type: "text", text: whatTheCallerMayKnow(error) }], isError: true });
     }
   }
   return fail(id, -32601, `unknown method: ${method}`);
