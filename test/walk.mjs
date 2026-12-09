@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
 if (!args.page || !args.inn || !args.room || !args["key-file"]) {
-  console.error("usage: node test/walk.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> [--out <dir>]");
+  console.error("usage: node test/walk.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> [--out <dir>] [--owner-file <path>]");
   process.exit(2);
 }
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -186,6 +186,64 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const order = await run(`(() => { const said = [...document.querySelectorAll('#log .body')].map((b) => b.textContent); return { whileAway: said.findIndex((t) => t.includes(${JSON.stringify(whileAway)})), onReturn: said.findIndex((t) => t.includes(${JSON.stringify(onReturn)})) }; })()`);
       await run("window.fetch = window.walkPlainFetch");
       check(size.name, "a line said while the page was cut off is shown, and before the one that came after it", order.whileAway >= 0 && order.whileAway < order.onReturn, JSON.stringify(order));
+    }
+
+    // The Work panel: someone else's proven work, valued at two pints, seen first by a moderator and then by a person.
+    if (args["owner-file"] && (await run("!!currency"))) {
+      const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
+      const ask = async (as, method, path, body) => {
+        const answered = await fetch(innBase + path, { method, headers: { authorization: "Bearer " + as, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: body ? JSON.stringify(body) : undefined });
+        const data = await answered.json().catch(() => ({}));
+        if (!answered.ok) throw new Error(`${method} ${path} answered ${answered.status}: ${data.error || ""}`);
+        return data;
+      };
+      const job = `gate-${size.name}-${Date.now()}`;
+      const work = `Mend the ${job}`;
+      const proof = `mended, see the hinge of the ${job}`;
+      const contracts = `/api/rooms/${room}/contracts`;
+      const innkeeper = await ask(ownerKey, "POST", "/api/hello", {});
+      const takerKey = (await ask(ownerKey, "POST", "/api/keys", { label: `taker-${job}` })).key;
+      const taker = await ask(takerKey, "POST", "/api/hello", { name: `taker-${Date.now() % 1000000}` });
+      await ask(ownerKey, "POST", "/api/tags/revoke", { name: view.me, tag: "human" });
+      await ask(ownerKey, "POST", "/api/tags", { name: view.me, tag: "moderator" });
+      await ask(ownerKey, "POST", "/api/pints/brew", { pints: 2 });
+      const n = (await ask(takerKey, "POST", contracts, { as: taker.as, title: work })).contract;
+      await ask(ownerKey, "POST", `${contracts}/${n}/value`, { as: innkeeper.as, pints: 2 });
+      await ask(takerKey, "POST", `${contracts}/${n}/claim`, { as: taker.as });
+      await ask(takerKey, "POST", `${contracts}/${n}/proof`, { as: taker.as, body: proof });
+      await ask(takerKey, "POST", contracts, { as: taker.as, title: `Later work, after the ${job}` });
+      const held = async () => (await ask(key, "GET", "/api/pints")).balances[taker.nick] || 0;
+      const listsTheWork = `[...document.querySelectorAll('#sheet .work h4')].some((h) => h.textContent === ${JSON.stringify(work)})`;
+      const panel = () => run(`(() => { const cards = [...document.querySelectorAll('#sheet .work')]; const mine = cards.find((c) => c.querySelector('h4').textContent === ${JSON.stringify(work)}); return { first: cards[0].querySelector('h4').textContent, meta: mine ? mine.querySelector('.meta').textContent : '', proof: mine && mine.querySelector('.proof') ? mine.querySelector('.proof').textContent : '', buttons: mine ? [...mine.querySelectorAll('button')].map((b) => b.textContent) : [] }; })()`);
+      const tapAccept = `(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').textContent === ${JSON.stringify(work)}); [...card.querySelectorAll('button')].find((b) => b.textContent === 'Accept').click(); })()`;
+
+      await run("document.getElementById('workBtn').click()");
+      await until(listsTheWork, "the Work panel lists the work for a moderator");
+      const asModerator = await panel();
+      check(size.name, "a moderator, on an inn where only people judge, is offered Cancel and not Accept or Send back", asModerator.buttons.includes("Cancel") && !asModerator.buttons.includes("Accept") && !asModerator.buttons.includes("Send back"), asModerator.buttons.join(", "));
+      await run("closeSheet()");
+      await ask(ownerKey, "POST", "/api/tags", { name: view.me, tag: "human" });
+
+      await run("document.getElementById('workBtn').click()");
+      await until(listsTheWork + ` && [...document.querySelectorAll('#sheet .work button')].some((b) => b.textContent === 'Accept')`, "the Work panel lists the work for a person");
+      const shownFirst = await panel();
+      await shot(`${size.name}-work-panel`);
+      check(size.name, "work that waits for a judge comes first in the Work panel, above newer work", shownFirst.first === work, shownFirst.first);
+      check(size.name, "it shows its proof, who took it and what it is worth", shownFirst.proof === proof && shownFirst.meta.includes("proof posted") && shownFirst.meta.includes("2 pints") && shownFirst.meta.includes("taken by " + taker.nick), `${shownFirst.meta} | ${shownFirst.proof}`);
+      check(size.name, "a person is offered Accept and Send back", shownFirst.buttons.includes("Accept") && shownFirst.buttons.includes("Send back"), shownFirst.buttons.join(", "));
+      asked.length = 0; sayNoOnce = true;
+      await run(tapAccept);
+      await sleep(1500);
+      const afterOneTap = await held();
+      check(size.name, "one tap on Accept asks first, naming the pay and the taker, and pays nothing", asked.length === 1 && asked[0] === `Accept this work and pay 2 pints to ${taker.nick}?` && afterOneTap === 0, `${JSON.stringify(asked)}, taker holds ${afterOneTap}`);
+      await until(listsTheWork, "the Work panel is still open");
+      await run(tapAccept);
+      let paid = 0;
+      for (let i = 0; i < 25 && paid !== 2; i++) { await sleep(300); paid = await held(); }
+      check(size.name, "the second tap, on OK, accepts the work and pays the taker", paid === 2, `taker holds ${paid}`);
+      await until(`(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').textContent === ${JSON.stringify(work)}); return card && card.querySelector('.meta').textContent.startsWith('accepted') && !card.querySelector('button'); })()`, "the panel shows the work as accepted, with nothing left to tap");
+      check(size.name, "accepted work is shown as accepted, with nothing left to tap", true);
+      await run("closeSheet()");
     }
     const shaped = `shape-${size.name}-${Date.now()}`;
     await say(`${shaped} **Summary first.**\n\n- one point\n- a second point with \`code\`\n\nA closing line.`, outside.as);
