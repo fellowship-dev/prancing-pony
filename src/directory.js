@@ -338,7 +338,8 @@ export class Directory extends DurableObject {
     const holders = this.sql.exec("SELECT holder, balance FROM pints WHERE balance > 0 AND holder NOT IN (?, ?)", CELLAR, SET_ASIDE).toArray();
     for (const { holder, balance } of holders) {
       if (holder === INNKEEPER_HOLDER) { balances["@innkeeper"] = balance; continue; }
-      for (const { nick } of this.sql.exec("SELECT nick FROM nicks WHERE holder = ?", holder).toArray()) balances[nick] = balance;
+      const [usedNow] = this.namesOf(holder);
+      if (usedNow) balances[usedNow] = balance;
     }
     return { cellar: this.balanceOf(CELLAR), set_aside: this.balanceOf(SET_ASIDE), balances };
   }
