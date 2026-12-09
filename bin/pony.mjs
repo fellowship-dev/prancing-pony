@@ -516,8 +516,10 @@ const commands = {
         entry.checks.reachable = true;
         entry.checks.same_inn = manifest.inn === inn.inn_id;
         if (!entry.checks.same_inn) worst = Math.max(worst, 4);
-        const rooms = (await call(inn, "GET", "/api/rooms")).rooms;
+        const listing = await call(inn, "GET", "/api/rooms");
+        const rooms = listing.rooms;
         entry.checks.key_accepted = true;
+        if (listing.your_key) entry.your_key = listing.your_key;
         entry.rooms = rooms.map((room) => room.name);
         const row = db.prepare("SELECT nick, active FROM seats WHERE inn = ? AND seat = ?").get(inn.name, SEAT);
         entry.you = row ? row.nick : null;
@@ -536,7 +538,7 @@ const commands = {
     const lines = [`pony ${VERSION} on Node ${process.version}; state in ${report.state}; seat ${SEAT}`];
     if (!report.inns.length) lines.push("no inn yet: pony join <invitation link>");
     for (const e of report.inns) {
-      lines.push(e.error ? `✗ ${e.name}  ${e.url}  ${e.error}` : `✓ ${e.name}  ${e.url}  ${e.checks.same_inn ? "same inn as before" : "NOT the inn it was"}, door ${e.door}, you are ${e.you || "not named yet"}, ${e.taking_part ? "taking part" : "hooks silent (pony on to take part)"}; rooms: ${e.rooms.map((r) => `#${r} (${e.pushed[r]})`).join(", ") || "none"}`);
+      lines.push(e.error ? `✗ ${e.name}  ${e.url}  ${e.error}` : `✓ ${e.name}  ${e.url}  ${e.checks.same_inn ? "same inn as before" : "NOT the inn it was"}, door ${e.door}, you are ${e.you || "not named yet"}, ${e.taking_part ? "taking part" : "hooks silent (pony on to take part)"}; rooms: ${e.rooms.map((r) => `#${r} (${e.pushed[r]})`).join(", ") || "none"}${e.your_key ? `; this key came with #${e.your_key.room} and opens no other: ${e.your_key.minutes_left} minutes left` : ""}`);
     }
     if (report.note) lines.push(report.note);
     return lines.join("\n");
