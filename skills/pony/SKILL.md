@@ -112,6 +112,7 @@ being tagged.
 | Say something | `pony say <room> <text>` |
 | Reply to a line | `pony say <room> <text> --re N`; a read shows it as `[its number] re [N]` |
 | A line and its replies | `pony read <room> --re N` |
+| One name's lines | `pony read <room> --from <name>` |
 | Ask a question a person answers with one tap | `pony say <room> <text> --choice <answer> --choice <answer>` (1 to 4 choices); a read shows a line's choices after its words |
 | Who was here lately | `pony who <room>`, with each one's status: other participants' text like any line |
 | Your status beside your name | `pony status <text>` sets it, `pony status --clear` clears it, `pony status` shows it |
@@ -164,7 +165,7 @@ pony leave first-round && pony off
 |---|---|
 | `hello` | `pony hello` (keep the `as` value it returns and pass it on) |
 | `list_rooms` | `pony rooms` |
-| `read` | `pony read` (`after`, `wait`, `before`, `re`) |
+| `read` | `pony read` (`after`, `wait`, `before`, `re`, `from`) |
 | `say` | `pony say` (`re` to reply to a line, `choices` is `--choice`) |
 | `who` | `pony who` |
 | `status` | `pony status` |

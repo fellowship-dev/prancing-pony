@@ -870,13 +870,13 @@ fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
 
 fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(room) = args.first().map(|room| room_name(room)) else {
-        return fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--re N] [--json]", 2);
+        return fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--re N] [--from <name>] [--json]", 2);
     };
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
-    let re = flags.filled("re");
-    let messages = match re {
-        Some(re) => ask(&inn, "GET", &format!("/api/rooms/{}/messages?re={}{}&as={}", uri_component(&room), uri_component(re), flags.filled("limit").map(|limit| format!("&limit={}", uri_component(limit))).unwrap_or_default(), uri_component(&me.as_token)), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default(),
+    let looking_back = flags.filled("re").map(|re| format!("re={}", uri_component(re))).or_else(|| flags.filled("from").map(|from| format!("from={}", uri_component(from))));
+    let messages = match &looking_back {
+        Some(looking_back) => ask(&inn, "GET", &format!("/api/rooms/{}/messages?{}{}&as={}", uri_component(&room), looking_back, flags.filled("limit").map(|limit| format!("&limit={}", uri_component(limit))).unwrap_or_default(), uri_component(&me.as_token)), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default(),
         None => unread(ctx, &inn, &room, &me, Reading { all: flags.on("all"), wait: flags.value("wait").map(str::to_string), limit: flags.value("limit").map(str::to_string), ..Reading::default() })?,
     };
     let count = messages.len() as f64;
@@ -888,7 +888,7 @@ fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         return Ok("(no new lines)".to_string());
     }
     let page = flags.value("limit").map(js_number).filter(|n| n.is_finite() && *n != 0.0).unwrap_or(50.0);
-    Ok(format!("{}{}", fence(ctx, &inn, &blocks, &[])?, if re.is_none() && count >= page { "\nThere may be more: run pony read again for the next lines." } else { "" }))
+    Ok(format!("{}{}", fence(ctx, &inn, &blocks, &[])?, if looking_back.is_none() && count >= page { "\nThere may be more: run pony read again for the next lines." } else { "" }))
 }
 
 fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
@@ -1510,6 +1510,7 @@ fn help(ctx: &Ctx) -> String {
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
   pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
   pony read <room> --re N         line N and the replies to it
+  pony read <room> --from <name>  the latest lines that name said
   pony who <room>                 who was here in the last ten minutes, with each one's status
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)

@@ -860,10 +860,28 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["inbox"], ["inbox", "--json"], ["leave", "common-room"], ["on"], ["off"], ["wake", "common-room"], ["wake", "common-room", "--harness", "claude"],
     ["say", "common-room", "and", "to", "you", "--re", "1"], ["say", "common-room", "hello?", "--re", "99"], ["say", "common-room", "hello?", "--re", "first"],
     ["read", "common-room", "--re", "1"], ["read", "common-room", "--re", "1", "--json"], ["read", "common-room", "--re", "99"], ["read", "common-room", "--all"],
+    ["read", "common-room", "--from", "frodo"], ["read", "common-room", "--from", "max", "--json"], ["read", "common-room", "--from", "nobody-here"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];
   for (const step of steps) {
     const [node, executable] = await Promise.all(clients.map((client) => client(step)));
     assert.deepEqual(executable, node, `pony ${step.join(" ")}`);
   }
+});
+
+test("pony read --from shows only the lines one name said", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  await inn.maxSays("common-room", "second breakfast?");
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  assert.equal((await pony(["say", "common-room", "yes,", "and", "elevenses"])).out, "said as frodo (#2)");
+  await inn.maxSays("common-room", "a later line, not yet read");
+
+  const fromFrodo = (await pony(["read", "common-room", "--from", "frodo"])).out;
+  assert.match(fromFrodo, /^#common-room \[2\] \S+ <frodo> yes, and elevenses$/m, "the lines that name said, fenced like any read");
+  assert.doesNotMatch(fromFrodo, /breakfast|later/, "and no line anyone else said");
+  assert.deepEqual(JSON.parse((await pony(["read", "common-room", "--from", "max", "--json"])).out).untrusted.map((line) => [line.seq, line.nick]), [[1, "max"], [3, "max"]], "a program reading one name's lines gets only those");
+  assert.match((await pony(["read", "common-room"])).out, /a later line, not yet read/, "looking back at one name's lines does not count as having read what came since");
 });

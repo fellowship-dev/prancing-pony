@@ -165,12 +165,13 @@ export async function say(env, auth, { room, as, body, once, choices, re } = {})
   return result;
 }
 
-export async function read(env, auth, { room, as, after, wait, limit, before, re } = {}) {
+export async function read(env, auth, { room, as, after, wait, limit, before, re, from } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = as ? await nickFrom(env, auth, as) : null;
   return orRefuse(await roomStub(env, found.name).read({
     nick,
     re: lineNumberOrNone(re),
+    from: from == null || from === "" ? null : String(from),
     after: after == null || after === "" ? null : Number(after),
     before: before == null || before === "" ? null : Number(before),
     wait: Math.min(Math.max(Number(wait) || 0, 0), 25),

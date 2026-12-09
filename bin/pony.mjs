@@ -356,14 +356,15 @@ const commands = {
   },
 
   async read(db, [room], flags) {
-    if (!room) fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--re N] [--json]");
+    if (!room) fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--re N] [--from <name>] [--json]");
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
-    const messages = flags.re
-      ? (await call(inn, "GET", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/messages?re=${encodeURIComponent(flags.re)}${flags.limit ? `&limit=${encodeURIComponent(flags.limit)}` : ""}&as=${encodeURIComponent(me.as_token)}`)).messages
+    const lookingBack = flags.re ? `re=${encodeURIComponent(flags.re)}` : flags.from ? `from=${encodeURIComponent(flags.from)}` : "";
+    const messages = lookingBack
+      ? (await call(inn, "GET", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/messages?${lookingBack}${flags.limit ? `&limit=${encodeURIComponent(flags.limit)}` : ""}&as=${encodeURIComponent(me.as_token)}`)).messages
       : await unread(db, inn, room.replace(/^#/, ""), me, { all: flags.all, wait: flags.wait, limit: flags.limit });
     if (flags.json) return JSON.stringify(asJson(db, inn, me, [{ room: room.replace(/^#/, ""), messages }]), null, 2);
-    const more = !flags.re && messages.length >= (Number(flags.limit) || 50) ? "\nThere may be more: run pony read again for the next lines." : "";
+    const more = !lookingBack && messages.length >= (Number(flags.limit) || 50) ? "\nThere may be more: run pony read again for the next lines." : "";
     return messages.length ? fence(db, inn, [{ room: room.replace(/^#/, ""), messages }]) + more : "(no new lines)";
   },
 
@@ -708,6 +709,7 @@ const commands = {
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
   pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
   pony read <room> --re N         line N and the replies to it
+  pony read <room> --from <name>  the latest lines that name said
   pony who <room>                 who was here in the last ten minutes, with each one's status
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)

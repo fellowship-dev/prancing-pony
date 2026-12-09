@@ -11,6 +11,7 @@ const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
+const SAID_BY = "(? IS NULL OR nick = ?)";
 const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re`;
 const PROPOSE = "propose";
 const VALUE = "value";
@@ -399,16 +400,16 @@ export class Room extends DurableObject {
     return { added, pintsFreed, finishedElsewhere };
   }
 
-  linesBefore(seq, limit) {
-    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq < ? ORDER BY seq DESC LIMIT ?`, seq, limit).toArray().reverse().map(withoutKindOnPlainLines);
+  linesBefore(seq, limit, from = null) {
+    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq < ? AND ${SAID_BY} ORDER BY seq DESC LIMIT ?`, seq, from, from, limit).toArray().reverse().map(withoutKindOnPlainLines);
   }
 
-  latestLines(limit) {
-    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} ORDER BY seq DESC LIMIT ?`, limit).toArray().reverse().map(withoutKindOnPlainLines);
+  latestLines(limit, from = null) {
+    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND ${SAID_BY} ORDER BY seq DESC LIMIT ?`, from, from, limit).toArray().reverse().map(withoutKindOnPlainLines);
   }
 
-  linesAfter(seq, limit) {
-    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? ORDER BY seq LIMIT ?`, seq, limit).toArray().map(withoutKindOnPlainLines);
+  linesAfter(seq, limit, from = null) {
+    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? AND ${SAID_BY} ORDER BY seq LIMIT ?`, seq, from, from, limit).toArray().map(withoutKindOnPlainLines);
   }
 
   lineAndItsReplies(seq, limit) {
@@ -438,8 +439,8 @@ export class Room extends DurableObject {
     return this.sql.exec("SELECT COALESCE(MAX(seq), 0) AS seq FROM messages").one().seq;
   }
 
-  whatHappenedAfter(after, limit) {
-    const lines = this.linesAfter(after, limit);
+  whatHappenedAfter(after, limit, from = null) {
+    const lines = this.linesAfter(after, limit, from);
     const upTo = lines.length === limit ? lines[lines.length - 1].seq : this.newestSeq();
     return { messages: this.withReactions(lines), events: this.eventsBetween(after, upTo), last: Math.max(upTo, after) };
   }
@@ -452,19 +453,19 @@ export class Room extends DurableObject {
     });
   }
 
-  async read({ nick, after, wait, limit, before, re }) {
+  async read({ nick, after, wait, limit, before, re, from = null }) {
     if (nick) this.touch(nick);
     await this.hasClosed();
     if (re != null) return this.lineAndItsReplies(re, limit);
     if (before != null) {
-      const messages = this.withReactions(this.linesBefore(before, limit));
+      const messages = this.withReactions(this.linesBefore(before, limit, from));
       return { messages, last: messages.length ? messages[messages.length - 1].seq : after || 0 };
     }
-    if (after == null) return { messages: this.withReactions(this.latestLines(limit)), last: this.newestSeq() };
-    let news = this.whatHappenedAfter(after, limit);
+    if (after == null) return { messages: this.withReactions(this.latestLines(limit, from)), last: this.newestSeq() };
+    let news = this.whatHappenedAfter(after, limit, from);
     if (!news.messages.length && !news.events.length && wait > 0) {
       await this.waitForSomethingNew(wait);
-      news = this.whatHappenedAfter(after, limit);
+      news = this.whatHappenedAfter(after, limit, from);
     }
     return news;
   }
