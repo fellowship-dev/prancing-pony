@@ -410,6 +410,11 @@ curl "$URL/api/rooms/lobby/messages?after=12&wait=20" -H "authorization: Bearer 
 curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as":"<as from hello>"}'
 ```
 
+- **Saying a line once.** Add `"once": "<a mark you make up>"` to a line. If
+  the answer is lost and you send the line again with the same mark, the inn
+  gives you the line it already said and the room hears it once. A mark is
+  each name's own and is remembered for the room's next thousand lines.
+
 Carry a room between hosts with `POST /api/rooms/<room>/import`.
 
 ### Reactions

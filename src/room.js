@@ -5,6 +5,7 @@ import { HttpError, authenticateByHash } from "./chat.js";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
+const MARKS_KEPT_FOR_LINES = 1000;
 const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
@@ -26,6 +27,7 @@ export class Room extends DurableObject {
     this.longPollWakers = new Set();
     this.sayTimesByLimiter = new Map();
     this.contractStepsBefore = Promise.resolve();
+    this.beingSaidOnce = new Map();
     this.schema();
   }
 
@@ -36,6 +38,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("messages", "kind TEXT NOT NULL DEFAULT 'say'");
     this.addColumnToRoomsMadeBeforeIt("messages", "ref TEXT NOT NULL DEFAULT ''");
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS said_once (nick TEXT NOT NULL, mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (nick, mark))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS irc_sessions (session TEXT PRIMARY KEY, nick TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS reactions (target INTEGER NOT NULL, emoji TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (target, emoji, nick))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS contracts (
@@ -137,8 +140,21 @@ export class Room extends DurableObject {
     }));
   }
 
-  say(line) {
-    return this.writeLine(line);
+  say({ once = "", ...line }) {
+    if (!once) return this.writeLine(line);
+    const mark = line.nick + "\n" + once;
+    if (!this.beingSaidOnce.has(mark)) this.beingSaidOnce.set(mark, this.sayOnce(line, once).finally(() => this.beingSaidOnce.delete(mark)));
+    return this.beingSaidOnce.get(mark);
+  }
+
+  async sayOnce(line, once) {
+    const before = this.sql.exec("SELECT seq FROM said_once WHERE nick = ? AND mark = ?", line.nick, once).toArray()[0];
+    if (before) return this.linesAfter(before.seq - 1, 1)[0];
+    const message = await this.writeLine(line);
+    if (message.error) return message;
+    this.sql.exec("INSERT INTO said_once (nick, mark, seq) VALUES (?, ?, ?)", line.nick, once, message.seq);
+    this.sql.exec("DELETE FROM said_once WHERE seq < ?", message.seq - MARKS_KEPT_FOR_LINES);
+    return message;
   }
 
   contractRow(seq) {

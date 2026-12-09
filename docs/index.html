@@ -726,6 +726,7 @@ function arrive(message) {
   if (message.seq && message.seq <= lastSeq) return;
   const mine = message.nick === me.nick && sending.find((entry) => entry.text === message.body);
   if (mine) mine.forget();
+  if (message.nick === me.nick && unsent.has(message.body) && $("text").value === message.body) { $("text").value = ""; grow(); }
   draw(message);
   if (message.kind && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork();
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
@@ -790,9 +791,14 @@ async function wait(name, turn) {
   }
 }
 
+const UNSENT_KEPT_MS = 10 * 60 * 1000;
+const unsent = new Map();
+const newMark = () => [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 async function say(text) {
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text }); return true; }
-  catch (error) { note("Not sent: " + error.message); return false; }
+  const failed = unsent.get(text);
+  const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
+  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once }); unsent.delete(text); return true; }
+  catch (error) { unsent.set(text, { once, at: Date.now() }); note("Not sent: " + error.message); return false; }
 }
 
 async function loadPeople() {

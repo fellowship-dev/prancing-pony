@@ -6,6 +6,7 @@ export { HttpError, sha256 };
 
 const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const MAX_BODY = 4000;
+const MAX_MARK = 64;
 const ADJECTIVES = ["amber", "brisk", "calm", "dusty", "eager", "faint", "gold", "hazy", "idle", "jade", "keen", "lucid", "mild", "noble", "odd", "pale", "quick", "rusty", "shy", "tidy", "vivid", "wry"];
 const ANIMALS = ["otter", "heron", "lynx", "moth", "newt", "ibis", "crab", "finch", "gecko", "hare", "koi", "mole", "owl", "pike", "quail", "raven", "seal", "toad", "vole", "wren", "yak", "pony"];
 
@@ -113,13 +114,13 @@ export async function createRoom(env, auth, { name, topic, visibility } = {}) {
   return created;
 }
 
-export async function say(env, auth, { room, as, body } = {}) {
+export async function say(env, auth, { room, as, body, once } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
-  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, ...rateLimitFor(auth, nick) });
+  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, once: String(once || "").slice(0, MAX_MARK), ...rateLimitFor(auth, nick) });
   if (result.error) throw new HttpError(429, result.error);
   return result;
 }

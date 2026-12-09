@@ -119,6 +119,18 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const picked = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.querySelector('.body').textContent === ${JSON.stringify(mine)}); row.querySelector('.body').click(); const open = !document.getElementById('picker').hidden; row.querySelector('.body').click(); return { open, closedAgain: document.getElementById('picker').hidden }; })()`);
     check(size.name, "tapping a line opens the reactions, and tapping it again puts them away", picked.open && picked.closedAgain, JSON.stringify(picked));
 
+    const lost = `lost-answer ${size.name} ${Date.now()} (test line)`;
+    const heardBy = async () => (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=200`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).messages.filter((m) => m.body === lost).length;
+    const typeAndSend = (text) => run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
+    await run(`(() => { const real = window.fetch; window.fetch = async (...asked) => { const answer = await real(...asked); if (asked[1] && asked[1].method === "POST" && String(asked[0]).endsWith("/messages")) { window.fetch = real; throw new TypeError("the answer was lost on the way back"); } return answer; }; })()`);
+    await typeAndSend(lost);
+    for (let i = 0; i < 25 && (await heardBy()) < 1; i++) await sleep(200);
+    await sleep(500);
+    await typeAndSend(lost);
+    await sleep(1500);
+    const twice = { inn: await heardBy(), page: await run(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].filter((b) => b.textContent === ${JSON.stringify(lost)}).length`), box: await run("document.getElementById('text').value") };
+    check(size.name, "a line whose answer was lost, sent again, is said once", twice.inn === 1 && twice.page === 1 && twice.box === "", JSON.stringify(twice));
+
     const entered = `enter-check ${size.name} ${Date.now()} (test line)`;
     await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(entered)}; box.dispatchEvent(new Event('input')); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     if (size.mobile) {
