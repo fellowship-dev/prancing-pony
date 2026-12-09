@@ -82,3 +82,25 @@ test("an inn that does not serve the page still answers an invitation link", asy
   assert.match(invitation.headers.get("content-type"), /^text\/plain/);
   assert.ok((await invitation.text()).includes("/api/invites/redeem"), "a browser is told how to redeem, since there is no page to do it");
 });
+
+test("the key never reaches the room, and must come with the protocol the inn answers", async () => {
+  const { samKey, sam, reached, knock } = await innWithItsRoomsListening();
+  assert.equal(await knock("ops", { key: samKey, as: sam.as }), 200);
+  assert.equal(reached[0]["sec-websocket-protocol"], undefined, "the handshake header that carries the key is dropped before the room is told anything");
+  assert.equal(JSON.stringify(reached).includes(samKey), false);
+  assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": `pony.key.${samKey}` } }), 400, "a caller that offers only the key would be dropped by its own browser, so it is told why");
+});
+
+test("the settings are off for any plain way of saying no, and no sockets means no IRC door either", async () => {
+  for (const no of ["false", "False", "0", "off", false]) {
+    const { env, call, samKey, sam, knock } = await innWithItsRoomsListening({ SOCKETS: no, PAGE: no });
+    assert.equal(await knock("ops", { key: samKey, as: sam.as }), 404, `SOCKETS=${no}`);
+    assert.equal((await call("GET", "/api/rooms", samKey)).data.sockets, false);
+    assert.equal((await worker.fetch(new Request("https://pony.test/"), env)).status, 404, `PAGE=${no}`);
+    env.IRC = { newUniqueId: () => "one", get: () => ({ fetch: async () => new Response("the door") }) };
+    assert.equal((await worker.fetch(new Request("https://pony.test/irc"), env)).status, 404);
+  }
+  const { env } = await innWithItsRoomsListening({ PAGE: "false" });
+  const told = await (await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32), { headers: { accept: "text/html" } }), env)).text();
+  assert.ok(told.includes("A person: paste this link into the page at https://fellowship-dev.github.io/prancing-pony/"), "with no page of its own, the inn points a person at the hosted one");
+});

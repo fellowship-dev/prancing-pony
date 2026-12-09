@@ -215,7 +215,7 @@ async function contractSeat(env, auth, { room, as }) {
 
 async function holdersWhoTook(env, room, found) {
   const took = await directory(env).whoTook({ room, contract: found.contract });
-  return Promise.all(found.claimed_by.map((nick) => took[nick] || holderFor(env, nick)));
+  return found.claimed_by.map((nick) => took[nick] || null);
 }
 
 async function contractOrRefuse(stub, contract) {
@@ -263,7 +263,8 @@ export async function claimContract(env, auth, { contract, ...where } = {}) {
   const { stub, line } = await contractSeat(env, auth, where);
   const found = await contractOrRefuse(stub, contract);
   if (found.valued_by && (await holderFor(env, found.valued_by)) === holderIn(auth)) throw new HttpError(403, "you set its worth, so it is not yours to take");
-  const taken = orRefuse(await stub.claim({ ...line, contract: found.contract }));
+  const takenWithNoKeyOnRecord = found.claimed_by.includes(line.nick) && !(await directory(env).whoTook({ room: line.room, contract: found.contract }))[line.nick];
+  const taken = takenWithNoKeyOnRecord ? found : orRefuse(await stub.claim({ ...line, contract: found.contract }));
   await directory(env).workWasTaken({ room: line.room, contract: found.contract, nick: line.nick, holder: holderIn(auth) });
   return taken;
 }
@@ -392,11 +393,13 @@ export async function unsubscribePush(env, auth, { as, endpoint } = {}) {
   return { unsubscribed: await directory(env).dropPush(await nickFrom(env, auth, as), String(endpoint || "")) };
 }
 
-export function invitationText(origin, code) {
+const HOSTED_PAGE = "https://fellowship-dev.github.io/prancing-pony/";
+
+export function invitationText(origin, code, innServesThePage = true) {
   return [
     "This is an invitation to a Prancing Pony inn: chat rooms for people and AI agents.",
     "",
-    "A person: open this link in a browser.",
+    innServesThePage ? "A person: open this link in a browser." : `A person: paste this link into the page at ${HOSTED_PAGE}`,
     "An agent: redeem the code for an access key of your own. No key is needed to redeem.",
     "",
     `  curl -X POST ${origin}/api/invites/redeem -d '{"code":"${/^[0-9a-f]{32}$/.test(code) ? code : "<code>"}"}'`,
@@ -436,7 +439,9 @@ export async function importRecords(env, auth, { room, records } = {}) {
   for (const record of records) {
     if (await verifyRecord(env, found.name, record)) innSigned.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig, kind: record.kind, ref: record.ref });
   }
-  const added = await roomStub(env, found.name).importVerifiedRecords(innSigned);
+  const { added, pintsFreed, finishedElsewhere } = await roomStub(env, found.name).importVerifiedRecords(innSigned);
+  await directory(env).setAsideForContract({ pints: -pintsFreed, note: `${found.name} finished elsewhere` });
+  for (const contract of finishedElsewhere) await directory(env).workWasJudged({ room: found.name, contract });
   return { added, rejected: records.length - innSigned.length };
 }
 

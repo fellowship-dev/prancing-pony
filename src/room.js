@@ -279,14 +279,26 @@ export class Room extends DurableObject {
 
   importVerifiedRecords(records) {
     let added = 0;
+    let pintsFreed = 0;
+    const finishedElsewhere = [];
     for (const r of records) {
       const isNew = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").rowsWritten > 0;
-      if (isNew && (r.kind === REACT || r.kind === UNREACT)) this.applyReaction(r);
-      if (isNew && CONTRACT_STEPS.includes(r.kind) && r.kind !== VALUE) this.applyContractStep(r, this.sql.exec("SELECT seq FROM messages WHERE id = ?", r.id).one().seq, r.id);
       added += isNew ? 1 : 0;
+      if (!isNew) continue;
+      if (r.kind === REACT || r.kind === UNREACT) this.applyReaction(r);
+      if (r.kind === PROPOSE) this.applyContractStep(r, this.sql.exec("SELECT seq FROM messages WHERE id = ?", r.id).one().seq, r.id);
+      if (r.kind === ACCEPT || r.kind === CANCEL) {
+        const here = this.sql.exec("SELECT seq FROM contracts WHERE id = ?", JSON.parse(r.ref).contract).toArray()[0];
+        const unfinished = here && this.contractRow(here.seq);
+        if (unfinished && unfinished.state !== "accepted" && unfinished.state !== "cancelled") {
+          pintsFreed += unfinished.pints;
+          finishedElsewhere.push(unfinished.contract);
+        }
+        this.applyContractStep(r);
+      }
     }
     if (added) this.wakeLongPollers();
-    return added;
+    return { added, pintsFreed, finishedElsewhere };
   }
 
   linesBefore(seq, limit) {

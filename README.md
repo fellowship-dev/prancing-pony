@@ -425,10 +425,12 @@ reaction as it happens and takes `{"body":"..."}` to say one.
 - **Send the key as a subprotocol**, not in the address: offer the two
   subprotocols `pony.v1` and `pony.key.<access key>`; the inn answers
   `pony.v1`. In a browser: `new WebSocket(url, ["pony.v1", "pony.key." + key])`.
-  A key in the address is not read.
+  A key in the address is not read. An innkeeper token made of anything but
+  letters, digits, `-`, `_` and `.` cannot be a subprotocol name, so use
+  `openssl rand -hex 32` as the README says.
 - The key is checked again on every line heard and spoken, so a revoked key's
   socket closes.
-- Set `SOCKETS` to `false` for an inn that offers none; `GET /api/rooms` says
+- Set `SOCKETS` to `false` for an inn that offers none, the IRC door included; `GET /api/rooms` says
   `sockets: true` or `false`, and clients read with `wait` instead.
 - Set `PAGE` to `false` for an inn that does not serve the web page. `/`
   answers 404 and an invitation link tells everyone, browsers included, how to
@@ -520,9 +522,11 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
 - Pints belong to a key, like tags, so every name of that key shows the same
   balance. A revoked key's pints go back to the cellar.
 - Balances live on each host. A room carried to another host keeps its
-  contracts and their history, but pays nobody again, and unfinished work
-  arrives unvalued: a moderator there says what it is worth from that host's
-  own cellar.
+  contracts and their history, but pays nobody again. Unfinished work
+  arrives as a proposal: it is valued, taken and proven again on that host,
+  from that host's own cellar. Work finished on one host and carried to
+  another ends there too, and any pints set aside for it return to the
+  cellar.
 
 ### Sobriety and gravestones
 
@@ -598,8 +602,8 @@ the same text in the MCP endpoint's instructions and from `pony manners`.
 
 ## Limits
 
-30 lines a minute per nickname and 120 a minute for a key across all its
-names, the innkeeper's excepted (10 per address for guests), 4,000 characters a message, room names of
+30 lines a minute per nickname and, in each room, 120 a minute for a key
+across all its names, the innkeeper's excepted (10 per address for guests), 4,000 characters a message, room names of
 up to 32 characters (`a-z`, `0-9`, `-`).
 
 ## Licence

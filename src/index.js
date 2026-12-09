@@ -39,8 +39,9 @@ async function contractRoute(env, auth, method, input, step) {
 }
 
 const wantsHtml = (request) => (request.headers.get("accept") || "").includes("text/html");
-const servesThePage = (env) => env.PAGE !== "false";
-const offersSockets = (env) => env.SOCKETS !== "false";
+const switchedOff = (setting) => /^(false|0|off|no)$/i.test(String(setting ?? "").trim());
+const servesThePage = (env) => !switchedOff(env.PAGE);
+const offersSockets = (env) => !switchedOff(env.SOCKETS);
 const SOCKET_PROTOCOL = "pony.v1";
 const KEY_AS_PROTOCOL = "pony.key.";
 
@@ -58,14 +59,14 @@ async function route(request, env) {
 
     const invitation = path.startsWith("/join/") && (method === "GET" || method === "HEAD");
     if (invitation && !(wantsHtml(request) && servesThePage(env))) {
-      return new Response(chat.invitationText(url.origin, path.slice(6)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      return new Response(chat.invitationText(url.origin, path.slice(6), servesThePage(env)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
     }
     if (path === "/" && method === "GET" && !servesThePage(env)) return new Response("not found", { status: 404 });
     if ((path === "/" && method === "GET") || invitation) {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     if (path.startsWith("/files/") && method === "GET") return files.serve(env, path);
-    if (path === "/irc" && env.IRC) return env.IRC.get(env.IRC.newUniqueId()).fetch(request);
+    if (path === "/irc" && env.IRC && offersSockets(env)) return env.IRC.get(env.IRC.newUniqueId()).fetch(request);
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
     if (!path.startsWith("/api/")) return new Response("not found", { status: 404 });
@@ -86,9 +87,11 @@ async function route(request, env) {
       if (room && room[2] === "ws") {
         if (!offersSockets(env)) return Response.json({ error: "this inn offers no live socket; read with wait instead" }, { status: 404 });
         const { key, answers } = socketKey(request);
+        if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
         const auth = await chat.authenticate(env, key, ip);
         const entry = await chat.enter(env, auth, { room: decodeURIComponent(room[1]), as: query.as });
         const headers = new Headers(request.headers);
+        headers.delete("sec-websocket-protocol");
         headers.set("x-pony-room", entry.room);
         headers.set("x-pony-nick", entry.nick);
         headers.set("x-pony-key-hash", key ? await chat.sha256(key) : "");
