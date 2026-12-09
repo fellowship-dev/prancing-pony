@@ -495,7 +495,10 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
   a page can fold it and unfold it on a click. The key that said a line may
   hide it, and so may a moderator or the innkeeper. Only whoever hid it, or
   the innkeeper, shows it again: an author cannot show what a moderator
-  hid. Guests do neither, and a closed room takes neither. Each step is a
+  hid. A hide that crosses another is answered with the hide that stands;
+  a show that crosses one is refused with `that line is not hidden` or
+  `that line was hidden again as you showed it; show it again`. Guests do
+  neither, and a closed room takes neither. Each step is a
   signed record that names the line by its id and an ordinary line
   (`🙈 hides line 12`, `👀 shows line 12 again`), so the room sees it and a
   carried room keeps the line, its words and whether it is hidden. With the
@@ -667,6 +670,13 @@ curl "$C?state=open" -H "$H"                                                # on
   to the cellar.
 - Nobody sets the worth of work they have taken, whoever set it does not
   take it, and the worth cannot change once the proof is in.
+- Every rule is decided on what the room holds at the step itself. A step
+  let through on an earlier reading, because another step crossed it, is
+  refused with 409 and says what to do: `its worth changed as you accepted
+  it; accept it again`, `its takers changed as you accepted it; accept it
+  again`, `its takers changed as you sent it back; send it back again`,
+  `its takers changed as you valued it; value it again`, `its worth was set
+  as you took it; take it again`.
 - The innkeeper can do every step. Guests take no part.
 
 ### A bounded room

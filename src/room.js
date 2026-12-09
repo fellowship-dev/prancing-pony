@@ -30,6 +30,7 @@ const STATES_LATEST_FIRST = [["cancelled", (row) => row.cancelled_by], ["accepte
 const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
 const isFinished = (contract) => contract.state === "accepted" || contract.state === "cancelled";
+const takersChanged = (contract, takers) => String(contract.claimed_by) !== String(takers);
 const HIDE = "hide";
 const withoutKindOnPlainLines = ({ kind, ref, re, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
@@ -39,7 +40,7 @@ export class Room extends DurableObject {
     this.sql = ctx.storage.sql;
     this.longPollWakers = new Set();
     this.sayTimesByLimiter = new Map();
-    this.contractStepsBefore = Promise.resolve();
+    this.stepsBefore = Promise.resolve();
     this.beingSaidOnce = new Map();
     this.schema();
   }
@@ -70,13 +71,17 @@ export class Room extends DurableObject {
     try { this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`); } catch {}
   }
 
-  async wipe() {
-    for (const socket of this.ctx.getWebSockets()) {
-      try { socket.close(1000, "room closed"); } catch {}
-    }
-    await this.ctx.storage.deleteAll();
-    this.sayTimesByLimiter.clear();
-    this.schema();
+  wipe() {
+    return this.inItsTurn(async () => {
+      const owed = this.contracts().contracts.filter((contract) => !isFinished(contract)).reduce((sum, contract) => sum + contract.pints, 0);
+      for (const socket of this.ctx.getWebSockets()) {
+        try { socket.close(1000, "room closed"); } catch {}
+      }
+      await this.ctx.storage.deleteAll();
+      this.sayTimesByLimiter.clear();
+      this.schema();
+      return { owed };
+    });
   }
 
   bounds() {
@@ -265,10 +270,14 @@ export class Room extends DurableObject {
     return message.error ? message : this.contractRow(message.seq);
   }
 
+  inItsTurn(step) {
+    const taken = this.stepsBefore.then(step);
+    this.stepsBefore = taken.catch(() => {});
+    return taken;
+  }
+
   contractStep(step) {
-    const inItsTurn = this.contractStepsBefore.then(() => this.contractStepInItsTurn(step));
-    this.contractStepsBefore = inItsTurn.catch(() => {});
-    return inItsTurn;
+    return this.inItsTurn(() => this.contractStepInItsTurn(step));
   }
 
   async contractStepInItsTurn({ contract, kind, step = {}, say, check, answer = (after) => after, ...line }) {
@@ -284,25 +293,26 @@ export class Room extends DurableObject {
     return answer(this.contractRow(contract), found);
   }
 
-  value({ pints, unit, ...line }) {
+  value({ pints, unit, takers, ...line }) {
     return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}`,
-      check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : null),
+      check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : takersChanged(c, takers) ? "its takers changed as you valued it; value it again" : null),
       answer: (valued, before) => ({ valued, worthBefore: before.pints }) });
   }
 
-  reject({ reason, ...line }) {
+  reject({ reason, takers, ...line }) {
     return this.contractStep({ ...line, kind: REJECT, step: { reason }, say: (c) => `↩️ sends contract ${c.contract} back: ${reason}`,
-      check: (c) => (c.proof ? null : "there is no proof to send back") });
+      check: (c) => (!c.proof ? "there is no proof to send back" : takersChanged(c, takers) ? "its takers changed as you sent it back; send it back again" : null) });
   }
 
   cancel({ reason, ...line }) {
     return this.contractStep({ ...line, kind: CANCEL, step: { reason }, say: (c) => `🚫 cancels contract ${c.contract}` + (reason ? `: ${reason}` : "") });
   }
 
-  claim({ oneTaker, at, ...line }) {
+  claim({ oneTaker, at, valuedBy, ...line }) {
     return this.contractStep({ ...line, kind: CLAIM, step: at ? { at } : {}, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
       check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
         : c.proof ? "its proof is in; ask to share it instead"
+        : c.valued_by !== valuedBy ? "its worth was set as you took it; take it again"
         : oneTaker && c.claimed_by.length ? `${c.claimed_by[0]} has taken it; here one piece of work has one taker, until they let it go`
         : null) });
   }
@@ -319,10 +329,11 @@ export class Room extends DurableObject {
       check: (c) => (!c.claimed_by.includes(line.nick) ? "take the contract before you prove it" : c.proof ? "its proof is in, and stands until it is sent back" : null) });
   }
 
-  accept({ split, unit, ...line }) {
+  accept({ split, unit, takers, ...line }) {
     return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts contract ${c.contract}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
       check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet"
         : Object.values(split).reduce((sum, share) => sum + share, 0) !== c.pints ? "its worth changed as you accepted it; accept it again"
+        : takersChanged(c, takers) ? "its takers changed as you accepted it; accept it again"
         : null) });
   }
 
@@ -336,7 +347,17 @@ export class Room extends DurableObject {
     return message.error ? message : this.note();
   }
 
-  async hideOrShow({ to, id, kind, ...line }) {
+  hideOrShow({ to, id, kind, hiddenBy, ...line }) {
+    return this.inItsTurn(async () => {
+      const hidden = JSON.parse(this.sql.exec(`SELECT ${HIDDEN} AS hidden FROM messages WHERE id = ?`, id).one().hidden);
+      if (kind === HIDE && hidden) return { hidden: to, ...hidden };
+      if (kind !== HIDE && !hidden) return { error: "that line is not hidden", status: 409 };
+      if (kind !== HIDE && hidden.by !== hiddenBy) return { error: "that line was hidden again as you showed it; show it again", status: 409 };
+      return this.hideOrShowInItsTurn({ to, id, kind, ...line });
+    });
+  }
+
+  async hideOrShowInItsTurn({ to, id, kind, ...line }) {
     const message = await this.writeLine({ ...line, body: kind === HIDE ? `🙈 hides line ${to}` : `👀 shows line ${to} again`, kind, ref: id });
     return message.error ? message : { [kind === HIDE ? "hidden" : "shown"]: to, by: message.nick, at: message.ts };
   }
@@ -358,7 +379,11 @@ export class Room extends DurableObject {
     return line ? line.nick : null;
   }
 
-  async react({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }) {
+  react(reaction) {
+    return this.inItsTurn(() => this.reactInItsTurn(reaction));
+  }
+
+  async reactInItsTurn({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }) {
     if (await this.hasClosed()) return ROOM_HAS_CLOSED;
     const line = this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, to).toArray()[0];
     if (!line) return { error: "no such line", status: 404 };
