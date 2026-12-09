@@ -179,25 +179,32 @@ export async function read(env, auth, { room, as, after, wait, limit, before, re
   }));
 }
 
-export async function unsay(env, auth, { room, as, line } = {}) {
+async function hideOrShow(env, auth, { room, as, line } = {}, kind) {
   const found = await findRoom(env, auth, room);
-  if (auth.guest) throw new HttpError(403, "guests share one key and take no line back; ask the innkeeper for a key");
+  if (auth.guest) throw new HttpError(403, "guests share one key and neither hide a line nor show one again; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
   const stub = roomStub(env, found.name);
-  const author = await stub.authorOf(Number(line));
-  if (!author) throw new HttpError(404, "no such line");
-  if (!auth.owner && (await holderFor(env, author)) !== holderIn(auth)) throw new HttpError(403, "a line is taken back by the key that said it, or by the innkeeper");
-  return orRefuse(await stub.unsay({ room: found.name, nick, to: Number(line), ...rateLimitFor(auth, nick) }));
+  const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
+  if (said.kind && said.kind !== "ask") throw new HttpError(409, "only a line someone said is hidden or shown again");
+  const isOf = async (name) => auth.owner || (await holderFor(env, name)) === holderIn(auth);
+  if (kind === "hide" && said.hidden) return { hidden: said.seq, ...said.hidden };
+  if (kind === "hide" && !(await isOf(said.nick))) await mustHold(env, auth, [MODERATOR], "hiding a line another key said");
+  if (kind === "show" && !said.hidden) throw new HttpError(409, "that line is not hidden");
+  if (kind === "show" && !(await isOf(said.hidden.by))) throw new HttpError(403, "a line is shown again by the key that hid it, or by the innkeeper");
+  return orRefuse(await stub.hideOrShow({ room: found.name, nick, to: said.seq, id: said.id, kind, ...rateLimitFor(auth, nick) }));
 }
+
+export const hide = (env, auth, where) => hideOrShow(env, auth, where, "hide");
+export const show = (env, auth, where) => hideOrShow(env, auth, where, "show");
 
 const MAX_SEARCH = 100;
 
-export async function search(env, auth, { room, q } = {}) {
+export async function search(env, auth, { room, q, hidden } = {}) {
   const found = await findRoom(env, auth, room);
   const words = String(q || "").split(/\s+/).filter(Boolean);
   if (!words.length) throw new HttpError(400, "nothing to search for");
   if (String(q).length > MAX_SEARCH) throw new HttpError(400, `keep a search within ${MAX_SEARCH} characters`);
-  return roomStub(env, found.name).search(words);
+  return roomStub(env, found.name).search(words, hidden === true || hidden === "1");
 }
 
 const MAX_NOTE = 1000;

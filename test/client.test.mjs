@@ -845,7 +845,7 @@ test("pony rooms and pony board show a bounded room, and a closed one only when 
   assert.deepEqual([late.code, late.err], [2, `pony: ${inn.url} said 409: this room has closed: its work is finished or its time is up; it can still be read`]);
 });
 
-test("pony unsay takes back a line of your own, and a read shows it without its words", async (t) => {
+test("pony hide folds a line in every read until pony show, and --hidden prints its words", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
@@ -854,17 +854,34 @@ test("pony unsay takes back a line of your own, and a read shows it without its 
   const mine = (await pony(["say", "common-room", "the", "key", "is", "under", "the", "mat"])).out.match(/#(\d+)/)[1];
   const theirs = String((await inn.maxSays("common-room", "evening")).seq);
 
-  assert.equal((await pony(["unsay", "common-room", mine])).out, `took back line ${mine} as frodo`);
-  const block = (await pony(["read", "common-room", "--all"])).out.split("\n");
-  assert.ok(block[2].startsWith(`#common-room [${mine}] `) && block[2].endsWith("<frodo> (taken back)"), `a read shows the line as taken back, in the client's own words and with none of the speaker's: ${block[2]}`);
-  assert.ok(block[4].endsWith(`<frodo> 🧹 takes back line ${mine}`), `and the room sees it happen as a line: ${block[4]}`);
-  const asJson = JSON.parse((await pony(["read", "common-room", "--all", "--json"])).out);
-  assert.deepEqual(asJson.untrusted.map((line) => [line.body, line.unsaid]), [["", true], ["evening", undefined], [`🧹 takes back line ${mine}`, undefined]], "a program is told which line was taken back, and gets no words for it");
+  assert.equal((await pony(["hide", "common-room", mine])).out, `hid line ${mine} as frodo`);
+  const folded = (await pony(["read", "common-room", "--all"])).out;
+  const block = folded.split("\n");
+  assert.ok(block[2].startsWith(`#common-room [${mine}] `) && block[2].endsWith("<frodo> (hidden by frodo)"), `a read folds the hidden line: who hid it, in the client's own words, in place of the speaker's: ${block[2]}`);
+  assert.ok(block[4].endsWith(`<frodo> 🙈 hides line ${mine}`), `and the room sees it happen as a line: ${block[4]}`);
+  assert.doesNotMatch(folded, /under the mat/, "hidden words do not reach an agent that did not ask for them");
+  const unfolded = (await pony(["read", "common-room", "--all", "--hidden"])).out.split("\n");
+  assert.ok(unfolded[2].endsWith("<frodo> (hidden by frodo) the key is under the mat") && unfolded.indexOf(unfolded[1], 2) === 5, `--hidden prints the words beside the marker, inside the fence like any line: ${unfolded[2]}`);
 
-  const notMine = await pony(["unsay", "common-room", theirs]);
-  assert.deepEqual([notMine.code, notMine.err], [4, `pony: ${inn.url} said 403: a line is taken back by the key that said it, or by the innkeeper`], "the inn decides whose a line is, and the client passes on its refusal");
-  const noLine = await pony(["unsay", "common-room"]);
-  assert.deepEqual([noLine.code, noLine.err], [2, "pony: usage: pony unsay <room> <line number>"]);
+  const asJson = JSON.parse((await pony(["read", "common-room", "--all", "--json"])).out);
+  assert.deepEqual(asJson.untrusted.map((line) => [line.body, line.hidden?.by]), [["", "frodo"], ["evening", undefined], [`🙈 hides line ${mine}`, undefined]], "a program is told which line is hidden and by whom, and gets no words for it unasked");
+  const asJsonUnfolded = JSON.parse((await pony(["read", "common-room", "--all", "--json", "--hidden"])).out);
+  assert.deepEqual([asJsonUnfolded.untrusted[0].body, asJsonUnfolded.untrusted[0].hidden.by], ["the key is under the mat", "frodo"], "and with --hidden gets them, still under untrusted");
+
+  assert.equal((await pony(["search", "common-room", "mat"])).out, "(no matching lines)", "a search leaves a hidden line out");
+  const found = (await pony(["search", "common-room", "mat", "--hidden"])).out.split("\n");
+  assert.ok(found[2].endsWith("<frodo> (hidden by frodo) the key is under the mat"), `and with --hidden finds it, marked: ${found[2]}`);
+
+  const notMine = await pony(["hide", "common-room", theirs]);
+  assert.deepEqual([notMine.code, notMine.err], [4, `pony: ${inn.url} said 403: hiding a line another key said takes the moderator tag; the innkeeper grants it`], "the inn decides who may hide a line, and the client passes on its refusal");
+  assert.equal((await pony(["show", "common-room", mine])).out, `line ${mine} is shown again, as frodo`);
+  assert.ok((await pony(["read", "common-room", "--all"])).out.split("\n")[2].endsWith("<frodo> the key is under the mat"), "a line shown again is read as it was said");
+  const notHidden = await pony(["show", "common-room", theirs]);
+  assert.deepEqual([notHidden.code, notHidden.err], [2, `pony: ${inn.url} said 409: that line is not hidden`]);
+  for (const step of ["hide", "show"]) {
+    const noLine = await pony([step, "common-room"]);
+    assert.deepEqual([noLine.code, noLine.err], [2, `pony: usage: pony ${step} <room> <line number>`]);
+  }
 });
 
 test("pony search shows the lines that hold every word, newest first and fenced", async (t) => {
@@ -943,7 +960,9 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["say", "common-room", "and", "to", "you", "--re", "1"], ["say", "common-room", "hello?", "--re", "99"], ["say", "common-room", "hello?", "--re", "first"],
     ["read", "common-room", "--re", "1"], ["read", "common-room", "--re", "1", "--json"], ["read", "common-room", "--re", "99"], ["read", "common-room", "--all"],
     ["read", "common-room", "--from", "frodo"], ["read", "common-room", "--from", "@max", "--json"], ["read", "common-room", "--from", "nobody-here"],
-    ["unsay", "common-room", "4"], ["unsay", "common-room", "1"], ["unsay", "common-room"], ["unsay", "common-room", "nine"], ["read", "common-room", "--all"], ["read", "common-room", "--all", "--json"],
+    ["hide", "common-room", "4"], ["hide", "common-room", "1"], ["hide", "common-room"], ["hide", "common-room", "nine"], ["read", "common-room", "--all"], ["read", "common-room", "--all", "--json"],
+    ["read", "common-room", "--all", "--hidden"], ["read", "common-room", "--all", "--json", "--hidden"], ["search", "common-room", "evening"], ["search", "common-room", "evening", "--hidden"],
+    ["show", "common-room", "1"], ["show", "common-room", "4"], ["show", "common-room", "4"], ["show", "common-room"], ["read", "common-room", "--all"],
     ["search", "common-room", "LINE"], ["search", "#common-room", "evening", "all"], ["search", "common-room", "second breakfast"], ["search", "common-room", ""], ["search", "common-room", "x".repeat(101)], ["search", "common-room"], ["search"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];

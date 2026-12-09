@@ -31,8 +31,11 @@ test("a search returns the lines that hold every word, newest first", async () =
   assert.deepEqual(await finds("👍"), [], "a reaction is not a line and is never found");
 
   const regretted = await says("the key is under the stable mat");
-  assert.equal((await call("POST", `/api/rooms/lobby/messages/${regretted}/unsay`, OWNER, { as: max.as })).status, 200);
-  assert.deepEqual([await finds("under mat"), await finds("stable mat")], [[], []], "a line taken back is not found by the words it held: a search would otherwise tell what they were");
+  assert.equal((await call("POST", `/api/rooms/lobby/messages/${regretted}/hide`, OWNER, { as: max.as })).status, 200);
+  assert.deepEqual([await finds("under mat"), await finds("stable mat")], [[], []], "a hidden line is not found by the words it holds: a search would otherwise tell what they are to someone who did not ask");
+  const withHidden = (await call("GET", "/api/rooms/lobby/search?q=under%20mat&hidden=1", OWNER)).data.messages;
+  assert.deepEqual(withHidden.map((m) => [m.seq, m.body, m.hidden.by]), [[regretted, "the key is under the stable mat", "@max"]], "asked for with hidden=1, a hidden line is found with its words and marked as hidden");
+  assert.equal((await call("GET", "/api/rooms/lobby/search?q=stable&hidden=1", OWNER)).data.messages.length, 5, "and the four lines nobody hid are found with it");
 
   await says("100% done");
   await says("1000 done");

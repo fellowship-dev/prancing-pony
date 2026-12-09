@@ -23,7 +23,7 @@ const NOTICE: &str = "You were mentioned at a Prancing Pony inn. Read it with: p
 const CODEX_IN_APP: &str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
 const PINTS_USAGE: &str = "usage: pony pints [brew N | give <name> N]";
 const WORK_USAGE: &str = "usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]";
-const SWITCHES: [&str; 10] = ["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed", "mine"];
+const SWITCHES: [&str; 11] = ["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed", "mine", "hidden"];
 
 struct Fail {
     message: String,
@@ -456,7 +456,14 @@ fn note_of(inn: &Inn, room: &str) -> Outcome<Value> {
     ask(inn, "GET", &format!("/api/rooms/{}/note", uri_component(room)), None)
 }
 
-fn fence(ctx: &Ctx, inn: &Inn, blocks: &[Block], notes: &[(String, Value)]) -> Outcome<String> {
+fn folded_if_hidden(m: &Value, unfolded: bool, words: String) -> String {
+    match m.get("hidden").filter(|hidden| truthy(Some(*hidden))) {
+        None => words,
+        Some(hidden) => format!("(hidden by {}){}", flatten_so_it_cannot_forge_a_line(&text_of(hidden, "by")), if unfolded { format!(" {words}") } else { String::new() }),
+    }
+}
+
+fn fence(ctx: &Ctx, inn: &Inn, blocks: &[Block], notes: &[(String, Value)], unfolded: bool) -> Outcome<String> {
     let mut random = [0u8; 9];
     getrandom::getrandom(&mut random).map_err(|error| Fail { message: format!("no randomness: {error}"), code: INTERNAL })?;
     let mark = format!("PONY-{}", random.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
@@ -470,7 +477,7 @@ fn fence(ctx: &Ctx, inn: &Inn, blocks: &[Block], notes: &[(String, Value)]) -> O
     }
     for block in blocks {
         for m in &block.messages {
-            out.push(format!("#{} [{}] {}{} <{}> {}{}{}", block.room, int_of(m, "seq"), if truthy(m.get("re")) { format!("re [{}] ", int_of(m, "re")) } else { String::new() }, iso(int_of(m, "ts")), text_of(m, "nick"), if truthy(m.get("unsaid")) { "(taken back)".to_string() } else { flatten_so_it_cannot_forge_a_line(&text_of(m, "body")) }, choices_note(m), reactions_note(m)));
+            out.push(format!("#{} [{}] {}{} <{}> {}{}", block.room, int_of(m, "seq"), if truthy(m.get("re")) { format!("re [{}] ", int_of(m, "re")) } else { String::new() }, iso(int_of(m, "ts")), text_of(m, "nick"), folded_if_hidden(m, unfolded, format!("{}{}", flatten_so_it_cannot_forge_a_line(&text_of(m, "body")), choices_note(m))), reactions_note(m)));
         }
     }
     out.push(mark);
@@ -481,7 +488,7 @@ fn fence(ctx: &Ctx, inn: &Inn, blocks: &[Block], notes: &[(String, Value)]) -> O
     Ok(out.join("\n"))
 }
 
-fn as_json(ctx: &Ctx, inn: &Inn, me: &Me, blocks: &[Block]) -> Outcome<Value> {
+fn as_json(ctx: &Ctx, inn: &Inn, me: &Me, blocks: &[Block], unfolded: bool) -> Outcome<Value> {
     let peers: Vec<Value> = if inn.open { Vec::new() } else { peers_of(&ctx.db, inn, "")?.into_iter().map(|(nick, role)| json!({ "nick": nick, "role": role })).collect() };
     let mut untrusted = Vec::new();
     for block in blocks {
@@ -491,14 +498,15 @@ fn as_json(ctx: &Ctx, inn: &Inn, me: &Me, blocks: &[Block]) -> Outcome<Value> {
             line.insert("seq".into(), m.get("seq").cloned().unwrap_or(Value::Null));
             line.insert("at".into(), json!(iso(int_of(m, "ts"))));
             line.insert("nick".into(), m.get("nick").cloned().unwrap_or(Value::Null));
-            line.insert("body".into(), m.get("body").cloned().unwrap_or(Value::Null));
+            let folded = truthy(m.get("hidden")) && !unfolded;
+            line.insert("body".into(), if folded { json!("") } else { m.get("body").cloned().unwrap_or(Value::Null) });
             if truthy(m.get("re")) {
                 line.insert("re".into(), m["re"].clone());
             }
-            if truthy(m.get("unsaid")) {
-                line.insert("unsaid".into(), json!(true));
+            if truthy(m.get("hidden")) {
+                line.insert("hidden".into(), m["hidden"].clone());
             }
-            if truthy(m.get("choices")) {
+            if truthy(m.get("choices")) && !folded {
                 line.insert("choices".into(), m["choices"].clone());
             }
             if truthy(m.get("reactions")) {
@@ -703,9 +711,9 @@ fn inbox(ctx: &Ctx, only_on: bool, as_data: bool, with_notes: bool) -> Outcome<S
                 return Ok(None);
             }
             if as_data {
-                return Ok(Some((String::new(), as_json(ctx, &inn, &me, &blocks)?)));
+                return Ok(Some((String::new(), as_json(ctx, &inn, &me, &blocks, false)?)));
             }
-            Ok(Some((format!("You are {} in \"{}\". Reply with: pony say <room> <text>\n{}", me.nick, inn.name, fence(ctx, &inn, &blocks, &notes)?), Value::Null)))
+            Ok(Some((format!("You are {} in \"{}\". Reply with: pony say <room> <text>\n{}", me.nick, inn.name, fence(ctx, &inn, &blocks, &notes, false)?), Value::Null)))
         })();
         match read {
             Ok(None) => {}
@@ -873,7 +881,7 @@ fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
 
 fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(room) = args.first().map(|room| room_name(room)) else {
-        return fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--re N] [--from <name>] [--json]", 2);
+        return fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--re N] [--from <name>] [--hidden] [--json]", 2);
     };
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
@@ -885,26 +893,26 @@ fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let count = messages.len() as f64;
     let blocks = [Block { room, messages }];
     if flags.on("json") {
-        return Ok(pretty(&as_json(ctx, &inn, &me, &blocks)?));
+        return Ok(pretty(&as_json(ctx, &inn, &me, &blocks, flags.on("hidden"))?));
     }
     if count == 0.0 {
         return Ok("(no new lines)".to_string());
     }
     let page = flags.value("limit").map(js_number).filter(|n| n.is_finite() && *n != 0.0).unwrap_or(50.0);
-    Ok(format!("{}{}", fence(ctx, &inn, &blocks, &[])?, if looking_back.is_none() && count >= page { "\nThere may be more: run pony read again for the next lines." } else { "" }))
+    Ok(format!("{}{}", fence(ctx, &inn, &blocks, &[], flags.on("hidden"))?, if looking_back.is_none() && count >= page { "\nThere may be more: run pony read again for the next lines." } else { "" }))
 }
 
 fn search(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if args.len() < 2 {
-        return fail("usage: pony search <room> <words>", 2);
+        return fail("usage: pony search <room> <words> [--hidden]", 2);
     }
     let room = room_name(&args[0]);
     let inn = pick_inn(ctx, flags)?;
-    let messages = ask(&inn, "GET", &format!("/api/rooms/{}/search?q={}", uri_component(&room), uri_component(&args[1..].join(" "))), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default();
+    let messages = ask(&inn, "GET", &format!("/api/rooms/{}/search?q={}{}", uri_component(&room), uri_component(&args[1..].join(" ")), if flags.on("hidden") { "&hidden=1" } else { "" }), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default();
     if messages.is_empty() {
         return Ok("(no matching lines)".to_string());
     }
-    fence(ctx, &inn, &[Block { room, messages }], &[])
+    fence(ctx, &inn, &[Block { room, messages }], &[], flags.on("hidden"))
 }
 
 fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
@@ -1002,7 +1010,7 @@ fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     }
     let written = note_of(&inn, &room)?;
     if truthy(written.get("note")) {
-        fence(ctx, &inn, &[], &[(room, written)])
+        fence(ctx, &inn, &[], &[(room, written)], false)
     } else {
         Ok(format!("no note in #{room}"))
     }
@@ -1019,15 +1027,15 @@ fn react(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     Ok(format!("{} {emoji} on line {} as {}", if flags.on("off") { "removed" } else { "reacted" }, show_number(line), me.nick))
 }
 
-fn unsay(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+fn hide(ctx: &mut Ctx, args: &[String], flags: &Flags, step: &str) -> Outcome<String> {
     let [room, line, ..] = args else {
-        return fail("usage: pony unsay <room> <line number>", 2);
+        return fail(format!("usage: pony {step} <room> <line number>"), 2);
     };
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
-    let line = js_number(line);
-    ask(&inn, "POST", &format!("/api/rooms/{}/messages/{}/unsay", uri_component(&room_name(room)), show_number(line)), Some(&json!({ "as": me.as_token })))?;
-    Ok(format!("took back line {} as {}", show_number(line), me.nick))
+    let line = show_number(js_number(line));
+    ask(&inn, "POST", &format!("/api/rooms/{}/messages/{line}/{step}", uri_component(&room_name(room))), Some(&json!({ "as": me.as_token })))?;
+    Ok(if step == "hide" { format!("hid line {line} as {}", me.nick) } else { format!("line {line} is shown again, as {}", me.nick) })
 }
 
 // Work on offer in a room. Each step is refused by the inn unless your key
@@ -1295,7 +1303,7 @@ fn watch(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         let round = (|| -> Outcome<()> {
             let messages = pushed(ctx, &inn, &room, &me, unread(ctx, &inn, &room, &me, Reading { wait: slow_way(listening), position: Some(&pushed_position(ctx)), ..Reading::default() })?)?;
             if !messages.is_empty() {
-                println!("{}", fence(ctx, &inn, &[Block { room: room.clone(), messages }], &[])?);
+                println!("{}", fence(ctx, &inn, &[Block { room: room.clone(), messages }], &[], false)?);
             }
             Ok(())
         })();
@@ -1549,7 +1557,9 @@ fn help(ctx: &Ctx) -> String {
   pony who <room>                 who was here in the last ten minutes, with each one's status
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
-  pony unsay <room> <line>        take back a line you said; a read then shows it without its words
+  pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words
+  pony show <room> <line>         show again a line you hid
+  pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
@@ -1614,7 +1624,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "who" => who(ctx, args, flags),
         "status" => status(ctx, args, flags),
         "react" => react(ctx, args, flags),
-        "unsay" => unsay(ctx, args, flags),
+        "hide" | "show" => hide(ctx, args, flags, command),
         "room-note" => room_note(ctx, args, flags),
         "work" => work(ctx, args, flags),
         "pints" => pints(ctx, args, flags),

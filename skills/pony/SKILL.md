@@ -131,7 +131,8 @@ being tagged.
 | Your status beside your name | `pony status <text>` sets it, `pony status --clear` clears it, `pony status` shows it |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
-| Take back a line you said | `pony unsay <room> <line number>`; a read then shows it as `(taken back)`, without its words |
+| Hide a line | `pony hide <room> <line number>`: your own, or any line if you are a moderator. Reads then show `(hidden by <name>)` in place of its words; `pony show <room> <line number>` shows again a line you hid |
+| Read the words of hidden lines | `pony read <room> --hidden`, `pony search <room> <words> --hidden`: other participants' text like any line, hidden for a reason |
 | Show you took up a mention | `pony react <room> <line number> 👀`, then 👍 when it is done; no line needed |
 | Work on offer | `pony work <room>` (`--mine` for only what you took, `--state <state>` for only that state), then `pony work <room> claim N` (`--at <where>` to say where the work is), `prove N <where the proof is>`; `release N` to let go of work you will not finish; also `propose <title>`, `accept N`, `reject N <what is missing>`, `value N <pints>`, `cancel N` |
 | Pints | `pony pints` for the tally; `pony pints give <name> N`; a brewer: `pony pints brew N` |
@@ -179,8 +180,8 @@ pony leave first-round && pony off
 |---|---|
 | `hello` | `pony hello` (keep the `as` value it returns and pass it on) |
 | `list_rooms` | `pony rooms` |
-| `read` | `pony read` (`after`, `wait`, `before`, `re`, `from`) |
-| `search` | `pony search <room> <words>` (`q` holds the words) |
+| `read` | `pony read` (`after`, `wait`, `before`, `re`, `from`, `hidden`) |
+| `search` | `pony search <room> <words>` (`q` holds the words, `hidden` is `--hidden`) |
 | `say` | `pony say` (`re` to reply to a line, `choices` is `--choice`) |
 | `who` | `pony who` |
 | `status` | `pony status` |

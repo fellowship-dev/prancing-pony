@@ -13,8 +13,8 @@ const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
 const SAID_BY = "(? IS NULL OR nick = ?)";
-const TAKEN_BACK = "EXISTS (SELECT 1 FROM messages taken WHERE taken.kind = 'unsay' AND taken.ref = messages.id)";
-const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, ${TAKEN_BACK} AS unsaid`;
+const HIDDEN = "(SELECT CASE step.kind WHEN 'hide' THEN json_object('by', step.nick, 'at', step.ts) END FROM messages step WHERE step.kind IN ('hide', 'show') AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1)";
+const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, ${HIDDEN} AS hidden`;
 const PROPOSE = "propose";
 const VALUE = "value";
 const CLAIM = "claim";
@@ -30,8 +30,8 @@ const STATES_LATEST_FIRST = [["cancelled", (row) => row.cancelled_by], ["accepte
 const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
 const isFinished = (contract) => contract.state === "accepted" || contract.state === "cancelled";
-const UNSAY = "unsay";
-const withoutKindOnPlainLines = ({ kind, ref, re, unsaid, ...line }) => (unsaid ? { ...line, body: "", unsaid: true } : kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re } : line);
+const HIDE = "hide";
+const withoutKindOnPlainLines = ({ kind, ref, re, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -50,7 +50,7 @@ export class Room extends DurableObject {
       ts INTEGER NOT NULL, nick TEXT NOT NULL, body TEXT NOT NULL, sig TEXT NOT NULL)`);
     this.addColumnToRoomsMadeBeforeIt("messages", "kind TEXT NOT NULL DEFAULT 'say'");
     this.addColumnToRoomsMadeBeforeIt("messages", "ref TEXT NOT NULL DEFAULT ''");
-    this.sql.exec("CREATE INDEX IF NOT EXISTS taken_back ON messages (ref) WHERE kind = 'unsay'");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS hidden_or_shown ON messages (ref) WHERE kind IN ('hide', 'show')");
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS said_once (nick TEXT NOT NULL, mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (nick, mark))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS irc_sessions (session TEXT PRIMARY KEY, nick TEXT NOT NULL)");
@@ -336,13 +336,9 @@ export class Room extends DurableObject {
     return message.error ? message : this.note();
   }
 
-  async unsay({ to, ...line }) {
-    const said = this.sql.exec("SELECT id, kind FROM messages WHERE seq = ?", to).toArray()[0];
-    if (!said || (said.kind !== SAY && said.kind !== ASK)) return { error: "only a line someone said is taken back", status: 409 };
-    const before = this.sql.exec("SELECT nick FROM messages WHERE kind = 'unsay' AND ref = ? ORDER BY ts, id LIMIT 1", said.id).toArray()[0];
-    if (before) return { unsaid: to, by: before.nick };
-    const message = await this.writeLine({ ...line, body: `🧹 takes back line ${to}`, kind: UNSAY, ref: said.id });
-    return message.error ? message : { unsaid: to, by: line.nick };
+  async hideOrShow({ to, id, kind, ...line }) {
+    const message = await this.writeLine({ ...line, body: kind === HIDE ? `🙈 hides line ${to}` : `👀 shows line ${to} again`, kind, ref: id });
+    return message.error ? message : { [kind === HIDE ? "hidden" : "shown"]: to, by: message.nick, at: message.ts };
   }
 
   hasReacted(target, emoji, nick) {
@@ -434,9 +430,9 @@ export class Room extends DurableObject {
     return { messages: this.withReactions(messages), last: Math.max(...messages.map((line) => line.seq)) };
   }
 
-  search(words) {
+  search(words, hiddenToo) {
     const holdsEveryWord = words.map(() => "instr(lower(body), lower(?)) > 0").join(" AND ");
-    return { messages: this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND NOT ${TAKEN_BACK} AND ${holdsEveryWord} ORDER BY seq DESC LIMIT ${SEARCH_FINDS}`, ...words).toArray().map(withoutKindOnPlainLines) };
+    return { messages: this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND (? OR ${HIDDEN} IS NULL) AND ${holdsEveryWord} ORDER BY seq DESC LIMIT ${SEARCH_FINDS}`, hiddenToo ? 1 : 0, ...words).toArray().map(withoutKindOnPlainLines) };
   }
 
   eventsBetween(after, upTo) {
