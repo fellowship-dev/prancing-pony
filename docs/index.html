@@ -128,6 +128,9 @@
   #sheet { max-height: 86dvh; overflow-y: auto; }
   .work { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
   .work h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .work .top { display: flex; gap: 8px; align-items: baseline; }
+  .work .num { flex: none; color: var(--dim); font-size: 13px; }
+  .group > summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
   .work .meta { color: var(--dim); font-size: 13px; }
   .work .proof { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
   .work .acts { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
@@ -921,12 +924,12 @@ async function hideOrShow(seq, what) {
   catch (error) { note((what === "hide" ? "Not hidden: " : "Not shown again: ") + error.message); }
 }
 
-function replyTo(seq) {
+function replyTo(seq, label) {
   const line = seq && chipRows.get(seq);
-  replyingTo = line ? seq : null;
+  replyingTo = line || label ? seq : null;
   $("replying").hidden = !replyingTo;
   if (!replyingTo) return;
-  $("replying").firstChild.textContent = "↩ " + line.message.nick.replace("@", "") + ": " + String(line.message.body).replace(/\s+/g, " ").slice(0, 120);
+  $("replying").firstChild.textContent = "↩ " + (label || line.message.nick.replace("@", "") + ": " + String(line.message.body).replace(/\s+/g, " ")).slice(0, 120);
   $("text").focus();
 }
 $("replyOff").onclick = () => replyTo(null);
@@ -1017,6 +1020,17 @@ function closeSheet() { $("sheet").hidden = true; $("sheet").dataset.kind = ""; 
 // refused.
 const STATE_WORDS = { proposed: "proposed, not yet valued", open: "open", claimed: "taken", proven: "proof posted", accepted: "accepted", cancelled: "cancelled" };
 
+function briefOf(title) {
+  const start = String(title).split(/[.:] | \(/)[0].slice(0, 90);
+  return start === title ? title : start + " …";
+}
+function askAbout(c) {
+  closeSheet();
+  const whom = (c.claimed_by.length ? c.claimed_by : [c.proposed_by]).filter((name) => name !== me.nick).map((name) => "@" + name.replace("@", ""));
+  replyTo(c.contract, "job " + c.contract + ": " + briefOf(c.title));
+  if (!$("text").value && whom.length) putInBox(whom.join(" ") + " ");
+}
+
 async function openWork() {
   if (!current) return;
   closeDrawers();
@@ -1047,10 +1061,22 @@ async function openWork() {
   if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
   const judge = can("human") || (moderatorsJudge && can("moderator"));
   const waitsForMe = (c) => (c.state === "proven" && judge && !c.claimed_by.includes(me.nick) ? 0 : ["accepted", "cancelled"].includes(c.state) ? 2 : 1);
-  for (const c of [...list].reverse().sort((a, b) => waitsForMe(a) - waitsForMe(b))) {
+  const groups = [["Waiting for you", []], ["Under way", []], ["Finished", []]];
+  for (const c of [...list].reverse()) groups[waitsForMe(c)][1].push(c);
+  const shown = groups.findIndex(([, cards]) => cards.length);
+  for (const [at, [name, cards]] of groups.entries()) {
+   if (!cards.length) continue;
+   const group = el("details", "group"); group.open = at === shown;
+   group.append(el("summary", null, name + " (" + cards.length + ")"));
+   box.append(group);
+   for (const c of cards) {
     const card = el("div", "work");
     const took = c.claimed_by.includes(me.nick), open = !["accepted", "cancelled"].includes(c.state);
-    card.append(el("h4", null, c.title));
+    const brief = briefOf(c.title), head = el("h4", null, brief), top = el("div", "top");
+    head.dataset.full = c.title;
+    if (brief !== c.title) { head.style.cursor = "pointer"; head.onclick = () => { head.textContent = head.textContent === brief ? c.title : brief; }; }
+    top.append(el("span", "num", "#" + c.contract), head);
+    card.append(top);
     card.append(el("div", "meta", [STATE_WORDS[c.state] || c.state, c.validated && currency ? `${c.pints} ${currency}` : null, c.claimed_by.length ? "taken by " + c.claimed_by.map((n) => n.replace("@", "")).join(", ") : null, "proposed by " + c.proposed_by.replace("@", "")].filter(Boolean).join(" · ")));
     if (c.proof) card.append(el("div", "proof", c.proof));
     const acts = el("div", "acts");
@@ -1063,8 +1089,10 @@ async function openWork() {
     }
     if (open && c.state !== "proven" && !took && can("moderator")) acts.append(act(c.validated ? "Change worth" : "Set worth", async () => { const pints = prompt(currency ? `How many ${currency} is this worth?` : "Worth (0 if this inn has no currency)", String(c.pints || 0)); if (pints !== null && pints !== "") await post(c.contract, "value", { pints: Number(pints) }); }, !c.validated));
     if (open && can("moderator")) acts.append(act("Cancel", async () => { if (confirm("Cancel this work? Its " + (currency || "reward") + " goes back to the cellar.")) await post(c.contract, "cancel"); }));
+    if (open && !guest) { const asks = el("button", null, "Ask"); asks.type = "button"; asks.onclick = () => askAbout(c); acts.append(asks); }
     if (acts.children.length) card.append(acts);
-    box.append(card);
+    group.append(card);
+   }
   }
   const foot = el("div", "acts");
   const done = el("button", null, "Done"); done.type = "button"; done.onclick = closeSheet;

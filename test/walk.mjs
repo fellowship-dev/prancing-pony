@@ -225,9 +225,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await ask(takerKey, "POST", `${contracts}/${n}/proof`, { as: taker.as, body: proof });
       await ask(takerKey, "POST", contracts, { as: taker.as, title: `Later work, after the ${job}` });
       const held = async () => (await ask(key, "GET", "/api/pints")).balances[taker.nick] || 0;
-      const listsTheWork = `[...document.querySelectorAll('#sheet .work h4')].some((h) => h.textContent === ${JSON.stringify(work)})`;
-      const panel = () => run(`(() => { const cards = [...document.querySelectorAll('#sheet .work')]; const mine = cards.find((c) => c.querySelector('h4').textContent === ${JSON.stringify(work)}); return { first: cards[0].querySelector('h4').textContent, meta: mine ? mine.querySelector('.meta').textContent : '', proof: mine && mine.querySelector('.proof') ? mine.querySelector('.proof').textContent : '', buttons: mine ? [...mine.querySelectorAll('button')].map((b) => b.textContent) : [] }; })()`);
-      const tapAccept = `(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').textContent === ${JSON.stringify(work)}); [...card.querySelectorAll('button')].find((b) => b.textContent === 'Accept').click(); })()`;
+      const listsTheWork = `[...document.querySelectorAll('#sheet .work h4')].some((h) => h.dataset.full === ${JSON.stringify(work)})`;
+      const panel = () => run(`(() => { const cards = [...document.querySelectorAll('#sheet .work')]; const mine = cards.find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(work)}); return { first: cards[0].querySelector('h4').dataset.full, meta: mine ? mine.querySelector('.meta').textContent : '', proof: mine && mine.querySelector('.proof') ? mine.querySelector('.proof').textContent : '', buttons: mine ? [...mine.querySelectorAll('button')].map((b) => b.textContent) : [] }; })()`);
+      const tapAccept = `(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(work)}); [...card.querySelectorAll('button')].find((b) => b.textContent === 'Accept').click(); })()`;
 
       await run("document.getElementById('workBtn').click()");
       await until(listsTheWork, "the Work panel lists the work for a moderator");
@@ -243,6 +243,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "work that waits for a judge comes first in the Work panel, above newer work", shownFirst.first === work, shownFirst.first);
       check(size.name, "it shows its proof, who took it and what it is worth", shownFirst.proof === proof && shownFirst.meta.includes("proof posted") && shownFirst.meta.includes("2 pints") && shownFirst.meta.includes("taken by " + taker.nick), `${shownFirst.meta} | ${shownFirst.proof}`);
       check(size.name, "a person is offered Accept and Send back", shownFirst.buttons.includes("Accept") && shownFirst.buttons.includes("Send back"), shownFirst.buttons.join(", "));
+      const numbered = await run(`(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(work)}); const folded = [...document.querySelectorAll('#sheet details.group')].map((g) => g.open); [...card.querySelectorAll('button')].find((b) => b.textContent === 'Ask').click(); return { num: card.querySelector('.num').textContent, folded, sheetShut: document.getElementById('sheet').hidden, bar: document.getElementById('replying').hidden ? '' : document.getElementById('replying').textContent, box: document.getElementById('text').value }; })()`);
+      const question = `what hinge, on the ${job}? (test line)`;
+      await run(`(() => { const box = document.getElementById('text'); box.value += ${JSON.stringify(question)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
+      let askedInRoom = null;
+      for (let i = 0; i < 25 && !askedInRoom; i++) { await sleep(300); askedInRoom = (await ask(key, "GET", `/api/rooms/${room}/messages?limit=5`)).messages.find((m) => m.body.includes(question)); }
+      check(size.name, "a job shows its number, only what waits for you is unfolded, and Ask starts a reply to the job that names who took it", numbered.num === "#" + n && numbered.folded[0] === true && numbered.folded.slice(1).every((open) => !open) && numbered.sheetShut && numbered.bar.includes("job " + n) && numbered.box.startsWith("@" + taker.nick) && askedInRoom && askedInRoom.re === n, JSON.stringify({ numbered, re: askedInRoom && askedInRoom.re, n }));
+      await run("document.getElementById('workBtn').click()");
+      await until(listsTheWork, "the Work panel opens again after a question");
       asked.length = 0; sayNoOnce = true;
       await run(tapAccept);
       await sleep(1500);
@@ -253,7 +261,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       let paid = 0;
       for (let i = 0; i < 25 && paid !== 2; i++) { await sleep(300); paid = await held(); }
       check(size.name, "the second tap, on OK, accepts the work and pays the taker", paid === 2, `taker holds ${paid}`);
-      await until(`(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').textContent === ${JSON.stringify(work)}); return card && card.querySelector('.meta').textContent.startsWith('accepted') && !card.querySelector('button'); })()`, "the panel shows the work as accepted, with nothing left to tap");
+      await until(`(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(work)}); return card && card.querySelector('.meta').textContent.startsWith('accepted') && !card.querySelector('button'); })()`, "the panel shows the work as accepted, with nothing left to tap");
       check(size.name, "accepted work is shown as accepted, with nothing left to tap", true);
       await run("closeSheet()");
     }
