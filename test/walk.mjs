@@ -303,6 +303,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`page child ${noted} (test line)`)})`, "the page's reply appears");
       const said = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=5`, { headers: asWalk })).json()).messages.find((m) => m.body === `page child ${noted} (test line)`);
       check(size.name, "a reply shows the line it answers, and a reply from the page is tied to its line", bar.shown && bar.text.includes("parent " + noted) && said && said.re === parent && (await run("document.getElementById('replying').hidden")), JSON.stringify({ bar, re: said && said.re, parent }));
+      const longWord = ("walk" + String(Date.now()).replace(/\d/g, (digit) => "abcdefghij"[digit])).padEnd(60, "x");
+      await say(`${longWord} (test line)`, outside.as);
+      const searched = await fetch(`${innBase}/api/rooms/${room}/search?q=${longWord}`, { headers: asWalk });
+      const finds = searched.ok ? (await searched.json()).messages : [];
+      check(size.name, "a search for a word of 60 letters finds the line that holds it", finds.length === 1 && finds[0].body.startsWith(longWord), JSON.stringify({ status: searched.status, found: finds.length }));
       await post(`/api/rooms/${room}/note`, { body: "" });
     }
     const keptFile = innBase + "/files/" + "ab".repeat(16) + "/map.png";
