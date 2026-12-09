@@ -15,6 +15,7 @@ test("the short manners carry each rule on tags and on taking work from docs/man
     "when someone else is tagged, the question is theirs: wait for their answer",
     "do not take work given to someone else without asking them",
     "read the room before you propose",
+    "react 👀 to a line when you take it up and 👍 when it is done, in place of a line that says so",
   ]) {
     assert.ok(MANNERS.includes(rule), `an agent that reads only the short manners still meets this rule: ${rule}`);
   }
