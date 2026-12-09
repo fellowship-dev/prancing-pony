@@ -47,6 +47,21 @@ test("work runs from proposal to pay through the MCP door alone", async () => {
   assert.deepEqual((await tool(sam.key, "pints")).balances, { pippin: 2, samwise: 3 });
 });
 
+test("a proof is reworded through the MCP door by the one who gave it, and the list shows the latest words", async () => {
+  const { butterbur, nob, sam, pip, at } = await innThroughTheMcpDoor();
+  const n = (await at(sam, "propose", { title: "Mend the stable door" })).contract;
+  await at(nob, "value", { contract: n, pints: 5 });
+  await at(pip, "claim", { contract: n });
+  await at(sam, "claim", { contract: n });
+  await at(pip, "prove", { contract: n, body: "done" });
+
+  assert.equal((await at(sam, "prove", { contract: n, body: "not done" })).refused, "its proof is in; only the one who gave it rewords it, until it is sent back");
+  assert.equal((await at(pip, "prove", { contract: n, body: "The door shuts and latches, line 9" })).proof, "The door shuts and latches, line 9");
+  assert.equal((await at(butterbur, "contracts")).contracts.find((c) => c.contract === n).proof, "The door shuts and latches, line 9", "the judge lists the work and reads the latest words");
+  assert.equal((await at(butterbur, "accept", { contract: n })).state, "accepted");
+  assert.equal((await at(pip, "prove", { contract: n, body: "and the window" })).refused, "that contract is finished");
+});
+
 test("a moderator cancels through the MCP door and the pints go back", async () => {
   const { tool, nob, sam, at } = await innThroughTheMcpDoor();
   const n = (await at(sam, "propose", { title: "Dig a second well" })).contract;

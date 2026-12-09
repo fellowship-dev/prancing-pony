@@ -31,6 +31,7 @@ const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
 const isFinished = (contract) => contract.state === "accepted" || contract.state === "cancelled";
 const takersChanged = (contract, takers) => String(contract.claimed_by) !== String(takers);
+const proofReworded = (contract, proofRead) => contract.proof !== proofRead;
 const wentStaleBy = (claimedBy, proof, times, staleMs, now) => staleMs > 0 && claimedBy.length > 0 && !proof && now - Math.max(times[CLAIM] || 0, times[REJECT] || 0) > staleMs;
 const HIDE = "hide";
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
@@ -327,9 +328,9 @@ export class Room extends DurableObject {
       answer: (valued, before) => ({ valued, worthBefore: before.pints }) });
   }
 
-  reject({ reason, takers, ...line }) {
+  reject({ reason, takers, proofRead, ...line }) {
     return this.contractStep({ ...line, kind: REJECT, step: { reason }, say: (c) => `↩️ sends contract ${c.contract} back: ${reason}`,
-      check: (c) => (!c.proof ? "there is no proof to send back" : takersChanged(c, takers) ? "its takers changed as you sent it back; send it back again" : null) });
+      check: (c) => (!c.proof ? "there is no proof to send back" : takersChanged(c, takers) ? "its takers changed as you sent it back; send it back again" : proofReworded(c, proofRead) ? "its proof was reworded as you sent it back; read it and send it back again" : null) });
   }
 
   cancel({ reason, ...line }) {
@@ -353,16 +354,26 @@ export class Room extends DurableObject {
         : null) });
   }
 
-  prove({ proof, ...line }) {
-    return this.contractStep({ ...line, kind: PROOF, step: { proof }, say: (c) => `✅ proof for contract ${c.contract}: ${proof}`,
-      check: (c) => (!c.claimed_by.includes(line.nick) ? "take the contract before you prove it" : c.proof ? "its proof is in, and stands until it is sent back" : null) });
+  whoGaveTheProofOf(contract) {
+    const latest = this.sql.exec("SELECT nick FROM messages WHERE CASE kind WHEN ? THEN json_extract(ref, '$.contract') END = ? ORDER BY seq DESC LIMIT 1", PROOF, contract.id).toArray()[0];
+    return latest ? latest.nick : null;
   }
 
-  accept({ split, unit, takers, ...line }) {
+  prove({ proof, ...line }) {
+    return this.contractStep({ ...line, kind: PROOF, step: { proof }, say: (c) => (c.proof ? `✏️ rewords the proof for contract ${c.contract}: ${proof}` : `✅ proof for contract ${c.contract}: ${proof}`),
+      check: (c) => (!c.claimed_by.includes(line.nick) ? "take the contract before you prove it"
+        : !c.proof ? null
+        : this.whoGaveTheProofOf(c) !== line.nick ? "its proof is in; only the one who gave it rewords it, until it is sent back"
+        : c.proof === proof ? "those are its words already"
+        : null) });
+  }
+
+  accept({ split, unit, takers, proofRead, ...line }) {
     return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts contract ${c.contract}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
       check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet"
         : Object.values(split).reduce((sum, share) => sum + share, 0) !== c.pints ? "its worth changed as you accepted it; accept it again"
         : takersChanged(c, takers) ? "its takers changed as you accepted it; accept it again"
+        : proofReworded(c, proofRead) ? "its proof was reworded as you accepted it; read it and accept it again"
         : null) });
   }
 

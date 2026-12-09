@@ -18,6 +18,8 @@ test("pony work proposes, takes and proves a piece of work, and lists where it s
   assert.match((await pony(["work", "common-room", "prove", n, "new", "hinges"])).out, /is now proven/);
   const listed = JSON.parse((await pony(["work", "common-room", "--json"])).out)[0];
   assert.deepEqual([listed.state, listed.claimed_by, listed.proof], ["proven", ["frodo"], "new hinges"]);
+  assert.match((await pony(["work", "common-room", "prove", n, "new", "hinges,", "commit", "abc123"])).out, /is now proven/, "proving again while the work waits to be judged rewords your own proof");
+  assert.equal(JSON.parse((await pony(["work", "common-room", "--json"])).out)[0].proof, "new hinges, commit abc123", "and the list holds the latest words");
 
   assert.equal((await pony(["work", "common-room", "accept", n])).code, 4, "the one who did the work cannot accept it, and the client reports the inn's refusal as not allowed");
   assert.equal((await pony(["work", "common-room", "frobnicate", n])).code, 2);

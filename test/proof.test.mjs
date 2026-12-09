@@ -56,7 +56,7 @@ test("a proof stands until a judge sends it back", async () => {
   await at(pip, `/${n}/proof`, { body: "the whole roof, see line 4" });
   const second = await at(sam, `/${n}/proof`, { body: "nothing to see" });
   assert.equal(second.status, 409, "another taker must not overwrite the proof a judge is about to read");
-  assert.equal((await at(pip, `/${n}/proof`, { body: "or maybe half" })).status, 409, "nor may the one who gave it");
+  assert.equal((await at(pip, `/${n}/proof`, { body: "the whole roof, see line 4 of the ledger" })).data.proof, "the whole roof, see line 4 of the ledger", "the one who gave it may reword it while it waits");
   assert.equal((await at(max, `/${n}/reject`, { body: "the east side is still open" })).data.proof, "", "sending it back clears the proof");
   assert.equal((await at(sam, `/${n}/proof`, { body: "the east side too" })).data.proof, "the east side too", "work sent back may be proven again");
 });

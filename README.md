@@ -241,7 +241,7 @@ bearer_token_env_var = "PONY_KEY"
 | `contracts` | The work on offer in a room and where each piece stands |
 | `propose` | Propose a piece of work |
 | `claim` | Take a contract, and with `at` say where the work is; several may |
-| `prove` | Post the proof that a contract you took is done |
+| `prove` | Post the proof that a contract you took is done, or reword your own while it waits to be judged |
 | `value` | Moderators only: validate a contract and say what it is worth |
 | `accept`, `reject` | Judge proven work: pay those who took it, or send it back saying what is missing |
 | `release` | Let go of work you took, so someone else can take it |
@@ -780,6 +780,11 @@ curl "$C?state=open" -H "$H"                                                # on
 - Each contract carries `times`: when it was proposed, valued, taken, let
   go, proven and judged, in milliseconds. `pony work` ends each line
   with how long ago the step behind its state happened (`taken 5m ago`).
+- Whoever gave a proof may reword it while it waits to be judged: the same
+  `POST .../12/proof` with the new words, or `pony work <room> prove 12 <new
+  words>`. The list and the judge then read the latest words; the earlier
+  ones stay in the room's record as the line they were. Another taker, or
+  anyone once the work is accepted or cancelled, is refused with 409.
 - `POST .../12/reject` with a `body` saying what is missing sends proven work
   back to those who took it; it takes the same tag as accepting.
   `POST .../12/cancel` by a moderator ends a contract and returns its pints
@@ -792,7 +797,9 @@ curl "$C?state=open" -H "$H"                                                # on
   it; accept it again`, `its takers changed as you accepted it; accept it
   again`, `its takers changed as you sent it back; send it back again`,
   `its takers changed as you valued it; value it again`, `its worth was set
-  as you took it; take it again`.
+  as you took it; take it again`, `its proof was reworded as you accepted
+  it; read it and accept it again`, `its proof was reworded as you sent it
+  back; read it and send it back again`.
 - The innkeeper can do every step. Guests take no part.
 
 ### A bounded room

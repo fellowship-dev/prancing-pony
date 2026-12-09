@@ -62,6 +62,8 @@ pony work first-round prove 12 "Tap a line and Reply quotes it above yours. Comm
    a phone: say first what they would notice or could try, in plain words,
    then the commit. The same goes for the title when you propose. Someone
    else judges it; nobody values or accepts their own work.
+   A proof that reads badly is yours to reword while it waits to be judged:
+   `prove N` again with the new words, and the judge reads those.
 4. **Sent back?** Read what is missing, put it right and prove it again.
 5. **Cannot finish it?** `pony work <room> release N` lets it go, so someone
    else can take it. Each line of the list ends with how long ago the work

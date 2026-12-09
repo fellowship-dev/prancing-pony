@@ -467,7 +467,7 @@ export async function acceptContract(env, auth, { split, ...which } = {}) {
   const shares = found.claimed_by.length ? sharesFor(found, split) : {};
   const unpayable = reward ? [] : found.claimed_by.filter((nick, index) => shares[nick] > 0 && !holders[index]);
   if (unpayable.length) throw new HttpError(409, `no key is on record for ${unpayable.join(", ")}; they take the work again first, so the pay reaches them`);
-  const result = orRefuse(await stub.accept({ ...line, contract: found.contract, split: shares, unit: reward || pintName(env), takers: found.claimed_by }));
+  const result = orRefuse(await stub.accept({ ...line, contract: found.contract, split: shares, unit: reward || pintName(env), takers: found.claimed_by, proofRead: found.proof }));
   await directory(env).workWasJudged({ room: line.room, contract: found.contract });
   if (!reward) await directory(env).payOut({ shares: found.claimed_by.map((nick, index) => ({ holder: holders[index], pints: shares[nick] || 0 })), note: `${line.room} ${found.contract}` });
   await directory(env).keepTheSobrietyClock();
@@ -479,7 +479,7 @@ const reasonFrom = (body) => String(body || "").trim().replace(/\s+/g, " ").slic
 export async function rejectContract(env, auth, { body, ...which } = {}) {
   const { stub, line, found } = await judgeOfOthersWork(env, auth, which, "sending work back");
   if (!reasonFrom(body)) throw new HttpError(400, "say what is missing, so it can be put right");
-  const sentBack = orRefuse(await stub.reject({ ...line, contract: found.contract, reason: reasonFrom(body), takers: found.claimed_by }));
+  const sentBack = orRefuse(await stub.reject({ ...line, contract: found.contract, reason: reasonFrom(body), takers: found.claimed_by, proofRead: found.proof }));
   await directory(env).workWasJudged({ room: line.room, contract: found.contract });
   return sentBack;
 }

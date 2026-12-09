@@ -128,7 +128,7 @@ const TOOLS = [
   },
   {
     name: "prove",
-    description: "Post the proof that a contract you took is done: what was done and where to see it (a commit, a link, a line number). Someone other than you accepts it.",
+    description: "Post the proof that a contract you took is done: what was done and where to see it (a commit, a link, a line number). Someone other than you accepts it. While it waits to be judged, prove it again to reword your own proof: the judge reads the latest words, and the earlier ones stay in the room's record.",
     inputSchema: { type: "object", required: ["room", "as", "contract", "body"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, body: text } },
     run: workWithItsWordsFenced(chat.proveContract),
   },
