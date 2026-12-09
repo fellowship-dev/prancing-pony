@@ -43,7 +43,11 @@ export async function authenticate(env, key, ip = "unknown") {
     if (doorIsOpen(env)) return { owner: false, guest: true, label: "guest", rooms: [], ip };
     throw new HttpError(401, "send Authorization: Bearer <key>");
   }
-  const hash = await sha256(key);
+  return authenticateByHash(env, await sha256(key), ip);
+}
+
+export async function authenticateByHash(env, hash, ip = "unknown") {
+  if (!hash) return authenticate(env, "", ip);
   if (hash === (await sha256(env.OWNER_TOKEN))) return { owner: true, label: "owner", rooms: [] };
   const found = await directory(env).checkKey(hash);
   if (!found) throw new HttpError(401, "unknown key");

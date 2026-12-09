@@ -34,6 +34,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("messages", "kind TEXT NOT NULL DEFAULT 'say'");
     this.addColumnToRoomsMadeBeforeIt("messages", "ref TEXT NOT NULL DEFAULT ''");
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS irc_sessions (session TEXT PRIMARY KEY, nick TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS reactions (target INTEGER NOT NULL, emoji TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (target, emoji, nick))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS contracts (
       seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, proposed_by TEXT NOT NULL,
@@ -99,8 +100,27 @@ export class Room extends DurableObject {
     afterStoring(message);
     this.touch(nick);
     this.tellEveryoneHere({ type: "message", message });
+    this.ctx.waitUntil(this.tellIrcSessions(room, message));
     if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
     return message;
+  }
+
+  subscribeIrc(session, nick) {
+    this.sql.exec("INSERT INTO irc_sessions (session, nick) VALUES (?, ?) ON CONFLICT(session) DO UPDATE SET nick = excluded.nick", session, nick);
+    this.touch(nick);
+  }
+
+  unsubscribeIrc(session) {
+    this.sql.exec("DELETE FROM irc_sessions WHERE session = ?", session);
+  }
+
+  async tellIrcSessions(room, message) {
+    if (!this.env.IRC) return;
+    await Promise.all(this.sql.exec("SELECT session FROM irc_sessions").toArray().map(async ({ session }) => {
+      let reached = false;
+      try { reached = await this.env.IRC.get(this.env.IRC.idFromString(session)).deliver(room, message); } catch {}
+      if (!reached) this.unsubscribeIrc(session);
+    }));
   }
 
   say(line) {

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import worker, { Directory, Room } from "../src/index.js";
+import { IrcConversation, newSessionState } from "../src/irc.js";
 
 export { worker };
 export const OWNER = "owner-secret";
@@ -39,11 +40,28 @@ export function makeEnv(extra = {}) {
   const env = { OWNER_TOKEN: OWNER, INN_KEY: "11".repeat(32), ...extra };
   env.DIRECTORY = namespace(Directory, env);
   env.ROOMS = namespace(Room, env);
+  const ircSessions = new Map();
+  env.IRC = { idFromString: (id) => id, get: (id) => ircSessions.get(id), sessions: ircSessions };
   return env;
 }
 
+export function ircClient(env, id = "irc-" + (env.IRC.sessions.size + 1)) {
+  const heard = [];
+  const client = { heard, closed: false };
+  const conversation = new IrcConversation({ env, host: "pony.test", state: newSessionState("203.0.113.9"), sessionId: id, send: (line) => heard.push(line), close: () => { client.closed = true; } });
+  env.IRC.sessions.set(id, { deliver: (room, message) => conversation.deliver(room, message) });
+  client.conversation = conversation;
+  client.type = async (...lines) => { for (const line of lines) await conversation.receive(line); await settle(); };
+  client.heardSince = (mark) => heard.slice(mark);
+  client.hangUp = async () => { env.IRC.sessions.delete(id); await conversation.leaveEverything(); };
+  return client;
+}
+
 export function makeServer(extra = {}) {
-  const env = makeEnv(extra);
+  return serverOn(makeEnv(extra));
+}
+
+export function serverOn(env) {
   return async (method, path, key, body, ip = "203.0.113.1") => {
     const response = await worker.fetch(new Request("https://pony.test" + path, {
       method,

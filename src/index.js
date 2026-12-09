@@ -4,6 +4,7 @@ import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.js";
 export { Room } from "./room.js";
+export { IrcSession } from "./irc.js";
 
 const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
 
@@ -50,6 +51,7 @@ async function route(request, env) {
     if ((path === "/" && method === "GET") || invitation) {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
+    if (path === "/irc" && env.IRC) return env.IRC.get(env.IRC.newUniqueId()).fetch(request);
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
     if (!path.startsWith("/api/")) return new Response("not found", { status: 404 });
