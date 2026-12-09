@@ -8,7 +8,7 @@ const SEEDS = [1, 2, 3, 5, 8, 13, 21, 34];
 const STEPS_A_SEED = 400;
 
 async function innOfRegulars() {
-  const env = makeEnv({ PINTS: "true", SOBER_EVERY_HOURS: "6" });
+  const env = makeEnv({ PINTS: "true", SOBER_EVERY_HOURS: "6", PINT_REACTION: "🍺" });
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "works" });
   const seat = async (label, name, tags = []) => {
@@ -34,6 +34,7 @@ test("whatever the regulars do, in whatever order, no pint appears or vanishes",
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
   const letThrough = {};
   let buried = 0;
+  let gifts = 0;
 
   for (const seed of SEEDS) {
     const { upTo, oneOf, next } = dice(seed);
@@ -80,10 +81,27 @@ test("whatever the regulars do, in whatever order, no pint appears or vanishes",
         const who = flush.length && next() < 0.8 ? oneOf(flush) : anyone();
         return call("POST", "/api/pints/give", who.key, { as: who.as, to: next() < 0.9 ? anyone().nick : "nobody-here", pints: next() < 0.6 ? 1 : oddAmount() });
       },
+      say: async () => { const who = anyone(); return call("POST", "/api/rooms/works/messages", who.key, { as: who.as, body: "a round for the house " + upTo(9999) }); },
+      // A beer on a line is one pint from the one who reacts to the one who wrote it; now and then two at the same moment.
+      beer: async () => {
+        const { balances } = (await call("GET", "/api/pints", OWNER)).data;
+        const flush = regulars.filter((who) => balances[who.nick] > 0);
+        const who = flush.length && next() < 0.8 ? oneOf(flush) : anyone();
+        const lines = (await call("GET", "/api/rooms/works/messages?limit=200", OWNER)).data.messages;
+        const beerOn = (line) => call("POST", "/api/rooms/works/reactions", who.key, { as: who.as, to: line ? line.seq : upTo(9999), emoji: "🍺", on: next() < 0.9 });
+        const pocket = who === regulars[0] ? "@innkeeper" : who.nick;
+        const before = balances[pocket] || 0;
+        const answers = await Promise.all(next() < 0.3 ? [beerOn(oneOf(lines)), beerOn(oneOf(lines))] : [beerOn(oneOf(lines))]);
+        const said = answers.filter((answered) => answered.data?.gave).length;
+        const after = (await call("GET", "/api/pints", OWNER)).data.balances[pocket] || 0;
+        assert.equal(before - after, said, `seed ${seed}: ${who.nick} was told ${said} pints were given and holds ${before - after} fewer; last moves ${done.slice(-12).join(" ")}`);
+        if (said) gifts += said;
+        return answers.find((answered) => answered.data?.gave) || answers[0];
+      },
       sober: async () => { hours += oneOf([1, 6, 6, 12, 30, 200]); const told = directory.soberUp({ now: startedAt + hours * HOUR, ...sobriety }); buried += told.buried.length; return { status: told.sobered.length || told.buried.length ? 200 : 304 }; },
       revoke: async () => (next() < 0.15 ? call("POST", "/api/keys/revoke", OWNER, { label: oneOf(regulars.slice(1)).label }) : { status: 304 }),
     };
-    const odds = ["brew", "brew", "propose", "propose", "propose", "value", "value", "value", "claim", "claim", "claim", "proof", "proof", "accept", "accept", "accept", "reject", "cancel", "give", "give", "sober", "revoke"];
+    const odds = ["brew", "brew", "propose", "propose", "propose", "value", "value", "value", "claim", "claim", "claim", "proof", "proof", "accept", "accept", "accept", "reject", "cancel", "give", "give", "say", "say", "beer", "beer", "beer", "sober", "revoke"];
 
     for (let step = 0; step < STEPS_A_SEED; step++) {
       const move = oneOf(odds);
@@ -107,5 +125,6 @@ test("whatever the regulars do, in whatever order, no pint appears or vanishes",
   for (const move of ["brew", "propose", "value", "claim", "proof", "accept", "reject", "cancel", "give", "sober", "revoke"]) {
     assert.ok(letThrough[move] >= 10, `the walk proves nothing about a move the inn kept refusing: ${move} was let through ${letThrough[move] || 0} times; ${JSON.stringify(letThrough)}`);
   }
+  assert.ok(gifts >= 10, `and beers must have moved pints: ${gifts} did`);
   assert.ok(buried >= 3, `and it must reach the graveyard: ${buried} keys were buried`);
 });
