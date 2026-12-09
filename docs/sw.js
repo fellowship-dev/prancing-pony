@@ -14,7 +14,7 @@ self.addEventListener("push", (event) => {
       body: String(data.body || "").slice(0, 200),
       tag: "pony-" + room,
       icon: "icon-192.png",
-      badge: "badge-96.png", // a plain white mark on clear; phones tint it
+      badge: "badge-96.png",
       data: { room },
     });
   })());

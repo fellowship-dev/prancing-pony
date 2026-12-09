@@ -661,9 +661,6 @@ function prose(text) {
   return frag;
 }
 
-// Reactions. The inn sets the palette; a reaction is a name on an emoji on a
-// line. The picker floats over the conversation, so adding one moves nothing
-// but the line it lands on.
 function drawChips(seq) {
   const entry = chipRows.get(seq);
   if (!entry) return;
@@ -723,8 +720,6 @@ function openPicker(seq, anchor) {
 function closePicker() { $("picker").hidden = true; }
 document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("picker").contains(event.target)) closePicker(); });
 
-// Tags the innkeeper gave a name (human, brewer, moderator, …), shown as
-// small badges. The innkeeper's own badge comes from the @ in the name.
 function moderates() { return owner || (tagsOf[me.nick] || []).includes("moderator"); }
 function offerNote() { $("noteBtn").hidden = guest || !moderates(); }
 function pillsFor(nick) {
@@ -1071,10 +1066,6 @@ function sheet(title, fields, action, run) {
 }
 function closeSheet() { $("sheet").hidden = true; $("sheet").dataset.kind = ""; syncShade(); }
 
-// Work on offer in this room: contracts, where each stands, and the one step
-// you can take next. Who may take which step is the inn's to enforce; the
-// buttons only follow the same rules so people are not offered what will be
-// refused.
 const STATE_WORDS = { proposed: "proposed, not yet valued", open: "open", claimed: "taken", proven: "proof posted", accepted: "accepted", cancelled: "cancelled" };
 
 function briefOf(title) {
@@ -1451,14 +1442,12 @@ window.addEventListener("hashchange", () => {
   enterWith(hash, keep);
 });
 
-// The phone says the network is back or gone: do not wait for the next retry, or for the person to send.
 addEventListener("online", () => {
   $("status").textContent = "Reconnecting…";
   if (current && me) { retry = 0; connect(current); }
 });
 addEventListener("offline", () => { $("status").textContent = "You seem to be offline…"; $("status").hidden = false; });
 
-// Coming back to the tab: a phone may have dropped the connection silently.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && current && me) {
     try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
@@ -1469,15 +1458,15 @@ document.addEventListener("visibilitychange", () => {
   if (pinned()) markSeen(lastSeq);
 });
 
-// Keep the composer above the on-screen keyboard where the browser does not
-// resize the page for it.
-if (window.visualViewport) {
+function keepComposerAboveKeyboard() {
+  if (!window.visualViewport) return;
   window.visualViewport.addEventListener("resize", () => {
     const stick = pinned();
     $("app").style.height = window.visualViewport.height + "px";
     if (stick) toBottom();
   });
 }
+keepComposerAboveKeyboard();
 
 function replaceKeyFor(link, keep) {
   let from = "", held = "";

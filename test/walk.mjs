@@ -163,7 +163,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run("(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); })()");
     let gone = false;
     for (let i = 0; i < 15 && !gone; i++) { await sleep(300); gone = !(await whoHas(mine0)); }
-    if (gone) { await sleep(3000); gone = !(await whoHas(mine0)); } // and it stays out while the page keeps listening
+    if (gone) { await sleep(3000); gone = !(await whoHas(mine0)); }
     check(size.name, "going to the background steps the page out of the room, so the next mention is pushed", gone);
     await run("(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); })()");
     let back = false;
@@ -200,8 +200,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     if (await run("sockets")) await until("socket && socket.readyState === 1", "and is connected again");
     check(size.name, "back online, the page connects again by itself, with nothing touched", (await run("watch")) > turnBefore);
 
-    // Cut the page's socket, say one line while it is away and one once it is back, and hold the
-    // page's question about what it missed so that the later line reaches it first.
     if (await run("sockets && !!socket")) {
       const whileAway = `cut-off-${size.name}-${Date.now()}: said while the page was away`;
       const onReturn = `returned-${size.name}-${Date.now()}: said once it was back`;
@@ -216,7 +214,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "a line said while the page was cut off is shown, and before the one that came after it", order.whileAway >= 0 && order.whileAway < order.onReturn, JSON.stringify(order));
     }
 
-    // The Work panel: someone else's proven work, valued at two pints, seen first by a moderator and then by a person.
     if (args["owner-file"] && (await run("!!currency"))) {
       const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
       const ask = async (as, method, path, body) => {
