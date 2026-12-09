@@ -796,7 +796,7 @@ function offerEarlier() {
   $("log").prepend(button);
 }
 
-function note(text) { $("log").append(el("div", "note", text)); if (pinned()) toBottom(); }
+function note(text, kind) { $("log").append(el("div", kind ? "note " + kind : "note", text)); if (pinned()) toBottom(); }
 
 const sending = [];
 function showAsSending(text) {
@@ -891,8 +891,13 @@ const newMark = () => [...crypto.getRandomValues(new Uint8Array(12))].map((byte)
 async function say(text) {
   const failed = unsent.get(text);
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); return true; }
-  catch (error) { unsent.set(text, { once, at: Date.now() }); note("Not sent: " + error.message); return false; }
+  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); $("log").querySelectorAll(".note.unsent").forEach((notice) => notice.remove()); return true; }
+  catch (error) {
+    unsent.set(text, { once, at: Date.now() });
+    const noAnswerAtAll = !("status" in error) || navigator.onLine === false;
+    note(noAnswerAtAll ? "Not sent: you seem to be offline. Your line is back in the box; send it again when you are connected." : "Not sent: " + error.message, "unsent");
+    return false;
+  }
 }
 
 function fillBody(body, message) {
@@ -1371,6 +1376,13 @@ window.addEventListener("hashchange", () => {
   $("app").hidden = true; $("gate").hidden = false;
   enterWith(hash, keep);
 });
+
+// The phone says the network is back or gone: do not wait for the next retry, or for the person to send.
+addEventListener("online", () => {
+  $("status").textContent = "Reconnecting…";
+  if (current && me) { retry = 0; connect(current); }
+});
+addEventListener("offline", () => { $("status").textContent = "You seem to be offline…"; $("status").hidden = false; });
 
 // Coming back to the tab: a phone may have dropped the connection silently.
 document.addEventListener("visibilitychange", () => {
