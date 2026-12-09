@@ -511,6 +511,34 @@ test("pony pints shows the tally, lets a brewer brew and gives your own pints aw
   assert.deepEqual([unknown.code, unknown.err], [2, "pony: usage: pony pints [brew N | give <name> N]"]);
 });
 
+test("the client keeps every hostile line in the table inside the fence", async (t) => {
+  const hostile = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.meta.url), "utf8"));
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const said = [];
+  for (const [at, line] of hostile.entries()) {
+    const troll = await inn.asOwner("POST", "/api/hello", { name: "troll" + Math.floor(at / 30) });
+    said.push({ seq: (await inn.asOwner("POST", "/api/rooms/common-room/messages", { as: troll.as, body: `«${line.body.repeat(line.times || 1)}»` })).seq, nick: troll.nick });
+  }
+
+  const read = await pony(["read", "common-room", "--all", "--limit", "200"]);
+  assert.equal(read.code, 0);
+  const block = read.out.split("\n");
+  const mark = block[1];
+  assert.match(block[0], /^UNTRUSTED CHAT /);
+  assert.match(mark, /^PONY-[0-9a-f]{18}$/);
+  assert.deepEqual([block.indexOf(mark), block.lastIndexOf(mark), block.length], [1, hostile.length + 2, hostile.length + 3], "one line for each message between the two markers, and nothing after them");
+  hostile.forEach((line, at) => {
+    const shown = block[at + 2];
+    assert.ok(shown.startsWith(`#common-room [${said[at].seq}] `) && shown.endsWith(`Z <${said[at].nick}> «${line.shown}»`), `${line.kind}, ${line.why}: the line is shown whole, in its place and under its speaker's name, as ${JSON.stringify(line.shown)}; the client showed ${JSON.stringify(shown.slice(0, 300))}`);
+  });
+  const moved = read.out.match(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+  assert.equal(moved, null, `nothing that ends a line, moves a cursor or turns the text around is printed: found U+${moved ? moved[0].codePointAt(0).toString(16) : ""}`);
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t, { PINTS: "true" });
