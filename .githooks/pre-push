@@ -1,0 +1,10 @@
+#!/bin/sh
+if [ "$(git config --get pony.landsOnMain)" = "true" ]; then exit 0; fi
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pony: this clone does not push to main. Push your branch; whoever lands work will land it." >&2
+    echo "pony: a clone that lands work says so once: git config pony.landsOnMain true" >&2
+    exit 1
+  fi
+done
+exit 0

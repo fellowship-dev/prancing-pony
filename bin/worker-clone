@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ -z "$1" ]; then echo "usage: bin/worker-clone <folder> [repository]   a clone for one worker; it cannot push to main" >&2; exit 2; fi
+set -e
+git clone --quiet "${2:-https://github.com/fellowship-dev/prancing-pony.git}" "$1"
+git -C "$1" config core.hooksPath .githooks
+echo "$1 is ready. It pushes branches, never main."
