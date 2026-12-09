@@ -61,7 +61,17 @@ const shot = async (name) => {
   const { data } = await cdp("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
 };
-const say = async (body, as) => fetch(`${innBase}/api/rooms/${room}/messages`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as, body }) });
+const asWalk = { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" };
+const slowed = [];
+const send = async (path, body) => {
+  for (let tries = 0; ; tries++) {
+    const answer = await fetch(innBase + path, { method: "POST", headers: asWalk, body: JSON.stringify(body) });
+    if (answer.status !== 429 || tries === 30) { if (!answer.ok && answer.status !== 404) slowed.push(`${path} answered ${answer.status}`); return answer; }
+    if (!tries) slowed.push(`${path} was told to slow down`);
+    await sleep(2500);
+  }
+};
+const say = (body, as) => send(`/api/rooms/${room}/messages`, { as, body });
 
 const ONE_DOT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const results = [];
@@ -260,7 +270,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "typing @ offers the people in the room and Enter completes the name", offered.names.includes("@walk-outside") && offered.value === "hello @walk-outside ", offered.value);
     if (!(await run("sockets"))) {
       const newest = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).messages[0].seq;
-      await fetch(`${innBase}/api/rooms/${room}/reactions`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as: outside.as, to: newest, emoji: "👍", on: true }) });
+      await send(`/api/rooms/${room}/reactions`, { as: outside.as, to: newest, emoji: "👍", on: true });
       await until("document.querySelectorAll('#log .chip').length > 0", "a reaction from outside shows without a socket");
       await run("(() => { const real = window.fetch; window.waitingReads = 0; window.fetch = (asked, how) => { if (String(asked).includes('wait=25')) window.waitingReads += 1; return real(asked, how); }; })()");
       await sleep(3000);
@@ -277,8 +287,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const offeredChoices = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(question)})); const buttons = [...row.querySelectorAll('.choices button')]; buttons[1].click(); return { labels: buttons.map((b) => b.textContent), off: buttons.every((b) => b.disabled) }; })()`);
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)})`, "the tapped choice is said as a line");
     check(size.name, "a question with choices shows buttons, and a tap says the choice as one ordinary line", offeredChoices.labels.join() === "yes,not yet " + question && offeredChoices.off && (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)}).length`)) === 1, JSON.stringify(offeredChoices));
-    const asWalk = { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" };
-    const post = (path, body) => fetch(innBase + path, { method: "POST", headers: asWalk, body: JSON.stringify({ as: outside.as, ...body }) });
+    const post = (path, body) => send(path, { as: outside.as, ...body });
     if ((await fetch(`${innBase}/api/rooms/${room}/note`, { headers: asWalk })).status === 200) {
       const noted = `note-${size.name}-${Date.now()}`;
       await post(`/api/rooms/${room}/note`, { body: "walk " + noted + " (test line)" });
@@ -432,7 +441,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 }
 
 try { await fetch(`${innBase}/api/rooms/${room}/leave`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as: outside.as }) }); } catch {}
-for (const problem of problems) console.log("note " + problem);
+for (const problem of [...problems, ...slowed]) console.log("note " + problem);
 writeFileSync(join(out, "results.json"), JSON.stringify({ page, inn: innBase, room, at: new Date().toISOString(), results, problems }, null, 2));
 socket.close();
 chrome.kill();
