@@ -78,7 +78,7 @@ async function openInn(t, extra, { sockets = true } = {}) {
     return response.json();
   };
   const max = await asOwner("POST", "/api/hello", { name: "Max" });
-  return { url, asOwner, asked, listening, maxSays: (room, body) => asOwner("POST", `/api/rooms/${room}/messages`, { as: max.as, body }) };
+  return { url, env, asOwner, asked, listening, maxSays: (room, body) => asOwner("POST", `/api/rooms/${room}/messages`, { as: max.as, body }) };
 }
 
 function machine(t, client = PONY) {
@@ -304,7 +304,7 @@ test("pony work proposes, takes and proves a piece of work, and lists where it s
   const proposed = await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"]);
   assert.match(proposed.out, /^proposed as contract \d+$/, "proposing answers with the contract's number, which every later step names");
   const n = proposed.out.match(/\d+/)[0];
-  assert.match((await pony(["work", "common-room"])).out, new RegExp(`^${n}  proposed  Mend the stable door$`, "m"));
+  assert.match((await pony(["work", "common-room"])).out, new RegExp(`^${n}  proposed  Mend the stable door  proposed \\d+s ago$`, "m"));
 
   assert.match((await pony(["work", "common-room", "claim", n])).out, /is now claimed/);
   assert.match((await pony(["work", "common-room", "prove", n, "new", "hinges"])).out, /is now proven/);
@@ -677,8 +677,36 @@ test("pony work claim --at says where the work is, and the list shows it beside 
   const n = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/\d+/)[0];
 
   assert.equal((await pony(["work", "common-room", "claim", n, "--at", "branch frodo-hinges\u001b[2J"])).out, `contract ${n} is now claimed`);
-  assert.equal((await pony(["work", "common-room"])).out.split("\n")[1], `${n}  claimed  Mend the stable door  (taken by frodo at branch frodo-hinges[2J)`, "the place stands beside the one who named it, and cannot move the cursor of whoever lists the work");
+  assert.match((await pony(["work", "common-room"])).out.split("\n")[1], new RegExp(`^${n}  claimed  Mend the stable door  \\(taken by frodo at branch frodo-hinges\\[2J\\)  taken \\d+s ago$`), "the place stands beside the one who named it, and cannot move the cursor of whoever lists the work");
   assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--json"])).out)[0].where, { frodo: "branch frodo-hinges\u001b[2J" });
+});
+
+test("pony work release lets work go, and each line of the list ends with how long ago its latest step happened", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const n = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/\d+/)[0];
+  const line = async () => (await pony(["work", "common-room"])).out.split("\n")[1];
+
+  await pony(["work", "common-room", "claim", n]);
+  assert.match(await line(), new RegExp(`^${n}  claimed  Mend the stable door  \\(taken by frodo\\)  taken \\d+s ago$`), "taken work says how long it has been taken, so stale claims show");
+  assert.equal((await pony(["work", "common-room", "release", n])).out, `contract ${n} is now proposed`, "letting work go answers with the state it is back in");
+  assert.match(await line(), new RegExp(`^${n}  proposed  Mend the stable door  proposed \\d+s ago$`), "work let go is on offer again, and its line tells of the step behind the state it shows");
+  assert.match((await pony(["work", "common-room", "release", n])).err, /you have not taken it/, "the inn refuses to let go what is not taken, and the client says why");
+  assert.equal((await pony(["work", "common-room", "release"])).code, 2);
+
+  const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+  const proposedAt = (times) => inn.env.ROOMS.get("common-room").sql.exec("UPDATE contracts SET step_times = ? WHERE seq = ?", JSON.stringify(times), Number(n));
+  for (const [long, said] of [[5 * MINUTE + 2 * SECOND, "5m"], [2 * HOUR + 59 * MINUTE, "2h"], [3 * DAY + HOUR, "3d"]]) {
+    const times = { propose: Date.now() - long };
+    proposedAt(times);
+    assert.equal(await line(), `${n}  proposed  Mend the stable door  proposed ${said} ago`, "how long ago is said in the largest whole unit: seconds, minutes, hours, then days");
+    assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--json"])).out)[0].times, times, "and --json hands on the inn's own times untouched");
+  }
+  proposedAt({});
+  assert.equal(await line(), `${n}  proposed  Mend the stable door`, "work from before the inn kept times says nothing of when");
 });
 
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
@@ -692,7 +720,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     await inn.maxSays("common-room", "@frodo over here");
     await inn.maxSays("common-room", "a\u0085 \u0085b\u2028c\u001b[2Jd \u000b e\u202ef \n \u0085 \n g\u00a0\u2029\ufeffh");
     const { pony, home } = machine(t, client);
-    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"');
+    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago");
     return async (step) => {
       const { code, out, err } = await pony(step.map((word) => (word === "<inn>" ? inn.url : word === "<key>" ? key : word)));
       return { code, out: alike(out), err: alike(err) };
@@ -711,6 +739,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["react", "common-room", "1", "👍"], ["read", "common-room", "--all"], ["react", "common-room", "1", "👍", "--off"], ["react", "common-room"],
     ["work", "common-room"], ["work", "common-room", "propose", "Sweep", "the", "yard"], ["work", "common-room"], ["work", "common-room", "--json"],
     ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4", "--at", "branch sweep\u001b[2J the\nyard"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
+    ["work", "common-room", "release", "4"], ["work", "common-room", "release", "4"], ["work", "common-room", "release"], ["work", "common-room"],
     ["pints"], ["pints", "--json"], ["pints", "brew", "5"], ["pints", "brew"], ["pints", "brew", "lots"], ["pints", "give", "@max", "2"], ["pints", "give", "@max", "9"],
     ["pints", "give", "nobody-here", "1"], ["pints", "give", "frodo", "1"], ["pints", "give", "@max"], ["pints", "pour"], ["pints"],
     ["room-note", "common-room"], ["room-note", "common-room", "Deploys", "go", "out", "on", "Fridays."], ["room-note", "common-room"], ["room-note", "common-room", "--clear"], ["room-note", "common-room", "x".repeat(1001)], ["room-note"],
