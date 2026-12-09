@@ -541,8 +541,8 @@ function mentionsMe(body) {
   return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
 }
 
-const JOB = /\b((?:job|contract) #?\d+)\b/i;
-const ROOM = /^#[a-z][a-z0-9-]{1,39}(?![a-z0-9-])/;
+const JOB = /(?<![\w\/.@#-])((?:job|contract) #?\d+)\b/i;
+const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
 function roomAddress(name) { return "?room=" + encodeURIComponent(name); }
 function jobAddress(n) { return roomAddress(current) + "&job=" + n; }
 function askedJob() { const n = Number(new URLSearchParams(location.search).get("job")); return Number.isInteger(n) && n > 0 ? n : null; }
@@ -580,7 +580,7 @@ function plainWords(text) {
       } catch (error) {}
     }
     const place = part.match(ROOM);
-    if (place) {
+    if (place && rooms.some((room) => room.name === place[0].slice(1))) {
       const name = place[0].slice(1), link = el("a", "jump", place[0]);
       link.href = roomAddress(name);
       link.onclick = (event) => { event.preventDefault(); goToRoom(name); };
@@ -852,7 +852,7 @@ function arrive(message) {
   if (mine) mine.forget();
   if (message.nick === me.nick && unsent.has(message.body) && $("text").value === message.body) { $("text").value = ""; grow(); }
   draw(message);
-  if (WORK_STEPS.includes(message.kind) && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork();
+  if (WORK_STEPS.includes(message.kind) && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork(workAim, true);
   if (message.kind === "note") loadNote(current);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
@@ -1087,11 +1087,13 @@ function openTally(tally) {
   box.hidden = false; syncShade();
 }
 
-async function openWork(aim) {
+let workAim = null;
+async function openWork(aim, again) {
   if (!current) return;
   closeDrawers();
   const box = $("sheet"), room = current, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
-  box.dataset.kind = "work";
+  const unfolded = again && box.dataset.kind === "work" && !box.hidden ? [...box.querySelectorAll("details.group")].filter((group) => group.open).map((group) => group.dataset.name) : null;
+  box.dataset.kind = "work"; workAim = aim || null;
   let list, tally = null, mine = [];
   try {
     list = (await api("GET", path)).contracts;
@@ -1100,7 +1102,7 @@ async function openWork(aim) {
   } catch (error) { note(error.message); return; }
   if (room !== current) return;
   const can = (tag) => owner || mine.includes(tag);
-  const step = async (run) => { try { await run(); await openWork(aim); } catch (error) { alert(error.message); } };
+  const step = async (run) => { try { await run(); await openWork(aim, true); } catch (error) { alert(error.message); } };
   const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
   const post = (n, what, body) => api("POST", path + "/" + n + "/" + what, { as: me.as, ...body });
 
@@ -1119,7 +1121,7 @@ async function openWork(aim) {
   const shown = groups.findIndex(([, cards]) => cards.length);
   for (const [at, [name, cards]] of groups.entries()) {
    if (!cards.length) continue;
-   const group = el("details", "group"); group.open = at === shown;
+   const group = el("details", "group"); group.dataset.name = name; group.open = unfolded ? unfolded.includes(name) : at === shown;
    group.append(el("summary", null, name + " (" + cards.length + ")"));
    box.append(group);
    for (const c of cards) {
@@ -1156,7 +1158,7 @@ async function openWork(aim) {
   box.append(foot);
   box.hidden = false; syncShade();
   const aimed = box.querySelector(".work.aim");
-  if (aimed) aimed.scrollIntoView({ block: "center" });
+  if (aimed && !unfolded) aimed.scrollIntoView({ block: "center" });
 }
 $("workBtn").onclick = () => openWork();
 
