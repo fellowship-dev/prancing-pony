@@ -11,6 +11,7 @@ use chrono::{Local, SecondsFormat, TimeZone, Timelike, Utc};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
+use tungstenite::client::IntoClientRequest;
 
 const AGENT: &str = "prancing-pony-cli/0.1";
 const VERSION: &str = "0.2.0";
@@ -567,6 +568,7 @@ fn pushed(ctx: &Ctx, inn: &Inn, room: &str, me: &Me, messages: Vec<Value>) -> Ou
 // and the socket is tried again now and then.
 struct Doorbell {
     address: String,
+    offers: String,
     socket: Option<tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>>,
     failures: u32,
     try_again_at: Instant,
@@ -575,8 +577,8 @@ struct Doorbell {
 
 impl Doorbell {
     fn at(inn: &Inn, room: &str, me: &Me) -> Doorbell {
-        let address = format!("{}/api/rooms/{}/ws?key={}&as={}", inn.url.replacen("http", "ws", 1), uri_component(room), uri_component(&inn.key), uri_component(&me.as_token));
-        Doorbell { address, socket: None, failures: 0, try_again_at: Instant::now(), told: false }
+        let address = format!("{}/api/rooms/{}/ws?as={}", inn.url.replacen("http", "ws", 1), uri_component(room), uri_component(&me.as_token));
+        Doorbell { address, offers: format!("pony.v1, pony.key.{}", inn.key), socket: None, failures: 0, try_again_at: Instant::now(), told: false }
     }
 
     fn listening(&mut self) -> bool {
@@ -586,7 +588,12 @@ impl Doorbell {
         if Instant::now() < self.try_again_at {
             return false;
         }
-        match tungstenite::connect(self.address.as_str()) {
+        let knock = self.address.as_str().into_client_request().and_then(|mut request| {
+            let offers = tungstenite::http::HeaderValue::from_str(&self.offers).map_err(|error| tungstenite::Error::HttpFormat(error.into()))?;
+            request.headers_mut().insert("sec-websocket-protocol", offers);
+            Ok(request)
+        });
+        match knock.and_then(|request| tungstenite::connect(request)) {
             Ok((mut socket, _)) => {
                 let _ = match socket.get_mut() {
                     tungstenite::stream::MaybeTlsStream::Plain(wire) => wire.set_read_timeout(Some(LOOK_ANYWAY_EVERY)),

@@ -192,13 +192,13 @@ const LOOK_ANYWAY_EVERY_MS = 5 * 60 * 1000;
 // the room awake. An inn that offers no socket is watched with waiting reads,
 // and the socket is tried again now and then.
 function doorbell(inn, room, me) {
-  const address = inn.url.replace(/^http/, "ws") + `/api/rooms/${encodeURIComponent(room)}/ws?key=${encodeURIComponent(inn.key)}&as=${encodeURIComponent(me.as_token)}`;
+  const address = inn.url.replace(/^http/, "ws") + `/api/rooms/${encodeURIComponent(room)}/ws?as=${encodeURIComponent(me.as_token)}`;
   let socket = null, open = false, attempt = null, rung = false, waiting = null, failures = 0, again = null, hungUp = false, told = false;
   const ring = () => { rung = true; if (waiting) waiting(); };
   const connect = () => {
     attempt = new Promise((settled) => {
       let opened = false;
-      try { socket = new WebSocket(address); } catch { return settled(false); }
+      try { socket = new WebSocket(address, ["pony.v1", "pony.key." + inn.key]); } catch { return settled(false); }
       socket.onopen = () => { opened = open = true; failures = 0; settled(true); ring(); };
       socket.onmessage = ring;
       socket.onerror = () => {};

@@ -741,7 +741,7 @@ function connect(name) {
   if (socket) { socket.onclose = null; socket.close(); socket = null; }
   if (!sockets) return wait(name, turn);
   const address = new URL(base || location.origin);
-  const ws = new WebSocket((address.protocol === "https:" ? "wss://" : "ws://") + address.host + "/api/rooms/" + encodeURIComponent(name) + "/ws?key=" + encodeURIComponent(key) + "&as=" + encodeURIComponent(me.as));
+  const ws = new WebSocket((address.protocol === "https:" ? "wss://" : "ws://") + address.host + "/api/rooms/" + encodeURIComponent(name) + "/ws?as=" + encodeURIComponent(me.as), key ? ["pony.v1", "pony.key." + key] : ["pony.v1"]);
   socket = ws;
   let opened = false;
   ws.onopen = async () => {

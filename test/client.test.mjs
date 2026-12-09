@@ -45,19 +45,21 @@ async function openInn(t, extra, { sockets = true } = {}) {
     res.end(Buffer.from(await response.arrayBuffer()));
   });
   server.on("upgrade", async (req, wire) => {
+    asked.push(`UPGRADE ${req.url}`);
     const asking = new URL(url + req.url);
+    const offered = String(req.headers["sec-websocket-protocol"] || "").split(",").map((name) => name.trim());
+    const key = (offered.find((name) => name.startsWith("pony.key.")) || "").slice("pony.key.".length);
     const room = decodeURIComponent((asking.pathname.match(/^\/api\/rooms\/([^/]+)\/ws$/) || [])[1] || "");
     const as = asking.searchParams.get("as") || "";
-    const allowed = sockets && room && (await worker.fetch(new Request(`${url}/api/rooms/${encodeURIComponent(room)}/messages?limit=1&as=${encodeURIComponent(as)}`, { headers: { authorization: "Bearer " + asking.searchParams.get("key"), "cf-connecting-ip": "203.0.113.1" } }), env)).ok;
+    const allowed = sockets && room && (await worker.fetch(new Request(`${url}/api/rooms/${encodeURIComponent(room)}/messages?limit=1&as=${encodeURIComponent(as)}`, { headers: { authorization: "Bearer " + key, "cf-connecting-ip": "203.0.113.1" } }), env)).ok;
     if (!allowed) { wire.end(`HTTP/1.1 ${sockets ? "401 Unauthorized" : "404 Not Found"}\r\nContent-Length: 0\r\n\r\n`); return; }
     const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
-    wire.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    wire.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: pony.v1\r\n\r\n`);
     const frame = (text) => {
       const body = Buffer.from(text);
       const head = body.length < 126 ? Buffer.from([0x81, body.length]) : body.length < 65536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 255]) : Buffer.concat([Buffer.from([0x81, 127, 0, 0, 0, 0]), Buffer.from([body.length >>> 24, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255])]);
       wire.write(Buffer.concat([head, body]));
     };
-    const key = asking.searchParams.get("key");
     const leave = socketInto(env, room, as.slice(0, as.lastIndexOf(".")), frame, key ? createHash("sha256").update(key).digest("hex") : "");
     const listener = { room, drop: () => wire.destroy() };
     listening.push(listener);
@@ -357,6 +359,7 @@ test("watching a room rings a socket and never holds a waiting read", async (t) 
     await until(() => /said on the second socket/.test(printed), "a line rung through the second socket");
 
     assert.deepEqual(inn.asked.filter((request) => request.includes("wait=")), [], "a waiting read holds the room awake for as long as it waits, which is the one meter the inn runs; a socket sleeps");
+    assert.deepEqual(inn.asked.filter((request) => request.startsWith("UPGRADE") && request.includes("key=")), [], "the key goes with the handshake as a subprotocol, never in the address, where request logs would keep it");
     assert.equal((printed.match(/said while the socket was open/g) || []).length, 1, "and a line is printed once, however it was noticed");
   } finally {
     watcher.kill();
