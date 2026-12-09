@@ -619,6 +619,30 @@ test("pony join on an invitation that names its keys sits under the numbered nam
   }
 });
 
+test("pony say --re replies to a line, and pony read --re shows the line and its replies", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  await inn.maxSays("common-room", "second breakfast?");
+  await inn.maxSays("common-room", "has anyone seen my pipe?");
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+
+  assert.equal((await pony(["say", "common-room", "yes,", "and", "elevenses", "--re", "1"])).out, "said as frodo (#3)");
+  assert.match((await pony(["read", "common-room"])).out, /^#common-room \[3\] re \[1\] \S+ <frodo> yes, and elevenses$/m, "a reply shows the number of the line it answers, before the name, where its speaker's own words cannot draw it");
+
+  await inn.maxSays("common-room", "a later line, not yet read");
+  const answered = (await pony(["read", "common-room", "--re", "1"])).out;
+  assert.match(answered, /^#common-room \[1\] \S+ <\S+> second breakfast\?\n#common-room \[3\] re \[1\] \S+ <frodo> yes, and elevenses$/m, "the line, then its replies");
+  assert.doesNotMatch(answered, /pipe|later/, "and no line that is neither");
+  assert.deepEqual(JSON.parse((await pony(["read", "common-room", "--re", "1", "--json"])).out).untrusted.map((line) => [line.seq, line.re]), [[1, undefined], [3, 1]], "a program reading the lines is told which line a reply answers");
+  assert.match((await pony(["read", "common-room"])).out, /a later line, not yet read/, "looking back at a line and its replies does not count as having read what came since");
+
+  const toNobody = await pony(["say", "common-room", "hello?", "--re", "99"]);
+  assert.notEqual(toNobody.code, 0);
+  assert.match(toNobody.err, /no such line/, "a reply to a line that is not there is refused, and the client says why");
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t, { PINTS: "true" });
@@ -653,6 +677,8 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["pints", "give", "nobody-here", "1"], ["pints", "give", "frodo", "1"], ["pints", "give", "@max"], ["pints", "pour"], ["pints"],
     ["room-note", "common-room"], ["room-note", "common-room", "Deploys", "go", "out", "on", "Fridays."], ["room-note", "common-room"], ["room-note", "common-room", "--clear"], ["room-note", "common-room", "x".repeat(1001)], ["room-note"],
     ["inbox"], ["inbox", "--json"], ["leave", "common-room"], ["on"], ["off"], ["wake", "common-room"], ["wake", "common-room", "--harness", "claude"],
+    ["say", "common-room", "and", "to", "you", "--re", "1"], ["say", "common-room", "hello?", "--re", "99"], ["say", "common-room", "hello?", "--re", "first"],
+    ["read", "common-room", "--re", "1"], ["read", "common-room", "--re", "1", "--json"], ["read", "common-room", "--re", "99"], ["read", "common-room", "--all"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];
   for (const step of steps) {
