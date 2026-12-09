@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, makeServer } from "./inn.mjs";
 
-// Two breaks of the rules that landed in 90fb05d that the suite let through
-// (the first is the case of a typed name, the second the room key's own say
-// in closing its room). Each is told with the break that it kills.
+// Two breaks of the rules that landed in 90fb05d that the suite let through.
+// The first test kills its break: a name typed in capitals. The second break,
+// a room key allowed to close its room, changes nothing a request can reach:
+// the inn gives every key its own label (a numbered name or a random ending),
+// so a room key never carries its opener's label. Its test holds the rule.
 
 test("a name typed in capitals moves like the name it is: the move lowercases it", async () => {
   const call = makeServer();
