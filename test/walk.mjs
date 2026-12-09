@@ -311,6 +311,27 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "a search for a word of 60 letters finds the line that holds it", finds.length === 1 && finds[0].body.startsWith(longWord), JSON.stringify({ said: longLine.status, status: searched.status, found: finds.length }));
       await post(`/api/rooms/${room}/note`, { body: "" });
     }
+    if ((await fetch(`${innBase}/api/rooms/${room}/search?q=walk`, { headers: asWalk })).status === 200) {
+      const regret = `regret-${size.name}-${Date.now()}`;
+      await typeAndSend(`mine ${regret} (test line)`);
+      await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`mine ${regret} (test line)`)})`, "the line to take back appears");
+      await say(`theirs ${regret} (test line)`, outside.as);
+      await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(`theirs ${regret} (test line)`)})`, "their line appears");
+      const both = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=10`, { headers: asWalk })).json()).messages;
+      const mineSeq = both.find((m) => m.body === `mine ${regret} (test line)`).seq, theirSeq = both.find((m) => m.body === `theirs ${regret} (test line)`).seq;
+      const offeredBack = await run(`(() => { const offers = (seq) => { openPicker(seq, chipRows.get(seq).chips.closest('.msg').querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === 'Take back this line'); closePicker(); return there; }; return { mine: offers(${mineSeq}), theirs: offers(${theirSeq}) }; })()`);
+      await run(`takeBack(${mineSeq})`);
+      await post(`/api/rooms/${room}/messages/${theirSeq}/unsay`, {});
+      await until(`[${mineSeq}, ${theirSeq}].every((seq) => { const row = chipRows.get(seq).chips.closest('.msg'); return row.classList.contains('unsaid') && row.querySelector('.body').textContent === '(taken back)'; })`, "both lines read as taken back");
+      const gone = await run(`document.getElementById('log').textContent.includes(${JSON.stringify(regret)})`);
+      check(size.name, "you can take back your own line and not another's; a line taken back loses its words at once", offeredBack.mine && !offeredBack.theirs && !gone, JSON.stringify({ offeredBack, gone }));
+
+      await run(`searchRoom(${JSON.stringify("history walk")})`);
+      await until("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet .found').length > 0", "search finds lines said in the room");
+      const finds = await run("({ n: document.querySelectorAll('#sheet .found').length, all: [...document.querySelectorAll('#sheet .found')].every((f) => /history/i.test(f.textContent) && /walk/i.test(f.textContent)) })");
+      check(size.name, "searching the room asks the inn and lists lines with every word", finds.n > 0 && finds.all, JSON.stringify(finds));
+      await run("closeSheet()");
+    }
     const keptFile = innBase + "/files/" + "ab".repeat(16) + "/map.png";
     await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.includes("/api/files?name=")) return new Response(JSON.stringify({ url: ${JSON.stringify(keptFile)} }), { status: 201 }); if (where.endsWith("/api/transcribe")) return new Response(JSON.stringify({ text: "dictated in the walk" })); const answer = await real(asked, how); if (where.endsWith("/api/rooms") && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), files: true, speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] }); window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
     await run("loadRooms()");

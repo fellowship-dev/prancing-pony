@@ -115,7 +115,10 @@
   .pill { font-size: 11px; font-weight: 500; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; white-space: nowrap; }
   .msg.step .body { color: var(--dim); }
   .msg.step { cursor: pointer; }
-  .msg.aside .body { color: var(--dim); }
+  .msg.aside .body, .msg.unsaid .body { color: var(--dim); }
+  .msg.unsaid .body { font-style: italic; }
+  .found { display: block; width: 100%; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .found small { color: var(--dim); display: block; }
   .quote { display: block; max-width: 100%; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid var(--line); padding-left: 8px; margin: 2px 0; }
   #roomNote { flex: none; display: block; width: 100%; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #replying { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 16px; padding: 4px 4px 0 14px; color: var(--dim); font-size: 13px; }
@@ -235,7 +238,7 @@
       <button class="icon" id="roomsBtn" aria-label="Rooms"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <h2 id="roomTitle"></h2>
       <div class="sub" id="roomTopic"></div>
-      <input class="field" id="find" hidden placeholder="Search this room" aria-label="Search this room" autocomplete="off">
+      <input class="field" id="find" hidden placeholder="Search this room" aria-label="Search this room" autocomplete="off" enterkeyhint="search">
       <button class="icon" id="workBtn" aria-label="Work on offer in this room" style="display:flex"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/></svg></button>
       <button class="icon" id="findBtn" aria-label="Search this room" style="display:flex"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
       <button class="icon" id="peopleBtn" aria-label="People here"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg></button>
@@ -291,6 +294,7 @@ let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo = 0, lastShown = null, missed = 0;
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], here = [];
 let palette = [], chipRows = new Map(), tagsOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
+const TAKEN_BACK = "(taken back)";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
 async function api(method, path, body) {
@@ -656,6 +660,12 @@ function openPicker(seq, anchor) {
     button.onclick = () => react(seq, emoji, !(mine[emoji] || []).includes(me.nick));
     return button;
   }));
+  const line = chipRows.get(seq).message;
+  if (!guest && !line.unsaid && (!line.kind || line.kind === "ask") && (owner || line.nick === me.nick)) {
+    const back = el("button", null, "🧹"); back.type = "button"; back.setAttribute("aria-label", "Take back this line");
+    back.onclick = () => takeBack(seq);
+    picker.append(back);
+  }
   if (!guest) {
     const reply = el("button", null, "↩"); reply.type = "button"; reply.setAttribute("aria-label", "Reply to this line");
     reply.onclick = () => { closePicker(); replyTo(seq); };
@@ -697,7 +707,7 @@ function paint(message) {
   if (!lastShown || lastShown.day !== day) { const sep = el("div", "day"); sep.append(el("span", null, when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))); log.append(sep); }
   const step = WORK_STEPS.includes(message.kind);
   const first = !lastShown || lastShown.day !== day || lastShown.nick !== message.nick || message.ts - lastShown.ts > 5 * 60000;
-  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : message.kind === "note" ? " aside" : ""));
+  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : message.kind === "note" || message.kind === "unsay" ? " aside" : "") + (message.unsaid ? " unsaid" : ""));
   if (step) row.onclick = (event) => { if (!event.target.closest("button, a")) openWork(); };
   const left = el("div");
   const right = el("div");
@@ -716,7 +726,7 @@ function paint(message) {
     right.append(quote);
   }
   const body = el("div", "body");
-  body.append(rich(message.body));
+  body.append(message.unsaid ? TAKEN_BACK : rich(message.body));
   let more = null;
   if (String(message.body).length > 600 || String(message.body).split("\n").length > 9) {
     body.classList.add("clip");
@@ -725,7 +735,7 @@ function paint(message) {
   }
   right.append(body);
   if (more) right.append(more);
-  if (message.seq && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
+  if (message.seq && !message.unsaid && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
     const offered = el("div", "choices");
     for (const choice of message.choices.slice(0, 4).map((one) => String(one).slice(0, 60))) {
       const pick = el("button", null, choice); pick.type = "button";
@@ -806,6 +816,7 @@ function arrive(message) {
   draw(message);
   if (WORK_STEPS.includes(message.kind) && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork();
   if (message.kind === "note") loadNote(current);
+  if (message.kind === "unsay") showTakenBack(message.ref);
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -877,6 +888,24 @@ async function say(text) {
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
   try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); return true; }
   catch (error) { unsent.set(text, { once, at: Date.now() }); note("Not sent: " + error.message); return false; }
+}
+
+function showTakenBack(id) {
+  const line = shown.find((one) => one.id === id), there = line && chipRows.get(line.seq);
+  if (!there) return;
+  line.unsaid = true; line.body = ""; line.reactions = {};
+  const row = there.chips.closest(".msg");
+  row.classList.add("unsaid");
+  row.querySelector(".body").replaceChildren(TAKEN_BACK);
+  row.querySelectorAll(".choices, .more").forEach((gone) => gone.remove());
+  drawChips(line.seq);
+}
+
+async function takeBack(seq) {
+  closePicker();
+  if (!confirm("Take back this line? Its words are removed for everyone, and the room sees that a line was taken back.")) return;
+  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages/" + seq + "/unsay", { as: me.as }); await catchUp(current); }
+  catch (error) { note("Not taken back: " + error.message); }
 }
 
 function replyTo(seq) {
@@ -1059,7 +1088,24 @@ $("findBtn").onclick = () => {
   $("find").hidden = false; $("roomTopic").hidden = true; $("find").focus();
 };
 $("find").oninput = () => find($("find").value);
-$("find").onkeydown = (event) => { if (event.key === "Escape") { event.stopPropagation(); closeFind(); } };
+$("find").onkeydown = (event) => {
+  if (event.key === "Escape") { event.stopPropagation(); closeFind(); }
+  if (event.key === "Enter" && !event.isComposing && $("find").value.trim()) { event.preventDefault(); searchRoom($("find").value.trim()); }
+};
+
+async function searchRoom(words) {
+  let found;
+  try { found = (await api("GET", "/api/rooms/" + encodeURIComponent(current) + "/search?q=" + encodeURIComponent(words))).messages; }
+  catch (error) { return note("Search did not work: " + error.message); }
+  sheet("\u201c" + words + "\u201d in #" + current, [{ type: "note", label: found.length ? "Newest first, from everything said in this room." : "Nothing in this room has all of those words." }]);
+  const box = $("sheet"), acts = box.querySelector(".acts");
+  for (const line of found) {
+    const hit = el("button", "found"); hit.type = "button";
+    hit.append(el("small", null, line.nick.replace("@", "") + " · " + new Date(line.ts).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })), document.createTextNode(String(line.body).replace(/\s+/g, " ").slice(0, 160)));
+    hit.onclick = () => { const there = chipRows.get(line.seq); closeSheet(); if (there) { closeFind(); there.chips.closest(".msg").scrollIntoView({ block: "center" }); } };
+    box.insertBefore(hit, acts);
+  }
+}
 
 $("roomsBtn").onclick = () => { toggle("rooms"); refreshRooms(); };
 $("peopleBtn").onclick = () => { toggle("people"); loadPeople(); };
