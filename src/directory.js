@@ -181,7 +181,10 @@ export class Directory extends DurableObject {
     const found = this.getRoom(room);
     if (!found) return [];
     return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => {
-      if (row.holder === "owner" || found.visibility === "public") return true;
+      if (row.holder === "owner") return true;
+      const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.holder).toArray()[0];
+      if (cameWith) return cameWith.room === room;
+      if (found.visibility === "public") return true;
       const key = this.sql.exec("SELECT rooms FROM keys WHERE label = ?", row.holder).toArray()[0];
       return !!key && JSON.parse(key.rooms).includes(room);
     });
