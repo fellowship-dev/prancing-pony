@@ -31,7 +31,7 @@ const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
 const isFinished = (contract) => contract.state === "accepted" || contract.state === "cancelled";
 const takersChanged = (contract, takers) => String(contract.claimed_by) !== String(takers);
-const wentStaleBy = (claimedBy, proof, lastClaimAt, staleMs, now) => staleMs > 0 && claimedBy.length > 0 && !proof && now - (lastClaimAt || 0) > staleMs;
+const wentStaleBy = (claimedBy, proof, times, staleMs, now) => staleMs > 0 && claimedBy.length > 0 && !proof && now - Math.max(times[CLAIM] || 0, times[REJECT] || 0) > staleMs;
 const HIDE = "hide";
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
@@ -268,7 +268,7 @@ export class Room extends DurableObject {
     const states = STATES_LATEST_FIRST.map(([name]) => name).reverse();
     if (state != null && !states.includes(state)) return { error: `state is one of ${states.slice(0, -1).join(", ")} or ${states.at(-1)}`, status: 400 };
     const now = Date.now();
-    const markStale = (c) => (wentStaleBy(c.claimed_by, c.proof, c.times[CLAIM], staleMs, now) ? { ...c, stale: true } : c);
+    const markStale = (c) => (wentStaleBy(c.claimed_by, c.proof, c.times, staleMs, now) ? { ...c, stale: true } : c);
     return { contracts: this.sql.exec("SELECT seq FROM contracts ORDER BY seq").toArray().map((row) => markStale(this.contractRow(row.seq))).filter((contract) => state == null || contract.state === state) };
   }
 
@@ -280,7 +280,7 @@ export class Room extends DurableObject {
     const step = JSON.parse(ref);
     const row = this.sql.exec("SELECT seq, claimed_by, step_times, proof FROM contracts WHERE id = ?", step.contract).toArray()[0];
     if (!row) return;
-    const tookOver = kind === CLAIM && wentStaleBy(JSON.parse(row.claimed_by), row.proof, JSON.parse(row.step_times)[CLAIM], step.stale_after, ts);
+    const tookOver = kind === CLAIM && wentStaleBy(JSON.parse(row.claimed_by), row.proof, JSON.parse(row.step_times), step.stale_after, ts);
     this.sql.exec("UPDATE contracts SET step_times = ? WHERE seq = ?", JSON.stringify({ ...JSON.parse(row.step_times), [kind]: ts }), row.seq);
     if (kind === RELEASE) this.sql.exec("UPDATE contracts SET claimed_by = ?, work_is_at = json_patch(work_is_at, ?) WHERE seq = ?", JSON.stringify(JSON.parse(row.claimed_by).filter((taker) => taker !== nick)), JSON.stringify({ [nick]: null }), row.seq);
     if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ?, valued_by = ? WHERE seq = ?", step.pints, nick, row.seq);
@@ -342,7 +342,7 @@ export class Room extends DurableObject {
       check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
         : c.proof ? "its proof is in; ask to share it instead"
         : c.valued_by !== valuedBy ? "its worth was set as you took it; take it again"
-        : oneTaker && c.claimed_by.length && !wentStaleBy(c.claimed_by, c.proof, c.times[CLAIM], staleMs, Date.now()) ? `${c.claimed_by[0]} has taken it; here one piece of work has one taker, until they let it go`
+        : oneTaker && c.claimed_by.length && !wentStaleBy(c.claimed_by, c.proof, c.times, staleMs, Date.now()) ? `${c.claimed_by[0]} has taken it; here one piece of work has one taker, until they let it go`
         : null) });
   }
 
