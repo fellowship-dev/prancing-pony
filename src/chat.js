@@ -376,7 +376,6 @@ async function whoGetsThePint(env, auth, stub, to) {
   const receiver = await holderFor(env, author);
   if (!receiver || receiver === "guest") throw new HttpError(409, `nobody with a key holds the name ${author}, so there is nobody to give to`);
   if (receiver === holderIn(auth)) throw new HttpError(400, "you cannot buy yourself a pint");
-  if ((await directory(env).balanceOf(holderIn(auth))) < 1) throw new HttpError(409, `you hold no ${pintName(env)} to give`);
   return { author, receiver };
 }
 
@@ -387,13 +386,16 @@ export async function react(env, auth, { room, as, to, emoji, on } = {}) {
   if (!Number.isInteger(Number(to))) throw new HttpError(400, "say which line with `to`: its number");
   const stub = roomStub(env, found.name);
   const putOn = on !== false && on !== "false";
-  const gift = putOn && emoji === pintReaction(env) ? await whoGetsThePint(env, auth, stub, Number(to)) : null;
-  const result = await stub.react({ room: found.name, nick, to: Number(to), emoji, on: putOn, ...rateLimitFor(auth, nick) });
-  if (result.error) throw new HttpError(result.status, result.error);
-  const isNew = result.seq != null;
-  if (!gift || !isNew) return result;
-  await directory(env).give({ from: holderIn(auth), to: gift.receiver, pints: 1, note: `${nick} to ${gift.author}, a reaction in ${found.name}` });
-  return { ...result, gave: { to: gift.author, pints: 1, unit: pintName(env) } };
+  const reaction = { room: found.name, nick, to: Number(to), emoji, on: putOn, ...rateLimitFor(auth, nick) };
+  const gift = putOn && emoji === pintReaction(env) && !(await stub.hasReacted(Number(to), emoji, nick)) ? await whoGetsThePint(env, auth, stub, Number(to)) : null;
+  if (!gift) return orRefuse(await stub.react(reaction));
+
+  const pint = { pints: 1, note: `${nick} to ${gift.author}, a reaction in ${found.name}` };
+  if (!(await directory(env).give({ from: holderIn(auth), to: gift.receiver, ...pint }))) throw new HttpError(409, `you hold no ${pintName(env)} to give`);
+  const result = await stub.react(reaction);
+  const beerIsOnTheLine = !result.error && result.seq != null;
+  if (!beerIsOnTheLine) await directory(env).give({ from: gift.receiver, to: holderIn(auth), ...pint, note: pint.note + ", returned" });
+  return beerIsOnTheLine ? { ...orRefuse(result), gave: { to: gift.author, pints: 1, unit: pintName(env) } } : orRefuse(result);
 }
 
 export async function leave(env, auth, { room, as } = {}) {

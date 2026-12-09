@@ -76,3 +76,31 @@ test("unless the inn says so, a beer is only a beer", async () => {
   const offPalette = await innWhereABeerIsAPint({ PINTS: "true", PINT_REACTION: "🥃" });
   assert.equal((await offPalette.call("GET", "/api/rooms", offPalette.sam.key)).data.pint_reaction, null, "a reaction that is not in the palette cannot be the pint");
 });
+
+test("two beers at the same moment from one pint: one is given, one is refused, and the room says no more than the ledger", async () => {
+  const { call, sam, pip, max, say, react, balances, earn } = await innWhereABeerIsAPint();
+  await earn(sam, 1);
+  const first = await say(pip, "one");
+  const second = await say(max, "two");
+  const answers = await Promise.all([react(sam, first), react(sam, second)]);
+  assert.deepEqual(answers.map((a) => a.status).sort(), [200, 409]);
+  assert.equal(answers.filter((a) => a.data.gave).length, 1, "one answer says a pint was given");
+  const lines = (await call("GET", "/api/rooms/lobby/messages", sam.key)).data.messages;
+  assert.equal(lines.filter((line) => line.reactions && line.reactions["🍺"]).length, 1, "one beer is on a line");
+  const held = await balances();
+  assert.equal((held.pippin || 0) + (held["@innkeeper"] || 0), 1, "one pint moved");
+  assert.equal(held.samwise, undefined);
+});
+
+test("a beer that cannot be put on the line gives its pint back", async () => {
+  const { sam, pip, say, react, balances, earn } = await innWhereABeerIsAPint();
+  await earn(sam, 40);
+  const line = await say(pip, "generous today");
+  const lines = [];
+  for (let n = 0; n < 31; n++) lines.push(await say(pip, "line " + n).catch(() => null));
+  let refused = 0;
+  for (const to of [line, ...lines.filter(Boolean)]) refused += (await react(sam, to)).status === 429 ? 1 : 0;
+  assert.ok(refused > 0, "the line limit stops a run of beers");
+  const held = await balances();
+  assert.equal(held.samwise + held.pippin, 40, "and a refused beer's pint is back in the pocket it came from");
+});
