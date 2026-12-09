@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --import ./test/register.mjs --test test/smoke.test.mjs test/protocol.test.mjs test/contracts.test.mjs test/irc.test.mjs test/files.test.mjs test/speech.test.mjs test/sobriety.test.mjs test/client.test.mjs"
+    "test": "node --import ./test/register.mjs --test test/smoke.test.mjs test/protocol.test.mjs test/contracts.test.mjs test/irc.test.mjs test/files.test.mjs test/speech.test.mjs test/sobriety.test.mjs test/ledger.eval.test.mjs test/client.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4"
