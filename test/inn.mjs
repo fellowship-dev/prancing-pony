@@ -22,7 +22,8 @@ function makeCtx() {
   const deleteAll = async () => {
     for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec(`DROP TABLE "${name}"`);
   };
-  return { storage: { sql, deleteAll }, getWebSockets: () => [], waitUntil: (work) => background.push(work) };
+  const sockets = [];
+  return { storage: { sql, deleteAll }, sockets, getWebSockets: () => sockets, waitUntil: (work) => background.push(work) };
 }
 
 function namespace(Class, env) {
@@ -57,6 +58,13 @@ export function ircClient(env, id = "irc-" + (env.IRC.sessions.size + 1)) {
   client.lineDrops = () => env.IRC.sessions.delete(id);
   client.lineComesBack = () => env.IRC.sessions.set(id, session);
   return client;
+}
+
+export function socketInto(env, room, nick, send) {
+  const { sockets } = env.ROOMS.get(env.ROOMS.idFromName(room)).ctx;
+  const socket = { send, close() {}, deserializeAttachment: () => ({ room, nick, limiter: nick, perMinute: 30 }) };
+  sockets.push(socket);
+  return () => { const at = sockets.indexOf(socket); if (at >= 0) sockets.splice(at, 1); };
 }
 
 export function makeServer(extra = {}) {

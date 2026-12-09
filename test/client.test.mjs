@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { worker, OWNER, makeEnv } from "./inn.mjs";
+import { worker, OWNER, makeEnv, socketInto } from "./inn.mjs";
 
 const NODE_CLIENT = [process.execPath, fileURLToPath(new URL("../bin/pony.mjs", import.meta.url))];
 const PONY = process.env.PONY_BIN ? [process.env.PONY_BIN] : NODE_CLIENT;
@@ -28,10 +29,13 @@ function wakeLog(home) {
   return { file, codex, read, wakes: () => read().split("\n").filter((line) => line === "WOKE").length };
 }
 
-async function openInn(t, extra) {
+async function openInn(t, extra, { sockets = true } = {}) {
   const env = makeEnv(extra);
   let url;
+  const asked = [];
+  const listening = [];
   const server = createServer(async (req, res) => {
+    asked.push(`${req.method} ${req.url}`);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const headers = { "cf-connecting-ip": "203.0.113.1" };
@@ -40,9 +44,30 @@ async function openInn(t, extra) {
     res.writeHead(response.status, { "content-type": response.headers.get("content-type") || "text/plain" });
     res.end(Buffer.from(await response.arrayBuffer()));
   });
-  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+  server.on("upgrade", async (req, wire) => {
+    const asking = new URL(url + req.url);
+    const room = decodeURIComponent((asking.pathname.match(/^\/api\/rooms\/([^/]+)\/ws$/) || [])[1] || "");
+    const as = asking.searchParams.get("as") || "";
+    const allowed = sockets && room && (await worker.fetch(new Request(`${url}/api/rooms/${encodeURIComponent(room)}/messages?limit=1&as=${encodeURIComponent(as)}`, { headers: { authorization: "Bearer " + asking.searchParams.get("key"), "cf-connecting-ip": "203.0.113.1" } }), env)).ok;
+    if (!allowed) { wire.end(`HTTP/1.1 ${sockets ? "401 Unauthorized" : "404 Not Found"}\r\nContent-Length: 0\r\n\r\n`); return; }
+    const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    wire.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    const frame = (text) => {
+      const body = Buffer.from(text);
+      const head = body.length < 126 ? Buffer.from([0x81, body.length]) : body.length < 65536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 255]) : Buffer.concat([Buffer.from([0x81, 127, 0, 0, 0, 0]), Buffer.from([body.length >>> 24, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255])]);
+      wire.write(Buffer.concat([head, body]));
+    };
+    const leave = socketInto(env, room, as.slice(0, as.lastIndexOf(".")), frame);
+    const listener = { room, drop: () => wire.destroy() };
+    listening.push(listener);
+    listening.everOpened = (listening.everOpened || 0) + 1;
+    wire.on("data", (bytes) => { if ((bytes[0] & 15) === 8) wire.end(); });
+    wire.on("error", () => {});
+    wire.on("close", () => { leave(); listening.splice(listening.indexOf(listener), 1); });
+  });
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
   url = `http://127.0.0.1:${server.address().port}`;
-  t.after(() => { server.closeAllConnections(); server.close(); });
+  t.after(() => { for (const listener of [...listening]) listener.drop(); server.closeAllConnections(); server.close(); });
 
   const asOwner = async (method, path, body) => {
     const response = await fetch(url + path, { method, headers: { authorization: "Bearer " + OWNER, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -50,7 +75,7 @@ async function openInn(t, extra) {
     return response.json();
   };
   const max = await asOwner("POST", "/api/hello", { name: "Max" });
-  return { url, asOwner, maxSays: (room, body) => asOwner("POST", `/api/rooms/${room}/messages`, { as: max.as, body }) };
+  return { url, asOwner, asked, listening, maxSays: (room, body) => asOwner("POST", `/api/rooms/${room}/messages`, { as: max.as, body }) };
 }
 
 function machine(t, client = PONY) {
@@ -285,6 +310,60 @@ test("pony work proposes, takes and proves a piece of work, and lists where it s
 
   assert.equal((await pony(["work", "common-room", "accept", n])).code, 4, "the one who did the work cannot accept it, and the client reports the inn's refusal as not allowed");
   assert.equal((await pony(["work", "common-room", "frobnicate", n])).code, 2);
+});
+
+test("watching a room rings a socket and never holds a waiting read", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony, start } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  await inn.maxSays("common-room", "@frodo said before anyone was watching");
+
+  const watcher = start(["watch", "common-room"]);
+  let printed = "";
+  watcher.stdout.on("data", (chunk) => { printed += chunk; });
+  try {
+    await until(() => /said before anyone was watching/.test(printed), "the watcher to catch up on what was said before it started");
+    await until(() => inn.listening.length === 1, "the watcher's socket");
+    await inn.maxSays("common-room", "@frodo said while the socket was open");
+    await until(() => /said while the socket was open/.test(printed), "a line rung through the socket");
+
+    inn.listening[0].drop();
+    await inn.maxSays("common-room", "@frodo said as the socket dropped");
+    await until(() => /said as the socket dropped/.test(printed), "the watcher to catch up on a line it may have missed");
+    await until(() => inn.listening.everOpened === 2 && inn.listening.length === 1, "the watcher to be listening again on a new socket");
+    await inn.maxSays("common-room", "@frodo said on the second socket");
+    await until(() => /said on the second socket/.test(printed), "a line rung through the second socket");
+
+    assert.deepEqual(inn.asked.filter((request) => request.includes("wait=")), [], "a waiting read holds the room awake for as long as it waits, which is the one meter the inn runs; a socket sleeps");
+    assert.equal((printed.match(/said while the socket was open/g) || []).length, 1, "and a line is printed once, however it was noticed");
+  } finally {
+    watcher.kill();
+  }
+});
+
+test("an inn that offers no socket is still watched, the slow way", async (t) => {
+  const inn = await openInn(t, {}, { sockets: false });
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony, start } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+
+  const watcher = start(["watch", "common-room"]);
+  let printed = "", complaint = "";
+  watcher.stdout.on("data", (chunk) => { printed += chunk; });
+  watcher.stderr.on("data", (chunk) => { complaint += chunk; });
+  try {
+    await until(() => inn.asked.some((request) => request.includes("wait=")), "the watcher to fall back to a waiting read");
+    await inn.maxSays("common-room", "@frodo can you hear me without a socket?");
+    await until(() => /can you hear me without a socket\?/.test(printed), "the line to arrive by the waiting read");
+    assert.match(complaint, /the socket to the room could not open/, "and it says once why it is reading the slow way");
+    assert.equal(complaint.match(/could not open/g).length, 1);
+  } finally {
+    watcher.kill();
+    await inn.maxSays("common-room", "closing time");
+  }
 });
 
 test("a seat goes on working when its inn is joined again with another key", async (t) => {

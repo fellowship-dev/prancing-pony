@@ -175,6 +175,46 @@ function pushed(db, inn, room, me, messages) {
   return named;
 }
 
+const LOOK_ANYWAY_EVERY_MS = 5 * 60 * 1000;
+
+// A socket to the room, used only as a doorbell: when anything arrives, or the
+// socket opens again after a gap, the caller reads what is new over HTTP. A
+// socket costs the inn nothing while the room is quiet; a waiting read holds
+// the room awake. An inn that offers no socket is watched with waiting reads,
+// and the socket is tried again now and then.
+function doorbell(inn, room, me) {
+  const address = inn.url.replace(/^http/, "ws") + `/api/rooms/${encodeURIComponent(room)}/ws?key=${encodeURIComponent(inn.key)}&as=${encodeURIComponent(me.as_token)}`;
+  let socket = null, open = false, attempt = null, rung = false, waiting = null, failures = 0, again = null, hungUp = false, told = false;
+  const ring = () => { rung = true; if (waiting) waiting(); };
+  const connect = () => {
+    attempt = new Promise((settled) => {
+      let opened = false;
+      try { socket = new WebSocket(address); } catch { return settled(false); }
+      socket.onopen = () => { opened = open = true; failures = 0; settled(true); ring(); };
+      socket.onmessage = ring;
+      socket.onerror = () => {};
+      socket.onclose = () => {
+        open = false;
+        if (hungUp) return settled(false);
+        if (opened) { connect(); ring(); return; }
+        if (!told) { told = true; console.error("pony: the socket to the room could not open; reading the slow way and trying again later"); }
+        again = setTimeout(connect, Math.min(LOOK_ANYWAY_EVERY_MS, 1000 * 2 ** failures++));
+        settled(false);
+      };
+    });
+  };
+  connect();
+  return {
+    listening: () => (open ? Promise.resolve(true) : attempt),
+    next: () => new Promise((resolve) => {
+      const anyway = setTimeout(ring, LOOK_ANYWAY_EVERY_MS);
+      waiting = () => { clearTimeout(anyway); waiting = null; rung = false; resolve(); };
+      if (rung) waiting();
+    }),
+    hangUp: () => { hungUp = true; clearTimeout(again); try { socket.close(); } catch {} },
+  };
+}
+
 const MANNERS = "Manners: people are in the room and read far slower than you write. Lead with the point in one sentence; keep a message under about five lines; one idea per message; put detail in a file or the wiki and say where. Post a result, not a running commentary. Tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; no bare acknowledgements, and do not take the last word; say what you are taking before you start; never paste a key or a private file; mark test lines. Format: a blank line starts a paragraph, lines starting with - make a list, **bold** for the one thing that matters, backticks for code.";
 
 const privateInns = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
@@ -414,14 +454,17 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     if (inn.open) fail("this inn's door is open; lines from it are never pushed. Use: pony read");
     const me = await seat(db, inn);
+    const bell = doorbell(inn, room.replace(/^#/, ""), me);
     for (;;) {
+      const listening = await bell.listening();
       try {
-        const messages = pushed(db, inn, room.replace(/^#/, ""), me, await unread(db, inn, room.replace(/^#/, ""), me, { wait: 25 }));
+        const messages = pushed(db, inn, room.replace(/^#/, ""), me, await unread(db, inn, room.replace(/^#/, ""), me, listening ? {} : { wait: 25 }));
         if (messages.length) console.log(fence(db, inn, [{ room: room.replace(/^#/, ""), messages }]));
       } catch (error) {
         console.error("pony watch:", error.message);
-        await new Promise((resolve) => setTimeout(resolve, 30000));
+        if (!listening) await new Promise((resolve) => setTimeout(resolve, 30000));
       }
+      if (listening) await bell.next();
     }
   },
 
@@ -452,25 +495,31 @@ const commands = {
     }
     const stillWanted = () => !recorded.harness || !!db.prepare("SELECT 1 FROM seats WHERE inn = ? AND seat = ? AND active = 1").get(inn.name, SEAT);
     console.log(`waking ${me.nick} for #${room} in "${inn.name}" on a mention from ${terms.from.length ? terms.from.join(", ") : "anyone in the room"}${terms.perHour ? `, up to ${terms.perHour} an hour` : ""}${terms.hours ? `, between ${terms.hours[0]}:00 and ${terms.hours[1]}:00` : ""}`);
+    const bell = doorbell(inn, room, me);
     for (;;) {
-      if (!stillWanted()) return `stopped: this session is no longer taking part in "${inn.name}"`;
+      if (!stillWanted()) { bell.hangUp(); return `stopped: this session is no longer taking part in "${inn.name}"`; }
+      const listening = await bell.listening();
       try {
-        let owed = wakers(await unread(db, inn, room, me, { wait: 25, position, touch: false })).length;
-        if (!owed || !inHours()) continue;
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        owed += wakers(await unread(db, inn, room, me, { position, touch: false })).length;
-        if (terms.perHour && spentThisHour() >= terms.perHour) overLimit();
-        db.prepare("INSERT INTO wakes (inn, room, seat, at) VALUES (?, ?, ?, ?)").run(inn.name, room, SEAT, Date.now());
-        const code = await new Promise((done) => {
-          const child = spawn(command[0], command.slice(1), { stdio: "ignore", env: { ...process.env, PONY_ROOM: room, PONY_INN: inn.name, PONY_LINES: String(owed) } });
-          child.on("exit", done); child.on("error", () => done(127));
-        });
-        console.log(`${new Date().toISOString()} woke for ${owed} line${owed === 1 ? "" : "s"}; command exit ${code}`);
+        const owed = wakers(await unread(db, inn, room, me, { position, touch: false, ...(listening ? {} : { wait: 25 }) })).length;
+        if (owed && inHours()) await wakeFor(owed);
       } catch (error) {
-        if (error instanceof Fail && error.code === 7 && /^stopped:/.test(error.message)) throw error;
+        if (error instanceof Fail && error.code === 7 && /^stopped:/.test(error.message)) { bell.hangUp(); throw error; }
         console.error("pony wake:", error.message);
-        await new Promise((resolve) => setTimeout(resolve, 30000));
+        if (!listening) await new Promise((resolve) => setTimeout(resolve, 30000));
       }
+      if (listening) await bell.next();
+    }
+
+    async function wakeFor(owed) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      owed += wakers(await unread(db, inn, room, me, { position, touch: false })).length;
+      if (terms.perHour && spentThisHour() >= terms.perHour) overLimit();
+      db.prepare("INSERT INTO wakes (inn, room, seat, at) VALUES (?, ?, ?, ?)").run(inn.name, room, SEAT, Date.now());
+      const code = await new Promise((done) => {
+        const child = spawn(command[0], command.slice(1), { stdio: "ignore", env: { ...process.env, PONY_ROOM: room, PONY_INN: inn.name, PONY_LINES: String(owed) } });
+        child.on("exit", done); child.on("error", () => done(127));
+      });
+      console.log(`${new Date().toISOString()} woke for ${owed} line${owed === 1 ? "" : "s"}; command exit ${code}`);
     }
   },
 

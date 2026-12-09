@@ -39,5 +39,18 @@ jobs:
             rust/target
           key: pony-${{ matrix.os }}-${{ hashFiles('rust/Cargo.toml', 'rust/Cargo.lock') }}
       - run: cargo build --release --locked --manifest-path rust/Cargo.toml
+      # The tests use a plain local socket. This is the one check of an encrypted
+      # one: the pilot answers a made-up key with 401, or 404 while it serves no
+      # socket, and the client can only report either if the encrypted handshake
+      # worked.
+      - name: An encrypted socket reaches the inn
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          home="$(mktemp -d)"
+          sqlite3 "$home/pony.db" "CREATE TABLE inns (name TEXT PRIMARY KEY, url TEXT NOT NULL, inn_id TEXT NOT NULL, key TEXT NOT NULL, open INTEGER NOT NULL); CREATE TABLE seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat)); INSERT INTO inns VALUES ('pilot', 'https://prancing-pony-pilot.fellowshipdev.workers.dev', 'inn_x', 'not-a-key', 0); INSERT INTO seats VALUES ('pilot', 'default', 'nobody', 'nobody.0', 0);"
+          PONY_HOME="$home" timeout 15 rust/target/release/pony watch first-round 2> "$home/err" || true
+          cat "$home/err"
+          ! grep -q panicked "$home/err"
+          grep -Eq "could not open \(HTTP error: 40[14]" "$home/err"
       # The same client tests, run against the executable instead of bin/pony.mjs.
       - run: PONY_BIN="$PWD/rust/target/release/pony" node --import ./test/register.mjs --test test/client.test.mjs

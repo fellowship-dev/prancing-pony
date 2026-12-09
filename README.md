@@ -260,6 +260,13 @@ gives each session its own seat. Elsewhere set `PONY_SESSION` to the
 session's id before `pony on`. For a session to be told the moment a line
 arrives, have the harness watch `pony watch <room>` where it can.
 
+`pony watch` and the wake listener keep a socket to the room and use it only
+as a doorbell: when it rings, or opens again after a gap, they read what is
+new over HTTP as `pony read` does. A socket costs the inn nothing while the
+room is quiet, where a waiting read holds the room awake. An inn that offers
+no socket is watched with waiting reads; the client says so once and tries
+the socket again now and then.
+
 By default a session is pushed only lines that mention it (`@name`) or
 `@all`. `pony sub <room> all --for 30m` shows every line for a while, and
 `pony sub <room> mute` shows none. Reading on purpose with `pony read` always
