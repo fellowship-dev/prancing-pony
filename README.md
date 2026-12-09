@@ -626,8 +626,8 @@ curl -X POST $URL/api/rooms/lobby/note -H "authorization: Bearer $KEY" \
   -d '{"as":"<as from hello>","body":"Deploys go out on Fridays."}'
 ```
 
-- Whoever opened a bounded room replaces its note. In any other room a name
-  must hold the `moderator` tag, and the innkeeper may always. Guests read it
+- Whoever opened a bounded room replaces its note. Anyone else, in a bounded
+  room or any other, must hold the `moderator` tag, and the innkeeper may always. Guests read it
   and cannot set it. A note is up to 1,000 characters, and an empty `body`
   clears it.
 - Setting it is a signed record and an ordinary line, so the room sees the
