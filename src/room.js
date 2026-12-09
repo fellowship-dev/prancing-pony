@@ -18,7 +18,8 @@ const PROOF = "proof";
 const ACCEPT = "accept";
 const REJECT = "reject";
 const CANCEL = "cancel";
-const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL];
+const RELEASE = "release";
+const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
 const withoutKindOnPlainLines = ({ kind, ref, ...line }) => (kind === SAY ? line : { ...line, kind, ref });
 
 export class Room extends DurableObject {
@@ -48,6 +49,7 @@ export class Room extends DurableObject {
       proof TEXT NOT NULL DEFAULT '', accepted_by TEXT NOT NULL DEFAULT '', split TEXT NOT NULL DEFAULT '{}')`);
     this.addColumnToRoomsMadeBeforeIt("contracts", "valued_by TEXT NOT NULL DEFAULT ''");
     this.addColumnToRoomsMadeBeforeIt("contracts", "cancelled_by TEXT NOT NULL DEFAULT ''");
+    this.addColumnToRoomsMadeBeforeIt("contracts", "step_times TEXT NOT NULL DEFAULT '{}'");
   }
 
   addColumnToRoomsMadeBeforeIt(table, column) {
@@ -164,21 +166,23 @@ export class Room extends DurableObject {
     if (!row) return null;
     const claimed_by = JSON.parse(row.claimed_by);
     const state = row.cancelled_by ? "cancelled" : row.accepted_by ? "accepted" : row.proof ? "proven" : claimed_by.length ? "claimed" : row.validated ? "open" : "proposed";
-    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split) };
+    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
   }
 
   contracts() {
     return { contracts: this.sql.exec("SELECT seq FROM contracts ORDER BY seq").toArray().map((row) => this.contractRow(row.seq)) };
   }
 
-  applyContractStep({ kind, ref, nick, body }, seq, id) {
+  applyContractStep({ kind, ref, nick, body, ts }, seq, id) {
     if (kind === PROPOSE) {
-      this.sql.exec("INSERT OR IGNORE INTO contracts (seq, id, title, proposed_by) VALUES (?, ?, ?, ?)", seq, id, JSON.parse(ref).title, nick);
+      this.sql.exec("INSERT OR IGNORE INTO contracts (seq, id, title, proposed_by, step_times) VALUES (?, ?, ?, ?, ?)", seq, id, JSON.parse(ref).title, nick, JSON.stringify({ [PROPOSE]: ts }));
       return;
     }
     const step = JSON.parse(ref);
-    const row = this.sql.exec("SELECT seq, claimed_by FROM contracts WHERE id = ?", step.contract).toArray()[0];
+    const row = this.sql.exec("SELECT seq, claimed_by, step_times FROM contracts WHERE id = ?", step.contract).toArray()[0];
     if (!row) return;
+    this.sql.exec("UPDATE contracts SET step_times = ? WHERE seq = ?", JSON.stringify({ ...JSON.parse(row.step_times), [kind]: ts }), row.seq);
+    if (kind === RELEASE) this.sql.exec("UPDATE contracts SET claimed_by = ? WHERE seq = ?", JSON.stringify(JSON.parse(row.claimed_by).filter((taker) => taker !== nick)), row.seq);
     if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ?, valued_by = ? WHERE seq = ?", step.pints, nick, row.seq);
     if (kind === REJECT) this.sql.exec("UPDATE contracts SET proof = '' WHERE seq = ?", row.seq);
     if (kind === CANCEL) this.sql.exec("UPDATE contracts SET cancelled_by = ? WHERE seq = ?", nick, row.seq);
@@ -223,9 +227,19 @@ export class Room extends DurableObject {
     return this.contractStep({ ...line, kind: CANCEL, step: { reason }, say: (c) => `🚫 cancels contract ${c.contract}` + (reason ? `: ${reason}` : "") });
   }
 
-  claim(line) {
+  claim({ oneTaker, ...line }) {
     return this.contractStep({ ...line, kind: CLAIM, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
-      check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already" : c.proof ? "its proof is in; ask to share it instead" : null) });
+      check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
+        : c.proof ? "its proof is in; ask to share it instead"
+        : oneTaker && c.claimed_by.length ? `${c.claimed_by[0]} has taken it; here one piece of work has one taker, until they let it go`
+        : null) });
+  }
+
+  release(line) {
+    return this.contractStep({ ...line, kind: RELEASE, say: (c) => `🤲 lets contract ${c.contract} go: ${c.title}`,
+      check: (c) => (!c.claimed_by.includes(line.nick) ? "you have not taken it"
+        : c.proof ? "its proof is in; it is let go only after it is sent back"
+        : null) });
   }
 
   prove({ proof, ...line }) {

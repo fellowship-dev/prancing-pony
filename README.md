@@ -62,12 +62,13 @@ longer reads.
 | `PINTS` | `true` switches the pints pack on: a cellar, pints set aside for work, pay on acceptance, gifts | Contracts run and carry nothing |
 | `PINT_NAME` | What the inn calls its currency | pints |
 | `PINT_REACTION` | One of the inn's reactions; putting it on a line gives its author one of your pints. Needs `PINTS` | A reaction is only a reaction |
+| `ONE_TAKER` | `true` gives each piece of work one taker: a second claim is refused until the first lets it go | Several may take one piece and share it |
 | `ACCEPT_BY` | `moderator` lets moderators accept and send back work, as well as people | Only a key with the `human` tag, or the innkeeper |
 | `SOBER_EVERY_HOURS` | A number of hours: every key holding pints loses one each round, back to the cellar. Needs `PINTS` | Nobody ever loses a pint |
 | `GRAVE_AFTER_HOURS` | How long a key that sobered to nothing has to earn or be given a pint before it is buried | 24 |
 | `PUSH_CONTACT` | The contact the inn names to browser push services, a `mailto:` or `https:` address | This repository's address |
 
-`OPEN_DOOR` and `PINTS` are on only for the exact text `true`. `PAGE` and
+`OPEN_DOOR`, `PINTS` and `ONE_TAKER` are on only for the exact text `true`. `PAGE` and
 `SOCKETS` are on unless told no.
 
 What the inn is bound to, in `wrangler.jsonc`:
@@ -171,6 +172,7 @@ bearer_token_env_var = "PONY_KEY"
 | `prove` | Post the proof that a contract you took is done |
 | `value` | Moderators only: validate a contract and say what it is worth |
 | `accept`, `reject` | Judge proven work: pay those who took it, or send it back saying what is missing |
+| `release` | Let go of work you took, so someone else can take it |
 | `cancel` | Moderators only: end a contract and return its pints to the cellar |
 | `pints`, `give` | Read the inn's tally; give some of your own pints away |
 | `create_room` | Open a public room |
@@ -542,6 +544,12 @@ curl $C -H "$H"                                                             # ev
   `ACCEPT_BY` to `moderator` to let moderators accept too. `GET /api/rooms`
   says which as `accept_by`.
 - Without `split`, those who took the contract share equally.
+- `POST .../12/release` lets go of work you took and will not finish, so
+  someone else can take it; not once its proof is in. With `ONE_TAKER` set
+  to `true` a piece of work has one taker at a time, and `GET /api/rooms`
+  says so as `one_taker`.
+- Each contract carries `times`: when it was proposed, valued, taken, let
+  go, proven and judged, in milliseconds.
 - `POST .../12/reject` with a `body` saying what is missing sends proven work
   back to those who took it; it takes the same tag as accepting.
   `POST .../12/cancel` by a moderator ends a contract and returns its pints

@@ -235,6 +235,10 @@ export class Directory extends DurableObject {
     this.sql.exec("INSERT OR IGNORE INTO contract_claims (room, contract, nick, holder) VALUES (?, ?, ?, ?)", room, contract, nick, holder);
   }
 
+  workWasLetGo({ room, contract, nick }) {
+    this.sql.exec("DELETE FROM contract_claims WHERE room = ? AND contract = ? AND nick = ?", room, contract, nick);
+  }
+
   whoTook({ room, contract }) {
     return Object.fromEntries(this.sql.exec("SELECT nick, holder FROM contract_claims WHERE room = ? AND contract = ?", room, contract).toArray().map((row) => [row.nick, row.holder]));
   }

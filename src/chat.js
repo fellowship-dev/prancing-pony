@@ -267,9 +267,18 @@ export async function claimContract(env, auth, { contract, ...where } = {}) {
   const found = await contractOrRefuse(stub, contract);
   if (found.valued_by && (await holderFor(env, found.valued_by)) === holderIn(auth)) throw new HttpError(403, "you set its worth, so it is not yours to take");
   const takenWithNoKeyOnRecord = found.claimed_by.includes(line.nick) && !(await directory(env).whoTook({ room: line.room, contract: found.contract }))[line.nick];
-  const taken = takenWithNoKeyOnRecord ? found : orRefuse(await stub.claim({ ...line, contract: found.contract }));
+  const taken = takenWithNoKeyOnRecord ? found : orRefuse(await stub.claim({ ...line, contract: found.contract, oneTaker: workHasOneTaker(env) }));
   await directory(env).workWasTaken({ room: line.room, contract: found.contract, nick: line.nick, holder: holderIn(auth) });
   return taken;
+}
+
+export const workHasOneTaker = (env) => env.ONE_TAKER === "true";
+
+export async function releaseContract(env, auth, { contract, ...where } = {}) {
+  const { stub, line } = await contractSeat(env, auth, where);
+  const letGo = orRefuse(await stub.release({ ...line, contract: Number(contract) }));
+  await directory(env).workWasLetGo({ room: line.room, contract: letGo.contract, nick: line.nick });
+  return letGo;
 }
 
 export async function proveContract(env, auth, { contract, body, ...where } = {}) {

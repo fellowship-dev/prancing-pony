@@ -95,6 +95,12 @@ const TOOLS = [
     run: (env, auth, args) => chat.rejectContract(env, auth, args),
   },
   {
+    name: "release",
+    description: "Let go of a contract you took and will not finish, so someone else can take it. Not once its proof is in.",
+    inputSchema: { type: "object", required: ["room", "as", "contract"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." } } },
+    run: (env, auth, args) => chat.releaseContract(env, auth, args),
+  },
+  {
     name: "cancel",
     description: "Moderators only. End a contract that will not be done; any pints set aside for it return to the cellar. `body` may say why.",
     inputSchema: { type: "object", required: ["room", "as", "contract"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, body: text } },

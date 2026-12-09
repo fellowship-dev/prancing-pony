@@ -34,7 +34,7 @@ async function contractRoute(env, auth, method, input, step) {
   if (method === "GET" && !step) return Response.json(await chat.listContracts(env, auth, input));
   if (method !== "POST") return Response.json({ error: "not found" }, { status: 404 });
   if (!step) return Response.json(await chat.proposeContract(env, auth, input), { status: 201 });
-  const steps = { value: chat.valueContract, claim: chat.claimContract, proof: chat.proveContract, accept: chat.acceptContract, reject: chat.rejectContract, cancel: chat.cancelContract };
+  const steps = { value: chat.valueContract, claim: chat.claimContract, release: chat.releaseContract, proof: chat.proveContract, accept: chat.acceptContract, reject: chat.rejectContract, cancel: chat.cancelContract };
   return Response.json(await steps[step](env, auth, input));
 }
 
@@ -108,14 +108,14 @@ async function route(request, env) {
       if (path === "/api/push/key") return Response.json(await chat.pushKey(env));
 
       const auth = await chat.authenticate(env, bearer(request), ip);
-      const contract = path.match(/^\/api\/rooms\/([^/]+)\/contracts(?:\/(\d+)\/(value|claim|proof|accept|reject|cancel))?$/);
+      const contract = path.match(/^\/api\/rooms\/([^/]+)\/contracts(?:\/(\d+)\/(value|claim|release|proof|accept|reject|cancel))?$/);
       if (contract) return await contractRoute(env, auth, method, { ...body, room: decodeURIComponent(contract[1]), contract: contract[2] }, contract[3]);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
       const name = room ? decodeURIComponent(room[1]) : null;
       switch (route) {
         case "GET /api/names": return Response.json(await chat.names(env, auth));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
-        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
+        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), one_taker: chat.workHasOneTaker(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });
