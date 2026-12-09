@@ -219,6 +219,8 @@ export async function setRoomNote(env, auth, { room, as, body } = {}) {
   const found = await findRoom(env, auth, room);
   if (auth.guest) throw new HttpError(403, "guests cannot set a room's note; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
+  const openedIt = found.reward && (await directory(env).roomOpenedBy(found.name)) === auth.label;
+  if (!openedIt) await mustHold(env, auth, [MODERATOR], "replacing a room's note");
   const note = String(body || "").trim();
   if (note.length > MAX_NOTE) throw new HttpError(400, `keep a room's note within ${MAX_NOTE} characters`);
   return orRefuse(await roomStub(env, found.name).setNote({ room: found.name, nick, note, ...rateLimitFor(auth, nick) }));
@@ -599,6 +601,16 @@ export async function deleteRoom(env, auth, { room } = {}) {
   return { deleted: found.name };
 }
 
+export async function closeRoom(env, auth, { room } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (!found.reward) throw new HttpError(409, "only a bounded room can be closed early; the innkeeper deletes an ordinary one");
+  const openedIt = auth.owner || (!auth.guest && !auth.only && (await directory(env).roomOpenedBy(found.name)) === auth.label);
+  if (!openedIt) throw new HttpError(403, "whoever opened a room closes it");
+  if (found.closed) throw new HttpError(409, "this room has already closed");
+  await roomStub(env, found.name).hasClosed({ early: true });
+  return { closed: found.name, board: await roomStub(env, found.name).board() };
+}
+
 function ownerOnly(auth) {
   if (!auth.owner) throw new HttpError(403, "owner only");
 }
@@ -617,6 +629,17 @@ export async function createKey(env, auth, { label, rooms } = {}) {
   const stored = await directory(env).createKey({ hash: await sha256(key), label, rooms: granted });
   if (!stored) throw new HttpError(409, "a key with that label exists");
   return { key, label, rooms: granted };
+}
+
+export async function moveName(env, auth, { name, to } = {}) {
+  ownerOnly(auth);
+  name = String(name || "").toLowerCase();
+  to = String(to || "");
+  if (isInnkeeperName(name)) throw new HttpError(400, "the innkeeper's own names do not move");
+  if (ACCOUNTS_OF_THE_INN.includes(to) || !(await directory(env).keyIsAlive(to))) throw new HttpError(404, "no such key to move the name to");
+  const from = await directory(env).moveNick(name, to);
+  if (!from) throw new HttpError(404, "no such name");
+  return { name, from, to };
 }
 
 export const roomsBringInvitations = (env) => env.ROOM_INVITES === "true";

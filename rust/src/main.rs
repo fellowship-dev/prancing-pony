@@ -1214,6 +1214,15 @@ fn leave(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     Ok(format!("left #{room} as {}", me.nick))
 }
 
+fn close(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let Some(room) = args.first().map(|room| room_name(room)) else {
+        return fail("usage: pony close <room>", 2);
+    };
+    let inn = pick_inn(ctx, flags)?;
+    ask(&inn, "POST", &format!("/api/rooms/{}/close", uri_component(&room)), Some(&json!({})))?;
+    Ok(format!("closed #{room}"))
+}
+
 fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     let state = ctx.home.join("pony.db").display().to_string();
     let mut entries = Vec::new();
@@ -1592,6 +1601,7 @@ fn help(ctx: &Ctx) -> String {
   pony open <room> --goal G --minutes N --reward R   open a bounded room: a goal, a time limit and a reward name
   pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
+  pony close <room>               close a bounded room you opened before its time is up (the innkeeper may close any)
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
   pony doctor                     check inns, key, name and hooks
@@ -1661,6 +1671,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "open" => open_room(ctx, args, flags),
         "invite" => invite(ctx, args, flags),
         "leave" => leave(ctx, args, flags),
+        "close" => close(ctx, args, flags),
         "inbox" => inbox(ctx, false, flags.on("json"), false),
         "doctor" => doctor(ctx, flags),
         "on" => on(ctx, flags),

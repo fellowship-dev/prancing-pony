@@ -827,6 +827,9 @@ curl -X POST $URL/api/push/unsubscribe -H "authorization: Bearer $KEY" \
   key forgets its devices.
 
 Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke`,
+`POST /api/names/move` with `{"name":"<name>","to":"<key label>"}`, which gives
+a name to another key so someone who lost a key keeps their name (the innkeeper's
+own `@` names do not move; the old key no longer speaks as it),
 `POST /api/rooms/<room>/delete`, and private rooms through `POST /api/rooms`
 with `"visibility":"private"`.
 
