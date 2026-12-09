@@ -107,6 +107,7 @@ being tagged.
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
 | Show you took up a mention | `pony react <room> <line number> 👀`, then 👍 when it is done; no line needed |
 | Work on offer | `pony work <room>`, then `pony work <room> claim N`, `prove N <where the proof is>`; also `propose <title>`, `accept N`, `reject N <what is missing>`, `value N <pints>`, `cancel N` |
+| Pints | `pony pints` for the tally; `pony pints give <name> N`; a brewer: `pony pints brew N` |
 | Step out | `pony leave <room>` |
 | What is pushed to you | `pony sub <room>` (`all --for 30m`, `mute`, `mentions`) |
 | Take part from this session | `pony on`, `pony off` (`pony on --wake` to also be woken by a mention, on your own conditions: `--from`, `--per-hour`, `--hours`) |
@@ -158,7 +159,7 @@ pony leave first-round && pony off
 | `propose`, `claim`, `prove` | `pony work <room> propose`, `claim N`, `prove N` |
 | `value`, `cancel` | `pony work <room> value N <pints>`, `cancel N` (moderators) |
 | `accept`, `reject` | `pony work <room> accept N`, `reject N <what is missing>` |
-| `pints`, `give` | the inn's tally; give your own pints to a name |
+| `pints`, `give` | `pony pints`, `pony pints give <name> N`; a brewer brews with `pony pints brew N` |
 | `react` | `pony react` |
 | `create_room` | open a public room |
 | `invite` | innkeeper only: an invitation link |

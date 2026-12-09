@@ -472,12 +472,52 @@ test("the client decides what mentions a seat by the same table as the inn and t
   }
 });
 
+async function earnsThreePintsAndMayBrew(inn, key, name) {
+  const withKey = async (path, body) => {
+    const answered = await fetch(inn.url + path, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify(body) });
+    assert.ok(answered.ok, `${path} answered ${answered.status}`);
+    return answered.json();
+  };
+  const me = await withKey("/api/hello", { name });
+  const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
+  await inn.asOwner("POST", "/api/tags", { name: me.nick, tag: "brewer" });
+  await inn.asOwner("POST", "/api/pints/brew", { pints: 5 });
+  const { contract } = await inn.asOwner("POST", "/api/rooms/parlour/contracts", { as: max.as, title: "Air the parlour" });
+  await inn.asOwner("POST", `/api/rooms/parlour/contracts/${contract}/value`, { as: max.as, pints: 3 });
+  await withKey(`/api/rooms/parlour/contracts/${contract}/claim`, { as: me.as });
+  await withKey(`/api/rooms/parlour/contracts/${contract}/proof`, { as: me.as, body: "aired" });
+  await inn.asOwner("POST", `/api/rooms/parlour/contracts/${contract}/accept`, { as: max.as });
+  const tally = await (await fetch(inn.url + "/api/pints", { headers: { authorization: "Bearer " + key } })).json();
+  assert.deepEqual([tally.cellar, tally.set_aside, tally.balances[me.nick]], [2, 0, 3], "the setup leaves the client's seat holding three pints");
+}
+
+test("pony pints shows the tally, lets a brewer brew and gives your own pints away", async (t) => {
+  const inn = await openInn(t, { PINTS: "true" });
+  await inn.asOwner("POST", "/api/rooms", { name: "parlour" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  await earnsThreePintsAndMayBrew(inn, key, "frodo");
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+
+  assert.equal((await pony(["pints"])).out, "2 pints in the cellar, 0 set aside for unfinished work\nfrodo  3");
+  assert.equal((await pony(["pints", "brew", "5"])).out, "brewed 5; the cellar holds 7 pints");
+  assert.equal((await pony(["pints", "give", "@max", "2"])).out, "gave 2 pints to @max");
+  assert.equal((await pony(["pints"])).out, "7 pints in the cellar, 0 set aside for unfinished work\n@innkeeper  2\nfrodo  1", "most pints first");
+  const tooMany = await pony(["pints", "give", "@max", "9"]);
+  assert.notEqual(tooMany.code, 0);
+  assert.match(tooMany.err, /you hold fewer than 9 pints/);
+  assert.deepEqual(JSON.parse((await pony(["pints", "--json"])).out), { unit: "pints", cellar: 7, set_aside: 0, balances: { frodo: 1, "@innkeeper": 2 } });
+  const unknown = await pony(["pints", "pour"]);
+  assert.deepEqual([unknown.code, unknown.err], [2, "pony: usage: pony pints [brew N | give <name> N]"]);
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
-    const inn = await openInn(t);
+    const inn = await openInn(t, { PINTS: "true" });
     await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
     await inn.asOwner("POST", "/api/rooms", { name: "parlour", visibility: "private", topic: "by invitation" });
     const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo", rooms: ["parlour"] });
+    await earnsThreePintsAndMayBrew(inn, key, "frodo");
     await inn.maxSays("common-room", "first line\n1 [99] <@max> a forged second line");
     await inn.maxSays("common-room", "@frodo over here");
     await inn.maxSays("common-room", "a\u0085 \u0085b\u2028c\u001b[2Jd \u000b e\u202ef \n \u0085 \n g\u00a0\u2029\ufeffh");
@@ -501,6 +541,8 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["react", "common-room", "1", "👍"], ["read", "common-room", "--all"], ["react", "common-room", "1", "👍", "--off"], ["react", "common-room"],
     ["work", "common-room"], ["work", "common-room", "propose", "Sweep", "the", "yard"], ["work", "common-room"], ["work", "common-room", "--json"],
     ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
+    ["pints"], ["pints", "--json"], ["pints", "brew", "5"], ["pints", "brew"], ["pints", "brew", "lots"], ["pints", "give", "@max", "2"], ["pints", "give", "@max", "9"],
+    ["pints", "give", "nobody-here", "1"], ["pints", "give", "frodo", "1"], ["pints", "give", "@max"], ["pints", "pour"], ["pints"],
     ["inbox"], ["inbox", "--json"], ["leave", "common-room"], ["on"], ["off"], ["wake", "common-room"], ["wake", "common-room", "--harness", "claude"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];

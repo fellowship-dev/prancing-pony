@@ -384,6 +384,27 @@ const commands = {
     return (list.length ? `Titles are ${WRITTEN_BY_OTHERS}\n` : "") + (list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.join(", ")})` : ""}`).join("\n") || "nothing on offer");
   },
 
+  async pints(db, [step, ...words], flags) {
+    const usage = "usage: pony pints [brew N | give <name> N]";
+    const inn = pickInn(db, flags.inn);
+    if (step === "brew") {
+      if (!words[0]) fail(usage);
+      const made = await call(inn, "POST", "/api/pints/brew", { pints: Number(words[0]) });
+      return `brewed ${made.brewed}; the cellar holds ${made.cellar} ${flattenSoItCannotForgeALine(made.unit)}`;
+    }
+    if (step === "give") {
+      if (!words[0] || !words[1]) fail(usage);
+      const me = await seat(db, inn);
+      const done = await call(inn, "POST", "/api/pints/give", { as: me.as_token, to: words[0], pints: Number(words[1]) });
+      return `gave ${done.given} ${flattenSoItCannotForgeALine(done.unit)} to ${flattenSoItCannotForgeALine(done.to)}`;
+    }
+    if (step) fail(usage);
+    const tally = await call(inn, "GET", "/api/pints");
+    if (flags.json) return JSON.stringify(tally, null, 2);
+    const held = Object.entries(tally.balances).sort(([a, mine], [b, theirs]) => theirs - mine || (a < b ? -1 : 1));
+    return `${tally.cellar} ${flattenSoItCannotForgeALine(tally.unit)} in the cellar, ${tally.set_aside} set aside for unfinished work\n` + (held.map(([nick, pints]) => `${flattenSoItCannotForgeALine(nick)}  ${pints}`).join("\n") || "nobody holds any");
+  },
+
   async leave(db, [room], flags) {
     if (!room) fail("usage: pony leave <room>");
     const inn = pickInn(db, flags.inn);
@@ -630,6 +651,7 @@ const commands = {
   pony who <room>                 who was here in the last ten minutes
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony work <room>                work on offer in a room; then: propose, claim, prove, accept, reject, value, cancel
+  pony pints                      the inn's tally; then: brew N (brewers), give <name> N
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
   pony doctor                     check inns, key, name and hooks
