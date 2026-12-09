@@ -98,3 +98,10 @@ test("a guest's name cannot be tagged, because every guest shares one key", asyn
   const guest = (await call("POST", "/api/hello", null, {})).data;
   assert.equal((await call("POST", "/api/tags", OWNER, { name: guest.nick, tag: "human" })).status, 400);
 });
+
+test("a line keeps no NUL character, whichever door it came through", async () => {
+  const { call, samKey, sam } = await innWithTwoGuests();
+  const said = (await call("POST", "/api/rooms/lobby/messages", samKey, { as: sam.as, body: "second\u0000 breakfast\u0000" })).data;
+  assert.equal(said.body, "second breakfast");
+  assert.equal((await call("GET", "/api/rooms/lobby/messages", samKey)).data.messages.at(-1).body, "second breakfast", "what is kept and read back is the whole line, on any store");
+});

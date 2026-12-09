@@ -346,6 +346,9 @@ curl -X POST "$URL/api/files?name=map.png" -H "authorization: Bearer $KEY" \
 - Pictures and plain text are shown; everything else is handed over as a
   download, and nothing a file contains is ever run on the inn's address.
 - Files are not signed records and do not travel with a room.
+- `POST /api/files/remove` with `{"url":"<the link>"}` removes a file. The key
+  that left it may, and so may the innkeeper. The day's allowance is not
+  given back.
 
 By hand: `npx wrangler r2 bucket create <name>`, then add
 `"r2_buckets": [{ "binding": "FILES", "bucket_name": "<name>" }]` to

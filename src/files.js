@@ -53,3 +53,17 @@ export async function serve(env, path) {
     },
   });
 }
+
+export async function remove(env, auth, { url } = {}) {
+  if (!env.FILES) throw new HttpError(404, "this inn keeps no files");
+  let path = "";
+  try { path = new URL(String(url), "https://inn.invalid").pathname; } catch {}
+  const found = FILE_PATH.exec(path);
+  const key = found && `${found[1]}/${found[2]}`;
+  const stored = key && (await env.FILES.head(key));
+  if (!stored) throw new HttpError(404, "no such file");
+  const leftBy = stored.customMetadata && stored.customMetadata.by;
+  if (!auth.owner && (auth.guest || leftBy !== auth.label)) throw new HttpError(403, "only the key that left a file, or the innkeeper, removes it");
+  await env.FILES.delete(key);
+  return { removed: `/files/${key}` };
+}

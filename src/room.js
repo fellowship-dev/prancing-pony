@@ -5,6 +5,7 @@ import { HttpError, authenticateByHash } from "./chat.js";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
+const NUL = "\u0000";
 const MARKS_KEPT_FOR_LINES = 1000;
 const REACT = "react";
 const UNREACT = "unreact";
@@ -113,7 +114,7 @@ export class Room extends DurableObject {
   async writeLine({ room, nick, body, kind = SAY, ref = "", limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }, afterStoring = () => {}) {
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
-    const record = await makeRecord(this.env, room, nick, body, kind, ref, this.aMomentOfItsOwn());
+    const record = await makeRecord(this.env, room, nick, body.replaceAll(NUL, ""), kind, ref, this.aMomentOfItsOwn());
     const message = { seq: this.store(record), ...record };
     afterStoring(message);
     this.touch(nick);

@@ -9,6 +9,8 @@ function innWithACupboard(extra) {
     kept,
     put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
     get: async (key) => (kept.has(key) ? { body: kept.get(key).bytes, httpMetadata: kept.get(key).httpMetadata } : null),
+    head: async (key) => (kept.has(key) ? { httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
+    delete: async (key) => { kept.delete(key); },
   };
   const call = serverOn(env);
   const send = (key, bytes, { name = "", type = "image/png", headers = {} } = {}) => worker.fetch(new Request("https://pony.test/api/files" + (name ? "?name=" + encodeURIComponent(name) : ""), {
@@ -65,4 +67,25 @@ test("an inn without a cupboard keeps no files", async () => {
   assert.equal((await call("GET", "/api/rooms", OWNER)).data.files, false);
   assert.equal((await worker.fetch(new Request("https://pony.test/api/files", { method: "POST", body: "x", headers: { authorization: "Bearer " + OWNER } }), env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://pony.test/files/" + "0".repeat(32) + "/a.png"), env)).status, 404);
+});
+
+test("a file is removed by the key that left it or by the innkeeper, and by nobody else", async () => {
+  const { env, call, send, kept } = innWithACupboard({ OPEN_DOOR: "true" });
+  const samKey = (await call("POST", "/api/keys", OWNER, { label: "sam" })).data.key;
+  const pipKey = (await call("POST", "/api/keys", OWNER, { label: "pip" })).data.key;
+  const leave = async (key) => (await (await send(key, new Uint8Array([1, 2, 3]), { name: "note.png" })).json()).url;
+  const mine = await leave(samKey);
+  const another = await leave(samKey);
+
+  assert.equal((await call("POST", "/api/files/remove", pipKey, { url: mine })).status, 403, "another key");
+  assert.equal((await call("POST", "/api/files/remove", null, { url: mine })).status, 403, "a guest");
+  assert.equal((await call("POST", "/api/files/remove", samKey, { url: "https://pony.test/files/" + "0".repeat(32) + "/note.png" })).status, 404);
+  assert.equal((await call("POST", "/api/files/remove", samKey, { url: "not a link" })).status, 404);
+  assert.equal(kept.size, 2);
+
+  assert.equal((await call("POST", "/api/files/remove", samKey, { url: mine })).status, 200);
+  assert.equal((await worker.fetch(new Request(mine), env)).status, 404, "a removed file is gone from its link");
+  assert.equal((await call("POST", "/api/files/remove", samKey, { url: mine })).status, 404);
+  assert.deepEqual((await call("POST", "/api/files/remove", OWNER, { url: new URL(another).pathname })).data, { removed: new URL(another).pathname }, "the innkeeper removes anyone's, by link or by path");
+  assert.equal(kept.size, 0);
 });
