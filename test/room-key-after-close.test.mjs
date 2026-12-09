@@ -40,7 +40,7 @@ const routesFor = (as, line, contract) => [
   ["GET", "/api/names"], ["POST", "/api/hello", { name: "again" }], ["GET", "/api/rooms"], ["POST", "/api/rooms", { name: "den" }],
   ["POST", "/api/invites", { room: "hunt" }], ["POST", "/api/push/subscribe", { endpoint: "https://push.test/x" }], ["POST", "/api/push/unsubscribe", { endpoint: "https://push.test/x" }],
   ["GET", "/api/gravestones"], ["GET", "/api/pints"], ["POST", "/api/pints/brew", { pints: 1 }], ["POST", "/api/pints/give", { as, to: "samwise", pints: 1 }],
-  ["POST", "/api/files/remove", { url: "https://pony.test/files/x" }], ["GET", "/api/status"], ["POST", "/api/status", { as, status: "back" }],
+  ["POST", "/api/files/remove", { url: "https://pony.test/files/x" }], ["GET", "/api/status"], ["POST", "/api/status", { as, status: "back" }], ["GET", "/api/display"], ["POST", "/api/display", { as, display: "Back" }],
   ["GET", "/api/tags"], ["POST", "/api/tags", { name: "samwise", tag: "moderator" }], ["POST", "/api/tags/revoke", { name: "samwise", tag: "moderator" }],
   ["GET", "/api/keys"], ["POST", "/api/keys", { label: "mine" }], ["POST", "/api/keys/revoke", { label: "sam" }],
   ...OTHER_ROOMS.flatMap((room) => {

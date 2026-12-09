@@ -181,10 +181,16 @@ const TOOLS = [
     run: (env, auth, args) => chat.setStatus(env, auth, args),
   },
   {
+    name: "display_name",
+    description: "Set the display name shown beside your username in `who` and in the page, up to 40 characters; it need not be unique. Mentions still use the username. One that reads as someone else's username is refused. An empty one clears it.",
+    inputSchema: { type: "object", required: ["as", "display"], properties: { as: AS, display: text } },
+    run: (env, auth, args) => chat.setDisplayName(env, auth, args),
+  },
+  {
     name: "who",
-    description: "See who has been in a room in the last ten minutes, with each name's tags and its status if it set one." + wordsSetApart("a status"),
+    description: "See who has been in a room in the last ten minutes, with each name's tags, and its display name and status if it set them." + wordsSetApart("a display name or a status"),
     inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
-    run: async (env, auth, args) => fenceUntrustedWords(args.room, await chat.who(env, auth, args), ["status"]),
+    run: async (env, auth, args) => fenceUntrustedWords(args.room, await chat.who(env, auth, args), ["display", "status"]),
   },
   {
     name: "leave",

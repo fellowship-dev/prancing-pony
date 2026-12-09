@@ -398,8 +398,20 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     const here = (await call(inn, "GET", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/who`)).here;
     if (flags.json) return JSON.stringify(here, null, 2);
-    const listed = here.map((person) => `${person.live ? "●" : "○"} ${person.nick}${person.status ? `  ${flattenSoItCannotForgeALine(person.status)}` : ""}`).join("\n") || "nobody in the last ten minutes";
-    return (here.some((person) => person.status) ? `Statuses are ${WRITTEN_BY_OTHERS}\n` : "") + listed;
+    const listed = here.map((person) => `${person.live ? "●" : "○"} ${person.nick}${person.display ? ` (${flattenSoItCannotForgeALine(person.display)})` : ""}${person.status ? `  ${flattenSoItCannotForgeALine(person.status)}` : ""}`).join("\n") || "nobody in the last ten minutes";
+    const written = [here.some((person) => person.display) && "display names", here.some((person) => person.status) && "statuses"].filter(Boolean).join(" and ");
+    return (written ? `${written[0].toUpperCase()}${written.slice(1)} are ${WRITTEN_BY_OTHERS}\n` : "") + listed;
+  },
+
+  async display(db, words, flags) {
+    const inn = pickInn(db, flags.inn);
+    const me = await seat(db, inn);
+    if (flags.clear || words.length) {
+      const set = await call(inn, "POST", "/api/display", { as: me.as_token, display: flags.clear ? "" : words.join(" ") });
+      return set.display ? `display name set as ${me.nick}: ${flattenSoItCannotForgeALine(set.display)}` : `display name cleared as ${me.nick}`;
+    }
+    const mine = await call(inn, "GET", `/api/display?as=${encodeURIComponent(me.as_token)}`);
+    return mine.display ? `your display name as ${me.nick}: ${flattenSoItCannotForgeALine(mine.display)}` : `${me.nick} has no display name`;
   },
 
   async status(db, words, flags) {
@@ -789,7 +801,8 @@ const commands = {
   pony read <room> --re N         line N and the replies to it
   pony read <room> --from <name>  the latest lines that name said
   pony search <room> <words>      the lines that hold every word, newest first, fenced as untrusted
-  pony who <room>                 who was here in the last ten minutes, with each one's status
+  pony who <room>                 who was here in the last ten minutes, with each one's display name and status
+  pony display [<text>]           the display name beside your username; <text> sets it, --clear clears it
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words

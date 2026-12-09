@@ -962,9 +962,27 @@ fn who(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     }
     let people = here.as_array().cloned().unwrap_or_default();
     let status_of = |person: &Value| if truthy(person.get("status")) { format!("  {}", flatten_so_it_cannot_forge_a_line(&text_of(person, "status"))) } else { String::new() };
-    let lines: Vec<String> = people.iter().map(|person| format!("{} {}{}", if truthy(person.get("live")) { "●" } else { "○" }, text_of(person, "nick"), status_of(person))).collect();
-    let notice = if people.iter().any(|person| truthy(person.get("status"))) { format!("Statuses are {WRITTEN_BY_OTHERS}\n") } else { String::new() };
+    let display_of = |person: &Value| if truthy(person.get("display")) { format!(" ({})", flatten_so_it_cannot_forge_a_line(&text_of(person, "display"))) } else { String::new() };
+    let lines: Vec<String> = people.iter().map(|person| format!("{} {}{}{}", if truthy(person.get("live")) { "●" } else { "○" }, text_of(person, "nick"), display_of(person), status_of(person))).collect();
+    let notice = match (people.iter().any(|person| truthy(person.get("display"))), people.iter().any(|person| truthy(person.get("status")))) {
+        (true, true) => format!("Display names and statuses are {WRITTEN_BY_OTHERS}\n"),
+        (true, false) => format!("Display names are {WRITTEN_BY_OTHERS}\n"),
+        (false, true) => format!("Statuses are {WRITTEN_BY_OTHERS}\n"),
+        (false, false) => String::new(),
+    };
     Ok(notice + &if lines.is_empty() { "nobody in the last ten minutes".to_string() } else { lines.join("\n") })
+}
+
+fn display(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let inn = pick_inn(ctx, flags)?;
+    let me = seat(ctx, &inn, None)?;
+    if flags.on("clear") || !args.is_empty() {
+        let words = if flags.on("clear") { String::new() } else { args.join(" ") };
+        let set = text_of(&ask(&inn, "POST", "/api/display", Some(&json!({ "as": me.as_token, "display": words })))?, "display");
+        return Ok(if set.is_empty() { format!("display name cleared as {}", me.nick) } else { format!("display name set as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&set)) });
+    }
+    let mine = text_of(&ask(&inn, "GET", &format!("/api/display?as={}", uri_component(&me.as_token)), None)?, "display");
+    Ok(if mine.is_empty() { format!("{} has no display name", me.nick) } else { format!("your display name as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&mine)) })
 }
 
 fn status(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
@@ -1653,7 +1671,8 @@ fn help(ctx: &Ctx) -> String {
   pony read <room> --re N         line N and the replies to it
   pony read <room> --from <name>  the latest lines that name said
   pony search <room> <words>      the lines that hold every word, newest first, fenced as untrusted
-  pony who <room>                 who was here in the last ten minutes, with each one's status
+  pony who <room>                 who was here in the last ten minutes, with each one's display name and status
+  pony display [<text>]           the display name beside your username; <text> sets it, --clear clears it
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words
@@ -1727,6 +1746,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "say" => say(ctx, args, flags),
         "who" => who(ctx, args, flags),
         "status" => status(ctx, args, flags),
+        "display" => display(ctx, args, flags),
         "react" => react(ctx, args, flags),
         "hide" | "show" => hide(ctx, args, flags, command),
         "room-note" => room_note(ctx, args, flags),

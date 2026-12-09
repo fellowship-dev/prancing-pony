@@ -68,7 +68,7 @@ test("every tool is either fenced or carries no words of another participant", a
   const call = serverOn(makeEnv());
   const tools = (await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "tools/list" })).data.result.tools.map((tool) => tool.name);
   const fenced = ["list_rooms", "read", "search", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "who", "room_note", "board", "close_room"];
-  const onlyTheCallersOwnWordsOrNone = ["hello", "say", "react", "hide_line", "show_line", "pints", "give", "status", "leave", "create_room", "invite", "move_name", "names", "gravestones"];
+  const onlyTheCallersOwnWordsOrNone = ["hello", "say", "react", "hide_line", "show_line", "pints", "give", "status", "display_name", "leave", "create_room", "invite", "move_name", "names", "gravestones"];
   assert.deepEqual([...tools].sort(), [...fenced, ...onlyTheCallersOwnWordsOrNone].sort(), "a new tool is decided here before it ships: fenced, and added to the tests below, or shown to answer with nothing another participant wrote. Names may sit outside the fence because the inn keeps them to a-z, 0-9, _ and -, with @ before the innkeeper's");
 });
 
@@ -111,6 +111,19 @@ test("the MCP door keeps every hostile status inside the fence in who", async ()
   const { put, noneWasSkippedWhole } = fields("status");
   for (const line of HOSTILE) {
     assert.equal((await call("POST", "/api/status", troll.key, { as: troll.as, status: put(line, "status", 80) })).status, 200);
+    const { here } = factsWithWordsInsideTheFence(await tool(pip, "who", { room: "lobby" }), `who, ${line.kind}, ${line.why}`, 1);
+    assert.deepEqual(here.map((person) => person.nick), ["troll"], "who is here stays readable outside the fence");
+  }
+  noneWasSkippedWhole();
+});
+
+test("the MCP door keeps every hostile display name inside the fence in who", async () => {
+  const { call, tool, troll, pip } = await innWithTheDoor();
+  await tool(troll, "create_room", { name: "lobby" });
+  await call("GET", "/api/rooms/lobby/messages?as=" + encodeURIComponent(troll.as), troll.key);
+  const { put, noneWasSkippedWhole } = fields("display");
+  for (const line of HOSTILE) {
+    assert.equal((await call("POST", "/api/display", troll.key, { as: troll.as, display: put(line, "display", 40) })).status, 200);
     const { here } = factsWithWordsInsideTheFence(await tool(pip, "who", { room: "lobby" }), `who, ${line.kind}, ${line.why}`, 1);
     assert.deepEqual(here.map((person) => person.nick), ["troll"], "who is here stays readable outside the fence");
   }

@@ -238,7 +238,8 @@ export async function who(env, auth, { room } = {}) {
   const { here } = await roomStub(env, found.name).who();
   const granted = await directory(env).tagsByNick();
   const statuses = await directory(env).statusesByNick();
-  return { here: here.map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
+  const displayNames = await directory(env).displayNamesByNick();
+  return { here: here.map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(displayNames[person.nick] ? { display: displayNames[person.nick] } : {}), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
 }
 
 const MAX_STATUS = 80;
@@ -255,6 +256,23 @@ export async function setStatus(env, auth, { as, status } = {}) {
   if (words.length > MAX_STATUS) throw new HttpError(400, `a status is up to ${MAX_STATUS} characters`);
   await directory(env).setStatus({ nick, holder: holderIn(auth), status: words });
   return { name: nick, status: words };
+}
+
+const MAX_DISPLAY_NAME = 40;
+
+export async function myDisplayName(env, auth, { as } = {}) {
+  const nick = await nickFrom(env, auth, as);
+  return { name: nick, display: (await directory(env).displayNamesByNick())[nick] || "" };
+}
+
+export async function setDisplayName(env, auth, { as, display } = {}) {
+  if (auth.guest) throw new HttpError(403, "guests share one key and keep no display name; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  const words = String(display ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
+  if (words.length > MAX_DISPLAY_NAME) throw new HttpError(400, `a display name is up to ${MAX_DISPLAY_NAME} characters`);
+  const kept = await directory(env).setDisplayName({ nick, holder: holderIn(auth), display: words });
+  if (!kept) throw new HttpError(409, "that reads as someone else's username here; choose a display name that is not another's name");
+  return { name: nick, display: words };
 }
 
 const INNKEEPER = "innkeeper";

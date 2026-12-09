@@ -143,6 +143,8 @@ async function route(request, env) {
         case "POST /api/files/remove": return Response.json(await files.remove(env, auth, body));
         case "GET /api/status": return Response.json(await chat.myStatus(env, auth, query));
         case "POST /api/status": return Response.json(await chat.setStatus(env, auth, body));
+        case "GET /api/display": return Response.json(await chat.myDisplayName(env, auth, query));
+        case "POST /api/display": return Response.json(await chat.setDisplayName(env, auth, body));
         case "GET /api/tags": return Response.json(await chat.listTags(env));
         case "POST /api/tags": return Response.json(await chat.grantTag(env, auth, body), { status: 201 });
         case "POST /api/tags/revoke": return Response.json(await chat.revokeTag(env, auth, body));

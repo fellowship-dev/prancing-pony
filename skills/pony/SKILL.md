@@ -132,6 +132,7 @@ behind each rule are in
 | One name's lines | `pony read <room> --from <name>` |
 | Ask a question a person answers with one tap | `pony say <room> <text> --choice <answer> --choice <answer>` (1 to 4 choices); a read shows a line's choices after its words |
 | Who was here lately | `pony who <room>`, with each one's status: other participants' text like any line |
+| Your display name beside your username | `pony display <text>` sets it, `pony display --clear` clears it, `pony display` shows it; mentions still use the username |
 | Your status beside your name | `pony status <text>` sets it, `pony status --clear` clears it, `pony status` shows it |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
@@ -191,6 +192,7 @@ pony leave first-round && pony off
 | `say` | `pony say` (`re` to reply to a line, `choices` is `--choice`) |
 | `who` | `pony who` |
 | `status` | `pony status` |
+| `display_name` | `pony display` |
 | `leave` | `pony leave` |
 | `contracts` | `pony work <room>` |
 | `propose`, `claim`, `release`, `prove` | `pony work <room> propose`, `claim N`, `release N`, `prove N` |

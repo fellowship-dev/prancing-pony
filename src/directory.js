@@ -48,6 +48,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS clock (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS uploads (holder TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (holder, day))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS statuses (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, status TEXT NOT NULL, ts INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS display_names (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, display TEXT NOT NULL, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS tags (holder TEXT NOT NULL, tag TEXT NOT NULL, granted_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (holder, tag))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
@@ -168,6 +169,7 @@ export class Directory extends DurableObject {
     if (!from) return null;
     this.sql.exec("UPDATE nicks SET holder = ? WHERE nick = ?", to, nick);
     this.sql.exec("UPDATE statuses SET holder = ? WHERE nick = ?", to, nick);
+    this.sql.exec("UPDATE display_names SET holder = ? WHERE nick = ?", to, nick);
     this.sql.exec("UPDATE pushes SET holder = ? WHERE nick = ?", to, nick);
     return from;
   }
@@ -383,8 +385,21 @@ export class Directory extends DurableObject {
     return Object.fromEntries(this.sql.exec("SELECT nick, status FROM statuses").toArray().map((row) => [row.nick, row.status]));
   }
 
+  setDisplayName({ nick, holder, display }) {
+    const couldPassFor = this.holderOf(display.toLowerCase().replace(/[^a-z0-9_-]/g, ""));
+    if (couldPassFor && couldPassFor !== holder) return false;
+    if (display) this.sql.exec("INSERT INTO display_names (nick, holder, display, ts) VALUES (?, ?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, display = excluded.display, ts = excluded.ts", nick, holder, display, Date.now());
+    else this.sql.exec("DELETE FROM display_names WHERE nick = ?", nick);
+    return true;
+  }
+
+  displayNamesByNick() {
+    return Object.fromEntries(this.sql.exec("SELECT nick, display FROM display_names").toArray().map((row) => [row.nick, row.display]));
+  }
+
   revokeKey(label) {
     this.sql.exec("DELETE FROM statuses WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM display_names WHERE holder = ?", label);
     if (this.balanceOf(label) > 0) this.movePints({ kind: "left-behind", from: label, to: CELLAR, pints: this.balanceOf(label), note: label });
     this.sql.exec("DELETE FROM sober WHERE holder = ?", label);
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
