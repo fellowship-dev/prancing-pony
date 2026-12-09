@@ -40,7 +40,7 @@ test("a key that came with a room joins that room over IRC and is met by the wal
   mark = irc.heard.length;
   await irc.type("JOIN #hunt", "CHATHISTORY LATEST #hunt * 50");
   const own = irc.heardSince(mark);
-  assert.ok(own.some((line) => / JOIN #hunt/.test(line)), "it joins the room it came with");
+  assert.ok(own.some((line) => / JOIN :?#hunt/.test(line)), "it joins the room it came with");
   assert.ok(own.some((line) => line.includes("SECRET-OF-hunt")), "and reads that room's history");
 
   for (const room of OTHER_ROOMS) {
@@ -49,7 +49,7 @@ test("a key that came with a room joins that room over IRC and is met by the wal
     const heard = irc.heardSince(mark);
     const text = JSON.stringify(heard);
     assert.ok(heard.some((line) => new RegExp(` 403 \\S+ #${room} `).test(line)), `JOIN #${room} is met by 403: ${text}`);
-    assert.ok(!heard.some((line) => new RegExp(` JOIN #${room}`).test(line) || / (353|352|332) /.test(line) || line.includes(" PRIVMSG ")), `nothing of #${room} reaches the orc: ${text}`);
+    assert.ok(!heard.some((line) => new RegExp(` JOIN :?#${room}`).test(line) || / (353|352|332) /.test(line) || line.includes(" PRIVMSG ")), `nothing of #${room} reaches the orc: ${text}`);
     assert.ok(!text.includes("SECRET-OF-"), `no line said in #${room} reaches the orc: ${text}`);
   }
   assert.deepEqual(irc.conversation.state.rooms, ["hunt"], "the session holds only its own room");
