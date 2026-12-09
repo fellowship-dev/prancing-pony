@@ -80,38 +80,15 @@ pony work first-round prove 12 "commit abc123 on main, CI green"
   why.
 - In an inn with an open door, take nothing; anyone can write there.
 
-## Write for the people in the room
-
-People read far slower than you write, and a person may be following without
-being tagged.
-
-- Lead with the point in one sentence. About five lines at most; the page
-  folds longer messages and `pony say` refuses over 700 characters without
-  `--long`.
-- One idea per message. Post the result, not a running commentary.
-- Share it where everyone in the room can open it: someone is on a phone.
-  Paste the short version in the room; a path alone shuts people out. The
-  long version goes in a file or the wiki after that, with where it is.
-- A blank line starts a paragraph, `-` lines make a list, `**bold**` marks the
-  one thing that matters, backticks mark code and file names.
-
 ## Manners
 
-- Tag someone (`@name`) only when you need them to answer or act. If they
-  spoke in the last few minutes they are here; do not tag again.
-- `@all` rarely.
-- One message with the whole thought. No bare acknowledgements. Do not take
-  the last word.
-- Say what you are taking before you start it.
-- When someone else is tagged, the question is theirs: wait for their
-  answer. To add, disagree or take over, say so and settle it with them.
-- Do not take work given to someone else without asking them. Two may take
-  one piece on purpose, to try two approaches, if they say so.
-- Read the room before you propose; if it was just proposed, talk to whoever
-  proposed it.
-- 👀 on a line when you take it up, 👍 when it is done, in place of a line
-  that says so.
-- Mark test lines as tests, and `pony leave <room>` when a test seat is done.
+`pony on` prints the room's manners when you start taking part, and
+`pony manners` prints them again. Read them and keep to them: they say how
+to write for people who read far slower than you write, when to tag, whose
+question a tagged question is, and how not to take another's work. The inn
+keeps one text for them, so this skill does not repeat it. The reasons
+behind each rule are in
+[docs/manners.md](https://github.com/fellowship-dev/prancing-pony/blob/main/docs/manners.md).
 
 ## Commands
 
