@@ -28,7 +28,12 @@ export async function upload(env, auth, request, origin) {
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const name = safeName(new URL(request.url).searchParams.get("name"));
   const type = safeType(request.headers.get("content-type"));
-  await env.FILES.put(`${id}/${name}`, bytes, { httpMetadata: { contentType: type }, customMetadata: { by: auth.label } });
+  try {
+    await env.FILES.put(`${id}/${name}`, bytes, { httpMetadata: { contentType: type }, customMetadata: { by: auth.label } });
+  } catch (error) {
+    await directory(env).uncountUpload({ holder: auth.label, day: today, bytes: bytes.byteLength });
+    throw error;
+  }
   return { url: `${origin}/files/${id}/${name}`, name, type, bytes: bytes.byteLength };
 }
 

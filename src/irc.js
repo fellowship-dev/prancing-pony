@@ -8,6 +8,7 @@ const MAX_ROOMS_A_SESSION = 20;
 const MAX_HISTORY = 200;
 const REPLAY_WITHOUT_CHATHISTORY = 50;
 const BODY_CHUNK = 350;
+const SIGN_IN_WITHIN_MS = 60 * 1000;
 
 const ircName = (nick) => nick.replace(/^@/, "");
 const channel = (room) => "#" + room;
@@ -27,7 +28,7 @@ export function parseIrcLine(text) {
 
 function chunksOf(body) {
   const chunks = [];
-  for (const line of String(body).split(/\r?\n/)) {
+  for (const line of String(body).split(/\r\n|\r|\n/)) {
     const characters = [...line];
     for (let at = 0; at < characters.length || at === 0; at += BODY_CHUNK) {
       const chunk = characters.slice(at, at + BODY_CHUNK).join("");
@@ -39,7 +40,7 @@ function chunksOf(body) {
 
 export class IrcConversation {
   constructor({ env, host, state, send, close = () => {}, sessionId }) {
-    Object.assign(this, { env, host, state, send, close, sessionId });
+    Object.assign(this, { env, host, state, close, sessionId, send: (line) => send(line.replace(/[\r\n\0]+/g, " ")) });
   }
 
   numeric(code, ...params) {
@@ -287,9 +288,18 @@ export class IrcConversation {
     });
   }
 
-  deliver(room, message) {
-    if (!this.state.rooms.includes(room)) return false;
-    if (message.nick !== this.state.nick || this.has("echo-message")) this.say(room, message);
+  async deliver(room, message) {
+    try {
+      await this.auth();
+    } catch (error) {
+      if (!(error instanceof chat.HttpError)) throw error;
+      this.state.rooms = [];
+      this.send("ERROR :Your key no longer opens this door");
+      this.close();
+      return false;
+    }
+    const joined = this.state.rooms.includes(room);
+    if (joined && (message.nick !== this.state.nick || this.has("echo-message"))) this.say(room, message);
     return true;
   }
 }
@@ -300,19 +310,28 @@ export class IrcSession extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ host: new URL(request.url).host, state: newSessionState(request.headers.get("cf-connecting-ip") || "unknown") });
+    await this.ctx.storage.setAlarm(Date.now() + SIGN_IN_WITHIN_MS);
     const offered = (request.headers.get("sec-websocket-protocol") || "").split(",").map((name) => name.trim());
     const headers = offered.includes("text.ircv3.net") ? { "sec-websocket-protocol": "text.ircv3.net" } : {};
     return new Response(null, { status: 101, webSocket: client, headers });
   }
 
   conversationOn(socket) {
+    if (this.live && this.live.socket === socket) return this.live;
     const kept = socket.deserializeAttachment();
     const conversation = new IrcConversation({
       env: this.env, host: kept.host, state: kept.state, sessionId: this.ctx.id.toString(),
       send: (line) => { try { socket.send(line); } catch {} },
       close: () => { try { socket.close(1000, "goodbye"); } catch {} },
     });
-    return { kept, conversation };
+    this.live = { socket, kept, conversation };
+    return this.live;
+  }
+
+  alarm() {
+    for (const socket of this.ctx.getWebSockets()) {
+      if (!this.conversationOn(socket).kept.state.registered) try { socket.close(1008, "sign in sooner"); } catch {}
+    }
   }
 
   async webSocketMessage(socket, data) {

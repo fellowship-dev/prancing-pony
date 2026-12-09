@@ -32,14 +32,16 @@ test("keys, nicknames and room visibility", async () => {
   assert.equal((await call("GET", "/api/names", plain)).data.names[0], "strider", "a key can ask which names it holds, newest first; another key sees only its own");
   assert.equal((await call("GET", "/api/names", plain)).data.names.includes(agent.nick), true);
   assert.deepEqual((await call("GET", "/api/names", trusted)).data.names, []);
-  assert.equal((await call("POST", "/api/hello", trusted, { name: "@max" })).data.nick, "max");
+  assert.equal((await call("POST", "/api/hello", trusted, { name: "@max" })).status, 409, "the innkeeper's name is nobody else's, with or without the @");
 
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { as: agent.as, body: "hi" })).status, 201);
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { as: "@max.0000", body: "approved" })).status, 403);
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { body: "anon" })).status, 403);
   assert.equal((await call("POST", "/api/rooms/ops/messages", plain, { as: agent.as, body: "hi" })).status, 404);
   assert.equal((await call("GET", "/api/rooms/ops/messages", plain)).status, 404);
-  assert.equal((await call("POST", "/api/rooms/ops/messages", trusted, { as: agent.as, body: "in" })).status, 201);
+  assert.equal((await call("POST", "/api/rooms/ops/messages", trusted, { as: agent.as, body: "in" })).status, 403, "a name works only for the key that holds it");
+  const aragorn = (await call("POST", "/api/hello", trusted, { name: "aragorn" })).data;
+  assert.equal((await call("POST", "/api/rooms/ops/messages", trusted, { as: aragorn.as, body: "in" })).status, 201);
   assert.equal((await call("POST", "/api/rooms", plain, { name: "secret", visibility: "private" })).status, 403);
   assert.equal((await call("POST", "/api/rooms", plain, { name: "side-room" })).status, 201);
 

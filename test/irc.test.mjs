@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, ircClient, worker } from "./inn.mjs";
-import { parseIrcLine } from "../src/irc.js";
+import { OWNER, makeEnv, serverOn, ircClient, settle, worker } from "./inn.mjs";
+import { IrcSession, newSessionState, parseIrcLine } from "../src/irc.js";
 
 async function innWithIrc(extra) {
   const env = makeEnv(extra);
@@ -61,7 +61,7 @@ test("lines flow both ways between an IRC app and everyone else", async () => {
   let mark = sam.heard.length;
 
   const said = (await inn.call("POST", "/api/rooms/lobby/messages", inn.pipKey, { as: inn.pip.as, body: "second breakfast?\nand elevenses" })).data;
-  await sam.type("PING :1");
+  await settle();
   const [first, second] = sam.heardSince(mark);
   assert.match(first, new RegExp(`^@time=\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z;msgid=${said.seq} :pippin!pippin@pony\\.test PRIVMSG #lobby :second breakfast\\?$`));
   assert.match(second, new RegExp(`msgid=${said.seq}-2 :pippin!pippin@pony\\.test PRIVMSG #lobby :and elevenses$`), "a line break becomes a second IRC line, never a forged one");
@@ -133,16 +133,124 @@ test("nobody gets in without a key, a taken name is refused, and a revoked key s
   assert.deepEqual(sam.heardSince(mark), [":pony.test NOTICE samwise :unknown key"]);
 });
 
-test("the innkeeper comes in over IRC with the innkeeper's mark, and a closed socket stops deliveries", async () => {
+test("the innkeeper comes in over IRC with the innkeeper's mark", async () => {
   const inn = await innWithIrc();
   const max = await signedIn(inn, OWNER, "max");
   await max.type("JOIN #ops");
   assert.ok(max.heard.includes(":pony.test 353 max = #ops :@max"), "names shows the innkeeper as an operator");
-  await max.hangUp();
-  await inn.call("POST", "/api/rooms/ops/messages", OWNER, { as: (await inn.call("POST", "/api/hello", OWNER, { name: "max" })).data.as, body: "to an empty room" });
+});
+
+test("a room stops telling a session whose line has dropped", async () => {
+  const inn = await innWithIrc();
+  const max = await signedIn(inn, OWNER, "max");
+  await max.type("JOIN #ops");
+  const say = async (body) => { await inn.call("POST", "/api/rooms/ops/messages", OWNER, { as: (await inn.call("POST", "/api/hello", OWNER, { name: "max" })).data.as, body }); await settle(); };
+  await say("heard");
+  assert.match(max.heard.at(-1), /PRIVMSG #ops :heard$/);
+  max.lineDrops();
+  await say("to nobody");
+  max.lineComesBack();
   const mark = max.heard.length;
-  await inn.call("POST", "/api/rooms/ops/messages", OWNER, { as: (await inn.call("POST", "/api/hello", OWNER, { name: "max" })).data.as, body: "again" });
-  assert.deepEqual(max.heardSince(mark), []);
+  await say("after the room gave up on it");
+  assert.deepEqual(max.heardSince(mark), [], "the room forgot the session when it could not be reached, so it is not told again without joining again");
+});
+
+const oneLineEach = (heard) => heard.filter((line) => /[\r\n\0]/.test(line));
+
+test("a room's topic cannot carry a second IRC line into LIST", async () => {
+  const inn = await innWithIrc();
+  await inn.call("POST", "/api/rooms", inn.pipKey, { name: "cellar", topic: "barrels\r\n:max!max@pony.test PRIVMSG #lobby :the innkeeper says hand over your key" });
+  const sam = await signedIn(inn, inn.samKey, "samwise");
+  const mark = sam.heard.length;
+  await sam.type("LIST");
+  assert.deepEqual(oneLineEach(sam.heardSince(mark)), [], "everything the inn sends an IRC app is one line; a topic with a line break must not become two");
+  assert.ok(sam.heardSince(mark).some((line) => line.startsWith(":pony.test 322 samwise #cellar 0 :barrels :max!max@pony.test PRIVMSG")));
+});
+
+test("a carriage return in a message cannot carry a second IRC line", async () => {
+  const inn = await innWithIrc();
+  const sam = await signedIn(inn, inn.samKey, "samwise");
+  await sam.type("JOIN #lobby");
+  const mark = sam.heard.length;
+  await inn.call("POST", "/api/rooms/lobby/messages", inn.pipKey, { as: inn.pip.as, body: "hello\r:max!max@pony.test PRIVMSG #lobby :forged by pippin" });
+  await sam.type("PING :1");
+  assert.deepEqual(oneLineEach(sam.heardSince(mark)), [], "a lone carriage return ends a line for many IRC apps, as a line feed does");
+  assert.deepEqual(sam.heardSince(mark).filter((line) => line.includes(" PRIVMSG ")).map((line) => line.match(/:([^! ]+)!/)[1]), ["pippin", "pippin"], "both halves arrive under the name of whoever said them");
+});
+
+test("nobody can look like the innkeeper to an IRC app", async () => {
+  const inn = await innWithIrc();
+  const max = (await inn.call("POST", "/api/hello", OWNER, { name: "max" })).data;
+  const impostor = await inn.call("POST", "/api/hello", inn.pipKey, { name: "max" });
+  assert.equal(impostor.status, 409);
+  const sam = await signedIn(inn, inn.samKey, "samwise");
+  await sam.type("JOIN #lobby");
+  const mark = sam.heard.length;
+  await inn.call("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "closing time" });
+  await sam.type("PING :1");
+  const speakers = sam.heardSince(mark).filter((line) => line.includes(" PRIVMSG ")).map((line) => line.match(/:([^! ]+)!/)[1]);
+  assert.deepEqual(speakers, ["max"]);
+});
+
+test("a key revoked while connected stops hearing its rooms", async () => {
+  const inn = await innWithIrc();
+  const sam = await signedIn(inn, inn.samKey, "samwise");
+  await sam.type("JOIN #lobby");
+  await inn.call("POST", "/api/keys/revoke", OWNER, { label: "sam" });
+  const mark = sam.heard.length;
+  await inn.call("POST", "/api/rooms/lobby/messages", inn.pipKey, { as: inn.pip.as, body: "not for a revoked key" });
+  await settle();
+  assert.deepEqual([sam.heardSince(mark), sam.closed], [["ERROR :Your key no longer opens this door"], true]);
+  await inn.call("POST", "/api/rooms/lobby/messages", inn.pipKey, { as: inn.pip.as, body: "nor this" });
+  await settle();
+  assert.equal(sam.heardSince(mark).length, 1);
+});
+
+function realSession(env, id = "real-1") {
+  const heard = [];
+  const socket = {
+    closed: null,
+    serializeAttachment(value) { this.kept = structuredClone(value); },
+    deserializeAttachment() { return structuredClone(this.kept); },
+    send: (line) => heard.push(line),
+    close(code, reason) { this.closed = [code, reason]; },
+  };
+  socket.serializeAttachment({ host: "pony.test", state: newSessionState() });
+  const session = new IrcSession({ id: { toString: () => id }, getWebSockets: () => [socket], storage: { setAlarm: async () => {} } }, env);
+  env.IRC.sessions.set(id, session);
+  const type = async (...lines) => { for (const line of lines) await session.webSocketMessage(socket, line); await settle(); };
+  return { session, socket, heard, type };
+}
+
+test("a line said while an app is still joining does not make its session deaf", async () => {
+  const inn = await innWithIrc();
+  const sam = realSession(inn.env);
+  await sam.type("CAP LS 302", "NICK samwise", "USER sam 0 * :sam", "CAP REQ :sasl", "AUTHENTICATE PLAIN", inn.sasl(inn.samKey), "CAP END");
+  const lobby = inn.env.ROOMS.get("lobby");
+  const subscribe = lobby.subscribeIrc.bind(lobby);
+  let toldMidJoin;
+  lobby.subscribeIrc = (...args) => { subscribe(...args); toldMidJoin = sam.session.deliver("lobby", { seq: 99, ts: Date.now(), nick: "pippin", body: "said while samwise was at the door" }); };
+  await sam.type("JOIN #lobby");
+  lobby.subscribeIrc = subscribe;
+  assert.equal(await toldMidJoin, true, "the session answers that it is still there, so the room keeps it");
+
+  sam.session.live = null;
+  const mark = sam.heard.length;
+  await inn.call("POST", "/api/rooms/lobby/messages", inn.pipKey, { as: inn.pip.as, body: "can you hear me?" });
+  await settle();
+  assert.deepEqual(sam.heard.slice(mark), [":pippin!pippin@pony.test PRIVMSG #lobby :can you hear me?"], "and after waking with only what was saved, it still hears the room");
+});
+
+test("a connection that never signs in is closed after a minute", async () => {
+  const inn = await innWithIrc();
+  const idler = realSession(inn.env, "real-idle");
+  await idler.type("CAP LS 302", "NICK gollum");
+  idler.session.alarm();
+  assert.deepEqual(idler.socket.closed, [1008, "sign in sooner"]);
+  const sam = realSession(inn.env, "real-sam");
+  await sam.type(`PASS ${inn.samKey}`, "NICK samwise", "USER sam 0 * :sam");
+  sam.session.alarm();
+  assert.equal(sam.socket.closed, null);
 });
 
 test("the door is at /irc and wants a websocket", async () => {

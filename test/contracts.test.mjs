@@ -162,3 +162,43 @@ test("a contract can be sent back or cancelled, and nobody sets the worth of wor
   assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [8, 0], "a cancelled contract's pints go back to the cellar");
   assert.equal((await at(sam, `/${second}/claim`)).status, 409);
 });
+
+test("pay goes to the key that took the work, never to whoever holds the name later", async () => {
+  const { call, max, sam, at, tally } = await innAtWork();
+  await call("POST", "/api/pints/brew", OWNER, { pints: 5 });
+  const n = (await at(max, "", { title: "Shoe the pony" })).data.contract;
+  await at(max, `/${n}/value`, { pints: 5 });
+  await at(sam, `/${n}/claim`);
+  await at(sam, `/${n}/proof`, { body: "four new shoes" });
+  await call("POST", "/api/keys/revoke", OWNER, { label: "sam" });
+  const mallory = (await call("POST", "/api/keys", OWNER, { label: "mallory" })).data.key;
+  assert.equal((await call("POST", "/api/hello", mallory, { name: "samwise" })).data.nick, "samwise", "a revoked key's name is free again");
+  assert.equal((await at(max, `/${n}/accept`)).status, 200);
+  assert.deepEqual((await call("GET", "/api/pints", OWNER)).data, { unit: "pints", cellar: 5, set_aside: 0, balances: {} }, "the pay returns to the cellar; the new holder of the name gets nothing");
+});
+
+test("a name works only for the key that holds it", async () => {
+  const call = makeServer({ OPEN_DOOR: "true" });
+  await call("POST", "/api/rooms", OWNER, { name: "works" });
+  const samKey = (await call("POST", "/api/keys", OWNER, { label: "sam" })).data.key;
+  const pipKey = (await call("POST", "/api/keys", OWNER, { label: "pip" })).data.key;
+  const sam = (await call("POST", "/api/hello", samKey, { name: "samwise" })).data;
+  const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;
+  const say = (key, as) => call("POST", "/api/rooms/works/messages", key, { as, body: "hello" });
+  assert.equal((await say(samKey, sam.as)).status, 201);
+  assert.equal((await say(null, sam.as)).status, 403, "a guest cannot speak under a key's name, even holding its as value");
+  assert.equal((await say(pipKey, sam.as)).status, 403);
+  assert.equal((await say(pipKey, max.as)).status, 403, "nor under the innkeeper's");
+  await call("POST", "/api/keys/revoke", OWNER, { label: "sam" });
+  assert.equal((await say(null, sam.as)).status, 201, "once the key is gone the name is free, and a guest who claims it holds it like any other");
+});
+
+test("closing a room returns the pints set aside for its unfinished work", async () => {
+  const { call, max, sam, at, tally } = await innAtWork();
+  await call("POST", "/api/pints/brew", OWNER, { pints: 9 });
+  const n = (await at(sam, "", { title: "Paint the sign" })).data.contract;
+  await at(max, `/${n}/value`, { pints: 4 });
+  assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [5, 4]);
+  await call("POST", "/api/rooms/works/delete", OWNER, {});
+  assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [9, 0]);
+});

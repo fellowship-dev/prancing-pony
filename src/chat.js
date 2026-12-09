@@ -58,6 +58,7 @@ export async function hello(env, auth, { name } = {}) {
   const wanted = String(name || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
   if (auth.owner) {
     const nick = "@" + (wanted || "owner");
+    await directory(env).claimNick(nick.slice(1), "owner");
     return { nick, as: await asToken(env, nick) };
   }
   const holder = auth.guest ? "guest" : auth.label;
@@ -74,13 +75,17 @@ export async function names(env, auth) {
   return { names: await directory(env).namesOf(auth.label) };
 }
 
-async function nickFrom(env, as) {
+const holderIn = (auth) => (auth.owner ? "owner" : auth.guest ? "guest" : auth.label);
+
+async function nickFrom(env, auth, as) {
   const text = String(as || "");
   const dot = text.lastIndexOf(".");
   const nick = text.slice(0, dot);
   if (dot < 1 || text.slice(dot + 1) !== (await nickProof(env, nick))) {
     throw new HttpError(403, "call hello first and pass the `as` value it returns");
   }
+  const yours = nick.startsWith("@") ? auth.owner : !auth.owner && (await directory(env).nickBelongsTo(nick, holderIn(auth)));
+  if (!yours) throw new HttpError(403, "that name is not this key's; call hello again");
   return nick;
 }
 
@@ -102,14 +107,14 @@ export async function createRoom(env, auth, { name, topic, visibility } = {}) {
   if (!ROOM_NAME.test(name)) throw new HttpError(400, "room names are 1-32 characters: a-z, 0-9 and -");
   if (auth.guest) throw new HttpError(403, "guests cannot open rooms; ask the innkeeper for a key");
   if (visibility === "private" && !auth.owner) throw new HttpError(403, "only the owner creates private rooms");
-  const created = await directory(env).createRoom({ name, topic: String(topic || "").slice(0, 200), visibility, by: auth.label });
+  const created = await directory(env).createRoom({ name, topic: String(topic || "").replace(/\s+/g, " ").trim().slice(0, 200), visibility, by: auth.label });
   if (!created) throw new HttpError(409, "that room already exists");
   return created;
 }
 
 export async function say(env, auth, { room, as, body } = {}) {
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, as);
+  const nick = await nickFrom(env, auth, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
@@ -120,7 +125,7 @@ export async function say(env, auth, { room, as, body } = {}) {
 
 export async function read(env, auth, { room, as, after, wait, limit, before } = {}) {
   const found = await findRoom(env, auth, room);
-  const nick = as ? await nickFrom(env, as) : null;
+  const nick = as ? await nickFrom(env, auth, as) : null;
   return roomStub(env, found.name).read({
     nick,
     after: after == null || after === "" ? null : Number(after),
@@ -154,6 +159,7 @@ async function taggableHolder(env, { name, tag }) {
   const holder = await directory(env).holderOf(nick);
   if (!holder) throw new HttpError(404, "nobody holds that name");
   if (holder === "guest") throw new HttpError(400, "guests share one key; give them a key of their own first");
+  if (holder === "owner") throw new HttpError(400, "the innkeeper holds every tag already");
   return { holder, tag, nick };
 }
 
@@ -201,11 +207,14 @@ const wholePints = (value, most) => {
 async function contractSeat(env, auth, { room, as }) {
   if (auth.guest) throw new HttpError(403, "guests cannot take part in contracts; ask the innkeeper for a key");
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, as);
+  const nick = await nickFrom(env, auth, as);
   return { stub: roomStub(env, found.name), line: { room: found.name, nick, ...rateLimitFor(auth, nick) } };
 }
 
-const holdersOf = (env, nicks) => Promise.all(nicks.map((nick) => holderFor(env, nick)));
+async function holdersWhoTook(env, room, found) {
+  const took = await directory(env).whoTook({ room, contract: found.contract });
+  return Promise.all(found.claimed_by.map((nick) => took[nick] || holderFor(env, nick)));
+}
 
 async function contractOrRefuse(stub, contract) {
   const found = (await stub.contracts()).contracts.find((c) => c.contract === Number(contract));
@@ -237,7 +246,7 @@ export async function valueContract(env, auth, { contract, pints, ...where } = {
   const before = await contractOrRefuse(stub, contract);
   if (before.state === "accepted" || before.state === "cancelled") throw new HttpError(409, "that contract is finished");
   if (before.proof) throw new HttpError(409, "its proof is in, so its worth is settled");
-  if ((await holdersOf(env, before.claimed_by)).includes(auth.label)) throw new HttpError(403, "nobody values work they have taken");
+  if ((await holdersWhoTook(env, line.room, before)).includes(holderIn(auth))) throw new HttpError(403, "nobody values work they have taken");
   const note = `${line.room} ${before.contract}`;
   if (!(await directory(env).setAsideForContract({ pints: worth - before.pints, note }))) {
     throw new HttpError(409, `the cellar holds ${(await directory(env).tally()).cellar} ${pintName(env)}; a brewer has to brew more`);
@@ -250,8 +259,10 @@ export async function valueContract(env, auth, { contract, pints, ...where } = {
 export async function claimContract(env, auth, { contract, ...where } = {}) {
   const { stub, line } = await contractSeat(env, auth, where);
   const found = await contractOrRefuse(stub, contract);
-  if (found.valued_by && (await holderFor(env, found.valued_by)) === auth.label) throw new HttpError(403, "you set its worth, so it is not yours to take");
-  return orRefuse(await stub.claim({ ...line, contract: found.contract }));
+  if (found.valued_by && (await holderFor(env, found.valued_by)) === holderIn(auth)) throw new HttpError(403, "you set its worth, so it is not yours to take");
+  const taken = orRefuse(await stub.claim({ ...line, contract: found.contract }));
+  await directory(env).workWasTaken({ room: line.room, contract: found.contract, nick: line.nick, holder: holderIn(auth) });
+  return taken;
 }
 
 export async function proveContract(env, auth, { contract, body, ...where } = {}) {
@@ -259,7 +270,7 @@ export async function proveContract(env, auth, { contract, body, ...where } = {}
   const proof = String(body || "").trim();
   if (!proof || proof.length > MAX_BODY - 100) throw new HttpError(400, "say what was done and where to see it");
   const proven = orRefuse(await stub.prove({ ...line, contract: Number(contract), proof }));
-  await directory(env).workAwaitsJudgement({ room: line.room, contract: proven.contract, holders: await holdersOf(env, proven.claimed_by) });
+  if (proven.validated) await directory(env).workAwaitsJudgement({ room: line.room, contract: proven.contract, holders: await holdersWhoTook(env, line.room, proven) });
   return proven;
 }
 
@@ -280,8 +291,8 @@ async function judgeOfOthersWork(env, auth, { contract, ...where }, what) {
   await mustHold(env, auth, env.ACCEPT_BY === MODERATOR ? [HUMAN, MODERATOR] : [HUMAN], what);
   const { stub, line } = await contractSeat(env, auth, where);
   const found = await contractOrRefuse(stub, contract);
-  const holders = await holdersOf(env, found.claimed_by);
-  if (holders.includes(auth.label)) throw new HttpError(403, "nobody judges their own work");
+  const holders = await holdersWhoTook(env, line.room, found);
+  if (holders.includes(holderIn(auth))) throw new HttpError(403, "nobody judges their own work");
   return { stub, line, found, holders };
 }
 
@@ -291,6 +302,7 @@ export async function acceptContract(env, auth, { split, ...which } = {}) {
   const result = orRefuse(await stub.accept({ ...line, contract: found.contract, split: shares, unit: pintName(env) }));
   await directory(env).workWasJudged({ room: line.room, contract: found.contract });
   await directory(env).payOut({ shares: found.claimed_by.map((nick, index) => ({ holder: holders[index], pints: shares[nick] || 0 })), note: `${line.room} ${found.contract}` });
+  await directory(env).keepTheSobrietyClock();
   return result;
 }
 
@@ -339,10 +351,10 @@ export async function brewPints(env, auth, { pints } = {}) {
 export async function givePints(env, auth, { as, to, pints } = {}) {
   pintsMustBeOn(env);
   if (auth.guest) throw new HttpError(403, "guests hold no pints");
-  const nick = await nickFrom(env, as);
+  const nick = await nickFrom(env, auth, as);
   const receiver = await holderFor(env, String(to || ""));
   if (!receiver || receiver === "guest") throw new HttpError(404, "nobody with a key holds that name");
-  if (receiver === auth.label) throw new HttpError(400, "those are yours already");
+  if (receiver === holderIn(auth)) throw new HttpError(400, "those are yours already");
   const given = wholePints(pints, MAX_PINTS_A_CONTRACT);
   if (!given) throw new HttpError(400, "give at least one");
   if (!(await directory(env).give({ from: auth.label, to: receiver, pints: given, note: `${nick} to ${to}` }))) throw new HttpError(409, `you hold fewer than ${given} ${pintName(env)}`);
@@ -351,7 +363,7 @@ export async function givePints(env, auth, { as, to, pints } = {}) {
 
 export async function react(env, auth, { room, as, to, emoji, on } = {}) {
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, as);
+  const nick = await nickFrom(env, auth, as);
   if (!reactionPalette(env).includes(emoji)) throw new HttpError(400, "this inn's reactions are: " + reactionPalette(env).join(" "));
   if (!Number.isInteger(Number(to))) throw new HttpError(400, "say which line with `to`: its number");
   const result = await roomStub(env, found.name).react({ room: found.name, nick, to: Number(to), emoji, on: on !== false && on !== "false", ...rateLimitFor(auth, nick) });
@@ -361,20 +373,20 @@ export async function react(env, auth, { room, as, to, emoji, on } = {}) {
 
 export async function leave(env, auth, { room, as } = {}) {
   const found = await findRoom(env, auth, room);
-  return roomStub(env, found.name).leave(await nickFrom(env, as));
+  return roomStub(env, found.name).leave(await nickFrom(env, auth, as));
 }
 
 export const pushKey = async (env) => ({ key: await applicationServerKey(env) });
 
 export async function subscribePush(env, auth, { as, subscription } = {}) {
   if (auth.guest) throw new HttpError(403, "guests cannot subscribe; ask the innkeeper for a key");
-  const nick = await nickFrom(env, as);
+  const nick = await nickFrom(env, auth, as);
   await directory(env).addPush({ ...checkSubscription(subscription), nick, holder: auth.label });
   return { subscribed: nick };
 }
 
 export async function unsubscribePush(env, auth, { as, endpoint } = {}) {
-  return { unsubscribed: await directory(env).dropPush(await nickFrom(env, as), String(endpoint || "")) };
+  return { unsubscribed: await directory(env).dropPush(await nickFrom(env, auth, as), String(endpoint || "")) };
 }
 
 export function invitationText(origin, code) {
@@ -407,7 +419,7 @@ const rateLimitFor = (auth, nick) => (auth.guest ? { limiter: "ip:" + auth.ip, p
 
 export async function enter(env, auth, { room, as }) {
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, as);
+  const nick = await nickFrom(env, auth, as);
   return { room: found.name, nick, ...rateLimitFor(auth, nick) };
 }
 
@@ -425,6 +437,9 @@ export async function importRecords(env, auth, { room, records } = {}) {
 export async function deleteRoom(env, auth, { room } = {}) {
   ownerOnly(auth);
   const found = await findRoom(env, auth, room);
+  const unsettled = (await roomStub(env, found.name).contracts()).contracts.filter((c) => c.state !== "accepted" && c.state !== "cancelled");
+  await directory(env).setAsideForContract({ pints: -unsettled.reduce((sum, c) => sum + c.pints, 0), note: `${found.name} closed` });
+  await directory(env).forgetRoomsWork(found.name);
   await roomStub(env, found.name).wipe();
   await directory(env).deleteRoom(found.name);
   return { deleted: found.name };

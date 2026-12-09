@@ -31,7 +31,7 @@ async function drinkingInn(extra = { PINTS: "true", SOBER_EVERY_HOURS: "6" }) {
     return n;
   };
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
-  const start = 1_000_000_000_000;
+  const start = Date.now();
   const sobriety = sobrietyOf(env);
   const ring = (hoursLater) => directory.soberUp({ now: start + hoursLater * HOUR, ...sobriety });
   ring(0);
@@ -73,7 +73,7 @@ test("the innkeeper does not sober up, and nobody does while their proven work w
   assert.deepEqual((await tally()).balances, { samwise: 1 }, "sent back, the clock runs again");
 });
 
-test("a key that sobers to nothing is buried after the grace time unless someone gives it a pint", async () => {
+test("a key that sobers to nothing is buried after the grace time unless it earns or is given a pint", async () => {
   const { call, pay, tally, ring, sam, pip, butterbur } = await drinkingInn();
   await pay(sam, 1);
   await pay(pip, 1);
@@ -82,19 +82,49 @@ test("a key that sobers to nothing is buried after the grace time unless someone
   await call("POST", "/api/hello", frodoKey, { name: "frodo" });
   ring(6);
   assert.deepEqual((await tally()).balances, {}, "all three are sober now");
+  for (const hour of [12, 18, 24]) ring(hour);
   assert.deepEqual(ring(29).buried, [], "not yet a day since they sobered up");
 
   await pay(pip, 1, "one more job for pippin");
-  const burial = ring(30);
-  assert.deepEqual(burial.buried, ["sam"], "pippin earned a pint in time, butterbur is a person, frodo never held a pint");
+  assert.deepEqual(ring(30).buried, ["sam", "barliman"], "pippin earned a pint in time; frodo never held one; a person is buried like anyone else");
   assert.equal((await call("GET", "/api/rooms", sam.key)).status, 401, "a buried key no longer opens the door");
-  assert.equal((await call("GET", "/api/rooms", butterbur.key)).status, 200);
+  assert.equal((await call("GET", "/api/rooms", butterbur.key)).status, 401);
   assert.equal((await call("GET", "/api/rooms", frodoKey)).status, 200);
   const stones = (await call("GET", "/api/gravestones", pip.key)).data.gravestones;
-  assert.deepEqual(stones.map((stone) => stone.nick), ["samwise"]);
+  assert.deepEqual(stones.map((stone) => stone.nick), ["butterbur", "samwise"]);
 
   const impostorKey = (await call("POST", "/api/keys", OWNER, { label: "impostor" })).data.key;
   assert.equal((await call("POST", "/api/hello", impostorKey, { name: "samwise" })).status, 409, "a name on a gravestone is never used again");
+  assert.equal((await call("POST", "/api/rooms/works/messages", impostorKey, { as: sam.as, body: "from beyond" })).status, 403, "and its old as value opens nothing");
+});
+
+test("proving work nobody has valued does not stop the clock", async () => {
+  const { at, pay, tally, ring, sam } = await drinkingInn();
+  await pay(sam, 2);
+  const own = (await at(sam, "", { title: "Admire the view" })).data.contract;
+  await at(sam, `/${own}/claim`);
+  await at(sam, `/${own}/proof`, { body: "admired" });
+  ring(6);
+  assert.deepEqual((await tally()).balances, { samwise: 1 });
+});
+
+test("giving away the last pint counts as going sober", async () => {
+  const { call, pay, ring, sam, pip } = await drinkingInn();
+  await pay(sam, 1);
+  await pay(pip, 2);
+  assert.equal((await call("POST", "/api/pints/give", sam.key, { as: sam.as, to: "pippin", pints: 1 })).status, 201);
+  for (const hour of [6, 12, 18, 24]) ring(hour);
+  assert.deepEqual(ring(25).buried, ["sam"], "a day after the gift, with nothing earned since");
+});
+
+test("a clock that stopped starts again from now and buries nobody for the time it missed", async () => {
+  const { pay, tally, ring, sam } = await drinkingInn();
+  await pay(sam, 3);
+  ring(6);
+  assert.equal((await tally()).balances.samwise, 2);
+  assert.deepEqual(ring(600), { sobered: [], buried: [] }, "weeks later, with the pack off in between: nothing is caught up");
+  assert.equal((await tally()).balances.samwise, 2);
+  assert.deepEqual(ring(606).sobered, ["sam"], "and the next round is one round");
 });
 
 test("without pints there are no gravestones to list", async () => {

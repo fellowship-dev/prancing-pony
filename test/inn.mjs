@@ -49,11 +49,13 @@ export function ircClient(env, id = "irc-" + (env.IRC.sessions.size + 1)) {
   const heard = [];
   const client = { heard, closed: false };
   const conversation = new IrcConversation({ env, host: "pony.test", state: newSessionState("203.0.113.9"), sessionId: id, send: (line) => heard.push(line), close: () => { client.closed = true; } });
-  env.IRC.sessions.set(id, { deliver: (room, message) => conversation.deliver(room, message) });
+  const session = { deliver: (room, message) => conversation.deliver(room, message) };
+  env.IRC.sessions.set(id, session);
   client.conversation = conversation;
   client.type = async (...lines) => { for (const line of lines) await conversation.receive(line); await settle(); };
   client.heardSince = (mark) => heard.slice(mark);
-  client.hangUp = async () => { env.IRC.sessions.delete(id); await conversation.leaveEverything(); };
+  client.lineDrops = () => env.IRC.sessions.delete(id);
+  client.lineComesBack = () => env.IRC.sessions.set(id, session);
   return client;
 }
 
