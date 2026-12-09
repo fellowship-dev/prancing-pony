@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+
+const HOSTILE = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.meta.url), "utf8"));
 
 async function innWithALobby() {
   const call = serverOn(makeEnv());
@@ -74,4 +77,21 @@ test("the MCP door says a reply and shows which line a reply answers", async () 
   const thread = (await run("read", { room: "lobby", re: question.seq })).content[0].text;
   assert.match(thread, new RegExp(`\\[${reply.seq}\\] re \\[${question.seq}\\] \\S+ <@max> yes`), "the reply shows the number of the line it answers, outside the words its speaker wrote");
   assert.doesNotMatch(thread, /pipe/, "and a read with re leaves out lines that are no part of the answer");
+});
+
+test("the MCP door keeps every hostile line said as a reply on one line, under the number it answers", async () => {
+  const { call, says } = await innWithALobby();
+  const run = async (name, args) => (await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).data.result.content[0].text;
+  const question = (await says("second breakfast?")).data;
+  const said = [];
+  for (const [at, line] of HOSTILE.entries()) {
+    const troll = (await call("POST", "/api/hello", OWNER, { name: "troll" + Math.floor(at / 25) })).data;
+    said.push({ nick: troll.nick, seq: (await call("POST", "/api/rooms/lobby/messages", OWNER, { as: troll.as, body: `«${line.body.repeat(line.times || 1)}»`, re: question.seq })).data.seq });
+  }
+  const block = (await run("read", { room: "lobby", re: question.seq, limit: 200 })).split("\n");
+  assert.equal(block.length, HOSTILE.length + 5, "the door's first line, two markers, the line answered, one line for each reply and the door's last line");
+  HOSTILE.forEach((line, at) => {
+    const shown = block[at + 3];
+    assert.ok(shown.startsWith(`[${said[at].seq}] re [${question.seq}] `) && shown.endsWith(`Z <${said[at].nick}> «${line.shown}»`), `${line.kind}, ${line.why}: a reply is fenced as any line is, and only the inn writes which line it answers; the door showed ${JSON.stringify(shown.slice(0, 300))}`);
+  });
 });

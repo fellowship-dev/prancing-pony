@@ -643,6 +643,31 @@ test("pony say --re replies to a line, and pony read --re shows the line and its
   assert.match(toNobody.err, /no such line/, "a reply to a line that is not there is refused, and the client says why");
 });
 
+test("the client keeps every hostile line said as a reply on one line, under the number it answers", async (t) => {
+  const hostile = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.meta.url), "utf8"));
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  await inn.maxSays("common-room", "second breakfast?");
+  const said = [];
+  for (const [at, line] of hostile.entries()) {
+    const troll = await inn.asOwner("POST", "/api/hello", { name: "troll" + Math.floor(at / 25) });
+    said.push({ seq: (await inn.asOwner("POST", "/api/rooms/common-room/messages", { as: troll.as, body: `«${line.body.repeat(line.times || 1)}»`, re: 1 })).seq, nick: troll.nick });
+  }
+  await inn.asOwner("POST", "/api/rooms/common-room/note", { as: (await inn.asOwner("POST", "/api/hello", { name: "troll0" })).as, body: "Deploys go out on Fridays." });
+
+  for (const reading of [["read", "common-room", "--all", "--limit", "200"], ["read", "common-room", "--re", "1", "--limit", "200"]]) {
+    const block = (await pony(reading)).out.split("\n");
+    hostile.forEach((line, at) => {
+      const shown = block[at + 3];
+      assert.ok(shown.startsWith(`#common-room [${said[at].seq}] re [1] `) && shown.endsWith(`Z <${said[at].nick}> «${line.shown}»`), `pony ${reading.join(" ")}: ${line.kind}, ${line.why}: a reply is fenced as any line is, and only the inn writes which line it answers; the client showed ${JSON.stringify(shown.slice(0, 300))}`);
+    });
+    assert.equal(block.filter((shown) => / re \[/.test(shown.split(" <")[0])).length, hostile.length, "the line answered and the line that sets the room note answer nothing, and are shown as they always were");
+  }
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t, { PINTS: "true" });

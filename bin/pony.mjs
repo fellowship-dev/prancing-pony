@@ -339,7 +339,7 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
     const messages = flags.re
-      ? (await call(inn, "GET", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/messages?re=${encodeURIComponent(flags.re)}&as=${encodeURIComponent(me.as_token)}`)).messages
+      ? (await call(inn, "GET", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/messages?re=${encodeURIComponent(flags.re)}${flags.limit ? `&limit=${encodeURIComponent(flags.limit)}` : ""}&as=${encodeURIComponent(me.as_token)}`)).messages
       : await unread(db, inn, room.replace(/^#/, ""), me, { all: flags.all, wait: flags.wait, limit: flags.limit });
     if (flags.json) return JSON.stringify(asJson(db, inn, me, [{ room: room.replace(/^#/, ""), messages }]), null, 2);
     const more = !flags.re && messages.length >= (Number(flags.limit) || 50) ? "\nThere may be more: run pony read again for the next lines." : "";

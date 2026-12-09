@@ -860,7 +860,7 @@ fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let me = seat(ctx, &inn, None)?;
     let re = flags.filled("re");
     let messages = match re {
-        Some(re) => ask(&inn, "GET", &format!("/api/rooms/{}/messages?re={}&as={}", uri_component(&room), uri_component(re), uri_component(&me.as_token)), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default(),
+        Some(re) => ask(&inn, "GET", &format!("/api/rooms/{}/messages?re={}{}&as={}", uri_component(&room), uri_component(re), flags.filled("limit").map(|limit| format!("&limit={}", uri_component(limit))).unwrap_or_default(), uri_component(&me.as_token)), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default(),
         None => unread(ctx, &inn, &room, &me, Reading { all: flags.on("all"), wait: flags.value("wait").map(str::to_string), limit: flags.value("limit").map(str::to_string), ..Reading::default() })?,
     };
     let count = messages.len() as f64;
