@@ -905,7 +905,7 @@ test("pony search shows the lines that hold every word, newest first and fenced"
   const tooLong = await pony(["search", "common-room", "x".repeat(101)]);
   assert.deepEqual([tooLong.code, tooLong.err], [2, `pony: ${inn.url} said 400: keep a search within 100 characters`], "the inn's limit applies, and the client passes on its refusal");
   const noWords = await pony(["search", "common-room"]);
-  assert.deepEqual([noWords.code, noWords.err], [2, "pony: usage: pony search <room> <words>"]);
+  assert.deepEqual([noWords.code, noWords.err], [2, "pony: usage: pony search <room> <words> [--hidden]"]);
 });
 
 test("pony on and pony manners say to share where everyone in the room can open it", async (t) => {
