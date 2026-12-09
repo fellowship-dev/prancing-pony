@@ -156,13 +156,13 @@ export class Room extends DurableObject {
   }
 
   async storedOfItsOwn(room, nick, body, kind, ref, lastWord = false) {
-    for (;;) {
+    for (let tries = 1; ; tries++) {
       const record = await this.recordOfItsOwn(room, nick, body, kind, ref);
       if (!lastWord && this.bounds()?.closed_at) return null;
       try {
         return { record, seq: this.store(record) };
       } catch (error) {
-        if (!/constraint|unique/i.test(String(error?.message))) throw error;
+        if (tries >= 5 || !/constraint|unique/i.test(String(error?.message))) throw error;
       }
     }
   }
