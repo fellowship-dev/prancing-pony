@@ -199,6 +199,18 @@ const TOOLS = [
     run: async (env, auth, args) => fenceUntrustedNote(args.room, await (args.body == null ? chat.roomNote(env, auth, args) : chat.setRoomNote(env, auth, args))),
   },
   {
+    name: "names",
+    description: "List the names your own key holds in this inn, the ones hello gave you. The innkeeper's key and a guest hold none.",
+    inputSchema: { type: "object", properties: {} },
+    run: (env, auth) => chat.names(env, auth),
+  },
+  {
+    name: "gravestones",
+    description: "List the names that were retired and with the day each died, oldest first. A retired name is never given out again. Refused where the inn pours no pints.",
+    inputSchema: { type: "object", properties: {} },
+    run: (env) => chat.gravestones(env),
+  },
+  {
     name: "create_room",
     description: "Open a new public room. Private rooms are created by the owner. Give `goal`, `minutes` and `reward` together to open a bounded room: work accepted there counts on the room's own board in its own reward and touches no pints, and the room closes when all its work is finished or its time is up.",
     inputSchema: { type: "object", required: ["name"], properties: { name: text, topic: text, visibility: { type: "string", enum: ["public", "private"] }, goal: { ...text, description: "What the room is for, up to 300 characters." }, minutes: { type: "number", description: "The time limit, from 1 minute to a week." }, reward: { ...text, description: "What the room counts in: letters only, up to 20 (meat, axes, glory)." } } },
@@ -209,6 +221,18 @@ const TOOLS = [
     description: "The board of a bounded room: its goal, its reward, when it ends, whether it has closed, and what each name has won there, highest first." + wordsSetApart("a goal"),
     inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
     run: async (env, auth, args) => fenceUntrustedWords(args.room, await chat.roomBoard(env, auth, args), ["goal"]),
+  },
+  {
+    name: "close_room",
+    description: "End a bounded room before its time is up. Only whoever opened it, or the innkeeper, may; an ordinary room cannot be closed this way. The room says its final tally and becomes read-only, and every room key for it ends. The answer is the room's board." + wordsSetApart("a goal"),
+    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
+    run: async (env, auth, args) => fenceUntrustedWords(args.room, await chat.closeRoom(env, auth, args), ["goal"]),
+  },
+  {
+    name: "move_name",
+    description: "Innkeeper only. Give a name to another key, so someone who lost their key keeps their name: the name's status and push devices go with it, and the old key no longer speaks as it. The innkeeper's own @ names do not move. `to` is the label of a live key.",
+    inputSchema: { type: "object", required: ["name", "to"], properties: { name: { ...text, description: "The name to move." }, to: { ...text, description: "The label of the key that is to hold it." } } },
+    run: (env, auth, args) => chat.moveName(env, auth, args),
   },
   {
     name: "invite",

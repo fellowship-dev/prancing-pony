@@ -348,6 +348,11 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT tag FROM tags WHERE holder = ? ORDER BY ts, rowid", holder).toArray().map((row) => row.tag);
   }
 
+  tagsOfNick(nick) {
+    const holder = this.holderOf(nick);
+    return holder ? this.tagsOf(holder) : [];
+  }
+
   holderOf(nick) {
     const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
     return row ? row.holder : null;
