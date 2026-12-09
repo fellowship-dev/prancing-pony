@@ -97,7 +97,7 @@ test("a proof sent back gives its taker the full time again before the claim goe
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "done, see the door" });
   t.mock.timers.tick(45 * MINUTE);
-  assert.equal((await at(max, `/${n}/reject`, { reason: "it still creaks" })).status, 200);
+  assert.equal((await at(max, `/${n}/reject`, { body: "it still creaks" })).status, 200);
   assert.equal((await contract()).stale, undefined, "sent back a moment ago, the claim is not stale");
   assert.equal((await at(pip, `/${n}/claim`)).status, 409, "and nobody takes it from under the one just asked to mend it");
   t.mock.timers.tick(31 * MINUTE);
