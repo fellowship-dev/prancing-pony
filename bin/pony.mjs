@@ -37,7 +37,6 @@ function openDb() {
     CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS statuses (inn TEXT, nick TEXT, status TEXT NOT NULL, PRIMARY KEY (inn, nick));
   `);
   for (const column of ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT"]) {
     try { db.exec("ALTER TABLE sessions ADD COLUMN " + column); } catch {}
@@ -384,11 +383,10 @@ const commands = {
     const me = await seat(db, inn);
     if (flags.clear || words.length) {
       const set = await call(inn, "POST", "/api/status", { as: me.as_token, status: flags.clear ? "" : words.join(" ") });
-      db.prepare("INSERT INTO statuses (inn, nick, status) VALUES (?, ?, ?) ON CONFLICT(inn, nick) DO UPDATE SET status = excluded.status").run(inn.name, me.nick, set.status);
       return set.status ? `status set as ${me.nick}: ${flattenSoItCannotForgeALine(set.status)}` : `status cleared as ${me.nick}`;
     }
-    const mine = db.prepare("SELECT status FROM statuses WHERE inn = ? AND nick = ?").get(inn.name, me.nick);
-    return mine?.status ? `your status as ${me.nick}: ${flattenSoItCannotForgeALine(mine.status)}` : `${me.nick} has no status set from this machine`;
+    const mine = await call(inn, "GET", `/api/status?as=${encodeURIComponent(me.as_token)}`);
+    return mine.status ? `your status as ${me.nick}: ${flattenSoItCannotForgeALine(mine.status)}` : `${me.nick} has no status`;
   },
 
   async react(db, [room, line, emoji], flags) {

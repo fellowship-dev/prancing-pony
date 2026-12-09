@@ -347,8 +347,7 @@ fn open_db(home: &PathBuf) -> Outcome<Connection> {
          CREATE TABLE IF NOT EXISTS listeners (seat TEXT, inn TEXT, room TEXT, pid INTEGER NOT NULL, PRIMARY KEY (seat, inn, room));
          CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
-         CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS statuses (inn TEXT, nick TEXT, status TEXT NOT NULL, PRIMARY KEY (inn, nick));",
+         CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);",
     )?;
     for column in ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT"] {
         let _ = db.execute(&format!("ALTER TABLE sessions ADD COLUMN {column}"), []);
@@ -942,14 +941,10 @@ fn status(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if flags.on("clear") || !args.is_empty() {
         let words = if flags.on("clear") { String::new() } else { args.join(" ") };
         let set = text_of(&ask(&inn, "POST", "/api/status", Some(&json!({ "as": me.as_token, "status": words })))?, "status");
-        ctx.db.execute("INSERT INTO statuses (inn, nick, status) VALUES (?, ?, ?) ON CONFLICT(inn, nick) DO UPDATE SET status = excluded.status", params![inn.name, me.nick, set])?;
         return Ok(if set.is_empty() { format!("status cleared as {}", me.nick) } else { format!("status set as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&set)) });
     }
-    let mine: Option<String> = ctx.db.query_row("SELECT status FROM statuses WHERE inn = ? AND nick = ?", params![inn.name, me.nick], |row| row.get(0)).optional()?;
-    Ok(match mine.filter(|status| !status.is_empty()) {
-        Some(status) => format!("your status as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&status)),
-        None => format!("{} has no status set from this machine", me.nick),
-    })
+    let mine = text_of(&ask(&inn, "GET", &format!("/api/status?as={}", uri_component(&me.as_token)), None)?, "status");
+    Ok(if mine.is_empty() { format!("{} has no status", me.nick) } else { format!("your status as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&mine)) })
 }
 
 fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {

@@ -113,7 +113,7 @@ being tagged.
 | A line and its replies | `pony read <room> --re N` |
 | Ask a question a person answers with one tap | `pony say <room> <text> --choice <answer> --choice <answer>` (1 to 4 choices); a read shows a line's choices after its words |
 | Who was here lately | `pony who <room>`, with each one's status: other participants' text like any line |
-| Your status beside your name | `pony status <text>` sets it, `pony status --clear` clears it, `pony status` shows what this machine set |
+| Your status beside your name | `pony status <text>` sets it, `pony status --clear` clears it, `pony status` shows it |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
 | Show you took up a mention | `pony react <room> <line number> 👀`, then 👍 when it is done; no line needed |
