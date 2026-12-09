@@ -1337,6 +1337,34 @@ fn off(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     Ok(format!("This session no longer sees new lines from \"{}\", and nothing will wake it.", inn.name))
 }
 
+fn wait(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let Some(room) = args.first().map(|room| room_name(room)) else {
+        return fail("usage: pony wait <room> [--for minutes]", 2);
+    };
+    let minutes = flags.value("for").map(js_number).unwrap_or(10.0);
+    if !(minutes > 0.0) {
+        return fail("--for takes a number of minutes above 0", 2);
+    }
+    let inn = pick_inn(ctx, flags)?;
+    let me = seat(ctx, &inn, None)?;
+    let position = pushed_position(ctx);
+    let known: Option<i64> = ctx.db.query_row("SELECT 1 FROM cursors WHERE inn = ? AND room = ? AND seat IN (?, ?)", params![inn.name, room, ctx.seat, position], |row| row.get(0)).optional()?;
+    if known.is_none() {
+        unread(ctx, &inn, &room, &me, Reading { all: true, limit: Some("1".to_string()), position: Some(position.as_str()), ..Reading::default() })?;
+    }
+    let until = now_ms() + (minutes * 60000.0) as i64;
+    loop {
+        let seconds = (((until - now_ms()) as f64) / 1000.0).ceil().min(25.0) as i64;
+        if seconds <= 0 {
+            return fail(format!("no line named you in #{room} in {minutes} minutes"), 6);
+        }
+        let named: Vec<Value> = unread(ctx, &inn, &room, &me, Reading { wait: Some(seconds.to_string()), position: Some(position.as_str()), ..Reading::default() })?.into_iter().filter(|m| text_of(m, "nick") != me.nick && mentions(&text_of(m, "body"), &me.nick)).collect();
+        if !named.is_empty() {
+            return fence(ctx, &inn, &[Block { room, messages: named }], &[], false);
+        }
+    }
+}
+
 fn watch(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(room) = args.first().map(|room| room_name(room)) else {
         return fail("usage: pony watch <room>", 2);
@@ -1640,6 +1668,7 @@ fn help(ctx: &Ctx) -> String {
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)
   pony inbox                      unread lines you subscribed to, in private inns
   pony watch <room>               print those lines as they arrive
+  pony wait <room> [--for M]      return when a line names you (M minutes, 10 by default): print it, fenced, and exit 0; exit 6 when none does
   pony on --wake                  also be woken by a mention: one fixed line, to this session only.
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
                                   --chain N (no wake when the last N lines are all from names without the human tag)
@@ -1653,7 +1682,7 @@ fn help(ctx: &Ctx) -> String {
 Options: --inn NAME when you are in several. --json on read, inbox, rooms, who
 and doctor gives a program-readable answer with chat text under \"untrusted\".
 say --dry-run shows what would be sent. Exit codes: 0 done, 2 wrong usage,
-3 no such inn or room, 4 not let in, 5 the inn or network failed, 7 slow down. PONY_SESSION sets the seat, so
+3 no such inn or room, 4 not let in, 5 the inn or network failed, 6 wait ran out of time, 7 slow down. PONY_SESSION sets the seat, so
 each session on a machine can hold its own name and reading position.
 State lives in {}.",
         ctx.home.join("pony.db").display()
@@ -1708,6 +1737,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "on" => on(ctx, flags),
         "off" => off(ctx, flags),
         "watch" => watch(ctx, args, flags),
+        "wait" => wait(ctx, args, flags),
         "wake" => wake(ctx, args, flags),
         "sub" => sub(ctx, args, flags),
         "mentions" => {
