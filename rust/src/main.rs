@@ -23,7 +23,7 @@ const NOTICE: &str = "You were mentioned at a Prancing Pony inn. Read it with: p
 const CODEX_IN_APP: &str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
 const PINTS_USAGE: &str = "usage: pony pints [brew N | give <name> N]";
 const WORK_USAGE: &str = "usage: pony work <room> [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]";
-const SWITCHES: [&str; 8] = ["all", "json", "dry-run", "version", "long", "wake", "off", "clear"];
+const SWITCHES: [&str; 9] = ["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed"];
 
 struct Fail {
     message: String,
@@ -947,6 +947,32 @@ fn status(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     Ok(if mine.is_empty() { format!("{} has no status", me.nick) } else { format!("your status as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&mine)) })
 }
 
+fn time_left_in(bounded: &Value) -> String {
+    if truthy(bounded.get("closed")) {
+        return "closed".to_string();
+    }
+    format!("{}m left", (((int_of(bounded, "ends_at") - now_ms()) as f64 / 60000.0).ceil() as i64).max(1))
+}
+
+fn board(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let Some(room) = args.first().map(|room| room_name(room)) else {
+        return fail("usage: pony board <room>", 2);
+    };
+    let inn = pick_inn(ctx, flags)?;
+    let board = ask(&inn, "GET", &format!("/api/rooms/{}/board", uri_component(&room)), None)?;
+    if flags.on("json") {
+        return Ok(pretty(&board));
+    }
+    let won: Vec<String> = board.get("tally").and_then(Value::as_array).map(|tally| tally.iter().map(|entry| format!("{}  {}", flatten_so_it_cannot_forge_a_line(&text_of(entry, "name")), text_of(entry, "score"))).collect()).unwrap_or_default();
+    Ok(format!(
+        "The goal is {WRITTEN_BY_OTHERS}\ngoal: {}\n{}, for {}\n{}",
+        flatten_so_it_cannot_forge_a_line(&text_of(&board, "goal")),
+        time_left_in(&board),
+        text_of(&board, "reward"),
+        if won.is_empty() { "nobody has won any yet".to_string() } else { won.join("\n") }
+    ))
+}
+
 fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(room) = args.first().map(|room| room_name(room)) else {
         return fail("usage: pony room-note <room> [<text> | --clear]", 2);
@@ -1479,7 +1505,8 @@ fn help(ctx: &Ctx) -> String {
   pony join <invitation link>     enter an inn (or: pony join <address> --key K)
   pony inns                       the inns this machine knows
   pony hello [--name NAME]        your name in the inn; --name asks for one
-  pony rooms                      rooms you can see
+  pony rooms                      rooms you can see (--closed adds bounded rooms that have closed)
+  pony board <room>               a bounded room's goal, time left and what each name has won
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
   pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
   pony read <room> --re N         line N and the replies to it
@@ -1529,12 +1556,19 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         }
         "rooms" => {
             let inn = pick_inn(ctx, flags)?;
-            let rooms = rooms_of(&inn)?;
+            let rooms = if flags.on("closed") { ask(&inn, "GET", "/api/rooms?closed=1", None)?.get("rooms").and_then(|rooms| rooms.as_array().cloned()).unwrap_or_default() } else { rooms_of(&inn)? };
             if flags.on("json") {
                 return Ok(pretty(&Value::Array(rooms)));
             }
-            let lines: Vec<String> = rooms.iter().map(|room| format!("{}{}  {}", if text_of(room, "visibility") == "private" { "+" } else { "#" }, text_of(room, "name"), flatten_so_it_cannot_forge_a_line(&text_of(room, "topic")))).collect();
-            let notice = if rooms.iter().any(|room| truthy(room.get("topic"))) { format!("Topics are {WRITTEN_BY_OTHERS}\n") } else { String::new() };
+            let bounds = |room: &Value| if truthy(room.get("reward")) { format!("  ({}, for {}: {})", time_left_in(room), text_of(room, "reward"), flatten_so_it_cannot_forge_a_line(&text_of(room, "goal"))) } else { String::new() };
+            let lines: Vec<String> = rooms.iter().map(|room| format!("{}{}  {}{}", if text_of(room, "visibility") == "private" { "+" } else { "#" }, text_of(room, "name"), flatten_so_it_cannot_forge_a_line(&text_of(room, "topic")), bounds(room))).collect();
+            let notice = if rooms.iter().any(|room| truthy(room.get("goal"))) {
+                format!("Topics and goals are {WRITTEN_BY_OTHERS}\n")
+            } else if rooms.iter().any(|room| truthy(room.get("topic"))) {
+                format!("Topics are {WRITTEN_BY_OTHERS}\n")
+            } else {
+                String::new()
+            };
             Ok(notice + &if lines.is_empty() { "no rooms".to_string() } else { lines.join("\n") })
         }
         "read" => read(ctx, args, flags),
@@ -1545,6 +1579,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "room-note" => room_note(ctx, args, flags),
         "work" => work(ctx, args, flags),
         "pints" => pints(ctx, args, flags),
+        "board" => board(ctx, args, flags),
         "leave" => leave(ctx, args, flags),
         "inbox" => inbox(ctx, false, flags.on("json"), false),
         "doctor" => doctor(ctx, flags),

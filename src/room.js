@@ -23,6 +23,9 @@ const RELEASE = "release";
 const NOTE = "note";
 const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
 const ASK = "ask";
+const THE_BOARD = "#board";
+const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
+const isFinished = (contract) => contract.state === "accepted" || contract.state === "cancelled";
 const withoutKindOnPlainLines = ({ kind, ref, re, ...line }) => (kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re } : line);
 
 export class Room extends DurableObject {
@@ -54,6 +57,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("contracts", "cancelled_by TEXT NOT NULL DEFAULT ''");
     this.addColumnToRoomsMadeBeforeIt("contracts", "step_times TEXT NOT NULL DEFAULT '{}'");
     this.addColumnToRoomsMadeBeforeIt("contracts", "work_is_at TEXT NOT NULL DEFAULT '{}'");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS bounds (room TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
   }
 
   addColumnToRoomsMadeBeforeIt(table, column) {
@@ -67,6 +71,46 @@ export class Room extends DurableObject {
     await this.ctx.storage.deleteAll();
     this.sayTimesByLimiter.clear();
     this.schema();
+  }
+
+  bounds() {
+    return this.sql.exec("SELECT room, goal, reward, ends_at, closed_at FROM bounds").toArray()[0] || null;
+  }
+
+  async bind({ room, goal, reward, endsAt }) {
+    this.sql.exec("INSERT INTO bounds (room, goal, reward, ends_at) VALUES (?, ?, ?, ?)", room, goal, reward, endsAt);
+    if (this.ctx.storage.setAlarm) await this.ctx.storage.setAlarm(endsAt);
+  }
+
+  alarm() {
+    return this.hasClosed();
+  }
+
+  tally() {
+    const scores = {};
+    for (const contract of this.contracts().contracts.filter((c) => c.state === "accepted")) {
+      for (const [name, share] of Object.entries(contract.split)) scores[name] = (scores[name] || 0) + share;
+    }
+    return Object.entries(scores).map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
+  }
+
+  async hasClosed() {
+    const bounds = this.bounds();
+    if (!bounds || bounds.closed_at) return !!bounds;
+    const work = this.contracts().contracts;
+    const workIsFinished = work.length > 0 && work.every(isFinished);
+    if (!workIsFinished && Date.now() < bounds.ends_at) return false;
+    this.sql.exec("UPDATE bounds SET closed_at = ?", Date.now());
+    const scores = this.tally().map(({ name, score }) => `${name} ${score} ${bounds.reward}`).join(", ") || `nobody won any ${bounds.reward}`;
+    await this.writeLine({ room: bounds.room, nick: THE_BOARD, body: `🏁 ${workIsFinished ? "all the work here is finished" : "time is up"} and this room is closed. Final tally: ${scores}`, lastWord: true });
+    await this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory")).roomHasClosed(bounds.room);
+    return true;
+  }
+
+  async board() {
+    const closed = await this.hasClosed();
+    const bounds = this.bounds();
+    return bounds && { goal: bounds.goal, reward: bounds.reward, ends_at: bounds.ends_at, closed, tally: this.tally() };
   }
 
   wakeLongPollers() {
@@ -124,13 +168,15 @@ export class Room extends DurableObject {
     this.wakeLongPollers();
   }
 
-  async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }, afterStoring = () => {}) {
+  async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0, lastWord = false }, afterStoring = () => {}) {
+    if (!lastWord && (await this.hasClosed())) return ROOM_HAS_CLOSED;
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const record = await this.recordOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref);
+    if (!lastWord && this.bounds()?.closed_at) return ROOM_HAS_CLOSED;
     const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, seq: this.store(record), ...record });
     afterStoring(message);
-    this.touch(nick);
+    if (!lastWord) this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
     this.ctx.waitUntil(this.tellIrcSessions(room, message));
     if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
@@ -218,13 +264,16 @@ export class Room extends DurableObject {
   }
 
   async contractStepInItsTurn({ contract, kind, step = {}, say, check, answer = (after) => after, ...line }) {
+    if (await this.hasClosed()) return ROOM_HAS_CLOSED;
     const found = this.contractRow(contract);
     if (!found) return { error: "no such contract", status: 404 };
-    if (found.state === "accepted" || found.state === "cancelled") return { error: "that contract is finished", status: 409 };
+    if (isFinished(found)) return { error: "that contract is finished", status: 409 };
     const refusal = check ? check(found) : null;
     if (refusal) return { error: refusal, status: 409 };
     const message = await this.writeLine({ ...line, body: say(found), kind, ref: JSON.stringify({ contract: found.id, ...step }) }, (stored) => this.applyContractStep(stored));
-    return message.error ? message : answer(this.contractRow(contract), found);
+    if (message.error) return message;
+    await this.hasClosed();
+    return answer(this.contractRow(contract), found);
   }
 
   value({ pints, unit, ...line }) {
@@ -295,6 +344,7 @@ export class Room extends DurableObject {
   }
 
   async react({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }) {
+    if (await this.hasClosed()) return ROOM_HAS_CLOSED;
     const line = this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, to).toArray()[0];
     if (!line) return { error: "no such line", status: 404 };
     const reaction = { to, emoji, nick, on };
@@ -402,6 +452,7 @@ export class Room extends DurableObject {
 
   async read({ nick, after, wait, limit, before, re }) {
     if (nick) this.touch(nick);
+    await this.hasClosed();
     if (re != null) return this.lineAndItsReplies(re, limit);
     if (before != null) {
       const messages = this.withReactions(this.linesBefore(before, limit));

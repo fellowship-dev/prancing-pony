@@ -26,6 +26,7 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS rooms (
       name TEXT PRIMARY KEY, topic TEXT NOT NULL, visibility TEXT NOT NULL,
       created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS bounded_rooms (name TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS nicks (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, ts INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS invites (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
@@ -51,22 +52,35 @@ export class Directory extends DurableObject {
       p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, endpoint))`);
   }
 
-  listRooms() {
-    return this.sql.exec("SELECT name, topic, visibility, created_by, created_at FROM rooms ORDER BY name").toArray();
+  boundsOf(name) {
+    const row = this.sql.exec("SELECT goal, reward, ends_at, closed_at FROM bounded_rooms WHERE name = ?", name).toArray()[0];
+    return row ? { goal: row.goal, reward: row.reward, ends_at: row.ends_at, closed: row.closed_at > 0 || row.ends_at <= Date.now() } : {};
+  }
+
+  listRooms({ closedToo = false } = {}) {
+    return this.sql.exec("SELECT name, topic, visibility, created_by, created_at FROM rooms ORDER BY name").toArray()
+      .map((room) => ({ ...room, ...this.boundsOf(room.name) })).filter((room) => closedToo || !room.closed);
   }
 
   getRoom(name) {
-    return this.sql.exec("SELECT name, topic, visibility FROM rooms WHERE name = ?", name).toArray()[0] || null;
+    const room = this.sql.exec("SELECT name, topic, visibility FROM rooms WHERE name = ?", name).toArray()[0];
+    return room ? { ...room, ...this.boundsOf(name) } : null;
   }
 
-  createRoom({ name, topic, visibility, by }) {
+  createRoom({ name, topic, visibility, by, bounds }) {
     if (this.getRoom(name)) return null;
     this.sql.exec("INSERT INTO rooms (name, topic, visibility, created_by, created_at) VALUES (?, ?, ?, ?, ?)", name, topic, visibility, by, Date.now());
-    return { name, topic, visibility };
+    if (bounds) this.sql.exec("INSERT INTO bounded_rooms (name, goal, reward, ends_at) VALUES (?, ?, ?, ?)", name, bounds.goal, bounds.reward, bounds.endsAt);
+    return this.getRoom(name);
+  }
+
+  roomHasClosed(name) {
+    this.sql.exec("UPDATE bounded_rooms SET closed_at = ? WHERE name = ? AND closed_at = 0", Date.now(), name);
   }
 
   deleteRoom(name) {
     this.sql.exec("DELETE FROM rooms WHERE name = ?", name);
+    this.sql.exec("DELETE FROM bounded_rooms WHERE name = ?", name);
   }
 
   checkKey(hash) {
