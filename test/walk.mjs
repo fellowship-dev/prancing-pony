@@ -170,6 +170,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "a fenced block and inline code are shown as code, still as text", safe.block === 1 && safe.blockText === 'const html = "<i>still text</i>";' && safe.inline === "inline code", String(safe.blockText));
     check(size.name, "a line that mentions you is marked", safe.mention && safe.tag === "@" + view.me, String(safe.tag));
     check(size.name, "speakers have a generated picture", safe.picture > 0, `${safe.picture}`);
+    const drawn = await run("(() => { const byName = {}; for (const row of document.querySelectorAll('#log .msg.first')) { const who = row.querySelector('.who'), picture = row.querySelector('svg.ident'); (byName[who.dataset.nick] ||= new Set()).add(picture ? picture.innerHTML : 'no picture'); } const each = Object.values(byName); return { names: each.length, sameForOneName: each.every((seen) => seen.size === 1 && !seen.has('no picture')), pictures: new Set(each.flatMap((seen) => [...seen])).size, initials: document.querySelectorAll('#log .avatar').length }; })()");
+    check(size.name, "one name always has the same picture, two names have different ones, and no initial stands in for it", drawn.names >= 2 && drawn.sameForOneName && drawn.pictures === drawn.names && drawn.initials === 0, JSON.stringify(drawn));
     check(size.name, "view follows new lines", safe.atBottom);
 
     // Cut the page's socket, say one line while it is away and one once it is back, and hold the
