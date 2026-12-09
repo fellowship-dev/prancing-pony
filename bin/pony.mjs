@@ -486,6 +486,20 @@ const commands = {
     return written.note ? fence(db, inn, [], [written]) : `no note in #${name}`;
   },
 
+  async open(db, [room], flags) {
+    if (!room || !flags.goal || !flags.minutes || !flags.reward) fail("usage: pony open <room> --goal <what it is for> --minutes <N> --reward <letters>");
+    const inn = pickInn(db, flags.inn);
+    const opened = await call(inn, "POST", "/api/rooms", { name: room.replace(/^#/, ""), goal: flags.goal, minutes: Number(flags.minutes), reward: flags.reward });
+    return `opened #${flattenSoItCannotForgeALine(opened.name)}, for ${flattenSoItCannotForgeALine(opened.reward)}`;
+  },
+
+  async invite(db, [room], flags) {
+    if (!room) fail("usage: pony invite <room> [--stem S] [--uses N]");
+    const inn = pickInn(db, flags.inn);
+    const made = await call(inn, "POST", "/api/invites", { room: room.replace(/^#/, ""), ...(flags.stem && { stem: flags.stem }), ...(flags.uses && { uses: Number(flags.uses) }) });
+    return made.link;
+  },
+
   async leave(db, [room], flags) {
     if (!room) fail("usage: pony leave <room>");
     const inn = pickInn(db, flags.inn);
@@ -516,8 +530,10 @@ const commands = {
         entry.checks.reachable = true;
         entry.checks.same_inn = manifest.inn === inn.inn_id;
         if (!entry.checks.same_inn) worst = Math.max(worst, 4);
-        const rooms = (await call(inn, "GET", "/api/rooms")).rooms;
+        const listing = await call(inn, "GET", "/api/rooms");
+        const rooms = listing.rooms;
         entry.checks.key_accepted = true;
+        if (listing.your_key) entry.your_key = listing.your_key;
         entry.rooms = rooms.map((room) => room.name);
         const row = db.prepare("SELECT nick, active FROM seats WHERE inn = ? AND seat = ?").get(inn.name, SEAT);
         entry.you = row ? row.nick : null;
@@ -536,7 +552,7 @@ const commands = {
     const lines = [`pony ${VERSION} on Node ${process.version}; state in ${report.state}; seat ${SEAT}`];
     if (!report.inns.length) lines.push("no inn yet: pony join <invitation link>");
     for (const e of report.inns) {
-      lines.push(e.error ? `✗ ${e.name}  ${e.url}  ${e.error}` : `✓ ${e.name}  ${e.url}  ${e.checks.same_inn ? "same inn as before" : "NOT the inn it was"}, door ${e.door}, you are ${e.you || "not named yet"}, ${e.taking_part ? "taking part" : "hooks silent (pony on to take part)"}; rooms: ${e.rooms.map((r) => `#${r} (${e.pushed[r]})`).join(", ") || "none"}`);
+      lines.push(e.error ? `✗ ${e.name}  ${e.url}  ${e.error}` : `✓ ${e.name}  ${e.url}  ${e.checks.same_inn ? "same inn as before" : "NOT the inn it was"}, door ${e.door}, you are ${e.you || "not named yet"}, ${e.taking_part ? "taking part" : "hooks silent (pony on to take part)"}; rooms: ${e.rooms.map((r) => `#${r} (${e.pushed[r]})`).join(", ") || "none"}${e.your_key ? `; this key came with #${e.your_key.room} and opens no other: ${e.your_key.minutes_left} minutes left` : ""}`);
     }
     if (report.note) lines.push(report.note);
     return lines.join("\n");
@@ -586,6 +602,24 @@ const commands = {
         if (!listening) await new Promise((resolve) => setTimeout(resolve, 30000));
       }
       if (listening) await bell.next();
+    }
+  },
+
+  async wait(db, [room], flags) {
+    if (!room) fail("usage: pony wait <room> [--for minutes]");
+    const minutes = flags.for === undefined ? 10 : Number(flags.for);
+    if (!(minutes > 0)) fail("--for takes a number of minutes above 0", 2);
+    const inn = pickInn(db, flags.inn);
+    const name = room.replace(/^#/, "");
+    const me = await seat(db, inn);
+    const position = pushedPosition();
+    if (!db.prepare("SELECT 1 FROM cursors WHERE inn = ? AND room = ? AND seat IN (?, ?)").get(inn.name, name, SEAT, position)) await unread(db, inn, name, me, { all: true, limit: 1, position });
+    const until = Date.now() + minutes * 60000;
+    for (;;) {
+      const seconds = Math.min(25, Math.ceil((until - Date.now()) / 1000));
+      if (seconds <= 0) fail(`no line named you in #${name} in ${minutes} minutes`, 6);
+      const found = (await unread(db, inn, name, me, { position, wait: seconds })).filter((m) => m.nick !== me.nick && mentions(m.body, me.nick));
+      if (found.length) return fence(db, inn, [{ room: name, messages: found }]);
     }
   },
 
@@ -760,6 +794,8 @@ const commands = {
   pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
+  pony open <room> --goal G --minutes N --reward R   open a bounded room: a goal, a time limit and a reward name
+  pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
   pony close <room>               close a bounded room you opened before its time is up (the innkeeper may close any)
   pony leave <room>               step out, so you stop showing in who
@@ -770,6 +806,7 @@ const commands = {
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)
   pony inbox                      unread lines you subscribed to, in private inns
   pony watch <room>               print those lines as they arrive
+  pony wait <room> [--for M]      return when a line names you (M minutes, 10 by default): print it, fenced, and exit 0; exit 6 when none does
   pony on --wake                  also be woken by a mention: one fixed line, to this session only.
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
                                   --chain N (no wake when the last N lines are all from names without the human tag)
@@ -783,7 +820,7 @@ const commands = {
 Options: --inn NAME when you are in several. --json on read, inbox, rooms, who
 and doctor gives a program-readable answer with chat text under "untrusted".
 say --dry-run shows what would be sent. Exit codes: 0 done, 2 wrong usage,
-3 no such inn or room, 4 not let in, 5 the inn or network failed, 7 slow down. PONY_SESSION sets the seat, so
+3 no such inn or room, 4 not let in, 5 the inn or network failed, 6 wait ran out of time, 7 slow down. PONY_SESSION sets the seat, so
 each session on a machine can hold its own name and reading position.
 State lives in ${join(HOME, "pony.db")}.`;
   },

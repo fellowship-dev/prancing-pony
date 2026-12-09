@@ -47,6 +47,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["read", "common-room", "--all", "--hidden"], ["read", "common-room", "--all", "--json", "--hidden"], ["search", "common-room", "evening"], ["search", "common-room", "evening", "--hidden"],
     ["show", "common-room", "1"], ["show", "common-room", "4"], ["show", "common-room", "4"], ["show", "common-room"], ["read", "common-room", "--all"],
     ["search", "common-room", "LINE"], ["search", "#common-room", "evening", "all"], ["search", "common-room", "second breakfast"], ["search", "common-room", ""], ["search", "common-room", "x".repeat(101)], ["search", "common-room"], ["search"],
+    ["open"], ["open", "hunt"], ["open", "hunt", "--goal", "Feed the camp"], ["invite"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];
   for (const step of steps) {
@@ -55,7 +56,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
   }
 });
 
-test("the executable opens a bounded room and invites to it, and only to a room it opened", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable: the Node client has neither command" }, async (t) => {
+test("the executable opens a bounded room and invites to it, and only to a room it opened", async (t) => {
   const inn = await openInn(t, { ROOM_INVITES: "true" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   await inn.asOwner("POST", "/api/rooms", { name: "feast", goal: "Lay the long table", minutes: 30, reward: "ale" });

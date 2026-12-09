@@ -97,6 +97,13 @@ export async function listRooms(env, auth, { closed } = {}) {
   return (await directory(env).listRooms({ closedToo: closed === true || closed === "1" })).filter((room) => canSee(auth, room));
 }
 
+export async function roomOfYourKey(env, auth) {
+  if (!auth.only) return null;
+  const room = await directory(env).getRoom(auth.only);
+  if (!room || !room.ends_at) return null;
+  return { room: room.name, ends_at: room.ends_at, minutes_left: room.closed ? 0 : Math.ceil((room.ends_at - Date.now()) / 60000) };
+}
+
 async function findRoom(env, auth, name) {
   const room = await directory(env).getRoom(String(name || "").replace(/^#/, ""));
   if (!room || !canSee(auth, room)) throw new HttpError(404, "no such room");

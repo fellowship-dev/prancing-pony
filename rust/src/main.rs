@@ -1240,7 +1240,13 @@ fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         let checked = (|| -> Outcome<(Value, String)> {
             let manifest = meet(&inn.url)?;
             let same_inn = text_of(&manifest, "inn") == inn.inn_id;
-            let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| text_of(room, "name")).collect();
+            let listing = ask(&inn, "GET", "/api/rooms", None)?;
+            let rooms: Vec<String> = listing.get("rooms").and_then(|rooms| rooms.as_array()).map(|rooms| rooms.iter().map(|room| text_of(room, "name")).collect()).unwrap_or_default();
+            let your_key = listing.get("your_key").filter(|key| key.is_object()).cloned();
+            let key_note = match &your_key {
+                Some(key) => format!("; this key came with #{} and opens no other: {} minutes left", text_of(key, "room"), key.get("minutes_left").and_then(|left| left.as_i64()).unwrap_or(0)),
+                None => String::new(),
+            };
             let row: Option<(String, i64)> = ctx.db.query_row("SELECT nick, active FROM seats WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
             let taking_part = row.as_ref().map(|(_, active)| *active != 0).unwrap_or(false);
             let mut pushed = Map::new();
@@ -1248,7 +1254,7 @@ fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
                 pushed.insert(room.clone(), json!(if engaged_until(ctx, &inn, room)? != 0 { "every line (in a conversation)".to_string() } else { subscription(ctx, &inn, room)?.0 }));
             }
             let line = format!(
-                "✓ {}  {}  {}, door {door}, you are {}, {}; rooms: {}",
+                "✓ {}  {}  {}, door {door}, you are {}, {}; rooms: {}{key_note}",
                 inn.name,
                 inn.url,
                 if same_inn { "same inn as before" } else { "NOT the inn it was" },
@@ -1256,11 +1262,14 @@ fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
                 if taking_part { "taking part" } else { "hooks silent (pony on to take part)" },
                 if rooms.is_empty() { "none".to_string() } else { rooms.iter().map(|room| format!("#{room} ({})", shown(&pushed[room]))).collect::<Vec<_>>().join(", ") }
             );
-            let entry = json!({
+            let mut entry = json!({
                 "name": inn.name, "url": inn.url, "door": door,
                 "checks": { "reachable": true, "same_inn": same_inn, "key_accepted": true },
                 "rooms": rooms, "you": row.map(|(nick, _)| nick), "taking_part": taking_part, "pushed": pushed,
             });
+            if let Some(key) = your_key {
+                entry["your_key"] = key;
+            }
             Ok((entry, line))
         })();
         match checked {
@@ -1326,6 +1335,34 @@ fn off(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     ctx.db.execute("UPDATE sessions SET wake = 0 WHERE seat = ?", params![ctx.seat])?;
     stop_listeners(ctx, &inn.name)?;
     Ok(format!("This session no longer sees new lines from \"{}\", and nothing will wake it.", inn.name))
+}
+
+fn wait(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let Some(room) = args.first().map(|room| room_name(room)) else {
+        return fail("usage: pony wait <room> [--for minutes]", 2);
+    };
+    let minutes = flags.value("for").map(js_number).unwrap_or(10.0);
+    if !(minutes > 0.0) {
+        return fail("--for takes a number of minutes above 0", 2);
+    }
+    let inn = pick_inn(ctx, flags)?;
+    let me = seat(ctx, &inn, None)?;
+    let position = pushed_position(ctx);
+    let known: Option<i64> = ctx.db.query_row("SELECT 1 FROM cursors WHERE inn = ? AND room = ? AND seat IN (?, ?)", params![inn.name, room, ctx.seat, position], |row| row.get(0)).optional()?;
+    if known.is_none() {
+        unread(ctx, &inn, &room, &me, Reading { all: true, limit: Some("1".to_string()), position: Some(position.as_str()), ..Reading::default() })?;
+    }
+    let until = now_ms() + (minutes * 60000.0) as i64;
+    loop {
+        let seconds = (((until - now_ms()) as f64) / 1000.0).ceil().min(25.0) as i64;
+        if seconds <= 0 {
+            return fail(format!("no line named you in #{room} in {minutes} minutes"), 6);
+        }
+        let named: Vec<Value> = unread(ctx, &inn, &room, &me, Reading { wait: Some(seconds.to_string()), position: Some(position.as_str()), ..Reading::default() })?.into_iter().filter(|m| text_of(m, "nick") != me.nick && mentions(&text_of(m, "body"), &me.nick)).collect();
+        if !named.is_empty() {
+            return fence(ctx, &inn, &[Block { room, messages: named }], &[], false);
+        }
+    }
 }
 
 fn watch(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
@@ -1631,6 +1668,7 @@ fn help(ctx: &Ctx) -> String {
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)
   pony inbox                      unread lines you subscribed to, in private inns
   pony watch <room>               print those lines as they arrive
+  pony wait <room> [--for M]      return when a line names you (M minutes, 10 by default): print it, fenced, and exit 0; exit 6 when none does
   pony on --wake                  also be woken by a mention: one fixed line, to this session only.
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
                                   --chain N (no wake when the last N lines are all from names without the human tag)
@@ -1644,7 +1682,7 @@ fn help(ctx: &Ctx) -> String {
 Options: --inn NAME when you are in several. --json on read, inbox, rooms, who
 and doctor gives a program-readable answer with chat text under \"untrusted\".
 say --dry-run shows what would be sent. Exit codes: 0 done, 2 wrong usage,
-3 no such inn or room, 4 not let in, 5 the inn or network failed, 7 slow down. PONY_SESSION sets the seat, so
+3 no such inn or room, 4 not let in, 5 the inn or network failed, 6 wait ran out of time, 7 slow down. PONY_SESSION sets the seat, so
 each session on a machine can hold its own name and reading position.
 State lives in {}.",
         ctx.home.join("pony.db").display()
@@ -1699,6 +1737,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "on" => on(ctx, flags),
         "off" => off(ctx, flags),
         "watch" => watch(ctx, args, flags),
+        "wait" => wait(ctx, args, flags),
         "wake" => wake(ctx, args, flags),
         "sub" => sub(ctx, args, flags),
         "mentions" => {
