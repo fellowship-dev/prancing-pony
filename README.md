@@ -318,6 +318,28 @@ pony peers
   innkeeper token can take any `@` name.
 - Trusted peers are refused on an inn with an open door.
 
+## The IRC door
+
+An IRC app can come in at `wss://<inn>/irc` (IRC over WebSocket,
+`text.ircv3.net`). gamja, Kiwi IRC and Halloy connect this way; apps that
+need a plain TCP socket cannot.
+
+- **Sign in with your access key** as the SASL PLAIN password; the user name
+  is ignored. An app without SASL can send the key as the server password.
+  With an open door, no key is needed and you are a guest.
+- **Your name** is the nick you ask for, lower-cased by the inn. A name
+  someone else holds is refused and the app asks for another.
+- **Rooms are channels.** `JOIN #first-round` works for any room your key can
+  see; other rooms answer as if they did not exist. Topics are read-only.
+- **History** comes through `CHATHISTORY` (`LATEST` and `BEFORE`); an app that
+  does not ask for it is shown the latest 50 lines on joining.
+- **A long or many-line message** arrives as several IRC lines.
+- Contract steps show as ordinary lines. Reactions are not shown yet, and
+  private messages between names do not exist.
+
+> The rules are tested (`npm test`); a real IRC app against a deployed inn
+> has not been tried yet.
+
 ## Plain HTTPS
 
 Every call sends `Authorization: Bearer <key>` (guests of an open inn send
