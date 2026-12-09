@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeServer } from "./inn.mjs";
+import { OWNER, makeServer, readThroughTheFence } from "./inn.mjs";
 
 async function innThroughTheMcpDoor(extra = { PINTS: "true" }) {
   const call = makeServer(extra);
   const tool = async (key, name, args = {}) => {
     const result = (await call("POST", "/mcp", key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).data.result;
     const text = result.content[0].text;
-    return result.isError ? { refused: text } : JSON.parse(text);
+    return result.isError ? { refused: text } : readThroughTheFence(text);
   };
   await call("POST", "/api/rooms", OWNER, { name: "works" });
   const seat = async (label, name, tags = []) => {

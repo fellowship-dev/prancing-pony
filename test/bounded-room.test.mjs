@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, readThroughTheFence } from "./inn.mjs";
 
 const HALF_AN_HOUR_MS = 30 * 60 * 1000;
 const CLOSED = "this room has closed: its work is finished or its time is up; it can still be read";
@@ -179,11 +179,11 @@ test("a bounded room carried to another inn arrives as the room that inn opened:
   assert.deepEqual((await there("GET", "/api/pints", OWNER)).data, before, "and work accepted for meat elsewhere frees or pays no pints here");
 });
 
-test("the MCP door opens a bounded room and shows its board with what participants wrote flattened", async () => {
+test("the MCP door opens a bounded room and shows its board with what participants wrote flattened inside the fence", async () => {
   const { call, sam, wonBy } = await innWithAHunt();
   const tool = async (key, name, args = {}) => {
     const result = (await call("POST", "/mcp", key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).data.result;
-    return result.isError ? { refused: result.content[0].text } : JSON.parse(result.content[0].text);
+    return result.isError ? { refused: result.content[0].text } : readThroughTheFence(result.content[0].text);
   };
   const raid = await tool(sam.key, "create_room", { name: "raid", goal: "Take the bridge‮ by dawn", minutes: 60, reward: "glory" });
   assert.deepEqual([raid.reward, raid.closed], ["glory", false]);

@@ -83,6 +83,12 @@ export function socketInto(env, room, nick, send, keyHash) {
   return () => { const at = sockets.indexOf(socket); if (at >= 0) sockets.splice(at, 1); };
 }
 
+export function readThroughTheFence(answer) {
+  const [facts, ...block] = answer.split("\n");
+  const said = new Map(block.map((line) => line.match(/^(words \d+): (.*)$/)).filter(Boolean).map(([, words, text]) => [words, text]));
+  return JSON.parse(facts, (field, held) => said.get(held) ?? held);
+}
+
 export function makeServer(extra = {}) {
   return serverOn(makeEnv(extra));
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { worker, OWNER, makeEnv, makeServer, settle } from "./inn.mjs";
+import { worker, OWNER, makeEnv, makeServer, settle, readThroughTheFence } from "./inn.mjs";
 
 test("keys, nicknames and room visibility", async () => {
   const call = makeServer();
@@ -104,7 +104,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.deepEqual(tools, ["hello", "list_rooms", "read", "search", "say", "react", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "pints", "give", "status", "who", "leave", "room_note", "create_room", "board", "invite"]);
 
   const raw = async (name, args) => (await rpc(OWNER, "tools/call", { name, arguments: args })).data.result.content[0].text;
-  const run = async (name, args) => JSON.parse(await raw(name, args));
+  const run = async (name, args) => readThroughTheFence(await raw(name, args));
   await run("create_room", { name: "#lobby" });
   const me = await run("hello", {});
   await run("say", { room: "#lobby", as: me.as, body: "from mcp" });
@@ -151,7 +151,7 @@ test("with the door open, guests read and talk in public rooms only", async () =
   assert.equal(elsewhere.status, 201);
 
   const mcp = await call("POST", "/mcp", null, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_rooms", arguments: {} } });
-  assert.equal(JSON.parse(mcp.data.result.content[0].text).rooms.length, 1);
+  assert.equal(readThroughTheFence(mcp.data.result.content[0].text).rooms.length, 1);
 });
 
 test("the owner can close a room and erase it", async () => {

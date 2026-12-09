@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, dice, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, dice, makeEnv, serverOn, readThroughTheFence } from "./inn.mjs";
 
 const SEEDS = [1, 2, 3, 5, 8, 13];
 const STEPS_A_SEED = 300;
@@ -19,7 +19,7 @@ const throughHttp = (call) => async (who, step, { contract, ...said } = {}) => {
 const throughMcp = (call) => async (who, step, said = {}) => {
   const { result } = (await call("POST", "/mcp", who.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: step, arguments: { room: "works", as: who.as, ...said } } })).data;
   const text = result.content[0].text;
-  return result.isError ? { refused: text } : JSON.parse(text);
+  return result.isError ? { refused: text } : readThroughTheFence(text);
 };
 
 async function innOfRegulars(doorOver) {
