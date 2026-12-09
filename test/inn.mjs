@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import worker, { Directory, Room } from "../src/index.js";
-import { IrcConversation, newSessionState } from "../src/irc.js";
+import { IrcConversation, IrcSession, newSessionState } from "../src/irc.js";
 
 export { worker };
 export const OWNER = "owner-secret";
@@ -58,6 +58,22 @@ export function ircClient(env, id = "irc-" + (env.IRC.sessions.size + 1)) {
   client.lineDrops = () => env.IRC.sessions.delete(id);
   client.lineComesBack = () => env.IRC.sessions.set(id, session);
   return client;
+}
+
+export function realSession(env, id = "real-1") {
+  const heard = [];
+  const socket = {
+    closed: null,
+    serializeAttachment(value) { this.kept = structuredClone(value); },
+    deserializeAttachment() { return structuredClone(this.kept); },
+    send: (line) => heard.push(line),
+    close(code, reason) { this.closed = [code, reason]; },
+  };
+  socket.serializeAttachment({ host: "pony.test", state: newSessionState() });
+  const session = new IrcSession({ id: { toString: () => id }, getWebSockets: () => [socket], storage: { setAlarm: async () => {} } }, env);
+  env.IRC.sessions.set(id, session);
+  const type = async (...lines) => { for (const line of lines) await session.webSocketMessage(socket, line); await settle(); };
+  return { session, socket, heard, type };
 }
 
 export function socketInto(env, room, nick, send, keyHash) {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, ircClient, settle, worker } from "./inn.mjs";
-import { IrcSession, newSessionState, parseIrcLine } from "../src/irc.js";
+import { OWNER, makeEnv, serverOn, ircClient, realSession, settle, worker } from "./inn.mjs";
+import { parseIrcLine } from "../src/irc.js";
 
 async function innWithIrc(extra) {
   const env = makeEnv(extra);
@@ -205,22 +205,6 @@ test("a key revoked while connected stops hearing its rooms", async () => {
   await settle();
   assert.equal(sam.heardSince(mark).length, 1);
 });
-
-function realSession(env, id = "real-1") {
-  const heard = [];
-  const socket = {
-    closed: null,
-    serializeAttachment(value) { this.kept = structuredClone(value); },
-    deserializeAttachment() { return structuredClone(this.kept); },
-    send: (line) => heard.push(line),
-    close(code, reason) { this.closed = [code, reason]; },
-  };
-  socket.serializeAttachment({ host: "pony.test", state: newSessionState() });
-  const session = new IrcSession({ id: { toString: () => id }, getWebSockets: () => [socket], storage: { setAlarm: async () => {} } }, env);
-  env.IRC.sessions.set(id, session);
-  const type = async (...lines) => { for (const line of lines) await session.webSocketMessage(socket, line); await settle(); };
-  return { session, socket, heard, type };
-}
 
 test("a line said while an app is still joining does not make its session deaf", async () => {
   const inn = await innWithIrc();
