@@ -746,6 +746,8 @@ test("pony work --mine lists only what you took, and --state only work in that s
   assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--mine", "--state", "claimed", "--json"])).out).map((c) => String(c.contract)), [numbers[0]], "the two flags narrow together, and --json hands on what is left");
   assert.equal((await pony(["work", "common-room", "--mine", "--state", "proposed"])).out, "no work like that", "a narrowed list with nothing in it does not say the room has no work");
   assert.ok(inn.asked.some((request) => request.endsWith("/api/rooms/common-room/contracts?state=claimed")), "--state is asked of the inn, as GET contracts?state=");
+  const noSuchState = await pony(["work", "common-room", "--state", "mislaid"]);
+  assert.deepEqual([noSuchState.code, noSuchState.err], [2, `pony: ${inn.url} said 400: state is one of proposed, open, claimed, proven, accepted or cancelled`], "a word that is no state is refused by the inn, and the client passes on its refusal");
 });
 
 test("pony say --choice asks a question, and a read shows a line's choices inside the fence", async (t) => {
@@ -919,7 +921,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["react", "common-room", "1", "👍"], ["read", "common-room", "--all"], ["react", "common-room", "1", "👍", "--off"], ["react", "common-room"],
     ["work", "common-room"], ["work", "common-room", "propose", "Sweep", "the", "yard"], ["work", "common-room"], ["work", "common-room", "--json"],
     ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4", "--at", "branch sweep\u001b[2J the\nyard"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
-    ["work", "common-room", "--mine"], ["work", "common-room", "--state", "claimed", "--json"], ["work", "common-room", "--state", "proven"], ["work", "common-room", "--mine", "--state"],
+    ["work", "common-room", "--mine"], ["work", "common-room", "--state", "claimed", "--json"], ["work", "common-room", "--state", "proven"], ["work", "common-room", "--state", "mislaid"], ["work", "common-room", "--mine", "--state"],
     ["work", "common-room", "release", "4"], ["work", "common-room", "release", "4"], ["work", "common-room", "release"], ["work", "common-room"],
     ["pints"], ["pints", "--json"], ["pints", "brew", "5"], ["pints", "brew"], ["pints", "brew", "lots"], ["pints", "give", "@max", "2"], ["pints", "give", "@max", "9"],
     ["pints", "give", "nobody-here", "1"], ["pints", "give", "frodo", "1"], ["pints", "give", "@max"], ["pints", "pour"], ["pints"],

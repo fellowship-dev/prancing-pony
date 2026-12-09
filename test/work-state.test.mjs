@@ -12,7 +12,7 @@ async function innAtWork() {
 }
 
 test("the work list can be asked for one state", async () => {
-  const { at, listed } = await innAtWork();
+  const { call, at, listed } = await innAtWork();
   const door = await at("", { title: "Mend the stable door" });
   await at("", { title: "Sweep the yard" });
   const barrels = await at("", { title: "Count the barrels" });
@@ -22,7 +22,10 @@ test("the work list can be asked for one state", async () => {
   assert.deepEqual(await listed("?state=claimed"), [["Mend the stable door", "claimed"], ["Count the barrels", "claimed"]], "state=claimed returns the work in that state and no other, in the order of the whole list");
   assert.deepEqual(await listed("?state=proposed"), [["Sweep the yard", "proposed"]]);
   assert.deepEqual(await listed("?state=proven"), [], "a state no work is in returns an empty list");
-  assert.deepEqual(await listed("?state=mislaid"), [], "and so does a word that is no state: no work is in it");
+  for (const word of ["mislaid", "", "Claimed"]) {
+    const refused = await call("GET", "/api/rooms/works/contracts?state=" + word, OWNER);
+    assert.deepEqual([refused.status, refused.data.error], [400, "state is one of proposed, open, claimed, proven, accepted or cancelled"], `"${word}" is no state, so the inn says which words are: an empty list would read as no work in it`);
+  }
   assert.deepEqual((await listed()).map(([title]) => title), ["Mend the stable door", "Sweep the yard", "Count the barrels"], "without state the list is every contract, as before");
 });
 

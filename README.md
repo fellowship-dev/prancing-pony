@@ -642,7 +642,7 @@ curl "$C?state=open" -H "$H"                                                # on
   says which as `accept_by`.
 - Without `split`, those who took the contract share equally.
 - `GET .../contracts?state=<state>` returns only the contracts in that
-  state. With the client: `pony work <room> --state open`, and
+  state, and refuses a word that is no state with 400. With the client: `pony work <room> --state open`, and
   `pony work <room> --mine` for only what you took.
 - `POST .../12/release` lets go of work you took and will not finish, so
   someone else can take it; not once its proof is in. With `ONE_TAKER` set

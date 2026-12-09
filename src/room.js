@@ -26,6 +26,7 @@ const RELEASE = "release";
 const NOTE = "note";
 const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
 const ASK = "ask";
+const STATES_LATEST_FIRST = [["cancelled", (row) => row.cancelled_by], ["accepted", (row) => row.accepted_by], ["proven", (row) => row.proof], ["claimed", (row, takers) => takers.length], ["open", (row) => row.validated], ["proposed", () => true]];
 const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
 const isFinished = (contract) => contract.state === "accepted" || contract.state === "cancelled";
@@ -230,12 +231,14 @@ export class Room extends DurableObject {
     const row = this.sql.exec("SELECT * FROM contracts WHERE seq = ?", seq).toArray()[0];
     if (!row) return null;
     const claimed_by = JSON.parse(row.claimed_by);
-    const state = row.cancelled_by ? "cancelled" : row.accepted_by ? "accepted" : row.proof ? "proven" : claimed_by.length ? "claimed" : row.validated ? "open" : "proposed";
+    const state = STATES_LATEST_FIRST.find(([, reached]) => reached(row, claimed_by))[0];
     return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, where: JSON.parse(row.work_is_at), proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
   }
 
-  contracts() {
-    return { contracts: this.sql.exec("SELECT seq FROM contracts ORDER BY seq").toArray().map((row) => this.contractRow(row.seq)) };
+  contracts(state = null) {
+    const states = STATES_LATEST_FIRST.map(([name]) => name).reverse();
+    if (state != null && !states.includes(state)) return { error: `state is one of ${states.slice(0, -1).join(", ")} or ${states.at(-1)}`, status: 400 };
+    return { contracts: this.sql.exec("SELECT seq FROM contracts ORDER BY seq").toArray().map((row) => this.contractRow(row.seq)).filter((contract) => state == null || contract.state === state) };
   }
 
   applyContractStep({ kind, ref, nick, body, ts }, seq, id) {

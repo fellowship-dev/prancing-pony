@@ -329,8 +329,7 @@ const orRefuse = (result) => {
 
 export async function listContracts(env, auth, { room, state } = {}) {
   const found = await findRoom(env, auth, room);
-  const { contracts } = await roomStub(env, found.name).contracts();
-  return { contracts: state == null ? contracts : contracts.filter((c) => c.state === state) };
+  return orRefuse(await roomStub(env, found.name).contracts(state));
 }
 
 export async function proposeContract(env, auth, { title, ...where } = {}) {
