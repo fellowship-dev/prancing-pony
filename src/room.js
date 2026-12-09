@@ -14,7 +14,7 @@ const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
 const SAID_BY = "(? IS NULL OR nick = ?)";
 const HIDDEN = "(SELECT CASE step.kind WHEN 'hide' THEN json_object('by', step.nick, 'at', step.ts) END FROM messages step WHERE step.kind IN ('hide', 'show') AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1)";
-const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, ${HIDDEN} AS hidden`;
+const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden`;
 const PROPOSE = "propose";
 const VALUE = "value";
 const CLAIM = "claim";
@@ -33,7 +33,7 @@ const isFinished = (contract) => contract.state === "accepted" || contract.state
 const takersChanged = (contract, takers) => String(contract.claimed_by) !== String(takers);
 const wentStaleBy = (claimedBy, proof, lastClaimAt, staleMs, now) => staleMs > 0 && claimedBy.length > 0 && !proof && now - (lastClaimAt || 0) > staleMs;
 const HIDE = "hide";
-const withoutKindOnPlainLines = ({ kind, ref, re, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
+const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -209,12 +209,12 @@ export class Room extends DurableObject {
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const stored = await this.storedOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref, lastWord);
     if (!stored) return ROOM_HAS_CLOSED;
-    const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, seq: stored.seq, ...stored.record });
+    const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, re_nick: re == null ? null : this.authorOf(re), seq: stored.seq, ...stored.record });
     afterStoring(message);
     if (!lastWord) this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
     this.ctx.waitUntil(this.tellIrcSessions(room, message));
-    if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
+    if (body.includes("@") || message.re_nick) this.ctx.waitUntil(this.notify(room, message));
     return message;
   }
 
@@ -433,11 +433,11 @@ export class Room extends DurableObject {
     return new Set(this.sql.exec("SELECT nick FROM seen WHERE ts > ?", time).toArray().map((row) => row.nick));
   }
 
-  async notify(room, { seq, nick, body }) {
+  async notify(room, { seq, nick, body, re_nick }) {
     const directory = this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
     const readingNow = this.nicksSeenSince(Date.now() - READING_NOW_MS);
     const everyone = this.env.ALL_BY_TAG !== "true" || nick.startsWith("@") || (await directory.tagsOfNick(nick)).includes("moderator");
-    const targets = (await directory.pushesVisibleIn(room)).filter((target) => target.nick !== nick && !readingNow.has(target.nick) && mentions(body, target.nick, { everyone }));
+    const targets = (await directory.pushesVisibleIn(room)).filter((target) => target.nick !== nick && !readingNow.has(target.nick) && (target.nick === re_nick || mentions(body, target.nick, { everyone })));
     await Promise.all(targets.map(async (target) => {
       const result = await send(this.env, target, { room, nick, body: body.slice(0, 200), seq });
       if (result === "gone") await directory.dropPush(target.nick, target.endpoint);
