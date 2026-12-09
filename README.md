@@ -357,6 +357,9 @@ seat the other set up. It is a candidate, not yet the client people install.
 cargo build --release --locked --manifest-path rust/Cargo.toml   # gives rust/target/release/pony
 ```
 
+A release carries it already built, for Linux and for both kinds of Mac:
+[docs/install.md](docs/install.md) says how to download it and check it.
+
 Nothing keeps the two alike by hand. CI builds the executable on Linux and
 macOS and runs the client tests against it, and one of those tests sends
 about fifty commands to both clients and fails on any difference in what

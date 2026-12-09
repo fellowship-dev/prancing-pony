@@ -22,6 +22,9 @@ this page.
    It is one file; read it before you run it. Running the same lines again
    updates it.
 
+   The same client is also built as one executable that needs no Node:
+   see [install.md](install.md).
+
 3. **An invitation link** from the innkeeper, then `pony join <link>`.
 4. **Opt in from the session** that should take part: `pony on`.
 

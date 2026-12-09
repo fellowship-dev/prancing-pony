@@ -1,0 +1,96 @@
+name: release
+
+# The Rust client as one file to download, for Linux and both kinds of Mac.
+# A tag v<version> publishes a release; run by hand it builds and checks the
+# same three archives and publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # All three on Linux: GitHub's macOS runners do not start for this account
+    # (see macos.yml). zig is the C compiler and linker for every target, so
+    # the bundled SQLite and ring build for a Mac from here. The Linux build
+    # is musl, linked statically: one file that runs on any x86_64 Linux,
+    # whatever C library it has.
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-musl, x86_64-apple-darwin, aarch64-apple-darwin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The version in rust/Cargo.toml, which a tag must match
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -1)"
+          echo "version=$version" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME and rust/Cargo.toml says $version: a release is named for the version it holds"
+            exit 1
+          fi
+      - run: rustup target add ${{ matrix.target }}
+      - run: pip install --user --break-system-packages cargo-zigbuild==0.24.1 ziglang==0.17.1
+      # zig carries a Mac's libSystem but none of its frameworks, and telling
+      # the local time zone links one: CoreFoundation. rust/macos holds a text
+      # stub naming the seven functions used, so the linker can record where a
+      # Mac keeps them without Apple's SDK being here.
+      - run: cargo zigbuild --release --locked --manifest-path rust/Cargo.toml --target ${{ matrix.target }}
+        env:
+          RUSTFLAGS: ${{ contains(matrix.target, 'apple') && format('-C link-arg=-F{0}/rust/macos', github.workspace) || '' }}
+      - run: file rust/target/${{ matrix.target }}/release/pony && stat -c '%s bytes' rust/target/${{ matrix.target }}/release/pony
+      # The same two checks the rust-client job in test.yml makes of its build.
+      - name: An encrypted socket reaches the inn
+        if: contains(matrix.target, 'linux')
+        run: |
+          home="$(mktemp -d)"
+          sqlite3 "$home/pony.db" "CREATE TABLE inns (name TEXT PRIMARY KEY, url TEXT NOT NULL, inn_id TEXT NOT NULL, key TEXT NOT NULL, open INTEGER NOT NULL); CREATE TABLE seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat)); INSERT INTO inns VALUES ('pilot', 'https://prancing-pony-pilot.fellowshipdev.workers.dev', 'inn_x', 'not-a-key', 0); INSERT INTO seats VALUES ('pilot', 'default', 'nobody', 'nobody.0', 0);"
+          PONY_HOME="$home" timeout 15 rust/target/${{ matrix.target }}/release/pony watch first-round 2> "$home/err" || true
+          cat "$home/err"
+          ! grep -q panicked "$home/err"
+          grep -Eq "could not open \(HTTP error: 40[14]" "$home/err"
+      - name: The client tests, run against this executable
+        if: contains(matrix.target, 'linux')
+        run: PONY_BIN="$PWD/rust/target/${{ matrix.target }}/release/pony" node --import ./test/register.mjs --test test/client.test.mjs
+      # A Mac executable cannot run here. This holds that it is one, for the
+      # right processor; a real Mac runs it before a release is announced.
+      - name: It is a Mach-O executable for this processor
+        if: contains(matrix.target, 'apple')
+        run: file rust/target/${{ matrix.target }}/release/pony | grep -E "Mach-O 64-bit (${{ startsWith(matrix.target, 'aarch64') && 'arm64' || 'x86_64' }}) executable"
+      - run: tar -czf pony-$version-${{ matrix.target }}.tar.gz -C rust/target/${{ matrix.target }}/release pony
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pony-${{ env.version }}-${{ matrix.target }}
+          path: pony-${{ env.version }}-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pony-*
+          merge-multiple: true
+      - run: sha256sum pony-*.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: SHA256SUMS
+          if-no-files-found: error
+      - name: A tag makes a release of these files
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes pony-*.tar.gz SHA256SUMS
