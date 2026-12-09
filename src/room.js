@@ -349,7 +349,9 @@ export class Room extends DurableObject {
 
   hideOrShow({ to, id, kind, hiddenBy, ...line }) {
     return this.inItsTurn(async () => {
-      const hidden = JSON.parse(this.sql.exec(`SELECT ${HIDDEN} AS hidden FROM messages WHERE id = ?`, id).one().hidden);
+      const [stillThere] = this.sql.exec(`SELECT ${HIDDEN} AS hidden FROM messages WHERE id = ?`, id).toArray();
+      if (!stillThere) return { error: "no such line", status: 404 };
+      const hidden = JSON.parse(stillThere.hidden);
       if (kind === HIDE && hidden) return { hidden: to, ...hidden };
       if (kind !== HIDE && !hidden) return { error: "that line is not hidden", status: 409 };
       if (kind !== HIDE && hidden.by !== hiddenBy) return { error: "that line was hidden again as you showed it; show it again", status: 409 };
