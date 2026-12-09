@@ -81,7 +81,7 @@ async function route(request, env) {
       }
       const body = method === "POST" ? await request.json().catch(() => ({})) : {};
       const query = Object.fromEntries(url.searchParams);
-      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|search|reactions|note|who|board|leave|ws|delete|import)$/);
+      const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|search|reactions|note|who|board|leave|ws|delete|import|close)$/);
 
       // Browsers cannot set headers on a WebSocket, so the key arrives as a
       // subprotocol.
@@ -130,6 +130,7 @@ async function route(request, env) {
         case "GET /api/rooms/:room/board": return Response.json(await chat.roomBoard(env, auth, { room: name }));
         case "POST /api/rooms/:room/leave": return Response.json(await chat.leave(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/import": return Response.json(await chat.importRecords(env, auth, { ...body, room: name }));
+        case "POST /api/rooms/:room/close": return Response.json(await chat.closeRoom(env, auth, { room: name }));
         case "POST /api/rooms/:room/delete": return Response.json(await chat.deleteRoom(env, auth, { room: name }));
         case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201, headers: NEVER_KEPT });
         case "POST /api/push/subscribe": return Response.json(await chat.subscribePush(env, auth, body), { status: 201 });

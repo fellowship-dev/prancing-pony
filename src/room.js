@@ -105,15 +105,16 @@ export class Room extends DurableObject {
     return Object.entries(scores).map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
   }
 
-  async hasClosed() {
+  async hasClosed({ early = false } = {}) {
     const bounds = this.bounds();
     if (!bounds || bounds.closed_at) return !!bounds;
     const work = this.contracts().contracts;
     const workIsFinished = work.length > 0 && work.every(isFinished);
-    if (!workIsFinished && Date.now() < bounds.ends_at) return false;
+    if (!early && !workIsFinished && Date.now() < bounds.ends_at) return false;
     this.sql.exec("UPDATE bounds SET closed_at = ?", Date.now());
     const scores = this.tally().map(({ name, score }) => `${name} ${score} ${bounds.reward}`).join(", ") || `nobody won any ${bounds.reward}`;
-    await this.writeLine({ room: bounds.room, nick: THE_BOARD, body: `🏁 ${workIsFinished ? "all the work here is finished" : "time is up"} and this room is closed. Final tally: ${scores}`, lastWord: true });
+    const why = early ? "the room was closed early" : workIsFinished ? "all the work here is finished" : "time is up";
+    await this.writeLine({ room: bounds.room, nick: THE_BOARD, body: `🏁 ${why} and this room is closed. Final tally: ${scores}`, lastWord: true });
     await this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory")).roomHasClosed(bounds.room);
     return true;
   }
