@@ -21,3 +21,22 @@ test("pony display sets, shows and clears the display name, and who shows it bes
   assert.equal((await pony(["display", "--clear"])).out, "display name cleared as frodo");
   assert.equal((await pony(["display"])).out, "frodo has no display name");
 });
+
+test("pony display --clear <name> clears another's display name for a moderator and nobody else", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
+  await inn.asOwner("POST", "/api/display", { as: max.as, display: "The Innkeeper" });
+
+  const refused = await pony(["display", "--clear", "@max"]);
+  assert.deepEqual([refused.code, refused.err], [4, `pony: ${inn.url} said 403: clearing another key's display name takes the moderator tag; the innkeeper grants it`], "the inn decides who may clear one, and the client passes on its refusal");
+  await inn.asOwner("POST", "/api/tags", { name: "frodo", tag: "moderator" });
+  assert.equal((await pony(["display", "--clear", "@max"])).out, "display name of @max cleared as frodo");
+  assert.equal((await inn.asOwner("GET", `/api/display?as=${encodeURIComponent(max.as)}`)).display, "", "and it is gone at the inn");
+  assert.equal((await pony(["display", "--clear", "@max"])).code, 3, "there is nothing to clear twice");
+  await pony(["display", "Frodo"]);
+  assert.equal((await pony(["display", "--clear", "frodo"])).out, "display name cleared as frodo", "naming yourself clears your own");
+});

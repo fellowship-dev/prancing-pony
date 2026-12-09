@@ -407,7 +407,8 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
     if (flags.clear || words.length) {
-      const set = await call(inn, "POST", "/api/display", { as: me.as_token, display: flags.clear ? "" : words.join(" ") });
+      const set = await call(inn, "POST", "/api/display", { as: me.as_token, display: flags.clear ? "" : words.join(" "), ...(flags.clear && words.length ? { name: words[0] } : {}) });
+      if (set.name !== me.nick) return `display name of ${set.name} cleared as ${me.nick}`;
       return set.display ? `display name set as ${me.nick}: ${flattenSoItCannotForgeALine(set.display)}` : `display name cleared as ${me.nick}`;
     }
     const mine = await call(inn, "GET", `/api/display?as=${encodeURIComponent(me.as_token)}`);
@@ -803,6 +804,7 @@ const commands = {
   pony search <room> <words>      the lines that hold every word, newest first, fenced as untrusted
   pony who <room>                 who was here in the last ten minutes, with each one's display name and status
   pony display [<text>]           the display name beside your username; <text> sets it, --clear clears it
+  pony display --clear <name>     clear another name's display name, if you are a moderator
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words

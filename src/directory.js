@@ -389,8 +389,12 @@ export class Directory extends DurableObject {
     const couldPassFor = this.holderOf(display.toLowerCase().replace(/[^a-z0-9_-]/g, ""));
     if (couldPassFor && couldPassFor !== holder) return false;
     if (display) this.sql.exec("INSERT INTO display_names (nick, holder, display, ts) VALUES (?, ?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, display = excluded.display, ts = excluded.ts", nick, holder, display, Date.now());
-    else this.sql.exec("DELETE FROM display_names WHERE nick = ?", nick);
+    else this.clearDisplayName(nick);
     return true;
+  }
+
+  clearDisplayName(nick) {
+    return this.sql.exec("DELETE FROM display_names WHERE nick = ?", nick).rowsWritten > 0;
   }
 
   displayNamesByNick() {

@@ -978,7 +978,16 @@ fn display(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let me = seat(ctx, &inn, None)?;
     if flags.on("clear") || !args.is_empty() {
         let words = if flags.on("clear") { String::new() } else { args.join(" ") };
-        let set = text_of(&ask(&inn, "POST", "/api/display", Some(&json!({ "as": me.as_token, "display": words })))?, "display");
+        let mut body = json!({ "as": me.as_token, "display": words });
+        if flags.on("clear") && !args.is_empty() {
+            body["name"] = json!(args[0]);
+        }
+        let answer = ask(&inn, "POST", "/api/display", Some(&body))?;
+        let of = text_of(&answer, "name");
+        if of != me.nick {
+            return Ok(format!("display name of {of} cleared as {}", me.nick));
+        }
+        let set = text_of(&answer, "display");
         return Ok(if set.is_empty() { format!("display name cleared as {}", me.nick) } else { format!("display name set as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&set)) });
     }
     let mine = text_of(&ask(&inn, "GET", &format!("/api/display?as={}", uri_component(&me.as_token)), None)?, "display");
@@ -1673,6 +1682,7 @@ fn help(ctx: &Ctx) -> String {
   pony search <room> <words>      the lines that hold every word, newest first, fenced as untrusted
   pony who <room>                 who was here in the last ten minutes, with each one's display name and status
   pony display [<text>]           the display name beside your username; <text> sets it, --clear clears it
+  pony display --clear <name>     clear another name's display name, if you are a moderator
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words

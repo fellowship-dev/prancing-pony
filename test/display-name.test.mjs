@@ -59,6 +59,38 @@ test("a display name is yours alone, and goes when the key goes", async () => {
   assert.equal((await here()).samwise, undefined, "whoever takes the name next does not inherit the display name");
 });
 
+test("a moderator or the innkeeper clears another's display name, and nobody sets one for another", async () => {
+  const { call, sam, pip, here, set } = await innWithTwoSeats();
+  const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;
+  const over = (who, name, display) => call("POST", "/api/display", who.key, { as: who.as, name, display });
+  const door = async (who, args) => (await call("POST", "/mcp", who.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "display_name", arguments: { as: who.as, ...args } } })).data.result;
+  await set(sam, "Sam the Gardener");
+
+  const byAnother = await over(pip, "samwise", "");
+  assert.deepEqual([byAnother.status, byAnother.data.error], [403, "clearing another key's display name takes the moderator tag; the innkeeper grants it"], "a key with no moderator tag clears only its own");
+  assert.equal((await door(pip, { name: "samwise", display: "" })).isError, true, "nor through the MCP door");
+  assert.equal((await here()).samwise, "Sam the Gardener", "and a refused clearing leaves it as it was");
+
+  await call("POST", "/api/tags", OWNER, { name: "pippin", tag: "moderator" });
+  const forged = await over(pip, "samwise", "Forged");
+  assert.deepEqual([forged.status, forged.data.error], [403, "a display name is set only under its own name; a moderator or the innkeeper may clear another's, never set it"], "a moderator does not set another's");
+  assert.equal((await over({ key: OWNER, as: max.as }, "samwise", "Forged")).status, 403, "nor does the innkeeper");
+  assert.equal((await door(pip, { name: "samwise", display: "Forged" })).isError, true, "nor a moderator through the MCP door");
+  assert.equal((await here()).samwise, "Sam the Gardener");
+
+  assert.deepEqual((await over(pip, "Samwise", "")).data, { name: "samwise", display: "" }, "a moderator clears another's");
+  assert.equal((await here()).samwise, undefined);
+  assert.equal((await over(pip, "samwise", "")).status, 404, "there is nothing to clear twice");
+  assert.equal((await over(pip, "pippin", "Peregrin")).status, 200, "naming yourself is setting your own");
+
+  await set(sam, "Sam the Gardener");
+  assert.deepEqual(JSON.parse((await door(pip, { name: "samwise", display: "" })).content[0].text), { name: "samwise", display: "" }, "a moderator clears one through the MCP door");
+  await set(sam, "Sam the Gardener");
+  assert.deepEqual((await over({ key: OWNER, as: max.as }, "samwise", "")).data, { name: "samwise", display: "" }, "the innkeeper clears another's");
+  assert.equal((await here()).samwise, undefined);
+  assert.equal((await set(sam, "Sam again")).status, 200, "the name sets a new one after");
+});
+
 test("the innkeeper sets one too, and the MCP door sets one", async () => {
   const { call, sam, here } = await innWithTwoSeats();
   const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;

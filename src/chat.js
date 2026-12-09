@@ -194,11 +194,10 @@ async function hideOrShow(env, auth, { room, as, line } = {}, kind) {
   const stub = roomStub(env, found.name);
   const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
   if (said.kind && said.kind !== "ask") throw new HttpError(409, "only a line someone said is hidden or shown again");
-  const isOf = async (name) => auth.owner || (await holderFor(env, name)) === holderIn(auth);
   if (kind === "hide" && said.hidden) return { hidden: said.seq, ...said.hidden };
-  if (kind === "hide" && !(await isOf(said.nick))) await mustHold(env, auth, [MODERATOR], "hiding a line another key said");
+  if (kind === "hide") await mustBeItsKeyOrModerator(env, auth, said.nick, "hiding a line another key said");
   if (kind === "show" && !said.hidden) throw new HttpError(409, "that line is not hidden");
-  if (kind === "show" && !(await isOf(said.hidden.by))) throw new HttpError(403, "a line is shown again by the key that hid it, or by the innkeeper");
+  if (kind === "show" && !(await isOfThisKey(env, auth, said.hidden.by))) throw new HttpError(403, "a line is shown again by the key that hid it, or by the innkeeper");
   return orRefuse(await stub.hideOrShow({ room: found.name, nick, to: said.seq, id: said.id, kind, hiddenBy: said.hidden?.by, ...rateLimitFor(auth, nick) }));
 }
 
@@ -265,14 +264,23 @@ export async function myDisplayName(env, auth, { as } = {}) {
   return { name: nick, display: (await directory(env).displayNamesByNick())[nick] || "" };
 }
 
-export async function setDisplayName(env, auth, { as, display } = {}) {
+export async function setDisplayName(env, auth, { as, display, name } = {}) {
   if (auth.guest) throw new HttpError(403, "guests share one key and keep no display name; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
   const words = String(display ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
   if (words.length > MAX_DISPLAY_NAME) throw new HttpError(400, `a display name is up to ${MAX_DISPLAY_NAME} characters`);
+  const another = String(name || "").toLowerCase();
+  if (another && another !== nick) return clearDisplayNameOfAnother(env, auth, another, words);
   const kept = await directory(env).setDisplayName({ nick, holder: holderIn(auth), display: words });
   if (!kept) throw new HttpError(409, "that reads as someone else's username here; choose a display name that is not another's name");
   return { name: nick, display: words };
+}
+
+async function clearDisplayNameOfAnother(env, auth, name, words) {
+  if (words) throw new HttpError(403, "a display name is set only under its own name; a moderator or the innkeeper may clear another's, never set it");
+  await mustBeItsKeyOrModerator(env, auth, name, "clearing another key's display name");
+  if (!(await directory(env).clearDisplayName(name))) throw new HttpError(404, "that name has no display name");
+  return { name, display: "" };
 }
 
 const INNKEEPER = "innkeeper";
@@ -326,11 +334,16 @@ export const whoMayAccept = (env) => (env.ACCEPT_BY === MODERATOR ? MODERATOR : 
 export const pintsAreOn = (env) => env.PINTS === "true";
 export const pintName = (env) => String(env.PINT_NAME || "pints").slice(0, 24);
 const holderFor = async (env, nick) => (isInnkeeperName(nick) ? "owner" : directory(env).holderOf(nick));
+const isOfThisKey = async (env, auth, nick) => auth.owner || (await holderFor(env, nick)) === holderIn(auth);
 
 async function mustHold(env, auth, tags, what) {
   if (auth.owner) return;
   const held = auth.guest ? [] : await directory(env).tagsOf(auth.label);
   if (!tags.some((tag) => held.includes(tag))) throw new HttpError(403, `${what} takes the ${tags.join(" or ")} tag; the innkeeper grants it`);
+}
+
+async function mustBeItsKeyOrModerator(env, auth, nick, what) {
+  if (!(await isOfThisKey(env, auth, nick))) await mustHold(env, auth, [MODERATOR], what);
 }
 
 const wholePints = (value, most) => {
