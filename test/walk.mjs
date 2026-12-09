@@ -184,6 +184,22 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "one name always has the same picture, two names have different ones, and no initial stands in for it", drawn.names >= 2 && drawn.sameForOneName && drawn.pictures === drawn.names && drawn.initials === 0, JSON.stringify(drawn));
     check(size.name, "view follows new lines", safe.atBottom);
 
+    const offlineLine = `offline-${size.name}-${Date.now()}: said with no network`;
+    await run(`(() => { window.walkOnlineFetch = window.fetch; window.fetch = async (...asked) => { if (asked[1] && asked[1].method === "POST" && String(asked[0]).endsWith("/messages")) throw new TypeError("Failed to fetch"); return window.walkOnlineFetch(...asked); }; })()`);
+    await typeAndSend(offlineLine);
+    await until("!!document.querySelector('#log .note.unsent')", "a send with no network is answered with a notice");
+    const noNetwork = await run(`({ notice: document.querySelector('#log .note.unsent').textContent, box: document.getElementById('text').value })`);
+    check(size.name, "a send with no network says you seem to be offline, not what the browser calls it, and gives the line back", /offline/i.test(noNetwork.notice) && !/fetch/i.test(noNetwork.notice) && noNetwork.box === offlineLine, JSON.stringify(noNetwork));
+    await run("window.fetch = window.walkOnlineFetch");
+    await run("document.getElementById('composer').requestSubmit()");
+    await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(offlineLine)})`, "the line is sent once the network is back");
+    check(size.name, "the offline notice goes once the line is sent", (await run("document.querySelectorAll('#log .note.unsent').length")) === 0);
+    const turnBefore = await run("watch");
+    await run("window.dispatchEvent(new Event('online'))");
+    await until(`watch > ${turnBefore}`, "the page starts connecting again by itself when the phone says it is online");
+    if (await run("sockets")) await until("socket && socket.readyState === 1", "and is connected again");
+    check(size.name, "back online, the page connects again by itself, with nothing touched", (await run("watch")) > turnBefore);
+
     // Cut the page's socket, say one line while it is away and one once it is back, and hold the
     // page's question about what it missed so that the later line reaches it first.
     if (await run("sockets && !!socket")) {
