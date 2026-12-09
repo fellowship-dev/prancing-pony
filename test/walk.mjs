@@ -304,6 +304,46 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "search shows only the matching lines and clears again", found.seen === 1 && found.all > 1 && found.restored && found.closed, `${found.seen} of ${found.all}`);
     const offered = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = 'hello @walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); const names = [...list.querySelectorAll('.name')].map((n) => n.textContent); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const result = { open: !list.hidden || names.length > 0, names, value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return result; })()`);
     check(size.name, "typing @ offers the people in the room and Enter completes the name", offered.names.includes("@walk-outside") && offered.value === "hello @walk-outside ", offered.value);
+    const soon = async (expression, ms = 6000) => { try { await until(expression, "", ms); return true; } catch { return false; } };
+    const shownAs = `Walker <b>Outside</b> ${size.name} ${Date.now() % 100000}`;
+    const displayKept = async (as) => (await (await fetch(`${innBase}/api/display?as=${encodeURIComponent(as)}`, { headers: asWalk })).json()).display;
+    const inPeople = (nick) => `(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => (r.querySelector('.handle') || {}).textContent === ${JSON.stringify("@" + nick)}); return row ? { display: row.querySelector('.display').textContent, markup: row.querySelectorAll('b').length, wide: row.scrollWidth > row.clientWidth + 1 || document.getElementById('people').scrollWidth > document.getElementById('people').clientWidth + 1 } : null; })()`;
+    const setInSheet = (words) => run(`(async () => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => r.onclick); if (!row) return { sheet: false }; row.click(); const input = document.querySelector('#sheet input[aria-label^="Display name"]'); if (!input) { closeSheet(); return { sheet: false }; } input.value = ${JSON.stringify(words)}; document.querySelector('#sheet .go').click(); for (let i = 0; i < 40 && !document.getElementById('sheet').hidden && !document.querySelector('#sheet .acts').previousSibling.textContent; i++) await new Promise((later) => setTimeout(later, 150)); const got = { sheet: true, max: input.maxLength, shut: document.getElementById('sheet').hidden, problem: document.getElementById('sheet').hidden ? '' : document.querySelector('#sheet .acts').previousSibling.textContent }; closeSheet(); return got; })()`);
+    await send("/api/display", { as: outside.as, display: shownAs });
+    await send("/api/status", { as: outside.as, status: "walking with a display name" });
+    await run("loadPeople()");
+    await soon(`${inPeople("walk-outside")} !== null`);
+    const listedAs = await run(inPeople("walk-outside"));
+    const statusBeside = await run(`[...document.querySelectorAll('#peopleList .doing')].some((d) => d.textContent === "walking with a display name")`);
+    check(size.name, "a display name shows in the people list with the @username beside it, as text, and the status stays", listedAs && listedAs.display === shownAs && listedAs.markup === 0 && !listedAs.wide && statusBeside, JSON.stringify({ listedAs, statusBeside }));
+    const named = `named-${size.name}-${Date.now()}`;
+    await typeAndSend(`mine ${named} (test line)`);
+    await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`mine ${named} (test line)`)})`, "the page's line before the named one appears");
+    await say(`theirs ${named} (test line)`, outside.as);
+    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(`theirs ${named} (test line)`)})`, "the line by the one with a display name appears");
+    const byline = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].reverse().find((m) => m.querySelector('.body').textContent === ${JSON.stringify(`theirs ${named} (test line)`)}); const who = row.querySelector('.who'), handle = row.querySelector('.handle'); const older = [...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === "walk-outside"); return { who: who && who.textContent, nick: who && who.dataset.nick, handle: handle && handle.textContent, markup: who ? who.querySelectorAll('b').length : -1, older: older.length, olderRenamed: older.every((w) => w.textContent === ${JSON.stringify(shownAs)}), overflowX: document.documentElement.scrollWidth > innerWidth }; })()`);
+    check(size.name, "a line shows its author's display name with the @username beside it, on lines already in the room too", byline.who === shownAs && byline.nick === "walk-outside" && byline.handle === "@walk-outside" && byline.markup === 0 && byline.older > 1 && byline.olderRenamed && !byline.overflowX, JSON.stringify(byline));
+    const offeredNamed = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = '@walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const row = [...document.querySelectorAll('#suggest .row')].find((r) => r.querySelector('.name').textContent === '@walk-outside'); const hint = row && row.querySelector('.hint'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const got = { hint: hint ? hint.textContent : '', value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return got; })()`);
+    check(size.name, "typing @ offers the display name beside the username, and still completes the username", offeredNamed.hint === shownAs && offeredNamed.value === "@walk-outside ", JSON.stringify(offeredNamed));
+    const myDisplay = `Walker of the ${size.name} ${Date.now() % 100000}`;
+    const meAs = await run("me.as");
+    const setMine = await setInSheet(myDisplay);
+    const keptMine = await displayKept(meAs);
+    await soon(`${inPeople(view.me)} !== null`);
+    const mineListed = await run(inPeople(view.me));
+    check(size.name, "your own row opens a sheet where you set your display name, and the inn keeps it", setMine.sheet && setMine.max === 40 && setMine.shut && keptMine === myDisplay && mineListed && mineListed.display === myDisplay, JSON.stringify({ setMine, keptMine, mineListed }));
+    if (args["owner-file"]) {
+      await fetch(innBase + "/api/hello", { method: "POST", headers: { ...asWalk, authorization: "Bearer " + readFileSync(args["owner-file"], "utf8").trim() }, body: JSON.stringify({ name: "walkkeeper" }) });
+      const copied = await setInSheet("Walk Keeper");
+      check(size.name, "a display name that copies someone else's username is refused in the inn's own words, and the old one stays", copied.sheet && !copied.shut && /someone else's username/.test(copied.problem) && (await displayKept(meAs)) === myDisplay, JSON.stringify(copied));
+    }
+    const cleared = await setInSheet("");
+    const afterClear = await displayKept(meAs);
+    await send("/api/display", { as: outside.as, display: "" });
+    await send("/api/status", { as: outside.as, status: "" });
+    await run("loadPeople()");
+    const plainAgain = await soon(`[...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === "walk-outside").every((w) => w.textContent === "walk-outside") && document.querySelectorAll('#peopleList .display').length === 0 && [...document.querySelectorAll('#log .handle')].every((h) => h.textContent === "")`);
+    check(size.name, "an empty display name clears it, and names read as usernames again", cleared.sheet && cleared.shut && afterClear === "" && plainAgain, JSON.stringify({ cleared, afterClear, plainAgain }));
     if (!(await run("sockets"))) {
       const newest = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).messages[0].seq;
       await send(`/api/rooms/${room}/reactions`, { as: outside.as, to: newest, emoji: "👍", on: true });
