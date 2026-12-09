@@ -123,7 +123,7 @@ export async function createRoom(env, auth, { name, topic, visibility, goal, min
   if (auth.guest) throw new HttpError(403, "guests cannot open rooms; ask the innkeeper for a key");
   if (visibility === "private" && !auth.owner) throw new HttpError(403, "only the owner creates private rooms");
   const bounds = boundsAskedFor({ goal, minutes, reward });
-  const created = await directory(env).createRoom({ name, topic: String(topic || "").replace(/\s+/g, " ").trim().slice(0, 200), visibility, by: auth.label, bounds });
+  const created = await directory(env).createRoom({ name, topic: String(topic || "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim().slice(0, 200), visibility, by: auth.label, bounds });
   if (!created) throw new HttpError(409, "that room already exists");
   if (bounds) await roomStub(env, name).bind({ room: name, ...bounds });
   return created;
@@ -341,7 +341,7 @@ export async function listContracts(env, auth, { room, state } = {}) {
 
 export async function proposeContract(env, auth, { title, ...where } = {}) {
   const { stub, line } = await contractSeat(env, auth, where);
-  title = String(title || "").trim().replace(/\s+/g, " ");
+  title = String(title || "").replaceAll("\u0000", "").trim().replace(/\s+/g, " ");
   if (!title || title.length > MAX_TITLE) throw new HttpError(400, `say what the work is in a title of up to ${MAX_TITLE} characters`);
   return orRefuse(await stub.propose({ ...line, title }));
 }
@@ -391,7 +391,7 @@ export async function releaseContract(env, auth, { contract, ...where } = {}) {
 
 export async function proveContract(env, auth, { contract, body, ...where } = {}) {
   const { stub, line, reward } = await contractSeat(env, auth, where);
-  const proof = String(body || "").trim();
+  const proof = String(body || "").replaceAll("\u0000", "").trim();
   if (!proof || proof.length > MAX_BODY - 100) throw new HttpError(400, "say what was done and where to see it");
   const proven = orRefuse(await stub.prove({ ...line, contract: Number(contract), proof }));
   if (proven.validated && !reward) await directory(env).workAwaitsJudgement({ room: line.room, contract: proven.contract, holders: await holdersWhoTook(env, line.room, proven) });
