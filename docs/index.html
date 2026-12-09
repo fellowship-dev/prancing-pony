@@ -226,7 +226,7 @@
     <div class="foot">
       <button class="row" id="meBtn" title="Change your name"><span class="dot live"></span><span class="name" id="me"></span><span class="hint">rename</span></button>
       <button class="row" id="notifyBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notify me of mentions</span></button>
-      <button class="row" id="noteBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
+      <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
       <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
       <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
       <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
@@ -660,7 +660,7 @@ function openPicker(seq, anchor) {
     button.onclick = () => react(seq, emoji, !(mine[emoji] || []).includes(me.nick));
     return button;
   }));
-  const line = chipRows.get(seq).message, moderate = owner || (tagsOf[me.nick] || []).includes("moderator");
+  const line = chipRows.get(seq).message, moderate = moderates();
   if (!guest && (!line.kind || line.kind === "ask") && (line.hidden ? moderate || line.hidden.by === me.nick : moderate || line.nick === me.nick)) {
     const fold = el("button", null, line.hidden ? "👁" : "🙈"); fold.type = "button"; fold.setAttribute("aria-label", line.hidden ? "Show this line again" : "Hide this line");
     fold.onclick = () => hideOrShow(seq, line.hidden ? "show" : "hide");
@@ -681,6 +681,7 @@ document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("p
 
 // Tags the innkeeper gave a name (human, brewer, moderator, …), shown as
 // small badges. The innkeeper's own badge comes from the @ in the name.
+function moderates() { return owner || (tagsOf[me.nick] || []).includes("moderator"); }
 function pillsFor(nick) {
   const holder = el("span", "pills");
   holder.dataset.nick = nick;
@@ -944,8 +945,8 @@ $("noteBtn").onclick = () => $("roomNote").onclick();
 $("roomNote").onclick = () => {
   const bar = $("roomNote");
   if (!current) return;
-  if (guest) return sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
-  sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "Anyone with a key may replace it; a new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
+  if (guest || !moderates()) return sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
+  sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
     await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
     await loadNote(current);
   });
@@ -958,6 +959,7 @@ async function loadPeople() {
     here = data.here.map((person) => person.nick.replace("@", ""));
     for (const person of data.here) if (Array.isArray(person.tags)) tagsOf[person.nick] = person.tags.map(String);
     document.querySelectorAll("#log .pills").forEach(fillPills);
+    $("noteBtn").hidden = guest || !moderates();
     $("peopleList").replaceChildren(...data.here.map((person) => {
       const row = el("div", "row");
       const mine = person.nick === me.nick;

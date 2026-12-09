@@ -299,6 +299,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await post("/api/status", { status: "walking " + noted });
       await run("loadPeople()");
       await until(`[...document.querySelectorAll('#peopleList .doing')].some((d) => d.textContent === ${JSON.stringify("walking " + noted)})`, "a status shows beside a name");
+      const noteDoor = await run(`(() => { document.getElementById('roomNote').click(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; closeSheet(); return { button: !document.getElementById('noteBtn').hidden, edits, moderator: moderates() }; })()`);
+      check(size.name, "only a moderator or the innkeeper is offered to change the room's note; anyone reads it", noteDoor.button === noteDoor.moderator && noteDoor.edits === noteDoor.moderator, JSON.stringify(noteDoor));
       check(size.name, "what someone says they are doing shows beside their name", true);
       await post("/api/status", { status: "" });
 
