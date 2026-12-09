@@ -115,8 +115,7 @@
   .pill { font-size: 11px; font-weight: 500; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; white-space: nowrap; }
   .msg.step .body { color: var(--dim); }
   .msg.step { cursor: pointer; }
-  .msg.aside .body, .msg.unsaid .body { color: var(--dim); }
-  .msg.unsaid .body { font-style: italic; }
+  .msg.aside .body { color: var(--dim); }
   .found { display: block; width: 100%; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .found small { color: var(--dim); display: block; }
   .quote { display: block; max-width: 100%; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid var(--line); padding-left: 8px; margin: 2px 0; }
@@ -294,7 +293,6 @@ let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo = 0, lastShown = null, missed = 0;
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], here = [];
 let palette = [], chipRows = new Map(), tagsOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
-const TAKEN_BACK = "(taken back)";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
 async function api(method, path, body) {
@@ -660,12 +658,6 @@ function openPicker(seq, anchor) {
     button.onclick = () => react(seq, emoji, !(mine[emoji] || []).includes(me.nick));
     return button;
   }));
-  const line = chipRows.get(seq).message;
-  if (!guest && !line.unsaid && (!line.kind || line.kind === "ask") && (owner || line.nick === me.nick)) {
-    const back = el("button", null, "🧹"); back.type = "button"; back.setAttribute("aria-label", "Take back this line");
-    back.onclick = () => takeBack(seq);
-    picker.append(back);
-  }
   if (!guest) {
     const reply = el("button", null, "↩"); reply.type = "button"; reply.setAttribute("aria-label", "Reply to this line");
     reply.onclick = () => { closePicker(); replyTo(seq); };
@@ -707,7 +699,7 @@ function paint(message) {
   if (!lastShown || lastShown.day !== day) { const sep = el("div", "day"); sep.append(el("span", null, when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))); log.append(sep); }
   const step = WORK_STEPS.includes(message.kind);
   const first = !lastShown || lastShown.day !== day || lastShown.nick !== message.nick || message.ts - lastShown.ts > 5 * 60000;
-  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : message.kind === "note" || message.kind === "unsay" ? " aside" : "") + (message.unsaid ? " unsaid" : ""));
+  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : message.kind === "note" || message.kind === "unsay" ? " aside" : ""));
   if (step) row.onclick = (event) => { if (!event.target.closest("button, a")) openWork(); };
   const left = el("div");
   const right = el("div");
@@ -726,7 +718,7 @@ function paint(message) {
     right.append(quote);
   }
   const body = el("div", "body");
-  body.append(message.unsaid ? TAKEN_BACK : rich(message.body));
+  body.append(rich(message.body));
   let more = null;
   if (String(message.body).length > 600 || String(message.body).split("\n").length > 9) {
     body.classList.add("clip");
@@ -735,7 +727,7 @@ function paint(message) {
   }
   right.append(body);
   if (more) right.append(more);
-  if (message.seq && !message.unsaid && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
+  if (message.seq && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
     const offered = el("div", "choices");
     for (const choice of message.choices.slice(0, 4).map((one) => String(one).slice(0, 60))) {
       const pick = el("button", null, choice); pick.type = "button";
@@ -816,7 +808,6 @@ function arrive(message) {
   draw(message);
   if (WORK_STEPS.includes(message.kind) && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork();
   if (message.kind === "note") loadNote(current);
-  if (message.kind === "unsay") showTakenBack(message.ref);
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -888,24 +879,6 @@ async function say(text) {
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
   try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); return true; }
   catch (error) { unsent.set(text, { once, at: Date.now() }); note("Not sent: " + error.message); return false; }
-}
-
-function showTakenBack(id) {
-  const line = shown.find((one) => one.id === id), there = line && chipRows.get(line.seq);
-  if (!there) return;
-  line.unsaid = true; line.body = ""; line.reactions = {};
-  const row = there.chips.closest(".msg");
-  row.classList.add("unsaid");
-  row.querySelector(".body").replaceChildren(TAKEN_BACK);
-  row.querySelectorAll(".choices, .more").forEach((gone) => gone.remove());
-  drawChips(line.seq);
-}
-
-async function takeBack(seq) {
-  closePicker();
-  if (!confirm("Take back this line? Its words are removed for everyone, and the room sees that a line was taken back.")) return;
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages/" + seq + "/unsay", { as: me.as }); await catchUp(current); }
-  catch (error) { note("Not taken back: " + error.message); }
 }
 
 function replyTo(seq) {
