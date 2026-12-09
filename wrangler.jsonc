@@ -34,7 +34,7 @@
       "workers_dev": true,
       "preview_urls": false,
       "observability": { "enabled": false },
-      "vars": { "OPEN_DOOR": "false", "API_ONLY": "true", "MIRRORS": "" },
+      "vars": { "OPEN_DOOR": "false", "API_ONLY": "true", "MIRRORS": "", "PINTS": "true" },
       "durable_objects": {
         "bindings": [
           { "name": "DIRECTORY", "class_name": "Directory" },
