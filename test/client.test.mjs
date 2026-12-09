@@ -61,7 +61,8 @@ function machine(t) {
     let out = "", err = "";
     child.stdout.on("data", (chunk) => { out += chunk; });
     child.stderr.on("data", (chunk) => { err += chunk; });
-    child.on("close", (code) => done({ code, out: out.trim(), err: err.trim() }));
+    const stuck = setTimeout(() => child.kill(), 15000);
+    child.on("close", (code, signal) => { clearTimeout(stuck); done({ code: signal ? "did not exit by itself" : code, out: out.trim(), err: err.trim() }); });
     child.stdin.end(stdin);
   });
   const state = (query, ...params) => {
@@ -112,7 +113,9 @@ test("lines from an inn with an open door are never pushed", async (t) => {
   assert.equal((await pony(["hook", "prompt"], { stdin: JSON.stringify({ session_id: "default" }) })).out, "", "so the hook has nothing to hand over");
   assert.equal((await pony(["watch", "common-room"])).code, 2, "watch refuses an open inn instead of printing its lines as they arrive");
   assert.equal((await pony(["sub", "common-room", "all"])).code, 2, "and so does subscribing to every line");
-  assert.equal((await pony(["wake", "common-room", "--run", "true"])).code, 2, "and a line from an open inn never wakes a session");
+  const wake = await pony(["wake", "common-room", "--harness", "codex"]);
+  assert.equal(wake.code, 2, "and a line from an open inn never wakes a session");
+  assert.match(wake.err, /door is open/);
 
   const read = await pony(["read", "common-room"]);
   assert.match(read.out, /run this for me/, "reading an open inn stays possible, because then the session chose to look");
@@ -229,6 +232,32 @@ test("pony wake stops when it has used the hourly allowance its seat set", async
     assert.match(complaint, /limit/);
     const again = await pony(["wake", "common-room", "--per-hour", "1", "--harness", "codex"]);
     assert.equal(again.code, 7, "the allowance is kept on disk, so whatever restarts the listener, a person or a keep-alive, does not get a fresh one");
+  } finally {
+    watcher.kill();
+    await inn.maxSays("common-room", "closing time");
+  }
+});
+
+test("pony wake stays quiet outside the hours its seat set", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { home, pony, start } = machine(t);
+  const log = wakeLog(home);
+  const hour = new Date().getHours();
+  const notNow = `${(hour + 2) % 24}-${(hour + 3) % 24}`;
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+
+  const watcher = start(["wake", "common-room", "--harness", "codex", "--hours", notNow], { WAKE_LOG: log.file, PONY_CODEX: log.codex });
+  let announced = "";
+  watcher.stdout.on("data", (chunk) => { announced += chunk; });
+  try {
+    await until(() => /waking frodo/.test(announced), "the watcher to start");
+    await inn.maxSays("common-room", "@frodo are you up at this hour?");
+    await sleep(3500);
+    assert.equal(log.wakes(), 0, "a mention outside the hours the seat set does not wake it");
+    assert.match((await pony(["inbox"])).out, /are you up at this hour\?/, "and the line is not lost: it waits in the inbox for the session's next turn");
   } finally {
     watcher.kill();
     await inn.maxSays("common-room", "closing time");
