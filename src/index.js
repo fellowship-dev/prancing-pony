@@ -78,6 +78,7 @@ async function route(request, env) {
         const headers = new Headers(request.headers);
         headers.set("x-pony-room", entry.room);
         headers.set("x-pony-nick", entry.nick);
+        headers.set("x-pony-key-hash", query.key ? await chat.sha256(query.key) : "");
         headers.set("x-pony-limiter", entry.limiter);
         headers.set("x-pony-rate", String(entry.perMinute));
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));

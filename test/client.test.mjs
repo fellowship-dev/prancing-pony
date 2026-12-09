@@ -57,7 +57,8 @@ async function openInn(t, extra, { sockets = true } = {}) {
       const head = body.length < 126 ? Buffer.from([0x81, body.length]) : body.length < 65536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 255]) : Buffer.concat([Buffer.from([0x81, 127, 0, 0, 0, 0]), Buffer.from([body.length >>> 24, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255])]);
       wire.write(Buffer.concat([head, body]));
     };
-    const leave = socketInto(env, room, as.slice(0, as.lastIndexOf(".")), frame);
+    const key = asking.searchParams.get("key");
+    const leave = socketInto(env, room, as.slice(0, as.lastIndexOf(".")), frame, key ? createHash("sha256").update(key).digest("hex") : "");
     const listener = { room, drop: () => wire.destroy() };
     listening.push(listener);
     listening.everOpened = (listening.everOpened || 0) + 1;

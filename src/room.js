@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { SAY, makeRecord } from "./records.js";
 import { mentions, send } from "./push.js";
+import { HttpError, authenticateByHash } from "./chat.js";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
@@ -86,9 +87,21 @@ export class Room extends DurableObject {
       record.id, record.ts, record.nick, record.body, record.sig, record.kind || SAY, record.ref || "").one().seq;
   }
 
-  tellEveryoneHere(frame) {
+  async keyStillOpensTheDoor(socket) {
+    try {
+      await authenticateByHash(this.env, socket.deserializeAttachment()?.keyHash);
+      return true;
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      try { socket.close(1008, "your key no longer opens this door"); } catch {}
+      return false;
+    }
+  }
+
+  async tellEveryoneHere(frame) {
     const text = JSON.stringify(frame);
     for (const socket of this.ctx.getWebSockets()) {
+      if (!(await this.keyStillOpensTheDoor(socket))) continue;
       try { socket.send(text); } catch {}
     }
     this.wakeLongPollers();
@@ -100,7 +113,7 @@ export class Room extends DurableObject {
     const message = { seq: this.store(record), ...record };
     afterStoring(message);
     this.touch(nick);
-    this.tellEveryoneHere({ type: "message", message });
+    await this.tellEveryoneHere({ type: "message", message });
     this.ctx.waitUntil(this.tellIrcSessions(room, message));
     if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
     return message;
@@ -228,7 +241,7 @@ export class Room extends DurableObject {
     const seq = this.store(record);
     this.applyReaction(record);
     this.touch(nick);
-    this.tellEveryoneHere({ type: "reaction", seq, ...reaction });
+    await this.tellEveryoneHere({ type: "reaction", seq, ...reaction });
     return { seq, ...reaction };
   }
 
@@ -337,7 +350,7 @@ export class Room extends DurableObject {
     if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ room: request.headers.get("x-pony-room"), nick, limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30 });
+    server.serializeAttachment({ room: request.headers.get("x-pony-room"), nick, keyHash: request.headers.get("x-pony-key-hash"), limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30 });
     this.touch(nick);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -346,7 +359,7 @@ export class Room extends DurableObject {
     const { room, nick, limiter, perMinute } = socket.deserializeAttachment() || {};
     let body = "";
     try { body = String(JSON.parse(data).body || "").trim().slice(0, 4000); } catch {}
-    if (!nick || !body) return;
+    if (!nick || !body || !(await this.keyStillOpensTheDoor(socket))) return;
     const result = await this.say({ room, nick, body, limiter, perMinute });
     if (result.error) socket.send(JSON.stringify({ type: "error", error: result.error }));
   }

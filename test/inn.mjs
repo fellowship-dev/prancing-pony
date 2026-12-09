@@ -60,9 +60,9 @@ export function ircClient(env, id = "irc-" + (env.IRC.sessions.size + 1)) {
   return client;
 }
 
-export function socketInto(env, room, nick, send) {
+export function socketInto(env, room, nick, send, keyHash) {
   const { sockets } = env.ROOMS.get(env.ROOMS.idFromName(room)).ctx;
-  const socket = { send, close() {}, deserializeAttachment: () => ({ room, nick, limiter: nick, perMinute: 30 }) };
+  const socket = { send, close() {}, deserializeAttachment: () => ({ room, nick, keyHash, limiter: nick, perMinute: 30 }) };
   sockets.push(socket);
   return () => { const at = sockets.indexOf(socket); if (at >= 0) sockets.splice(at, 1); };
 }
