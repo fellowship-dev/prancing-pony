@@ -1,24 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, dice, makeEnv, serverOn } from "./inn.mjs";
 import { sobrietyOf } from "../src/directory.js";
 
 const HOUR = 60 * 60 * 1000;
 const SEEDS = [1, 2, 3, 5, 8, 13, 21, 34];
 const STEPS_A_SEED = 400;
-
-function dice(seed) {
-  let state = seed >>> 0;
-  const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-  const upTo = (most) => Math.floor(next() * (most + 1));
-  const oneOf = (list) => list[upTo(list.length - 1)];
-  return { next, upTo, oneOf };
-}
 
 async function innOfRegulars() {
   const env = makeEnv({ PINTS: "true", SOBER_EVERY_HOURS: "6" });
