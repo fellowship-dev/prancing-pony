@@ -48,9 +48,12 @@ export async function makeRecord(env, room, nick, body, kind = SAY, ref = "", ts
   return record;
 }
 
+const holdsALineEnder = (field) => field.includes("\n");
+
 export async function verifyRecord(env, room, record) {
   if (!record || typeof record.body !== "string" || typeof record.nick !== "string" || !Number.isFinite(record.ts)) return false;
   if (typeof (record.kind ?? "") !== "string" || typeof (record.ref ?? "") !== "string") return false;
+  if ([record.nick, record.kind ?? "", record.ref ?? ""].some(holdsALineEnder)) return false;
   if (record.id !== (await recordId(room, record))) return false;
   try {
     return await crypto.subtle.verify("Ed25519", (await innKey(env)).verifier, fromBase64url(String(record.sig)), encoder.encode(record.id));
