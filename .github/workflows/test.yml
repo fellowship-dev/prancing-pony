@@ -30,6 +30,54 @@ jobs:
       # No install step: the tests have no dependencies.
       - run: npm test
 
+  red-first:
+    # A test that has never been seen to fail proves nothing about the change
+    # that came with it. This runs each test file a branch adds against the
+    # code as it was where the branch left main, with the branch's own test
+    # folder so its helpers match, and wants every one to fail there. The jobs
+    # around it still run everything on the branch, so one push shows red
+    # then green. An eval that finds nothing wrong passes on the old code too:
+    # the head commit then says so in a line "Passes on main: <reason>".
+    # A branch about to land on main (train/..., bob/lot-...) carries several
+    # works under one head commit, each already seen red on its own branch.
+    if: github.ref != 'refs/heads/main' && !startsWith(github.ref_name, 'train/') && !startsWith(github.ref_name, 'bob/lot-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Each test file this branch adds fails on the code main has
+        run: |
+          branch="$(git rev-parse HEAD)"
+          base="$(git merge-base origin/main "$branch")"
+          added="$(git diff --diff-filter=A --name-only "$base" "$branch" -- 'test/*.test.mjs')"
+          if [ -z "$added" ]; then
+            echo "This branch adds no test file, so there is nothing to see fail first."
+            exit 0
+          fi
+          reason="$(git log -1 --format=%B "$branch" | sed -n 's/^Passes on main: *//p' | head -1)"
+          git checkout --quiet --detach "$base"
+          git checkout --quiet "$branch" -- test
+          refused=0
+          for file in $added; do
+            if node --import ./test/register.mjs --test "$file" > result.txt 2>&1; then
+              if [ -n "$reason" ]; then
+                echo "$file passes on main's code, and the head commit says why. Passes on main: $reason"
+              else
+                echo "::error file=$file::$file passes on main's code, so it does not show that the branch changed anything. Make it fail there first, or say why it cannot in a line of the head commit: Passes on main: <reason>"
+                refused=1
+              fi
+            else
+              echo "$file fails on main's code, as a new test must:"
+              grep -E "✖|AssertionError|Error:" result.txt | awk '!seen[$0]++'
+            fi
+          done
+          exit "$refused"
+
   rust-client:
     # macOS is built on main only, after a change has landed. On December 9
     # nine agents pushed branches at once and macOS jobs waited up to 24
