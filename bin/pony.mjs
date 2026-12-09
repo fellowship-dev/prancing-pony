@@ -100,7 +100,9 @@ const reactionsNote = (m) => {
   const shown = Object.entries(m.reactions || {}).filter(([, names]) => Array.isArray(names) && names.length).map(([emoji, names]) => `${flattenSoItCannotForgeALine(emoji).slice(0, 8)} ${names.length}`);
   return shown.length ? `  (reactions: ${shown.join(", ")})` : "";
 };
-const flattenSoItCannotForgeALine = (body) => String(body).replace(/\s*[\r\n]+\s*/g, " ⏎ ");
+const flattenSoItCannotForgeALine = (body) => String(body)
+  .replace(/[\s\u0085]*[\r\n\u000b\u000c\u0085\u2028\u2029][\s\u0085]*/g, " ⏎ ")
+  .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
 
 function fence(db, inn, blocks) {
   const mark = "PONY-" + randomBytes(9).toString("hex");

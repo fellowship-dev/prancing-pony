@@ -208,20 +208,34 @@ fn room_name(room: &str) -> String {
     room.strip_prefix('#').unwrap_or(room).to_string()
 }
 
+fn ends_a_line(ch: char) -> bool {
+    matches!(ch, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+fn is_space_to_javascript(ch: char) -> bool {
+    matches!(ch, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
+fn moves_the_cursor_or_the_direction(ch: char) -> bool {
+    matches!(ch, '\u{0}'..='\u{8}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn flatten_so_it_cannot_forge_a_line(body: &str) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let mut breaks = false;
     for ch in body.chars() {
-        if ch.is_whitespace() || ch == '\u{feff}' {
-            breaks = breaks || ch == '\n' || ch == '\r';
+        if is_space_to_javascript(ch) || ch == '\u{85}' {
+            breaks = breaks || ends_a_line(ch);
             run.push(ch);
             continue;
         }
         out.push_str(if breaks { " ⏎ " } else { run.as_str() });
         run.clear();
         breaks = false;
-        out.push(ch);
+        if !moves_the_cursor_or_the_direction(ch) {
+            out.push(ch);
+        }
     }
     out.push_str(if breaks { " ⏎ " } else { run.as_str() });
     out
