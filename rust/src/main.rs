@@ -1240,7 +1240,13 @@ fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         let checked = (|| -> Outcome<(Value, String)> {
             let manifest = meet(&inn.url)?;
             let same_inn = text_of(&manifest, "inn") == inn.inn_id;
-            let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| text_of(room, "name")).collect();
+            let listing = ask(&inn, "GET", "/api/rooms", None)?;
+            let rooms: Vec<String> = listing.get("rooms").and_then(|rooms| rooms.as_array()).map(|rooms| rooms.iter().map(|room| text_of(room, "name")).collect()).unwrap_or_default();
+            let your_key = listing.get("your_key").filter(|key| key.is_object()).cloned();
+            let key_note = match &your_key {
+                Some(key) => format!("; this key came with #{} and opens no other: {} minutes left", text_of(key, "room"), key.get("minutes_left").and_then(|left| left.as_i64()).unwrap_or(0)),
+                None => String::new(),
+            };
             let row: Option<(String, i64)> = ctx.db.query_row("SELECT nick, active FROM seats WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
             let taking_part = row.as_ref().map(|(_, active)| *active != 0).unwrap_or(false);
             let mut pushed = Map::new();
@@ -1248,7 +1254,7 @@ fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
                 pushed.insert(room.clone(), json!(if engaged_until(ctx, &inn, room)? != 0 { "every line (in a conversation)".to_string() } else { subscription(ctx, &inn, room)?.0 }));
             }
             let line = format!(
-                "✓ {}  {}  {}, door {door}, you are {}, {}; rooms: {}",
+                "✓ {}  {}  {}, door {door}, you are {}, {}; rooms: {}{key_note}",
                 inn.name,
                 inn.url,
                 if same_inn { "same inn as before" } else { "NOT the inn it was" },
@@ -1256,11 +1262,14 @@ fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
                 if taking_part { "taking part" } else { "hooks silent (pony on to take part)" },
                 if rooms.is_empty() { "none".to_string() } else { rooms.iter().map(|room| format!("#{room} ({})", shown(&pushed[room]))).collect::<Vec<_>>().join(", ") }
             );
-            let entry = json!({
+            let mut entry = json!({
                 "name": inn.name, "url": inn.url, "door": door,
                 "checks": { "reachable": true, "same_inn": same_inn, "key_accepted": true },
                 "rooms": rooms, "you": row.map(|(nick, _)| nick), "taking_part": taking_part, "pushed": pushed,
             });
+            if let Some(key) = your_key {
+                entry["your_key"] = key;
+            }
             Ok((entry, line))
         })();
         match checked {

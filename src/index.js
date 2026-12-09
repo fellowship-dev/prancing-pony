@@ -119,7 +119,7 @@ async function route(request, env) {
         case "GET /api/names": return Response.json(await chat.names(env, auth));
         case "POST /api/names/move": return Response.json(await chat.moveName(env, auth, body));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
-        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth, query), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), one_taker: chat.workHasOneTaker(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
+        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth, query), ...(auth.only ? { your_key: await chat.roomOfYourKey(env, auth) } : {}),sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), one_taker: chat.workHasOneTaker(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });
