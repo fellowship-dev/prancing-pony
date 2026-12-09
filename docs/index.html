@@ -501,8 +501,8 @@ const NAME = /^@[a-z0-9_-]+/i;
 const PICTURE_KEPT_BY_THE_INN = /^\/files\/[0-9a-f]{32}\/[A-Za-z0-9._-]{1,80}\.(?:png|jpe?g|gif|webp|avif)$/i;
 function mentionsMe(body) {
   if (!me) return false;
-  const mine = me.nick.replace("@", "").toLowerCase();
-  return String(body).split(/\s+/).some((part) => { const hit = part.match(NAME); if (!hit) return false; const name = hit[0].slice(1).toLowerCase(); return name === mine || name === "all" || name === "everyone" || name === "here"; });
+  const name = me.nick.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
 }
 
 function words(text) {

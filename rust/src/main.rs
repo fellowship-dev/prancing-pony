@@ -248,8 +248,8 @@ fn in_a_name(ch: char) -> bool {
 }
 
 fn mentions(body: &str, nick: &str) -> bool {
-    let body = body.to_lowercase();
-    let name = nick.strip_prefix('@').unwrap_or(nick).to_lowercase();
+    let body = body.to_ascii_lowercase();
+    let name = nick.strip_prefix('@').unwrap_or(nick).to_ascii_lowercase();
     let called = [name.as_str(), "all", "everyone", "here"];
     for (at, _) in body.match_indices('@') {
         if body[..at].chars().next_back().map(in_a_name).unwrap_or(false) {
