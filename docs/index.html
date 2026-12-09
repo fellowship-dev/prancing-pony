@@ -902,7 +902,7 @@ $("roomNote").onclick = () => {
   if (!current) return;
   if (guest) return sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
   sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "Anyone with a key may replace it; a new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
-    await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, note: words });
+    await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
     await loadNote(current);
   });
 };

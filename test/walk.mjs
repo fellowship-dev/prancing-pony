@@ -281,7 +281,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const post = (path, body) => fetch(innBase + path, { method: "POST", headers: asWalk, body: JSON.stringify({ as: outside.as, ...body }) });
     if ((await fetch(`${innBase}/api/rooms/${room}/note`, { headers: asWalk })).status === 200) {
       const noted = `note-${size.name}-${Date.now()}`;
-      await post(`/api/rooms/${room}/note`, { note: "walk " + noted + " (test line)" });
+      await post(`/api/rooms/${room}/note`, { body: "walk " + noted + " (test line)" });
       await until(`!document.getElementById('roomNote').hidden && document.getElementById('roomNote').textContent.includes(${JSON.stringify(noted)})`, "the room's note shows under the header");
       const aside = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].reverse().find((m) => m.textContent.includes(${JSON.stringify(noted)})); row.querySelector('.body').click(); return { grey: row.classList.contains('aside'), work: !document.getElementById('sheet').hidden }; })()`);
       check(size.name, "a room note shows under the header, and its line in the room is quiet and opens nothing", aside.grey && !aside.work, JSON.stringify(aside));
@@ -303,7 +303,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`page child ${noted} (test line)`)})`, "the page's reply appears");
       const said = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=5`, { headers: asWalk })).json()).messages.find((m) => m.body === `page child ${noted} (test line)`);
       check(size.name, "a reply shows the line it answers, and a reply from the page is tied to its line", bar.shown && bar.text.includes("parent " + noted) && said && said.re === parent && (await run("document.getElementById('replying').hidden")), JSON.stringify({ bar, re: said && said.re, parent }));
-      await post(`/api/rooms/${room}/note`, { note: "" });
+      await post(`/api/rooms/${room}/note`, { body: "" });
     }
     const keptFile = innBase + "/files/" + "ab".repeat(16) + "/map.png";
     await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.includes("/api/files?name=")) return new Response(JSON.stringify({ url: ${JSON.stringify(keptFile)} }), { status: 201 }); if (where.endsWith("/api/transcribe")) return new Response(JSON.stringify({ text: "dictated in the walk" })); const answer = await real(asked, how); if (where.endsWith("/api/rooms") && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), files: true, speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] }); window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
