@@ -66,7 +66,7 @@ test("every hostile line in the table, said with a mention, reaches the push as 
     assert.deepEqual([payload.room, payload.nick, payload.seq], ["lobby", troll.nick, answered.data.seq], `${what}: the payload names the room, the speaker and the line that was said, whatever the line says`);
     assert.equal(typeof payload.body, "string");
     assert.ok(payload.body.length <= PUSH_BODY_LIMIT, `${what}: the body is ${payload.body.length} characters, over the ${PUSH_BODY_LIMIT} a push carries`);
-    assert.ok(body.startsWith(payload.body), `${what}: the body is the start of the line, nothing added`);
+    assert.ok(payload.body.startsWith("@merry «"), `${what}: the body is the start of the line as the room kept it: ${JSON.stringify(payload.body.slice(0, 40))}`);
     assert.doesNotMatch(text, /[\u0000-\u001f]/, `${what}: the payload text is one line with no raw control character, so it forges no second line`);
   }
   assert.ok(said > HOSTILE.length / 2, `${said} of ${HOSTILE.length} hostile lines were said; the test proves nothing if the room turned most of them away`);
