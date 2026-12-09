@@ -989,3 +989,35 @@ test("pony read --from shows only the lines one name said", async (t) => {
   assert.deepEqual(JSON.parse((await pony(["read", "common-room", "--from", "@max", "--json"])).out).untrusted.map((line) => [line.seq, line.nick]), [[1, "@max"], [3, "@max"]], "a program reading one name's lines gets only those");
   assert.match((await pony(["read", "common-room"])).out, /a later line, not yet read/, "looking back at one name's lines does not count as having read what came since");
 });
+
+test("the executable opens a bounded room and invites to it, and only to a room it opened", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable: the Node client has neither command" }, async (t) => {
+  const inn = await openInn(t, { ROOM_INVITES: "true" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  await inn.asOwner("POST", "/api/rooms", { name: "feast", goal: "Lay the long table", minutes: 30, reward: "ale" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+
+  for (const incomplete of [["open"], ["open", "hunt"], ["open", "hunt", "--goal", "Feed the camp", "--minutes", "30"], ["invite"]]) {
+    const refused = await pony(incomplete);
+    assert.deepEqual([refused.code, /^pony: usage: pony (open|invite) /.test(refused.err)], [2, true], `pony ${incomplete.join(" ")} says how it is used and asks the inn nothing`);
+  }
+
+  const opened = await pony(["open", "#hunt", "--goal", "Feed the camp before nightfall", "--minutes", "30", "--reward", "meat"]);
+  assert.deepEqual([opened.code, opened.out.trim()], [0, "opened #hunt, for meat"]);
+  const board = await inn.asOwner("GET", "/api/rooms/hunt/board");
+  assert.deepEqual([board.goal, board.reward, board.closed], ["Feed the camp before nightfall", "meat", false], "the room the inn holds is bounded, with the goal and the reward that were asked for");
+
+  const invited = await pony(["invite", "hunt", "--stem", "orc", "--uses", "3"]);
+  assert.equal(invited.code, 0, invited.err);
+  const link = invited.out.trim();
+  assert.match(link, /\/join\/[0-9a-f]{32}$/, "it prints the invitation link and nothing else");
+  const redeem = async () => (await fetch(inn.url + "/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: link.split("/join/")[1] }) })).json();
+  const orcs = [await redeem(), await redeem(), await redeem()];
+  assert.deepEqual(orcs.map((orc) => [orc.nick, orc.only]), [["orc-1", "hunt"], ["orc-2", "hunt"], ["orc-3", "hunt"]], "--stem names the keys and each sees only that room");
+  assert.equal((await redeem()).key, undefined, "--uses is how many keys it gives");
+
+  const notTheirs = await pony(["invite", "feast"]);
+  assert.notEqual(notTheirs.code, 0);
+  assert.match(notTheirs.err, /whoever opened a room invites to it/, "the inn's refusal reaches the person");
+  assert.equal(notTheirs.out.trim(), "", "and no link is printed");
+});
