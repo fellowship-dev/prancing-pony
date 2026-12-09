@@ -109,9 +109,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, size.mobile ? "room and people lists are folded away" : "room and people lists are shown", size.mobile ? !view.roomsShown && !view.peopleShown : view.roomsShown && view.peopleShown);
 
     const mine = `walk ${size.name} ${new Date().toISOString().slice(11, 19)}: typed in the page (test line)`;
-    await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(mine)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
-    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(mine)})`, "own line appears");
+    const atOnce = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(mine)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); const shown = [...document.querySelectorAll('#log .msg')].filter((m) => m.querySelector('.body').textContent === ${JSON.stringify(mine)}); return { shown: shown.length, dimmed: shown.every((m) => m.classList.contains('pending')), box: box.value }; })()`);
+    check(size.name, "a line being sent shows at once, dimmed, and the box is cleared", atOnce.shown === 1 && atOnce.dimmed && atOnce.box === "", JSON.stringify(atOnce));
+    await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(mine)})`, "own line appears");
     check(size.name, "a line typed in the page appears", true);
+    await sleep(600);
+    const settled = await run(`(() => { const shown = [...document.querySelectorAll('#log .msg')].filter((m) => m.querySelector('.body').textContent === ${JSON.stringify(mine)}); return { shown: shown.length, pending: document.querySelectorAll('#log .pending').length }; })()`);
+    check(size.name, "once the inn has it the line is shown once, at full strength", settled.shown === 1 && settled.pending === 0, JSON.stringify(settled));
+    const picked = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.querySelector('.body').textContent === ${JSON.stringify(mine)}); row.querySelector('.body').click(); const open = !document.getElementById('picker').hidden; row.querySelector('.body').click(); return { open, closedAgain: document.getElementById('picker').hidden }; })()`);
+    check(size.name, "tapping a line opens the reactions, and tapping it again puts them away", picked.open && picked.closedAgain, JSON.stringify(picked));
 
     const entered = `enter-check ${size.name} ${Date.now()} (test line)`;
     await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(entered)}; box.dispatchEvent(new Event('input')); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);

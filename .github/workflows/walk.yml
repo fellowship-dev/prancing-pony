@@ -34,10 +34,26 @@ jobs:
         run: |
           printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here && chmod +x chrome-here
           CHROME="$PWD/chrome-here" node test/walk.mjs --page docs/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key --out walk-out
+      # The pilot serves no socket, so people there use the page's waiting
+      # reads. This is the same inn behind a door that answers 404 for sockets.
+      - name: Walk it again as on an inn that serves no socket
+        run: |
+          node -e '
+            const http = require("node:http");
+            http.createServer((req, res) => {
+              const onward = http.request({ host: "127.0.0.1", port: 8787, path: req.url, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+              onward.on("error", () => { res.writeHead(502); res.end(); });
+              req.pipe(onward);
+            }).on("upgrade", (req, wire) => wire.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")).listen(8788, "127.0.0.1");
+          ' &
+          sleep 1
+          curl -sf http://127.0.0.1:8788/api/info > /dev/null
+          CHROME="$PWD/chrome-here" node test/walk.mjs --page docs/index.html --inn http://127.0.0.1:8788 --room walk-test --key-file walk.key --out walk-out-no-socket
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: walk
           path: |
             walk-out
+            walk-out-no-socket
             inn.log

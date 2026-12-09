@@ -131,6 +131,7 @@
   .more { color: var(--link); font-size: 13px; padding: 2px 0 4px; }
   .body a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
   .note { color: var(--dim); font-size: 13px; text-align: center; margin: 10px 16px; }
+  .pending { opacity: .5; }
   #empty { color: var(--dim); text-align: center; margin: 15vh 16px 0; }
   #pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 88px; background: var(--primary); color: var(--primary-text); border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 500; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
   #composer { flex: none; display: flex; align-items: flex-end; gap: 8px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
@@ -399,7 +400,7 @@ function showEmpty() {
 }
 
 async function openRoom(name) {
-  current = name; lastSeq = 0; lastShown = null; missed = 0; shown = []; chipRows = new Map(); closePicker();
+  current = name; lastSeq = 0; lastShown = null; missed = 0; shown = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
   const room = rooms.find((r) => r.name === name) || { name, topic: "" };
   $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), document.createTextNode(name));
   $("roomTopic").textContent = room.topic || "";
@@ -670,6 +671,11 @@ function paint(message) {
     const add = el("button", "addreact", "+"); add.type = "button"; add.setAttribute("aria-label", "React to this line");
     add.onclick = (event) => { event.stopPropagation(); openPicker(message.seq, add); };
     row.append(add);
+    if (!message.kind) row.onclick = (event) => {
+      if (event.target.closest("button, a") || String(getSelection())) return;
+      event.stopPropagation();
+      if ($("picker").hidden) openPicker(message.seq, add); else closePicker();
+    };
   }
   row.append(left, right);
   row.title = when.toLocaleString();
@@ -701,9 +707,25 @@ function offerEarlier() {
 
 function note(text) { $("log").append(el("div", "note", text)); if (pinned()) toBottom(); }
 
+const sending = [];
+function showAsSending(text) {
+  const log = $("log"), before = log.lastChild, kept = lastShown;
+  paint({ nick: me.nick, body: text, ts: Date.now() });
+  lastShown = kept;
+  const added = [];
+  for (let node = before && before.isConnected ? before.nextSibling : log.firstChild; node; node = node.nextSibling) added.push(node);
+  added.forEach((node) => node.classList.add("pending"));
+  toBottom();
+  const entry = { text, forget: () => { const at = sending.indexOf(entry); if (at >= 0) sending.splice(at, 1); added.forEach((node) => node.remove()); } };
+  sending.push(entry);
+  return entry;
+}
+
 function arrive(message) {
   const stick = pinned() || message.nick === me.nick;
   if (message.seq && message.seq <= lastSeq) return;
+  const mine = message.nick === me.nick && sending.find((entry) => entry.text === message.body);
+  if (mine) mine.forget();
   draw(message);
   if (message.kind && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork();
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
@@ -723,12 +745,12 @@ function connect(name) {
   let opened = false;
   ws.onopen = async () => {
     opened = true; $("status").hidden = true;
-    if (retry) await catchUp(name);
+    await catchUp(name);
     retry = 0;
   };
   ws.onmessage = (event) => {
     let data; try { data = JSON.parse(event.data); } catch (error) { return; }
-    if (data.type === "message") arrive(data.message);
+    if (data.type === "message") { if (heldWhileCatchingUp) heldWhileCatchingUp.push(data.message); else arrive(data.message); }
     if (data.type === "reaction") applyReaction(data);
   };
   ws.onclose = () => {
@@ -741,8 +763,15 @@ function connect(name) {
 
 const reading = () => (document.hidden ? "" : "&as=" + encodeURIComponent(me.as));
 
+let heldWhileCatchingUp = null;
 async function catchUp(name) {
-  try { (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages.forEach(arrive); } catch (error) {}
+  if (heldWhileCatchingUp) return;
+  heldWhileCatchingUp = [];
+  let notYetShown = [];
+  try { notYetShown = (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages; } catch (error) {}
+  const held = heldWhileCatchingUp;
+  heldWhileCatchingUp = null;
+  if (current === name) [...notYetShown, ...held].forEach(arrive);
 }
 
 async function wait(name, turn) {
@@ -917,7 +946,11 @@ $("composer").onsubmit = async (event) => {
   const text = box.value.trim();
   if (!text || !current) return;
   box.value = ""; grow();
-  if (!(await say(text))) { box.value = text; grow(); }
+  const room = current, shownAsSending = showAsSending(text);
+  const sent = await say(text);
+  if (sent && current === room) await catchUp(room);
+  shownAsSending.forget();
+  if (!sent) { box.value = box.value ? box.value + "\n" + text : text; grow(); }
   if (!touch) box.focus();
 };
 let choice = 0;
