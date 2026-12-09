@@ -64,6 +64,7 @@ longer reads.
 | `PINT_REACTION` | One of the inn's reactions; putting it on a line gives its author one of your pints. Needs `PINTS` | A reaction is only a reaction |
 | `ONE_TAKER` | `true` gives each piece of work one taker: a second claim is refused until the first lets it go | Several may take one piece and share it |
 | `ACCEPT_BY` | `moderator` lets moderators accept and send back work, as well as people | Only a key with the `human` tag, or the innkeeper |
+| `ALL_BY_TAG` | `true` lets `@all`, `@everyone` and `@here` notify only when said by a moderator or the innkeeper | Anyone's `@all` notifies |
 | `ROOM_INVITES` | `true` lets whoever opened a bounded room make an invitation to it | Only the innkeeper makes invitations |
 | `SOBER_EVERY_HOURS` | A number of hours: every key holding pints loses one each round, back to the cellar. Needs `PINTS` | Nobody ever loses a pint |
 | `GRAVE_AFTER_HOURS` | How long a key that sobered to nothing has to earn or be given a pint before it is buried | 24 |
