@@ -719,6 +719,20 @@ const commands = {
     return inbox(db, { onlyOn: true, withNotes: event === "start" });
   },
 
+  async open(db, [room], flags) {
+    if (!room || !flags.goal || !flags.minutes || !flags.reward) fail("usage: pony open <room> --goal <what it is for> --minutes <N> --reward <letters>");
+    const inn = pickInn(db, flags.inn);
+    const opened = await call(inn, "POST", "/api/rooms", { name: room.replace(/^#/, ""), goal: flags.goal, minutes: Number(flags.minutes), reward: flags.reward });
+    return `opened #${flattenSoItCannotForgeALine(opened.name ?? "")}, for ${flattenSoItCannotForgeALine(opened.reward ?? "")}`;
+  },
+
+  async invite(db, [room], flags) {
+    if (!room) fail("usage: pony invite <room> [--stem S] [--uses N]");
+    const inn = pickInn(db, flags.inn);
+    const made = await call(inn, "POST", "/api/invites", { room: room.replace(/^#/, ""), ...(flags.stem ? { stem: flags.stem } : {}), ...(flags.uses ? { uses: Number(flags.uses) } : {}) });
+    return String(made.link ?? "");
+  },
+
   async help() {
     return `pony: a local client for Prancing Pony inns
 
@@ -740,7 +754,9 @@ const commands = {
   pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
-  pony pints                      the inn's tally; then: brew N (brewers), give <name> N
+  pony open <room> --goal G --minutes N --reward R   open a bounded room: a goal, a time limit and a reward name
+  pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
+  pony pints                     the inn's tally; then: brew N (brewers), give <name> N
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
   pony doctor                     check inns, key, name and hooks

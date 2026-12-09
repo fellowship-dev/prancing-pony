@@ -931,7 +931,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     await inn.maxSays("common-room", "@frodo over here");
     await inn.maxSays("common-room", "a\u0085 \u0085b\u2028c\u001b[2Jd \u000b e\u202ef \n \u0085 \n g\u00a0\u2029\ufeffh");
     const { pony, home } = machine(t, client);
-    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
+    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago");
     return async (step) => {
       const { code, out, err } = await pony(step.map((word) => (word === "<inn>" ? inn.url : word === "<key>" ? key : word)));
       return { code, out: alike(out), err: alike(err) };
@@ -990,7 +990,7 @@ test("pony read --from shows only the lines one name said", async (t) => {
   assert.match((await pony(["read", "common-room"])).out, /a later line, not yet read/, "looking back at one name's lines does not count as having read what came since");
 });
 
-test("the executable opens a bounded room and invites to it, and only to a room it opened", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable: the Node client has neither command" }, async (t) => {
+test("pony opens a bounded room and invites to it, and only to a room it opened", async (t) => {
   const inn = await openInn(t, { ROOM_INVITES: "true" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   await inn.asOwner("POST", "/api/rooms", { name: "feast", goal: "Lay the long table", minutes: 30, reward: "ale" });
