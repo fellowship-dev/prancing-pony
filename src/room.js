@@ -155,8 +155,6 @@ export class Room extends DurableObject {
     }
   }
 
-  // A record carried in from another inn can take the id between the check in recordOfItsOwn and the
-  // store, since signing yields: the id is then made again from the next moment, never a 500.
   async storedOfItsOwn(room, nick, body, kind, ref, lastWord = false) {
     for (;;) {
       const record = await this.recordOfItsOwn(room, nick, body, kind, ref);
