@@ -41,8 +41,8 @@ export const SAY = "say";
 const recordId = (room, { ts, nick, body, kind = SAY, ref = "" }) =>
   sha256((kind === SAY ? ["pony1", room, ts, nick, body] : ["pony2", room, ts, nick, kind, ref, body]).join("\n"));
 
-export async function makeRecord(env, room, nick, body, kind = SAY, ref = "") {
-  const record = kind === SAY ? { ts: Date.now(), nick, body } : { ts: Date.now(), nick, body, kind, ref };
+export async function makeRecord(env, room, nick, body, kind = SAY, ref = "", ts = Date.now()) {
+  const record = kind === SAY ? { ts, nick, body } : { ts, nick, body, kind, ref };
   record.id = await recordId(room, record);
   record.sig = await signText(env, record.id);
   return record;

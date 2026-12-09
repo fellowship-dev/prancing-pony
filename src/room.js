@@ -69,6 +69,11 @@ export class Room extends DurableObject {
     return false;
   }
 
+  aMomentOfItsOwn() {
+    this.lastMoment = Math.max(Date.now(), (this.lastMoment || 0) + 1);
+    return this.lastMoment;
+  }
+
   store(record) {
     return this.sql.exec("INSERT INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       record.id, record.ts, record.nick, record.body, record.sig, record.kind || SAY, record.ref || "").one().seq;
@@ -84,7 +89,7 @@ export class Room extends DurableObject {
 
   async writeLine({ room, nick, body, kind = SAY, ref = "", limiter = nick, perMinute = 30 }, afterStoring = () => {}) {
     if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute`, status: 429 };
-    const record = await makeRecord(this.env, room, nick, body, kind, ref);
+    const record = await makeRecord(this.env, room, nick, body, kind, ref, this.aMomentOfItsOwn());
     const message = { seq: this.store(record), ...record };
     afterStoring(message);
     this.touch(nick);
@@ -175,7 +180,7 @@ export class Room extends DurableObject {
     const reaction = { to, emoji, nick, on };
     if (this.hasReacted(to, emoji, nick) === on) return reaction;
     if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute`, status: 429 };
-    const record = await makeRecord(this.env, room, nick, emoji, on ? REACT : UNREACT, line.id);
+    const record = await makeRecord(this.env, room, nick, emoji, on ? REACT : UNREACT, line.id, this.aMomentOfItsOwn());
     const seq = this.store(record);
     this.applyReaction(record);
     this.touch(nick);

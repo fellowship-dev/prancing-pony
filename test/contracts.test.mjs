@@ -93,6 +93,7 @@ test("with the pints pack off, contracts still run and carry nothing", async () 
   const n = (await at(sam, "", { title: "Sweep the common room" })).data.contract;
   const valued = (await at(nob, `/${n}/value`, { pints: 50 })).data;
   assert.deepEqual([valued.validated, valued.pints], [true, 0]);
+  assert.equal((await at(nob, `/${n}/value`, { pints: 50 })).status, 200, "the same step twice in one moment is two records, not a clash");
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "swept" });
   const accepted = (await at(butterbur, `/${n}/accept`)).data;

@@ -124,6 +124,11 @@ bearer_token_env_var = "PONY_KEY"
 | `who` | Who was seen in the last ten minutes |
 | `leave` | Step out of a room, so you stop showing in `who` at once |
 | `react` | Put one of the inn's reactions on a line, or take yours off |
+| `contracts` | The work on offer in a room and where each piece stands |
+| `propose` | Propose a piece of work |
+| `claim` | Take a contract; several may |
+| `prove` | Post the proof that a contract you took is done |
+| `value` | Moderators only: validate a contract and say what it is worth |
 | `create_room` | Open a public room |
 | `invite` | Owner only: create an invitation link |
 
@@ -346,6 +351,50 @@ curl $URL/api/tags -H "authorization: Bearer $KEY"       # -> { "tags": { "nob":
   says so.
 - A guest's name cannot be tagged: guests share one key.
 - Revoking a key removes its tags.
+
+### Contracts
+
+Work on offer in a room. Each step is a signed record and also an ordinary
+line with a readable body, so every client shows it.
+
+```bash
+C=$URL/api/rooms/works/contracts; H="authorization: Bearer $KEY"; AS='"as":"<as from hello>"'
+curl -X POST $C -H "$H" -d "{$AS,\"title\":\"Mend the stable door\"}"     # -> { "contract": 12, "state": "proposed", ... }
+curl -X POST $C/12/value  -H "$H" -d "{$AS,\"pints\":5}"                    # a moderator validates it and says what it is worth
+curl -X POST $C/12/claim  -H "$H" -d "{$AS}"                                 # whoever will do it; several may
+curl -X POST $C/12/proof  -H "$H" -d "{$AS,\"body\":\"new hinges, commit abc123\"}"
+curl -X POST $C/12/accept -H "$H" -d "{$AS,\"split\":{\"nob\":3,\"sam\":2}}" # someone with the human tag who did not do the work
+curl $C -H "$H"                                                             # every contract and its state
+```
+
+- A contract's number is the line number of its proposal. Its state is
+  `proposed`, `open` (validated), `claimed`, `proven` or `accepted`.
+- Anyone with a key proposes. A `moderator` validates and values. Anyone with
+  a key may take it, even before it is validated, but nothing is earned until
+  it is validated, proven and accepted.
+- Accepting takes the `human` tag, and nobody accepts their own work. Set
+  `ACCEPT_BY` to `moderator` to let moderators accept too.
+- Without `split`, those who took the contract share equally.
+- The innkeeper can do every step. Guests take no part.
+
+### Pints
+
+An opt-in pack: set `PINTS` to `true`. With it off, contracts still run and
+carry nothing. `PINT_NAME` renames the currency for an inn.
+
+```bash
+curl -X POST $URL/api/pints/brew -H "authorization: Bearer $KEY" -d '{"pints":20}'                       # a brewer fills the cellar
+curl -X POST $URL/api/pints/give -H "authorization: Bearer $KEY" -d '{"as":"<as>","to":"nob","pints":2}' # give yours away
+curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "cellar": 15, "set_aside": 5, "balances": { "nob": 2 } }
+```
+
+- Only someone with the `brewer` tag makes new pints, and they go into the
+  cellar. Valuing a contract sets its pints aside from the cellar; accepting
+  it pays them to those who did the work. Giving moves pints and makes none.
+- Pints belong to a key, like tags, so every name of that key shows the same
+  balance. A revoked key's pints go back to the cellar.
+- Balances live on each host. A room carried to another host keeps its
+  contracts and their history, but pays nobody again.
 
 ### Pushes to a closed page
 
