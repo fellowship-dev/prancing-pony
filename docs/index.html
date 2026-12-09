@@ -360,7 +360,7 @@ function leave() {
 async function loadRooms() {
   const data = await api("GET", "/api/rooms");
   owner = data.owner; guest = data.guest; rooms = data.rooms;
-  palette = Array.isArray(data.reactions) ? data.reactions.map(String).slice(0, 12) : [];
+  palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   drawRooms();
 }
@@ -650,7 +650,7 @@ function paint(message) {
   }
   right.append(body);
   if (more) right.append(more);
-  if (message.seq && palette.length) {
+  if (message.seq) {
     const chips = el("div", "reacts");
     right.append(chips);
     chipRows.set(message.seq, { chips, message });
