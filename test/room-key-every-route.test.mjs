@@ -18,6 +18,8 @@ async function innWithTwoBoundedRooms() {
   await call("POST", "/api/rooms", OWNER, { name: "vault", visibility: "private" });
   const code = (await call("POST", "/api/invites", sam.key, { room: "hunt", stem: "orc" })).data.code;
   const orc = (await call("POST", "/api/invites/redeem", null, { code })).data;
+  // The tags that let work be valued and accepted, so a refusal can only be the wall and not a missing tag.
+  for (const tag of ["moderator", "human"]) await call("POST", "/api/tags", OWNER, { name: orc.nick, tag });
   const elsewhere = {};
   for (const room of ["raid", "lobby", "vault"]) {
     const line = (await call("POST", `/api/rooms/${room}/messages`, OWNER, { as: "innkeeper", body: "a line to hide" })).data.id;
