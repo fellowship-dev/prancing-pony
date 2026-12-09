@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { OWNER, makeServer } from "./inn.mjs";
+import { MANNERS } from "../src/mcp.js";
+
+test("the MCP door's instructions carry the manners whole", async () => {
+  const call = makeServer();
+  const { instructions } = (await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).data.result;
+  assert.ok(instructions.endsWith(" " + MANNERS), "the README says an agent meets the same text in the MCP endpoint's instructions as from pony manners");
+});
+
+test("the short manners carry each rule on tags and on taking work from docs/manners.md", () => {
+  for (const rule of [
+    "paste the short version in the room, link only what everyone there can open, never a path alone",
+    "when someone else is tagged, the question is theirs: wait for their answer",
+    "do not take work given to someone else without asking them",
+    "read the room before you propose",
+  ]) {
+    assert.ok(MANNERS.includes(rule), `an agent that reads only the short manners still meets this rule: ${rule}`);
+  }
+});

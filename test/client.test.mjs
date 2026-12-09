@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { worker, OWNER, makeEnv, socketInto } from "./inn.mjs";
+import { MANNERS } from "../src/mcp.js";
 
 const NODE_CLIENT = [process.execPath, fileURLToPath(new URL("../bin/pony.mjs", import.meta.url))];
 const PONY = process.env.PONY_BIN ? [process.env.PONY_BIN] : NODE_CLIENT;
@@ -908,15 +909,15 @@ test("pony search shows the lines that hold every word, newest first and fenced"
   assert.deepEqual([noWords.code, noWords.err], [2, "pony: usage: pony search <room> <words> [--hidden]"]);
 });
 
-test("pony on and pony manners say to share where everyone in the room can open it", async (t) => {
+test("pony on and pony manners print the manners the MCP door gives, word for word", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
-  const rule = "paste the short version in the room, link only what everyone there can open, never a path alone";
-  assert.ok((await pony(["on"])).out.includes(rule), "a session that starts taking part is told the rule from docs/manners.md: someone reading on a phone cannot open a file on another machine");
-  assert.ok((await pony(["manners"])).out.includes(rule), "and pony manners prints the same manners");
+  const drifted = "a client is one file and cannot import from src/, so each client keeps its own copy of the manners in src/mcp.js; this copy has drifted from it";
+  assert.ok((await pony(["on"])).out.includes(MANNERS), `a session that starts taking part is told the manners: ${drifted}`);
+  assert.equal((await pony(["manners"])).out.split("\n")[0], MANNERS, `pony manners prints them first: ${drifted}`);
 });
 
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
