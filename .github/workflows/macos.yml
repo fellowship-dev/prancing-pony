@@ -1,0 +1,37 @@
+name: macos
+
+# The Rust client on macOS, for main only, after a change has landed. It is
+# apart from the test workflow because on December 9 macOS jobs waited up to
+# 24 minutes and then stopped starting at all; inside test, each one that
+# never started turned main's verdict red with nothing broken. Only the
+# newest commit on main matters here, so a newer push takes the place of an
+# older run.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos
+  cancel-in-progress: true
+
+jobs:
+  rust-client:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: pony-macos-latest-${{ hashFiles('rust/Cargo.toml', 'rust/Cargo.lock') }}
+      - run: cargo build --release --locked --manifest-path rust/Cargo.toml
+      - run: PONY_BIN="$PWD/rust/target/release/pony" node --import ./test/register.mjs --test test/client.test.mjs
