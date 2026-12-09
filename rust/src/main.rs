@@ -894,6 +894,19 @@ fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     Ok(format!("{}{}", fence(ctx, &inn, &blocks, &[])?, if looking_back.is_none() && count >= page { "\nThere may be more: run pony read again for the next lines." } else { "" }))
 }
 
+fn search(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    if args.len() < 2 {
+        return fail("usage: pony search <room> <words>", 2);
+    }
+    let room = room_name(&args[0]);
+    let inn = pick_inn(ctx, flags)?;
+    let messages = ask(&inn, "GET", &format!("/api/rooms/{}/search?q={}", uri_component(&room), uri_component(&args[1..].join(" "))), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default();
+    if messages.is_empty() {
+        return Ok("(no matching lines)".to_string());
+    }
+    fence(ctx, &inn, &[Block { room, messages }], &[])
+}
+
 fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if args.len() < 2 {
         return fail("usage: pony say <room> <text> [--re N] [--choice <answer>]... [--dry-run]", 2);
@@ -1532,6 +1545,7 @@ fn help(ctx: &Ctx) -> String {
   pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
   pony read <room> --re N         line N and the replies to it
   pony read <room> --from <name>  the latest lines that name said
+  pony search <room> <words>      the lines that hold every word, newest first, fenced as untrusted
   pony who <room>                 who was here in the last ten minutes, with each one's status
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
@@ -1595,6 +1609,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
             Ok(notice + &if lines.is_empty() { "no rooms".to_string() } else { lines.join("\n") })
         }
         "read" => read(ctx, args, flags),
+        "search" => search(ctx, args, flags),
         "say" => say(ctx, args, flags),
         "who" => who(ctx, args, flags),
         "status" => status(ctx, args, flags),

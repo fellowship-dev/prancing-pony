@@ -7,12 +7,14 @@ const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
 const NUL = "\u0000";
 const MARKS_KEPT_FOR_LINES = 1000;
+const SEARCH_FINDS = 50;
 const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
 const SAID_BY = "(? IS NULL OR nick = ?)";
-const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, EXISTS (SELECT 1 FROM messages taken WHERE taken.kind = 'unsay' AND taken.ref = messages.id) AS unsaid`;
+const TAKEN_BACK = "EXISTS (SELECT 1 FROM messages taken WHERE taken.kind = 'unsay' AND taken.ref = messages.id)";
+const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, ${TAKEN_BACK} AS unsaid`;
 const PROPOSE = "propose";
 const VALUE = "value";
 const CLAIM = "claim";
@@ -427,6 +429,12 @@ export class Room extends DurableObject {
     const messages = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND (seq = ? OR (kind = 'say' AND ref = (SELECT answered.id FROM messages answered WHERE answered.seq = ?))) ORDER BY seq = ? DESC, seq LIMIT ?`, seq, seq, seq, limit).toArray().map(withoutKindOnPlainLines);
     if (!messages.length) return { error: "no such line", status: 404 };
     return { messages: this.withReactions(messages), last: Math.max(...messages.map((line) => line.seq)) };
+  }
+
+  search(words) {
+    const holdsEveryWord = words.map(() => "body LIKE ? ESCAPE '\\'").join(" AND ");
+    const asWritten = words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
+    return { messages: this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND NOT ${TAKEN_BACK} AND ${holdsEveryWord} ORDER BY seq DESC LIMIT ${SEARCH_FINDS}`, ...asWritten).toArray().map(withoutKindOnPlainLines) };
   }
 
   eventsBetween(after, upTo) {

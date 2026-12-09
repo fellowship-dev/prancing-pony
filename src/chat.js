@@ -190,6 +190,16 @@ export async function unsay(env, auth, { room, as, line } = {}) {
   return orRefuse(await stub.unsay({ room: found.name, nick, to: Number(line), ...rateLimitFor(auth, nick) }));
 }
 
+const MAX_SEARCH = 100;
+
+export async function search(env, auth, { room, q } = {}) {
+  const found = await findRoom(env, auth, room);
+  const words = String(q || "").split(/\s+/).filter(Boolean);
+  if (!words.length) throw new HttpError(400, "nothing to search for");
+  if (String(q).length > MAX_SEARCH) throw new HttpError(400, `keep a search within ${MAX_SEARCH} characters`);
+  return roomStub(env, found.name).search(words);
+}
+
 const MAX_NOTE = 1000;
 
 export async function roomNote(env, auth, { room } = {}) {

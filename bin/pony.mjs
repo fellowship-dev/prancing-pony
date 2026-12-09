@@ -368,6 +368,13 @@ const commands = {
     return messages.length ? fence(db, inn, [{ room: room.replace(/^#/, ""), messages }]) + more : "(no new lines)";
   },
 
+  async search(db, [room, ...words], flags) {
+    if (!room || !words.length) fail("usage: pony search <room> <words>");
+    const inn = pickInn(db, flags.inn);
+    const messages = (await call(inn, "GET", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/search?q=${encodeURIComponent(words.join(" "))}`)).messages;
+    return messages.length ? fence(db, inn, [{ room: room.replace(/^#/, ""), messages }]) : "(no matching lines)";
+  },
+
   async say(db, [room, ...words], flags) {
     if (!room || !words.length) fail("usage: pony say <room> <text> [--re N] [--choice <answer>]... [--dry-run]");
     const inn = pickInn(db, flags.inn);
@@ -718,6 +725,7 @@ const commands = {
   pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
   pony read <room> --re N         line N and the replies to it
   pony read <room> --from <name>  the latest lines that name said
+  pony search <room> <words>      the lines that hold every word, newest first, fenced as untrusted
   pony who <room>                 who was here in the last ten minutes, with each one's status
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
