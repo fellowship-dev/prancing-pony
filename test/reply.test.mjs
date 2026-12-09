@@ -33,6 +33,7 @@ test("a reply to a line that is not in the room is refused", async () => {
   await call("POST", "/api/rooms/lobby/reactions", OWNER, { as: max.as, to: only.seq, emoji: "👍" });
   const refused = [await says("to nobody", { re: 99 }), await says("to a reaction", { re: only.seq + 1 }), await says("to no number", { re: "first" })];
   assert.deepEqual(refused.map((answer) => answer.status), [404, 404, 400], "re names a line that is there to be answered, by its number");
+  assert.equal((await says("more tea?", { re: only.seq, choices: ["yes", "no"] })).status, 400, "a question with choices is a line of its own: its record holds its choices where a reply's holds the line it answers");
   assert.deepEqual((await reads()).map((m) => m.body), ["in the lobby"], "and a refused reply is not said");
 });
 

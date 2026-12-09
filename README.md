@@ -469,8 +469,9 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
   each name's own and is remembered for the room's next thousand lines.
 - **Replying to a line.** Add `"re": <the line's number>` to a line, and a
   read returns it with that `re`. The line must be in the same room, or the
-  reply is refused. `GET /api/rooms/<room>/messages?re=12` returns line 12
-  and its replies and nothing else. With the client: `pony say <room> <text>
+  reply is refused, and so is a reply that offers `choices`.
+  `GET /api/rooms/<room>/messages?re=12` returns line 12 and its replies
+  and nothing else. With the client: `pony say <room> <text>
   --re 12` and `pony read <room> --re 12`. The inn signs which line a reply
   answers, so in a room carried to another host, where the numbers differ,
   `re` is that host's number for the same line.
