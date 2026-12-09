@@ -14,6 +14,7 @@ async function innThroughTheMcpDoor(extra = {}) {
   const seat = async (label, name) => {
     const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
     const me = JSON.parse((await run(key, "hello", { name })).content[0].text);
+    await call("POST", "/api/tags", OWNER, { name, tag: "moderator" });
     return { key, as: me.as };
   };
   const sam = await seat("sam", "samwise");

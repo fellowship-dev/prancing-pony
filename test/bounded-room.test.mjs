@@ -108,7 +108,7 @@ test("when all its work is finished a bounded room says the final tally once and
     await say(pip, "one more thing"),
     await call("POST", "/api/rooms/hunt/reactions", pip.key, { as: pip.as, to: last.seq, emoji: "🎉" }),
     await work(pip, "", { title: "One more boar" }),
-    await call("POST", "/api/rooms/hunt/note", pip.key, { as: pip.as, body: "pinned too late" }),
+    await call("POST", "/api/rooms/hunt/note", sam.key, { as: sam.as, body: "pinned too late" }),
   ];
   assert.deepEqual(refused.map((answer) => [answer.status, answer.data.error]), refused.map(() => [409, CLOSED]), "a closed room takes no new line of any kind, and says why");
   assert.equal((await work(nob, `/${n}/cancel`)).status, 409);

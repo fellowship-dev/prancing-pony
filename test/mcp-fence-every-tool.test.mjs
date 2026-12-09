@@ -136,6 +136,7 @@ test("the MCP door keeps every hostile line and note inside the fence in read, s
   await tool(troll, "create_room", { name: "lobby" });
   await tool(troll, "create_room", { name: "notices" });
   const { put, noneWasSkippedWhole } = fields("line", "note");
+  await call("POST", "/api/tags", OWNER, { name: troll.nick, tag: "moderator" });
   for (const line of HOSTILE) {
     nobodyIsSlowedDown("lobby");
     nobodyIsSlowedDown("notices");
