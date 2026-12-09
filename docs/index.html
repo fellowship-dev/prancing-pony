@@ -271,7 +271,7 @@ function icon(name) {
 }
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
-let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, lastShown = null, missed = 0;
+let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo = 0, lastShown = null, missed = 0;
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], here = [];
 let palette = [], chipRows = new Map(), tagsOf = {}, currency = null;
 
@@ -419,7 +419,7 @@ function showEmpty() {
 }
 
 async function openRoom(name) {
-  current = name; lastSeq = 0; lastShown = null; missed = 0; shown = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
+  current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
   const room = rooms.find((r) => r.name === name) || { name, topic: "" };
   $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), document.createTextNode(name));
   $("roomTopic").textContent = room.topic || "";
@@ -804,8 +804,9 @@ async function wait(name, turn) {
   let failures = 0;
   while (current === name && turn === watch) {
     try {
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + "&wait=25" + reading());
+      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + Math.max(lastSeq, heardTo) + "&wait=25" + reading());
       if (current !== name || turn !== watch) return;
+      heardTo = data.last || heardTo;
       data.messages.forEach(arrive);
       (data.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
       failures = 0; $("status").hidden = true;
