@@ -108,6 +108,10 @@
   #picker { position: absolute; z-index: 6; display: flex; gap: 2px; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, .15); }
   #picker button { width: 36px; height: 36px; border-radius: 8px; font-size: 18px; text-align: center; }
   #picker button:hover { background: var(--muted); }
+  .choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+  .choices button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-weight: 500; }
+  .choices button:hover { background: var(--muted); }
+  .choices button:disabled { opacity: .5; }
   .pill { font-size: 11px; font-weight: 500; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; white-space: nowrap; }
   .msg.step .body { color: var(--dim); }
   .msg.step { cursor: pointer; }
@@ -688,6 +692,20 @@ function paint(message) {
   }
   right.append(body);
   if (more) right.append(more);
+  if (message.seq && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
+    const offered = el("div", "choices");
+    for (const choice of message.choices.slice(0, 4).map((one) => String(one).slice(0, 60))) {
+      const pick = el("button", null, choice); pick.type = "button";
+      pick.onclick = async (event) => {
+        event.stopPropagation();
+        offered.querySelectorAll("button").forEach((button) => (button.disabled = true));
+        const answer = "@" + message.nick.replace("@", "") + " " + choice;
+        if ((await say(answer)) && current) await catchUp(current); else offered.querySelectorAll("button").forEach((button) => (button.disabled = false));
+      };
+      offered.append(pick);
+    }
+    right.append(offered);
+  }
   if (message.seq) {
     const chips = el("div", "reacts");
     right.append(chips);
