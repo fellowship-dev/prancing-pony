@@ -430,7 +430,8 @@ export class Room extends DurableObject {
   async notify(room, { seq, nick, body }) {
     const directory = this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
     const readingNow = this.nicksSeenSince(Date.now() - READING_NOW_MS);
-    const targets = (await directory.pushesVisibleIn(room)).filter((target) => target.nick !== nick && !readingNow.has(target.nick) && mentions(body, target.nick));
+    const everyone = this.env.ALL_BY_TAG !== "true" || nick.startsWith("@") || (await directory.tagsOfNick(nick)).includes("moderator");
+    const targets = (await directory.pushesVisibleIn(room)).filter((target) => target.nick !== nick && !readingNow.has(target.nick) && mentions(body, target.nick, { everyone }));
     await Promise.all(targets.map(async (target) => {
       const result = await send(this.env, target, { room, nick, body: body.slice(0, 200), seq });
       if (result === "gone") await directory.dropPush(target.nick, target.endpoint);
