@@ -9,13 +9,18 @@ permissions:
 
 jobs:
   test:
+    # Both: Node 25's own SQLite stops reading text at a NUL, which Node 24's does not.
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 25]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
       # No install step: the tests have no dependencies.
       - run: npm test
 
