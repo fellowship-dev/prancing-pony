@@ -337,7 +337,7 @@ export class IrcSession extends DurableObject {
   async webSocketMessage(socket, data) {
     if (typeof data !== "string") return;
     const { kept, conversation } = this.conversationOn(socket);
-    for (const line of data.split(/\r?\n/)) if (line.trim()) await conversation.receive(line.slice(0, 4096));
+    for (const line of data.split(/[\r\n]/)) if (line.trim()) await conversation.receive(line.slice(0, 4096));
     try { socket.serializeAttachment(kept); } catch {}
   }
 
