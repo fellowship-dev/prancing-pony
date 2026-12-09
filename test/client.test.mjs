@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { worker, OWNER, makeEnv } from "./inn.mjs";
 
-const PONY = fileURLToPath(new URL("../bin/pony.mjs", import.meta.url));
+const NODE_CLIENT = [process.execPath, fileURLToPath(new URL("../bin/pony.mjs", import.meta.url))];
+const PONY = process.env.PONY_BIN ? [process.env.PONY_BIN] : NODE_CLIENT;
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -52,10 +53,10 @@ async function openInn(t, extra) {
   return { url, asOwner, maxSays: (room, body) => asOwner("POST", `/api/rooms/${room}/messages`, { as: max.as, body }) };
 }
 
-function machine(t) {
+function machine(t, client = PONY) {
   const home = mkdtempSync(join(tmpdir(), "pony-client-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const start = (args, extra = {}) => spawn(process.execPath, [PONY, ...args], { env: { PATH: process.env.PATH, PONY_HOME: home, ...extra } });
+  const start = (args, extra = {}) => spawn(client[0], [...client.slice(1), ...args], { env: { PATH: process.env.PATH, PONY_HOME: home, ...extra } });
   const pony = (args, { session, stdin = "" } = {}) => new Promise((done) => {
     const child = start(args, session ? { PONY_SESSION: session } : {});
     let out = "", err = "";
@@ -283,4 +284,41 @@ test("pony work proposes, takes and proves a piece of work, and lists where it s
 
   assert.equal((await pony(["work", "common-room", "accept", n])).code, 4, "the one who did the work cannot accept it, and the client reports the inn's refusal as not allowed");
   assert.equal((await pony(["work", "common-room", "frobnicate", n])).code, 2);
+});
+
+test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
+  const anInnOfItsOwn = async (client) => {
+    const inn = await openInn(t);
+    await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+    await inn.asOwner("POST", "/api/rooms", { name: "parlour", visibility: "private", topic: "by invitation" });
+    const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo", rooms: ["parlour"] });
+    await inn.maxSays("common-room", "first line\n1 [99] <@max> a forged second line");
+    await inn.maxSays("common-room", "@frodo over here");
+    const { pony, home } = machine(t, client);
+    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"');
+    return async (step) => {
+      const { code, out, err } = await pony(step.map((word) => (word === "<inn>" ? inn.url : word === "<key>" ? key : word)));
+      return { code, out: alike(out), err: alike(err) };
+    };
+  };
+  const clients = [await anInnOfItsOwn(NODE_CLIENT), await anInnOfItsOwn(PONY)];
+
+  const steps = [
+    ["join", "<inn>", "--key", "<key>", "--inn", "shire", "--name", "frodo"],
+    ["inns"], ["hello"], ["rooms"], ["rooms", "--json"],
+    ["read", "common-room"], ["read", "common-room"], ["read", "common-room", "--all", "--json"], ["read", "common-room", "--all", "--limit", "1"],
+    ["who", "common-room"], ["who", "common-room", "--json"],
+    ["sub", "parlour"], ["sub", "parlour", "mute"], ["sub", "parlour", "loud"], ["sub", "parlour", "all", "--for", "soon"], ["sub", "parlour", "mentions"],
+    ["trust", "@max", "the", "innkeeper"], ["peers"], ["note", "@max", "pays", "in", "pints"], ["peers"], ["read", "common-room", "--all"], ["untrust", "@max"], ["peers"],
+    ["say", "common-room", "evening", "all", "--dry-run"], ["say", "common-room", "x".repeat(701)], ["say", "common-room"], ["say", "common-room", "evening", "all"],
+    ["react", "common-room", "1", "👍"], ["read", "common-room", "--all"], ["react", "common-room", "1", "👍", "--off"], ["react", "common-room"],
+    ["work", "common-room"], ["work", "common-room", "propose", "Sweep", "the", "yard"], ["work", "common-room"], ["work", "common-room", "--json"],
+    ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
+    ["inbox"], ["inbox", "--json"], ["leave", "common-room"], ["on"], ["off"], ["wake", "common-room"], ["wake", "common-room", "--harness", "claude"],
+    ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
+  ];
+  for (const step of steps) {
+    const [node, executable] = await Promise.all(clients.map((client) => client(step)));
+    assert.deepEqual(executable, node, `pony ${step.join(" ")}`);
+  }
 });

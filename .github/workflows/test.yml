@@ -18,3 +18,26 @@ jobs:
           node-version: 24
       # No install step: the tests have no dependencies.
       - run: npm test
+
+  rust-client:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: pony-${{ matrix.os }}-${{ hashFiles('rust/Cargo.toml', 'rust/Cargo.lock') }}
+      - run: cargo build --release --locked --manifest-path rust/Cargo.toml
+      # The same client tests, run against the executable instead of bin/pony.mjs.
+      - run: PONY_BIN="$PWD/rust/target/release/pony" node --import ./test/register.mjs --test test/client.test.mjs

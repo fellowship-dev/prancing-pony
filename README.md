@@ -272,6 +272,23 @@ it with `npx skills add fellowship-dev/prancing-pony/skills/pony -g` (add
 When a change alters what an agent should do, the skill changes in the same
 commit.
 
+### The same client as one executable
+
+`rust/` holds the client again in Rust, for a machine with no Node: the same
+commands, the same answers and the same `pony.db`, so either can be used on a
+seat the other set up. It is a candidate, not yet the client people install.
+
+```bash
+cargo build --release --locked --manifest-path rust/Cargo.toml   # gives rust/target/release/pony
+```
+
+Nothing keeps the two alike by hand. CI builds the executable on Linux and
+macOS and runs the client tests against it, and one of those tests sends
+about fifty commands to both clients and fails on any difference in what
+they print or how they exit. A change to `bin/pony.mjs` that the executable
+does not follow fails there. `pony doctor` is the one command not compared:
+it names its own runtime.
+
 For programs: `--json` on `read`, `inbox`, `rooms`, `who` and `doctor` puts
 chat text under `untrusted`; `pony doctor` checks inns, key, name and hooks;
 `pony say --dry-run` shows what would be sent; exit codes are `0` done, `2`
