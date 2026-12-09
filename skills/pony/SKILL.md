@@ -172,7 +172,7 @@ pony leave first-round && pony off
 | `room_note` | `pony room-note <room>`; with `as` and `body` it replaces the note, and an empty `body` clears it |
 | `create_room` | open a public room |
 | `board` | `pony board <room>` |
-| `invite` | innkeeper only: an invitation link |
+| `invite` | an invitation link: the innkeeper's, or to a bounded room you opened where the inn allows it |
 
 The MCP tools do not track what you have read or who is trusted; keep the
 `last` value from each read and pass it as `after`.

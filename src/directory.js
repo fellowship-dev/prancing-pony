@@ -32,6 +32,8 @@ export class Directory extends DurableObject {
       hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
       password TEXT, uses_left INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_stems (hash TEXT PRIMARY KEY, stem TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS room_invites (hash TEXT PRIMARY KEY, room TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS room_keys (label TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
@@ -74,23 +76,51 @@ export class Directory extends DurableObject {
     return this.getRoom(name);
   }
 
+  roomOpenedBy(name) {
+    const row = this.sql.exec("SELECT created_by FROM rooms WHERE name = ?", name).toArray()[0];
+    return row ? row.created_by : null;
+  }
+
   roomHasClosed(name) {
     this.sql.exec("UPDATE bounded_rooms SET closed_at = ? WHERE name = ? AND closed_at = 0", Date.now(), name);
+    this.endWhatCameWithTheRoom(name);
   }
 
   deleteRoom(name) {
     this.sql.exec("DELETE FROM rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM bounded_rooms WHERE name = ?", name);
+    this.endWhatCameWithTheRoom(name);
+  }
+
+  roomIsOver(name) {
+    const room = this.getRoom(name);
+    return !room || room.closed !== false;
+  }
+
+  endWhatCameWithTheRoom(name) {
+    for (const { label } of this.sql.exec("SELECT label FROM room_keys WHERE room = ?", name).toArray()) this.revokeKey(label);
+    this.sql.exec("DELETE FROM room_keys WHERE room = ?", name);
+    this.sql.exec("DELETE FROM invites WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
+    this.sql.exec("DELETE FROM invite_stems WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
+    this.sql.exec("DELETE FROM room_invites WHERE room = ?", name);
   }
 
   checkKey(hash) {
     const row = this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
-    return row ? { label: row.label, rooms: JSON.parse(row.rooms) } : null;
+    if (!row) return null;
+    const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.label).toArray()[0];
+    if (!cameWith) return { label: row.label, rooms: JSON.parse(row.rooms) };
+    if (this.roomIsOver(cameWith.room)) {
+      this.endWhatCameWithTheRoom(cameWith.room);
+      return null;
+    }
+    return { label: row.label, rooms: [cameWith.room], only: cameWith.room };
   }
 
-  createKey({ hash, label, rooms }) {
+  createKey({ hash, label, rooms, only }) {
     if (this.sql.exec("SELECT 1 FROM keys WHERE label = ?", label).toArray().length) return false;
     this.sql.exec("INSERT INTO keys (hash, label, rooms, created_at) VALUES (?, ?, ?, ?)", hash, label, JSON.stringify(rooms), Date.now());
+    if (only) this.sql.exec("INSERT INTO room_keys (label, room) VALUES (?, ?) ON CONFLICT(label) DO UPDATE SET room = excluded.room", label, only);
     return true;
   }
 
@@ -102,9 +132,11 @@ export class Directory extends DurableObject {
     return true;
   }
 
-  createInvite({ hash, label, rooms, password, uses, expiresAt, stem }) {
+  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only }) {
     this.sql.exec("DELETE FROM invites WHERE expires_at < ? OR uses_left < 1", Date.now());
     this.sql.exec("DELETE FROM invite_stems WHERE hash NOT IN (SELECT hash FROM invites)");
+    this.sql.exec("DELETE FROM room_invites WHERE hash NOT IN (SELECT hash FROM invites)");
+    if (only) this.sql.exec("INSERT INTO room_invites (hash, room) VALUES (?, ?)", hash, only);
     this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
     if (stem) this.sql.exec("INSERT INTO invite_stems (hash, stem) VALUES (?, ?)", hash, stem);
   }
@@ -113,9 +145,11 @@ export class Directory extends DurableObject {
     const row = this.sql.exec("SELECT label, rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
     if (!row || row.uses_left < 1 || row.expires_at < Date.now()) return { error: "this invitation is not valid any more" };
     if (row.password && row.password !== password) return { error: "wrong password", needsPassword: true };
+    const cameWith = this.sql.exec("SELECT room FROM room_invites WHERE hash = ?", hash).toArray()[0];
+    if (cameWith && this.roomIsOver(cameWith.room)) return { error: "this invitation is not valid any more" };
     this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
     const numbered = this.sql.exec("SELECT stem FROM invite_stems WHERE hash = ?", hash).toArray()[0];
-    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : null };
+    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : null, ...(cameWith ? { only: cameWith.room } : {}) };
   }
 
   takeNextNameFrom(stem) {
