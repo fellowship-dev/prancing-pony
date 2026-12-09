@@ -137,6 +137,24 @@ export async function read(env, auth, { room, as, after, wait, limit, before } =
   });
 }
 
+const MAX_NOTE = 1000;
+
+export async function roomNote(env, auth, { room } = {}) {
+  const found = await findRoom(env, auth, room);
+  return roomStub(env, found.name).note();
+}
+
+export async function setRoomNote(env, auth, { room, as, body } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (auth.guest) throw new HttpError(403, "guests cannot set a room's note; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  const note = String(body || "").trim();
+  if (note.length > MAX_NOTE) throw new HttpError(400, `keep a room's note within ${MAX_NOTE} characters`);
+  const result = await roomStub(env, found.name).setNote({ room: found.name, nick, note, ...rateLimitFor(auth, nick) });
+  if (result.error) throw new HttpError(429, result.error);
+  return result;
+}
+
 export async function who(env, auth, { room } = {}) {
   const found = await findRoom(env, auth, room);
   const { here } = await roomStub(env, found.name).who();

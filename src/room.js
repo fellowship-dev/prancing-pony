@@ -19,6 +19,7 @@ const ACCEPT = "accept";
 const REJECT = "reject";
 const CANCEL = "cancel";
 const RELEASE = "release";
+const NOTE = "note";
 const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
 const withoutKindOnPlainLines = ({ kind, ref, ...line }) => (kind === SAY ? line : { ...line, kind, ref });
 
@@ -250,6 +251,16 @@ export class Room extends DurableObject {
   accept({ split, unit, ...line }) {
     return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts contract ${c.contract}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
       check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet" : null) });
+  }
+
+  note() {
+    const latest = this.sql.exec("SELECT ts, nick, ref FROM messages WHERE kind = ? ORDER BY ts DESC, id DESC LIMIT 1", NOTE).toArray()[0];
+    return latest ? { note: JSON.parse(latest.ref).note, by: latest.nick, at: latest.ts } : { note: "", by: "", at: 0 };
+  }
+
+  async setNote({ note, ...line }) {
+    const message = await this.writeLine({ ...line, body: note ? `📌 room note: ${note}` : "📌 clears the room note", kind: NOTE, ref: JSON.stringify({ note }) });
+    return message.error ? message : this.note();
   }
 
   hasReacted(target, emoji, nick) {
