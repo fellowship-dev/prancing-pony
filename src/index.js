@@ -1,5 +1,6 @@
 import * as chat from "./chat.js";
 import { handleMcp } from "./mcp.js";
+import * as files from "./files.js";
 import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.js";
@@ -51,12 +52,16 @@ async function route(request, env) {
     if ((path === "/" && method === "GET") || invitation) {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
+    if (path.startsWith("/files/") && method === "GET") return files.serve(env, path);
     if (path === "/irc" && env.IRC) return env.IRC.get(env.IRC.newUniqueId()).fetch(request);
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
     if (!path.startsWith("/api/")) return new Response("not found", { status: 404 });
 
     try {
+      if (path === "/api/files" && method === "POST") {
+        return Response.json(await files.upload(env, await chat.authenticate(env, bearer(request), ip), request, url.origin), { status: 201 });
+      }
       const body = method === "POST" ? await request.json().catch(() => ({})) : {};
       const query = Object.fromEntries(url.searchParams);
       const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|reactions|who|leave|ws|delete|import)$/);
@@ -86,7 +91,7 @@ async function route(request, env) {
       switch (route) {
         case "GET /api/names": return Response.json(await chat.names(env, auth));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
-        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), reactions: chat.reactionPalette(env), pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
+        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), files: !!env.FILES, reactions: chat.reactionPalette(env), pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });

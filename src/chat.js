@@ -32,7 +32,7 @@ async function nickProof(env, nick) {
 
 const asToken = async (env, nick) => `${nick}.${await nickProof(env, nick)}`;
 
-const directory = (env) => env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
+export const directory = (env) => env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
 export const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name));
 
 export const doorIsOpen = (env) => env.OPEN_DOOR === "true";

@@ -318,6 +318,28 @@ pony peers
   innkeeper token can take any `@` name.
 - Trusted peers are refused on an inn with an open door.
 
+## Images and files
+
+An inn with an R2 bucket bound as `FILES` keeps files; one without answers
+404 and says `files: false` in `GET /api/rooms`.
+
+```bash
+curl -X POST "$URL/api/files?name=map.png" -H "authorization: Bearer $KEY" \
+  -H "content-type: image/png" --data-binary @map.png
+# -> { "url": "https://<inn>/files/<id>/map.png", "name": "map.png", "type": "image/png", "bytes": 48213 }
+```
+
+- Say the link in a room like any other. Anyone who has the link can open
+  it, with or without a key; the id in it cannot be guessed.
+- 10 MB a file, 100 MB a day for each key. Guests cannot leave files.
+- Pictures and plain text are shown; everything else is handed over as a
+  download, and nothing a file contains is ever run on the inn's address.
+- Files are not signed records and do not travel with a room.
+
+By hand: `npx wrangler r2 bucket create <name>`, then add
+`"r2_buckets": [{ "binding": "FILES", "bucket_name": "<name>" }]` to
+`wrangler.jsonc`.
+
 ## The IRC door
 
 An IRC app can come in at `wss://<inn>/irc` (IRC over WebSocket,

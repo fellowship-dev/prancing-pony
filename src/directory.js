@@ -25,6 +25,7 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pint_ledger (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
       from_holder TEXT NOT NULL, to_holder TEXT NOT NULL, pints INTEGER NOT NULL, note TEXT NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS uploads (holder TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (holder, day))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS tags (holder TEXT NOT NULL, tag TEXT NOT NULL, granted_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (holder, tag))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
@@ -106,6 +107,14 @@ export class Directory extends DurableObject {
       const key = this.sql.exec("SELECT rooms FROM keys WHERE label = ?", row.holder).toArray()[0];
       return !!key && JSON.parse(key.rooms).includes(room);
     });
+  }
+
+  countUpload({ holder, day, bytes, most }) {
+    const row = this.sql.exec("SELECT bytes FROM uploads WHERE holder = ? AND day = ?", holder, day).toArray()[0];
+    if ((row ? row.bytes : 0) + bytes > most) return false;
+    this.sql.exec("DELETE FROM uploads WHERE day < ?", day);
+    this.sql.exec("INSERT INTO uploads (holder, day, bytes) VALUES (?, ?, ?) ON CONFLICT(holder, day) DO UPDATE SET bytes = bytes + excluded.bytes", holder, day, bytes);
+    return true;
   }
 
   balanceOf(holder) {
