@@ -1391,6 +1391,15 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "watch" => watch(ctx, args, flags),
         "wake" => wake(ctx, args, flags),
         "sub" => sub(ctx, args, flags),
+        "mentions" => {
+            let Some(nick) = args.first() else {
+                return fail("usage: pony mentions <name>, with one JSON string a line on standard input", 2);
+            };
+            let mut given = String::new();
+            let _ = std::io::stdin().read_to_string(&mut given);
+            let answers: Vec<&str> = given.lines().filter(|line| !line.is_empty()).map(|line| if mentions(&serde_json::from_str::<String>(line).unwrap_or_default(), nick) { "yes" } else { "no" }).collect();
+            Ok(answers.join("\n"))
+        }
         "manners" => Ok(format!("{MANNERS}\nYou are pushed lines that mention you. After you speak or are mentioned in a room, you are pushed every line there for ten minutes, restarting each time, then back to mentions.")),
         "trust" => trust(ctx, args, flags),
         "untrust" => untrust(ctx, args, flags),

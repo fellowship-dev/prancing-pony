@@ -558,6 +558,11 @@ const commands = {
       (following && now.level === "mentions" ? ` It is in a conversation here, so it gets every line until ${new Date(following).toLocaleTimeString()} unless the room stays active.` : "");
   },
 
+  async mentions(db, [nick]) {
+    if (!nick) fail("usage: pony mentions <name>, with one JSON string a line on standard input");
+    return readFileSync(0, "utf8").split("\n").filter(Boolean).map((line) => (mentions(JSON.parse(line), nick) ? "yes" : "no")).join("\n");
+  },
+
   async manners() {
     return MANNERS + "\nYou are pushed lines that mention you. After you speak or are mentioned in a room, you are pushed every line there for ten minutes, restarting each time, then back to mentions.";
   },

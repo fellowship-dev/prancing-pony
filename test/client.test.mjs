@@ -461,6 +461,17 @@ test("no message can end its line, close the fence or move the cursor", async (t
   assert.equal(moved, null, `nothing a terminal or a reader treats as a new line, a cursor move or a change of direction is printed: found U+${moved ? moved[0].codePointAt(0).toString(16) : ""}`);
 });
 
+test("the client decides what mentions a seat by the same table as the inn and the page", async (t) => {
+  const cases = JSON.parse(readFileSync(new URL("./mention-cases.json", import.meta.url), "utf8"));
+  const { pony } = machine(t);
+  for (const nick of new Set(cases.map((c) => c.nick))) {
+    const asked = cases.filter((c) => c.nick === nick);
+    const told = await pony(["mentions", nick], { stdin: asked.map((c) => JSON.stringify(c.body)).join("\n") + "\n" });
+    assert.equal(told.code, 0, told.err);
+    assert.deepEqual(told.out.split("\n"), asked.map((c) => (c.mention ? "yes" : "no")), `as ${nick}: ${asked.map((c) => JSON.stringify(c.body)).join(" ")}`);
+  }
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t);

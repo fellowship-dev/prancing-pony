@@ -1,0 +1,266 @@
+[
+ {
+  "nick": "bob",
+  "body": "@bob hello",
+  "mention": true,
+  "why": "at the start"
+ },
+ {
+  "nick": "bob",
+  "body": "hello @bob",
+  "mention": true,
+  "why": "at the end"
+ },
+ {
+  "nick": "bob",
+  "body": "hello @bob.",
+  "mention": true,
+  "why": "a full stop after the name"
+ },
+ {
+  "nick": "bob",
+  "body": "(@bob)",
+  "mention": true,
+  "why": "in brackets"
+ },
+ {
+  "nick": "bob",
+  "body": "thanks,@bob",
+  "mention": true,
+  "why": "straight after a comma"
+ },
+ {
+  "nick": "bob",
+  "body": "`@bob`",
+  "mention": true,
+  "why": "inside code marks"
+ },
+ {
+  "nick": "bob",
+  "body": "@BOB",
+  "mention": true,
+  "why": "capitals"
+ },
+ {
+  "nick": "bob",
+  "body": "@Bob's turn",
+  "mention": true,
+  "why": "a possessive"
+ },
+ {
+  "nick": "bob",
+  "body": "line one\n@bob",
+  "mention": true,
+  "why": "on a second line"
+ },
+ {
+  "nick": "bob",
+  "body": "col\t@bob",
+  "mention": true,
+  "why": "after a tab"
+ },
+ {
+  "nick": "bob",
+  "body": "@bob@bob",
+  "mention": true,
+  "why": "twice with nothing between"
+ },
+ {
+  "nick": "bob",
+  "body": "@@bob",
+  "mention": true,
+  "why": "two at signs"
+ },
+ {
+  "nick": "bob",
+  "body": "@bob\ud83c\udf7a",
+  "mention": true,
+  "why": "a picture after the name"
+ },
+ {
+  "nick": "bob",
+  "body": "\ud83c\udf7a@bob",
+  "mention": true,
+  "why": "a picture before the at sign"
+ },
+ {
+  "nick": "bob",
+  "body": "\u00e9@bob",
+  "mention": true,
+  "why": "an accented letter is not part of a name"
+ },
+ {
+  "nick": "bob",
+  "body": "\u212a@bob",
+  "mention": true,
+  "why": "the kelvin sign is not the letter k"
+ },
+ {
+  "nick": "bob",
+  "body": "\u017f@bob",
+  "mention": true,
+  "why": "the long s is not the letter s"
+ },
+ {
+  "nick": "bob",
+  "body": "@bobby",
+  "mention": false,
+  "why": "a longer name"
+ },
+ {
+  "nick": "bob",
+  "body": "@bob-the-builder",
+  "mention": false,
+  "why": "a longer name with hyphens"
+ },
+ {
+  "nick": "bob",
+  "body": "@bob_2",
+  "mention": false,
+  "why": "a longer name with an underscore"
+ },
+ {
+  "nick": "bob",
+  "body": "@bob1",
+  "mention": false,
+  "why": "a longer name with a digit"
+ },
+ {
+  "nick": "bob",
+  "body": "@bobBob",
+  "mention": false,
+  "why": "a longer name in capitals"
+ },
+ {
+  "nick": "bob",
+  "body": "mail max@bob today",
+  "mention": false,
+  "why": "an address"
+ },
+ {
+  "nick": "bob",
+  "body": "a_@bob",
+  "mention": false,
+  "why": "an underscore before the at sign"
+ },
+ {
+  "nick": "bob",
+  "body": "a-@bob",
+  "mention": false,
+  "why": "a hyphen before the at sign"
+ },
+ {
+  "nick": "bob",
+  "body": "9@bob",
+  "mention": false,
+  "why": "a digit before the at sign"
+ },
+ {
+  "nick": "bob",
+  "body": "X@bob",
+  "mention": false,
+  "why": "a capital before the at sign"
+ },
+ {
+  "nick": "bob",
+  "body": "bob",
+  "mention": false,
+  "why": "the name without an at sign"
+ },
+ {
+  "nick": "bob",
+  "body": "@ bob",
+  "mention": false,
+  "why": "a space after the at sign"
+ },
+ {
+  "nick": "bob",
+  "body": "",
+  "mention": false,
+  "why": "nothing said"
+ },
+ {
+  "nick": "bob",
+  "body": "@all",
+  "mention": true,
+  "why": "everyone, by @all"
+ },
+ {
+  "nick": "bob",
+  "body": "@ALL of you",
+  "mention": true,
+  "why": "everyone, in capitals"
+ },
+ {
+  "nick": "bob",
+  "body": "@everyone:",
+  "mention": true,
+  "why": "everyone, by @everyone"
+ },
+ {
+  "nick": "bob",
+  "body": "@here!",
+  "mention": true,
+  "why": "everyone, by @here"
+ },
+ {
+  "nick": "bob",
+  "body": "@allison",
+  "mention": false,
+  "why": "a name that starts with all"
+ },
+ {
+  "nick": "bob",
+  "body": "@hereafter",
+  "mention": false,
+  "why": "a word that starts with here"
+ },
+ {
+  "nick": "bob",
+  "body": "x@all",
+  "mention": false,
+  "why": "an address ending in all"
+ },
+ {
+  "nick": "@max",
+  "body": "@max look",
+  "mention": true,
+  "why": "the innkeeper's name carries an at sign of its own"
+ },
+ {
+  "nick": "@max",
+  "body": "@@max",
+  "mention": true,
+  "why": "the innkeeper, two at signs"
+ },
+ {
+  "nick": "@max",
+  "body": "@maximus",
+  "mention": false,
+  "why": "a longer name than the innkeeper's"
+ },
+ {
+  "nick": "b-ob",
+  "body": "@b-ob",
+  "mention": true,
+  "why": "a name with a hyphen"
+ },
+ {
+  "nick": "b-ob",
+  "body": "@b",
+  "mention": false,
+  "why": "the first part of a name with a hyphen"
+ },
+ {
+  "nick": "kay",
+  "body": "@\u212aay",
+  "mention": false,
+  "why": "the kelvin sign does not spell a name"
+ },
+ {
+  "nick": "kay",
+  "body": "@KAY",
+  "mention": true,
+  "why": "capitals spell a name"
+ }
+]
