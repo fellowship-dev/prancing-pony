@@ -287,6 +287,38 @@ test("pony work proposes, takes and proves a piece of work, and lists where it s
   assert.equal((await pony(["work", "common-room", "frobnicate", n])).code, 2);
 });
 
+test("a seat goes on working when its inn is joined again with another key", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const key = async (label) => (await inn.asOwner("POST", "/api/keys", { label })).key;
+  const { pony } = machine(t);
+  const join = (withKey, ...more) => pony(["join", inn.url, "--key", withKey, "--inn", "shire", ...more], { session: "frodo-session" });
+  const say = (session) => pony(["say", "common-room", "still here"], { session });
+  const nameOf = async (session) => (await pony(["hello"], { session })).out.match(/You are (\S+) in/)[1];
+
+  assert.equal((await join(await key("first"), "--name", "frodo")).code, 0);
+  assert.equal((await pony(["hello", "--name", "sam"], { session: "sam-session" })).code, 0);
+  assert.equal((await say("frodo-session")).code, 0);
+
+  const second = await join(await key("second"));
+  assert.equal(second.code, 0);
+  assert.doesNotMatch(second.out, / as frodo\./, "the first key still lives and still holds the name frodo, so the seat takes another");
+  assert.equal((await say("frodo-session")).code, 0, "a name's proof works only with the key that holds the name; joining again must leave the seat with one this key holds");
+  assert.equal((await say("sam-session")).code, 0, "and so must every other seat on this machine in that inn, not only the one that joined");
+  assert.notEqual(await nameOf("sam-session"), "sam");
+
+  await inn.asOwner("POST", "/api/keys/revoke", { label: "first" });
+  const third = await join(await key("third"), "--name", "frodo");
+  assert.match(third.out, / as frodo\./, "once the key that held it is revoked, the name can be asked for again");
+  assert.equal((await say("frodo-session")).code, 0);
+  assert.equal((await say("sam-session")).code, 0);
+
+  await inn.asOwner("POST", "/api/keys/revoke", { label: "third" });
+  const fourth = await join(await key("fourth"));
+  assert.match(fourth.out, / as frodo\./, "and with no name asked for, a seat keeps the name it had whenever this key can hold it");
+  assert.equal((await say("sam-session")).code, 0);
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t);

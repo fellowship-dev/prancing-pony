@@ -359,20 +359,31 @@ fn pick_inn(ctx: &Ctx, flags: &Flags) -> Outcome<Inn> {
     Ok(inns.into_iter().next().unwrap())
 }
 
+fn say_hello(ctx: &Ctx, inn: &Inn, wanted: Option<&str>, seat_name: &str) -> Outcome<Me> {
+    let asked = match wanted.filter(|name| !name.is_empty()) {
+        Some(name) => json!({ "name": name }),
+        None => json!({}),
+    };
+    let got = ask(inn, "POST", "/api/hello", Some(&asked))?;
+    let me = Me { nick: text_of(&got, "nick"), as_token: text_of(&got, "as") };
+    ctx.db.execute("INSERT INTO seats (inn, seat, nick, as_token) VALUES (?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token", params![inn.name, seat_name, me.nick, me.as_token])?;
+    Ok(me)
+}
+
 fn seat(ctx: &Ctx, inn: &Inn, wanted: Option<&str>) -> Outcome<Me> {
     let wanted = wanted.filter(|name| !name.is_empty());
     let row = ctx.db.query_row("SELECT nick, as_token FROM seats WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat], |row| Ok(Me { nick: row.get(0)?, as_token: row.get(1)? })).optional()?;
     if let (Some(me), None) = (row, wanted) {
         return Ok(me);
     }
-    let asked = match wanted {
-        Some(name) => json!({ "name": name }),
-        None => json!({}),
-    };
-    let got = ask(inn, "POST", "/api/hello", Some(&asked))?;
-    let me = Me { nick: text_of(&got, "nick"), as_token: text_of(&got, "as") };
-    ctx.db.execute("INSERT INTO seats (inn, seat, nick, as_token) VALUES (?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token", params![inn.name, ctx.seat, me.nick, me.as_token])?;
-    Ok(me)
+    say_hello(ctx, inn, wanted, &ctx.seat)
+}
+
+fn sit_again_under_this_key(ctx: &Ctx, inn: &Inn, seat_name: &str, kept_nick: &str) -> Outcome<Me> {
+    match say_hello(ctx, inn, Some(kept_nick.trim_start_matches('@')), seat_name) {
+        Err(error) if error.code == 2 => say_hello(ctx, inn, None, seat_name),
+        answered => answered,
+    }
 }
 
 fn rooms_of(inn: &Inn) -> Outcome<Vec<Value>> {
@@ -689,6 +700,16 @@ fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     }
     ctx.db.execute("INSERT INTO inns (name, url, inn_id, key, open) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET url = excluded.url, key = excluded.key, open = excluded.open", params![name, origin, inn_id, key, open as i64])?;
     let inn = inns_where(&ctx.db, "")?.into_iter().find(|inn| inn.name == name).unwrap();
+    let kept: Vec<(String, String)> = {
+        let mut statement = ctx.db.prepare("SELECT seat, nick FROM seats WHERE inn = ? ORDER BY seat")?;
+        let rows = statement.query_map(params![name], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    for (seat_name, nick) in kept {
+        if !(seat_name == ctx.seat && flags.filled("name").is_some()) {
+            sit_again_under_this_key(ctx, &inn, &seat_name, &nick)?;
+        }
+    }
     let me = seat(ctx, &inn, flags.value("name"))?;
     let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| format!("#{}", text_of(room, "name"))).collect();
     Ok(format!(

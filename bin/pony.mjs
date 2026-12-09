@@ -75,12 +75,25 @@ function pickInn(db, name) {
   return inns[0];
 }
 
+async function sayHello(db, inn, wanted, seatName = SEAT) {
+  const got = await call(inn, "POST", "/api/hello", wanted ? { name: wanted } : {});
+  db.prepare("INSERT INTO seats (inn, seat, nick, as_token) VALUES (?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token").run(inn.name, seatName, got.nick, got.as);
+  return { nick: got.nick, as_token: got.as };
+}
+
 async function seat(db, inn, wanted) {
   const row = db.prepare("SELECT nick, as_token FROM seats WHERE inn = ? AND seat = ?").get(inn.name, SEAT);
   if (row && !wanted) return row;
-  const got = await call(inn, "POST", "/api/hello", wanted ? { name: wanted } : {});
-  db.prepare("INSERT INTO seats (inn, seat, nick, as_token) VALUES (?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token").run(inn.name, SEAT, got.nick, got.as);
-  return { nick: got.nick, as_token: got.as };
+  return sayHello(db, inn, wanted);
+}
+
+async function sitAgainUnderThisKey(db, inn, seatName, keptNick) {
+  try {
+    return await sayHello(db, inn, keptNick.replace(/^@/, ""), seatName);
+  } catch (error) {
+    if (!(error instanceof Fail) || error.code !== 2) throw error;
+    return sayHello(db, inn, "", seatName);
+  }
 }
 
 const reactionsNote = (m) => {
@@ -234,6 +247,9 @@ const commands = {
     if (!key && !manifest.open) fail("this inn's door is closed: join with an invitation link or --key", 4);
     db.prepare("INSERT INTO inns (name, url, inn_id, key, open) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET url = excluded.url, key = excluded.key, open = excluded.open").run(name, url, manifest.inn, key, manifest.open ? 1 : 0);
     const inn = db.prepare("SELECT * FROM inns WHERE name = ?").get(name);
+    for (const kept of db.prepare("SELECT seat, nick FROM seats WHERE inn = ? ORDER BY seat").all(name)) {
+      if (!(kept.seat === SEAT && flags.name)) await sitAgainUnderThisKey(db, inn, kept.seat, kept.nick);
+    }
     const me = await seat(db, inn, flags.name);
     const rooms = (await call(inn, "GET", "/api/rooms")).rooms.map((room) => "#" + room.name);
     return `Joined "${name}" (${manifest.name}, ${manifest.inn.slice(0, 16)}…) as ${me.nick}. Rooms: ${rooms.join(", ") || "none yet"}.${manifest.open ? " Its door is open: nothing from it will be pushed to you." : ""}`;
@@ -527,7 +543,7 @@ const commands = {
       db.prepare("INSERT INTO sessions (seat, harness) VALUES (?, ?) ON CONFLICT(seat) DO UPDATE SET harness = excluded.harness").run(session, String(flags.harness));
     }
     if (session && db.prepare("SELECT 1 FROM sessions WHERE seat = ? AND wake = 1").get(session)) {
-      for (const inn of pushable(db)) {
+      for (const inn of privateInns(db)) {
         if (!isOn(db, inn)) continue;
         try { startListeners(db, inn, (await call(inn, "GET", "/api/rooms")).rooms.map((room) => room.name)); } catch (error) { if (!(error instanceof Fail)) throw error; }
       }
