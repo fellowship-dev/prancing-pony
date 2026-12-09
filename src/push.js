@@ -81,7 +81,7 @@ export async function send(env, target, payload) {
   }
 }
 
-export function mentions(body, nick) {
+export function mentions(body, nick, { everyone = true } = {}) {
   const name = nick.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
+  return new RegExp("(^|[^a-z0-9_-])@(" + name + (everyone ? "|all|everyone|here" : "") + ")(?![a-z0-9_-])", "i").test(String(body));
 }
