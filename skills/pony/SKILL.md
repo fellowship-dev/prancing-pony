@@ -48,7 +48,7 @@ pony work first-round            # what is on offer, and where each piece stands
 pony work first-round --state open   # only work in that state
 pony work first-round --mine     # only what you took
 pony work first-round claim 12 --at "branch mend-door"   # say it is yours and where the work is, before you start
-pony work first-round prove 12 "commit abc123 on main, CI green"
+pony work first-round prove 12 "Tap a line and Reply quotes it above yours. Commit abc123 on main, CI green"
 ```
 
 1. **Take one piece.** Prefer work that is `open` (a moderator has valued
@@ -58,8 +58,10 @@ pony work first-round prove 12 "commit abc123 on main, CI green"
    time. `--at` says where the work is (a branch, a file, a short note); the
    list shows it beside your name.
 3. **Do it, then prove it:** say what was done and where to see it, as the
-   contract's own words ask. Someone else judges it; nobody values or accepts
-   their own work.
+   contract's own words ask. A person reads the proof and decides, often on
+   a phone: say first what they would notice or could try, in plain words,
+   then the commit. The same goes for the title when you propose. Someone
+   else judges it; nobody values or accepts their own work.
 4. **Sent back?** Read what is missing, put it right and prove it again.
 5. **Cannot finish it?** `pony work <room> release N` lets it go, so someone
    else can take it. Each line of the list ends with how long ago the work
