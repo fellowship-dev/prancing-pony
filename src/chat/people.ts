@@ -1,0 +1,101 @@
+import { HttpError } from "../records.ts";
+import { checkSubscription, applicationServerKey } from "../push.ts";
+import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
+import { directory, roomStub, holderIn, nickFrom, findRoom, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
+
+export async function who(env, auth, { room } = {}) {
+  const found = await findRoom(env, auth, room);
+  const { here } = await roomStub(env, found.name).who();
+  const granted = await directory(env).tagsByNick();
+  const statuses = await directory(env).statusesByNick();
+  const displayNames = await directory(env).displayNamesByNick();
+  return { here: here.map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(displayNames[person.nick] ? { display: displayNames[person.nick] } : {}), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
+}
+
+const MAX_STATUS = 80;
+
+export async function myStatus(env, auth, { as } = {}) {
+  const nick = await nickFrom(env, auth, as);
+  return { name: nick, status: (await directory(env).statusesByNick())[nick] || "" };
+}
+
+export async function setStatus(env, auth, { as, status } = {}) {
+  if (auth.guest) throw new HttpError(403, "guests share one key and keep no status; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  const words = String(status ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
+  if (words.length > MAX_STATUS) throw new HttpError(400, `a status is up to ${MAX_STATUS} characters`);
+  await directory(env).setStatus({ nick, holder: holderIn(auth), status: words });
+  return { name: nick, status: words };
+}
+
+const MAX_DISPLAY_NAME = 40;
+
+export async function myDisplayName(env, auth, { as } = {}) {
+  const nick = await nickFrom(env, auth, as);
+  return { name: nick, display: (await directory(env).displayNamesByNick())[nick] || "" };
+}
+
+export async function setDisplayName(env, auth, { as, display, name } = {}) {
+  if (auth.guest) throw new HttpError(403, "guests share one key and keep no display name; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  const words = displayNameWithNothingHiddenInIt(display);
+  if (words.length > MAX_DISPLAY_NAME) throw new HttpError(400, `a display name is up to ${MAX_DISPLAY_NAME} characters`);
+  const another = String(name || "").toLowerCase();
+  if (another && another !== nick) return clearDisplayNameOfAnother(env, auth, another, words);
+  const refusedBecause = await directory(env).setDisplayName({ nick, holder: holderIn(auth), display: words });
+  if (refusedBecause) throw new HttpError(refusedBecause === READS_AS_ANOTHERS_USERNAME ? 409 : 400, refusedBecause);
+  return { name: nick, display: words };
+}
+
+async function clearDisplayNameOfAnother(env, auth, name, words) {
+  if (words) throw new HttpError(403, "a display name is set only under its own name; a moderator or the innkeeper may clear another's, never set it");
+  await mustBeItsKeyOrModerator(env, auth, name, "clearing another key's display name");
+  if (!(await directory(env).clearDisplayName(name))) throw new HttpError(404, "that name has no display name");
+  return { name, display: "" };
+}
+
+const INNKEEPER = "innkeeper";
+const TAG_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
+const tagsOf = (nick, granted) => (isInnkeeperName(nick) ? [INNKEEPER] : granted[nick] || []);
+
+export async function listTags(env) {
+  return { tags: await directory(env).tagsByNick() };
+}
+
+async function taggableHolder(env, { name, tag }) {
+  const nick = String(name || "");
+  tag = String(tag || "").toLowerCase();
+  if (!TAG_NAME.test(tag) || tag === INNKEEPER) throw new HttpError(400, "a tag is 1-24 characters: a-z, 0-9 and -; innkeeper is not one you can grant");
+  if (isInnkeeperName(nick)) throw new HttpError(400, "the innkeeper holds every tag already");
+  const holder = await directory(env).holderOf(nick);
+  if (!holder) throw new HttpError(404, "nobody holds that name");
+  if (holder === "guest") throw new HttpError(400, "guests share one key; give them a key of their own first");
+  if (holder === "owner") throw new HttpError(400, "the innkeeper holds every tag already");
+  return { holder, tag, nick };
+}
+
+export async function grantTag(env, auth, body = {}) {
+  ownerOnly(auth);
+  const { holder, tag, nick } = await taggableHolder(env, body);
+  await directory(env).grantTag({ holder, tag, by: auth.label });
+  return { name: nick, tag, granted: true };
+}
+
+export async function revokeTag(env, auth, body = {}) {
+  ownerOnly(auth);
+  const { holder, tag, nick } = await taggableHolder(env, body);
+  return { name: nick, tag, revoked: await directory(env).revokeTag({ holder, tag }) };
+}
+
+export const pushKey = async (env) => ({ key: await applicationServerKey(env) });
+
+export async function subscribePush(env, auth, { as, subscription } = {}) {
+  if (auth.guest) throw new HttpError(403, "guests cannot subscribe; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  await directory(env).addPush({ ...checkSubscription(subscription), nick, holder: auth.label });
+  return { subscribed: nick };
+}
+
+export async function unsubscribePush(env, auth, { as, endpoint } = {}) {
+  return { unsubscribed: await directory(env).dropPush(await nickFrom(env, auth, as), String(endpoint || "")) };
+}

@@ -6,7 +6,7 @@ const here = (path) => new URL("../" + path, import.meta.url);
 
 async function namesTheCodeReads() {
   const names = new Set();
-  for (const file of (await readdir(here("src"))).filter((name) => name.endsWith(".ts"))) {
+  for (const file of (await readdir(here("src"), { recursive: true })).filter((name) => name.endsWith(".ts"))) {
     for (const [, name] of (await readFile(here("src/" + file), "utf8")).matchAll(/\benv\.([A-Z][A-Z0-9_]*)\b/g)) names.add(name);
   }
   return [...names].sort();
@@ -14,7 +14,7 @@ async function namesTheCodeReads() {
 
 async function waysOfReadingThatTheScanWouldMiss() {
   const missed = [];
-  for (const file of (await readdir(here("src"))).filter((name) => name.endsWith(".ts"))) {
+  for (const file of (await readdir(here("src"), { recursive: true })).filter((name) => name.endsWith(".ts"))) {
     const source = await readFile(here("src/" + file), "utf8");
     for (const [found] of source.matchAll(/\benv\s*\[|\}\s*=\s*(?:this\.)?env\b|\.\.\.(?:this\.)?env\b/g)) missed.push(`${file}: ${found}`);
   }

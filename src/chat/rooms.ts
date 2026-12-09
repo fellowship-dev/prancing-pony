@@ -1,0 +1,109 @@
+import { HttpError, verifyRecord } from "../records.ts";
+import { ROOM_NAME, directory, roomStub, nickFrom, canSee, findRoom, MODERATOR, mustHold, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
+
+export async function listRooms(env, auth, { closed } = {}) {
+  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1" })).filter((room) => canSee(auth, room));
+}
+
+export async function roomOfYourKey(env, auth) {
+  if (!auth.only) return null;
+  const room = await directory(env).getRoom(auth.only);
+  if (!room || !room.ends_at) return null;
+  return { room: room.name, ends_at: room.ends_at, minutes_left: room.closed ? 0 : Math.ceil((room.ends_at - Date.now()) / 60000) };
+}
+
+const MAX_GOAL = 300;
+const WEEK_OF_MINUTES = 7 * 24 * 60;
+const REWARD_NAME = /^[A-Za-z]{1,20}$/;
+function boundsAskedFor({ goal, minutes, reward }) {
+  if (goal == null && minutes == null && reward == null) return null;
+  const aim = String(goal ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
+  const limit = Number(minutes);
+  if (!aim || aim.length > MAX_GOAL || !Number.isInteger(limit) || limit < 1 || limit > WEEK_OF_MINUTES || !REWARD_NAME.test(String(reward ?? ""))) {
+    throw new HttpError(400, `a bounded room is opened with a goal of up to ${MAX_GOAL} characters, minutes from 1 to ${WEEK_OF_MINUTES} and a reward name of up to 20 letters`);
+  }
+  return { goal: aim, reward: String(reward), endsAt: Date.now() + limit * 60000 };
+}
+
+export async function createRoom(env, auth, { name, topic, visibility, goal, minutes, reward } = {}) {
+  name = String(name || "").replace(/^#/, "");
+  visibility = visibility === "private" ? "private" : "public";
+  if (!ROOM_NAME.test(name)) throw new HttpError(400, "room names are 1-32 characters: a-z, 0-9 and -");
+  if (auth.guest) throw new HttpError(403, "guests cannot open rooms; ask the innkeeper for a key");
+  if (auth.only) throw new HttpError(403, "a key that came with a room opens no other");
+  if (visibility === "private" && !auth.owner) throw new HttpError(403, "only the owner creates private rooms");
+  const bounds = boundsAskedFor({ goal, minutes, reward });
+  const created = await directory(env).createRoom({ name, topic: String(topic || "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim().slice(0, 200), visibility, by: auth.label, bounds });
+  if (!created) throw new HttpError(409, "that room already exists");
+  if (bounds) await roomStub(env, name).bind({ room: name, ...bounds });
+  return created;
+}
+
+export async function roomBoard(env, auth, { room } = {}) {
+  const found = await findRoom(env, auth, room);
+  const board = found.reward ? await roomStub(env, found.name).board() : null;
+  if (!board) throw new HttpError(404, "this room keeps no board: it was not opened with a goal");
+  return board;
+}
+
+const MAX_NOTE = 1000;
+
+export async function roomNote(env, auth, { room } = {}) {
+  const found = await findRoom(env, auth, room);
+  return roomStub(env, found.name).note();
+}
+
+export async function setRoomNote(env, auth, { room, as, body } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (auth.guest) throw new HttpError(403, "guests cannot set a room's note; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  const openedIt = found.reward && (await directory(env).roomOpenedBy(found.name)) === auth.label;
+  if (!openedIt) await mustHold(env, auth, [MODERATOR], "replacing a room's note");
+  const note = String(body || "").trim();
+  if (note.length > MAX_NOTE) throw new HttpError(400, `keep a room's note within ${MAX_NOTE} characters`);
+  return orRefuse(await roomStub(env, found.name).setNote({ room: found.name, nick, note, ...rateLimitFor(auth, nick) }));
+}
+
+export async function leave(env, auth, { room, as } = {}) {
+  const found = await findRoom(env, auth, room);
+  return roomStub(env, found.name).leave(await nickFrom(env, auth, as));
+}
+
+export async function enter(env, auth, { room, as }) {
+  const found = await findRoom(env, auth, room);
+  const nick = await nickFrom(env, auth, as);
+  return { room: found.name, nick, ...rateLimitFor(auth, nick) };
+}
+
+export async function importRecords(env, auth, { room, records } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (!Array.isArray(records) || records.length > 500) throw new HttpError(400, "send up to 500 records at a time");
+  const innSigned = [];
+  for (const record of records) {
+    if (await verifyRecord(env, found.name, record)) innSigned.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig, kind: record.kind, ref: record.ref });
+  }
+  const { added, pintsFreed, finishedElsewhere } = await roomStub(env, found.name).importVerifiedRecords(innSigned);
+  if (!found.reward) await directory(env).setAsideForContract({ pints: -pintsFreed, note: `${found.name} finished elsewhere` });
+  for (const contract of finishedElsewhere) await directory(env).workWasJudged({ room: found.name, contract });
+  return { added, rejected: records.length - innSigned.length };
+}
+
+export async function deleteRoom(env, auth, { room } = {}) {
+  ownerOnly(auth);
+  const found = await findRoom(env, auth, room);
+  const { owed } = await roomStub(env, found.name).wipe();
+  if (!found.reward) await directory(env).setAsideForContract({ pints: -owed, note: `${found.name} closed` });
+  await directory(env).forgetRoomsWork(found.name);
+  await directory(env).deleteRoom(found.name);
+  return { deleted: found.name };
+}
+
+export async function closeRoom(env, auth, { room } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (!found.reward) throw new HttpError(409, "only a bounded room can be closed early; the innkeeper deletes an ordinary one");
+  const openedIt = auth.owner || (!auth.guest && !auth.only && (await directory(env).roomOpenedBy(found.name)) === auth.label);
+  if (!openedIt) throw new HttpError(403, "whoever opened a room closes it");
+  if (found.closed) throw new HttpError(409, "this room has already closed");
+  await roomStub(env, found.name).hasClosed({ early: true });
+  return { closed: found.name, board: await roomStub(env, found.name).board() };
+}
