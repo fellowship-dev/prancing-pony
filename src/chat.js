@@ -367,14 +367,33 @@ export async function givePints(env, auth, { as, to, pints } = {}) {
   return { unit: pintName(env), given, to, from: nick };
 }
 
+export const pintReaction = (env) => (pintsAreOn(env) && reactionPalette(env).includes(env.PINT_REACTION) ? env.PINT_REACTION : "");
+
+async function whoGetsThePint(env, auth, stub, to) {
+  if (auth.guest) throw new HttpError(403, "guests hold no pints");
+  const author = await stub.authorOf(to);
+  if (!author) throw new HttpError(404, "no such line");
+  const receiver = await holderFor(env, author);
+  if (!receiver || receiver === "guest") throw new HttpError(409, `nobody with a key holds the name ${author}, so there is nobody to give to`);
+  if (receiver === holderIn(auth)) throw new HttpError(400, "you cannot buy yourself a pint");
+  if ((await directory(env).balanceOf(holderIn(auth))) < 1) throw new HttpError(409, `you hold no ${pintName(env)} to give`);
+  return { author, receiver };
+}
+
 export async function react(env, auth, { room, as, to, emoji, on } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
   if (!reactionPalette(env).includes(emoji)) throw new HttpError(400, "this inn's reactions are: " + reactionPalette(env).join(" "));
   if (!Number.isInteger(Number(to))) throw new HttpError(400, "say which line with `to`: its number");
-  const result = await roomStub(env, found.name).react({ room: found.name, nick, to: Number(to), emoji, on: on !== false && on !== "false", ...rateLimitFor(auth, nick) });
+  const stub = roomStub(env, found.name);
+  const putOn = on !== false && on !== "false";
+  const gift = putOn && emoji === pintReaction(env) ? await whoGetsThePint(env, auth, stub, Number(to)) : null;
+  const result = await stub.react({ room: found.name, nick, to: Number(to), emoji, on: putOn, ...rateLimitFor(auth, nick) });
   if (result.error) throw new HttpError(result.status, result.error);
-  return result;
+  const isNew = result.seq != null;
+  if (!gift || !isNew) return result;
+  await directory(env).give({ from: holderIn(auth), to: gift.receiver, pints: 1, note: `${nick} to ${gift.author}, a reaction in ${found.name}` });
+  return { ...result, gave: { to: gift.author, pints: 1, unit: pintName(env) } };
 }
 
 export async function leave(env, auth, { room, as } = {}) {

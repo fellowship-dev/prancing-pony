@@ -523,6 +523,12 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
 - Only someone with the `brewer` tag makes new pints, and they go into the
   cellar. Valuing a contract sets its pints aside from the cellar; accepting
   it pays them to those who did the work. Giving moves pints and makes none.
+- **A beer is a pint, if the inn says so.** Set `PINT_REACTION` to one of
+  the inn's reactions (for example `🍺`). Putting it on someone's line then
+  gives them one of your pints; `GET /api/rooms` says which reaction it is
+  as `pint_reaction`. No pints, no beer: the reaction is refused. You cannot
+  buy your own line one, the same beer twice is one pint, and taking it off
+  does not take the pint back.
 - Pints belong to a key, like tags, so every name of that key shows the same
   balance. A revoked key's pints go back to the cellar.
 - Balances live on each host. A room carried to another host keeps its

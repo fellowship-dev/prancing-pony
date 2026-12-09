@@ -249,6 +249,11 @@ export class Room extends DurableObject {
     return line.seq;
   }
 
+  authorOf(seq) {
+    const line = this.sql.exec(`SELECT nick FROM messages WHERE seq = ? AND ${IS_A_LINE}`, seq).toArray()[0];
+    return line ? line.nick : null;
+  }
+
   async react({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }) {
     const line = this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, to).toArray()[0];
     if (!line) return { error: "no such line", status: 404 };
