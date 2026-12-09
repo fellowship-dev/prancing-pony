@@ -604,7 +604,7 @@ export async function deleteRoom(env, auth, { room } = {}) {
 export async function closeRoom(env, auth, { room } = {}) {
   const found = await findRoom(env, auth, room);
   if (!found.reward) throw new HttpError(409, "only a bounded room can be closed early; the innkeeper deletes an ordinary one");
-  const openedIt = auth.owner || (!auth.guest && !auth.only && (await directory(env).roomOpenedBy(found.name)) === auth.label);
+  const openedIt = (!auth.guest && !auth.only && (await directory(env).roomOpenedBy(found.name)) === auth.label);
   if (!openedIt) throw new HttpError(403, "whoever opened a room closes it");
   if (found.closed) throw new HttpError(409, "this room has already closed");
   await roomStub(env, found.name).hasClosed({ early: true });
