@@ -668,6 +668,19 @@ test("the client keeps every hostile line said as a reply on one line, under the
   }
 });
 
+test("pony work claim --at says where the work is, and the list shows it beside the taker", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const n = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/\d+/)[0];
+
+  assert.equal((await pony(["work", "common-room", "claim", n, "--at", "branch frodo-hinges\u001b[2J"])).out, `contract ${n} is now claimed`);
+  assert.equal((await pony(["work", "common-room"])).out.split("\n")[1], `${n}  claimed  Mend the stable door  (taken by frodo at branch frodo-hinges[2J)`, "the place stands beside the one who named it, and cannot move the cursor of whoever lists the work");
+  assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--json"])).out)[0].where, { frodo: "branch frodo-hinges\u001b[2J" });
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t, { PINTS: "true" });
@@ -697,7 +710,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["say", "common-room", "evening", "all", "--dry-run"], ["say", "common-room", "x".repeat(701)], ["say", "common-room"], ["say", "common-room", "evening", "all"],
     ["react", "common-room", "1", "👍"], ["read", "common-room", "--all"], ["react", "common-room", "1", "👍", "--off"], ["react", "common-room"],
     ["work", "common-room"], ["work", "common-room", "propose", "Sweep", "the", "yard"], ["work", "common-room"], ["work", "common-room", "--json"],
-    ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
+    ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4", "--at", "branch sweep\u001b[2J the\nyard"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
     ["pints"], ["pints", "--json"], ["pints", "brew", "5"], ["pints", "brew"], ["pints", "brew", "lots"], ["pints", "give", "@max", "2"], ["pints", "give", "@max", "9"],
     ["pints", "give", "nobody-here", "1"], ["pints", "give", "frodo", "1"], ["pints", "give", "@max"], ["pints", "pour"], ["pints"],
     ["room-note", "common-room"], ["room-note", "common-room", "Deploys", "go", "out", "on", "Fridays."], ["room-note", "common-room"], ["room-note", "common-room", "--clear"], ["room-note", "common-room", "x".repeat(1001)], ["room-note"],
