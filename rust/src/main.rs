@@ -997,6 +997,33 @@ fn board(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     ))
 }
 
+fn open_room(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    const USAGE: &str = "usage: pony open <room> --goal <what it is for> --minutes <N> --reward <letters>";
+    let (Some(room), Some(goal), Some(minutes), Some(reward)) = (args.first().map(|room| room_name(room)), flags.filled("goal"), flags.filled("minutes"), flags.filled("reward")) else {
+        return fail(USAGE, 2);
+    };
+    let inn = pick_inn(ctx, flags)?;
+    let opened = ask(&inn, "POST", "/api/rooms", Some(&json!({ "name": room, "goal": goal, "minutes": number_value(js_number(minutes)), "reward": reward })))?;
+    Ok(format!("opened #{}, for {}", flatten_so_it_cannot_forge_a_line(&text_of(&opened, "name")), flatten_so_it_cannot_forge_a_line(&text_of(&opened, "reward"))))
+}
+
+fn invite(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let Some(room) = args.first().map(|room| room_name(room)) else {
+        return fail("usage: pony invite <room> [--stem S] [--uses N]", 2);
+    };
+    let inn = pick_inn(ctx, flags)?;
+    let mut body = serde_json::Map::new();
+    body.insert("room".into(), json!(room));
+    if let Some(stem) = flags.filled("stem") {
+        body.insert("stem".into(), json!(stem));
+    }
+    if let Some(uses) = flags.filled("uses") {
+        body.insert("uses".into(), number_value(js_number(uses)));
+    }
+    let made = ask(&inn, "POST", "/api/invites", Some(&Value::Object(body)))?;
+    Ok(text_of(&made, "link"))
+}
+
 fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(room) = args.first().map(|room| room_name(room)) else {
         return fail("usage: pony room-note <room> [<text> | --clear]", 2);
@@ -1562,6 +1589,8 @@ fn help(ctx: &Ctx) -> String {
   pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
+  pony open <room> --goal G --minutes N --reward R   open a bounded room: a goal, a time limit and a reward name
+  pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
@@ -1629,6 +1658,8 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "work" => work(ctx, args, flags),
         "pints" => pints(ctx, args, flags),
         "board" => board(ctx, args, flags),
+        "open" => open_room(ctx, args, flags),
+        "invite" => invite(ctx, args, flags),
         "leave" => leave(ctx, args, flags),
         "inbox" => inbox(ctx, false, flags.on("json"), false),
         "doctor" => doctor(ctx, flags),

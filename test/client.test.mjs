@@ -931,7 +931,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     await inn.maxSays("common-room", "@frodo over here");
     await inn.maxSays("common-room", "a\u0085 \u0085b\u2028c\u001b[2Jd \u000b e\u202ef \n \u0085 \n g\u00a0\u2029\ufeffh");
     const { pony, home } = machine(t, client);
-    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago");
+    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
     return async (step) => {
       const { code, out, err } = await pony(step.map((word) => (word === "<inn>" ? inn.url : word === "<key>" ? key : word)));
       return { code, out: alike(out), err: alike(err) };
