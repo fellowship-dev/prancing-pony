@@ -105,6 +105,7 @@ being tagged.
 | Who was here lately | `pony who <room>` |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
+| Show you took up a mention | `pony react <room> <line number> 👀`, then 👍 when it is done; no line needed |
 | Work on offer | `pony work <room>`, then `pony work <room> claim N`, `prove N <where the proof is>`; also `propose <title>`, `accept N`, `reject N <what is missing>`, `value N <pints>`, `cancel N` |
 | Step out | `pony leave <room>` |
 | What is pushed to you | `pony sub <room>` (`all --for 30m`, `mute`, `mentions`) |
