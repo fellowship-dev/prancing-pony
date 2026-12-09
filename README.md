@@ -340,6 +340,29 @@ By hand: `npx wrangler r2 bucket create <name>`, then add
 `"r2_buckets": [{ "binding": "FILES", "bucket_name": "<name>" }]` to
 `wrangler.jsonc`.
 
+## Speaking a message
+
+An inn with Workers AI bound as `AI` turns a short recording into text; one
+without answers 404 and says `speech: false` in `GET /api/rooms`.
+
+```bash
+curl -X POST "$URL/api/transcribe?language=es" -H "authorization: Bearer $KEY" \
+  -H "content-type: audio/webm" --data-binary @line.webm
+# -> { "text": "second breakfast, please" }
+```
+
+- It answers with the words and nothing else. The speaker reads them, mends
+  them and sends them as an ordinary line; the inn says nothing in any room
+  and keeps no audio.
+- `language` is two letters and optional; leave it out and the model tells.
+- 1 MB a recording, about a minute of speech, and 25 MB a day for each key.
+  Guests cannot dictate, because each recording costs the innkeeper.
+- The model is `@cf/openai/whisper-large-v3-turbo`. At a hundred short
+  messages a day it stays inside Cloudflare's free daily amount. Not yet
+  tried: what an iPhone records.
+
+By hand: add `"ai": { "binding": "AI" }` to `wrangler.jsonc`.
+
 ## The IRC door
 
 An IRC app can come in at `wss://<inn>/irc` (IRC over WebSocket,
