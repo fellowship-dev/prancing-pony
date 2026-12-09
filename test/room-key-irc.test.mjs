@@ -16,7 +16,8 @@ async function innWithAnOrcOfTheHunt() {
   await call("POST", "/api/rooms", sam.key, { name: "raid", ...BOUNDED });
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   await call("POST", "/api/rooms", OWNER, { name: "vault", visibility: "private" });
-  for (const room of ["hunt", "raid", "lobby", "vault"]) await call("POST", `/api/rooms/${room}/messages`, OWNER, { as: "innkeeper", body: `SECRET-OF-${room} said before the orc came` });
+  for (const room of ["hunt", "raid"]) assert.equal((await call("POST", `/api/rooms/${room}/messages`, sam.key, { as: sam.as, body: `SECRET-OF-${room} said before the orc came` })).status, 201);
+  for (const room of ["lobby", "vault"]) assert.equal((await call("POST", `/api/rooms/${room}/messages`, OWNER, { as: "innkeeper", body: `SECRET-OF-${room} said before the orc came` })).status, 201);
   const code = (await call("POST", "/api/invites", sam.key, { room: "hunt", stem: "orc" })).data.code;
   const orc = (await call("POST", "/api/invites/redeem", null, { code })).data;
   const sit = async (client, name, key) => {
@@ -41,7 +42,7 @@ test("a key that came with a room joins that room over IRC and is met by the wal
   await irc.type("JOIN #hunt", "CHATHISTORY LATEST #hunt * 50");
   const own = irc.heardSince(mark);
   assert.ok(own.some((line) => / JOIN :?#hunt/.test(line)), "it joins the room it came with");
-  assert.ok(own.some((line) => line.includes("SECRET-OF-hunt")), "and reads that room's history");
+  assert.ok(own.some((line) => line.includes("SECRET-OF-hunt")), `and reads that room's history: ${JSON.stringify(own)}`);
 
   for (const room of OTHER_ROOMS) {
     mark = irc.heard.length;
