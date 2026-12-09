@@ -114,13 +114,24 @@ export async function createRoom(env, auth, { name, topic, visibility } = {}) {
   return created;
 }
 
-export async function say(env, auth, { room, as, body, once } = {}) {
+const MAX_CHOICES = 4;
+const MAX_CHOICE = 60;
+function choicesOffered(choices) {
+  if (choices == null) return undefined;
+  const offered = Array.isArray(choices) ? [...new Set(choices.map((choice) => String(choice).replaceAll("\u0000", "").replace(/\s+/g, " ").trim()))] : [];
+  if (!offered.length || offered.length > MAX_CHOICES || offered.some((choice) => !choice || choice.length > MAX_CHOICE)) {
+    throw new HttpError(400, `a question offers 1 to ${MAX_CHOICES} choices of up to ${MAX_CHOICE} characters each`);
+  }
+  return offered;
+}
+
+export async function say(env, auth, { room, as, body, once, choices } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
-  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, once: String(once || "").slice(0, MAX_MARK), ...rateLimitFor(auth, nick) });
+  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, choices: choicesOffered(choices), once: String(once || "").slice(0, MAX_MARK), ...rateLimitFor(auth, nick) });
   if (result.error) throw new HttpError(429, result.error);
   return result;
 }

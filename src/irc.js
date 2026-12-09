@@ -278,7 +278,7 @@ export class IrcConversation {
 
   say(room, message, batch) {
     const name = ircName(message.nick);
-    chunksOf(message.body).forEach((chunk, index) => {
+    chunksOf(message.body + (message.choices ? ` [${message.choices.join(" | ")}]` : "")).forEach((chunk, index) => {
       const tags = [
         batch ? `batch=${batch}` : "",
         this.has("server-time") ? `time=${new Date(message.ts).toISOString()}` : "",

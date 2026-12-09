@@ -21,7 +21,8 @@ const CANCEL = "cancel";
 const RELEASE = "release";
 const NOTE = "note";
 const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
-const withoutKindOnPlainLines = ({ kind, ref, ...line }) => (kind === SAY ? line : { ...line, kind, ref });
+const ASK = "ask";
+const withoutKindOnPlainLines = ({ kind, ref, ...line }) => (kind === SAY ? line : kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : { ...line, kind, ref });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -118,7 +119,7 @@ export class Room extends DurableObject {
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const record = await makeRecord(this.env, room, nick, body.replaceAll(NUL, ""), kind, ref, this.aMomentOfItsOwn());
-    const message = { seq: this.store(record), ...record };
+    const message = withoutKindOnPlainLines({ kind: SAY, ref: "", seq: this.store(record), ...record });
     afterStoring(message);
     this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
@@ -145,7 +146,8 @@ export class Room extends DurableObject {
     }));
   }
 
-  say({ once = "", ...line }) {
+  say({ once = "", choices, ...said }) {
+    const line = choices ? { ...said, kind: ASK, ref: JSON.stringify({ choices }) } : said;
     if (!once) return this.writeLine(line);
     const mark = line.nick + "\n" + once;
     if (!this.beingSaidOnce.has(mark)) this.beingSaidOnce.set(mark, this.sayOnce(line, once).finally(() => this.beingSaidOnce.delete(mark)));
