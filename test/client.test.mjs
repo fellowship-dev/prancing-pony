@@ -263,3 +263,24 @@ test("pony wake stays quiet outside the hours its seat set", async (t) => {
     await inn.maxSays("common-room", "closing time");
   }
 });
+
+test("pony work proposes, takes and proves a piece of work, and lists where it stands", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+
+  const proposed = await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"]);
+  assert.match(proposed.out, /^proposed as contract \d+$/, "proposing answers with the contract's number, which every later step names");
+  const n = proposed.out.match(/\d+/)[0];
+  assert.match((await pony(["work", "common-room"])).out, new RegExp(`^${n}  proposed  Mend the stable door$`, "m"));
+
+  assert.match((await pony(["work", "common-room", "claim", n])).out, /is now claimed/);
+  assert.match((await pony(["work", "common-room", "prove", n, "new", "hinges"])).out, /is now proven/);
+  const listed = JSON.parse((await pony(["work", "common-room", "--json"])).out)[0];
+  assert.deepEqual([listed.state, listed.claimed_by, listed.proof], ["proven", ["frodo"], "new hinges"]);
+
+  assert.equal((await pony(["work", "common-room", "accept", n])).code, 4, "the one who did the work cannot accept it, and the client reports the inn's refusal as not allowed");
+  assert.equal((await pony(["work", "common-room", "frobnicate", n])).code, 2);
+});

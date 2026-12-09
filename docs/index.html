@@ -109,6 +109,15 @@
   #picker button { width: 36px; height: 36px; border-radius: 8px; font-size: 18px; text-align: center; }
   #picker button:hover { background: var(--muted); }
   .pill { font-size: 11px; font-weight: 500; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; white-space: nowrap; }
+  .msg.step .body { color: var(--dim); }
+  .msg.step { cursor: pointer; }
+  #sheet { max-height: 86dvh; overflow-y: auto; }
+  .work { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .work h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  .work .meta { color: var(--dim); font-size: 13px; }
+  .work .proof { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  .work .acts { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
+  .tally { color: var(--dim); font-size: 13px; margin: -4px 0 12px; }
   .who { font-weight: 600; }
   .who.owner::after { content: "innkeeper"; font-weight: 500; font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
   .time { color: var(--dim); font-size: 12px; margin-left: 8px; }
@@ -205,6 +214,7 @@
       <h2 id="roomTitle"></h2>
       <div class="sub" id="roomTopic"></div>
       <input class="field" id="find" hidden placeholder="Search this room" aria-label="Search this room" autocomplete="off">
+      <button class="icon" id="workBtn" aria-label="Work on offer in this room" style="display:flex"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/></svg></button>
       <button class="icon" id="findBtn" aria-label="Search this room" style="display:flex"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
       <button class="icon" id="peopleBtn" aria-label="People here"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg></button>
     </div>
@@ -253,7 +263,7 @@ function icon(name) {
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, lastShown = null, missed = 0;
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], here = [];
-let palette = [], chipRows = new Map(), tagsOf = {};
+let palette = [], chipRows = new Map(), tagsOf = {}, currency = null;
 
 async function api(method, path, body) {
   const headers = { "content-type": "application/json" };
@@ -360,6 +370,7 @@ function leave() {
 async function loadRooms() {
   const data = await api("GET", "/api/rooms");
   owner = data.owner; guest = data.guest; rooms = data.rooms;
+  currency = data.pints || null;
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   drawRooms();
@@ -629,7 +640,8 @@ function paint(message) {
   const day = when.toDateString();
   if (!lastShown || lastShown.day !== day) { const sep = el("div", "day"); sep.append(el("span", null, when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))); log.append(sep); }
   const first = !lastShown || lastShown.day !== day || lastShown.nick !== message.nick || message.ts - lastShown.ts > 5 * 60000;
-  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : ""));
+  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (message.kind ? " step" : ""));
+  if (message.kind) row.onclick = (event) => { if (!event.target.closest("button, a")) openWork(); };
   const left = el("div");
   const right = el("div");
   if (first) {
@@ -693,6 +705,7 @@ function arrive(message) {
   const stick = pinned() || message.nick === me.nick;
   if (message.seq && message.seq <= lastSeq) return;
   draw(message);
+  if (message.kind && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork();
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -806,7 +819,60 @@ function sheet(title, fields, action, run) {
   const firstInput = box.querySelector("input.field:not([readonly])"); if (firstInput) firstInput.focus();
   return inputs;
 }
-function closeSheet() { $("sheet").hidden = true; syncShade(); }
+function closeSheet() { $("sheet").hidden = true; $("sheet").dataset.kind = ""; syncShade(); }
+
+// Work on offer in this room: contracts, where each stands, and the one step
+// you can take next. Who may take which step is the inn's to enforce; the
+// buttons only follow the same rules so people are not offered what will be
+// refused.
+const STATE_WORDS = { proposed: "proposed, not yet valued", open: "open", claimed: "taken", proven: "proof posted", accepted: "accepted", cancelled: "cancelled" };
+
+async function openWork() {
+  if (!current) return;
+  closeDrawers();
+  const box = $("sheet"), room = current, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
+  box.dataset.kind = "work";
+  let list, tally = null, mine = [];
+  try {
+    list = (await api("GET", path)).contracts;
+    try { mine = ((await api("GET", "/api/tags")).tags || {})[me.nick.replace("@", "")] || []; } catch (error) {}
+    if (currency) { try { tally = await api("GET", "/api/pints"); } catch (error) {} }
+  } catch (error) { note(error.message); return; }
+  if (room !== current) return;
+  const can = (tag) => owner || mine.includes(tag);
+  const step = async (run) => { try { await run(); await openWork(); } catch (error) { alert(error.message); } };
+  const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
+  const post = (n, what, body) => api("POST", path + "/" + n + "/" + what, { as: me.as, ...body });
+
+  box.replaceChildren(el("h3", null, "Work in #" + room));
+  if (tally) box.append(el("div", "tally", `${tally.cellar} ${tally.unit} in the cellar · ${tally.set_aside} set aside · you have ${(tally.balances || {})[me.nick.replace("@", "")] || 0}`));
+  if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
+  for (const c of [...list].reverse()) {
+    const card = el("div", "work");
+    const took = c.claimed_by.includes(me.nick), open = !["accepted", "cancelled"].includes(c.state);
+    card.append(el("h4", null, c.title));
+    card.append(el("div", "meta", [STATE_WORDS[c.state] || c.state, c.validated && currency ? `${c.pints} ${currency}` : null, c.claimed_by.length ? "taken by " + c.claimed_by.map((n) => n.replace("@", "")).join(", ") : null, "proposed by " + c.proposed_by.replace("@", "")].filter(Boolean).join(" · ")));
+    if (c.proof) card.append(el("div", "proof", c.proof));
+    const acts = el("div", "acts");
+    if (open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick) acts.append(act("Take it", () => post(c.contract, "claim"), c.state === "open"));
+    if (took && c.state === "claimed") acts.append(act("Post proof", async () => { const body = prompt("What did you do? Say where the proof is."); if (body) await post(c.contract, "proof", { body }); }, true));
+    if (c.state === "proven" && !took && (can("human") || can("moderator"))) {
+      acts.append(act("Accept", () => post(c.contract, "accept"), true));
+      acts.append(act("Send back", async () => { const body = prompt("What is missing?"); if (body) await post(c.contract, "reject", { body }); }));
+    }
+    if (open && c.state !== "proven" && !took && can("moderator")) acts.append(act(c.validated ? "Change worth" : "Set worth", async () => { const pints = prompt(currency ? `How many ${currency} is this worth?` : "Worth (0 if this inn has no currency)", String(c.pints || 0)); if (pints !== null && pints !== "") await post(c.contract, "value", { pints: Number(pints) }); }, !c.validated));
+    if (open && can("moderator")) acts.append(act("Cancel", async () => { if (confirm("Cancel this work? Its " + (currency || "reward") + " goes back to the cellar.")) await post(c.contract, "cancel"); }));
+    if (acts.children.length) card.append(acts);
+    box.append(card);
+  }
+  const foot = el("div", "acts");
+  const done = el("button", null, "Done"); done.type = "button"; done.onclick = closeSheet;
+  foot.append(done);
+  if (!guest) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await api("POST", path, { as: me.as, title }); }, true));
+  box.append(foot);
+  box.hidden = false; syncShade();
+}
+$("workBtn").onclick = openWork;
 
 $("enter").onclick = () => enterWith($("keyFields").hidden ? $("invite").value : ($("invite").value.includes("/join/") ? $("invite").value : ""));
 $("invite").onkeydown = (event) => { if (event.key === "Enter") $("enter").click(); };

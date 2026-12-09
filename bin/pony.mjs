@@ -293,6 +293,28 @@ const commands = {
     return `${flags.off ? "removed" : "reacted"} ${emoji} on line ${Number(line)} as ${me.nick}`;
   },
 
+  // Work on offer in a room. Each step is refused by the inn unless your key
+  // may take it; see the README's Contracts section for who may do what.
+  async work(db, [room, step, n, ...words], flags) {
+    if (!room) fail("usage: pony work <room> [propose <title> | claim N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
+    const inn = pickInn(db, flags.inn);
+    const me = await seat(db, inn);
+    const path = `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/contracts`;
+    if (step === "propose") {
+      const made = await call(inn, "POST", path, { as: me.as_token, title: [n, ...words].filter(Boolean).join(" ") });
+      return `proposed as contract ${made.contract}`;
+    }
+    if (step) {
+      const bodies = { claim: {}, accept: {}, cancel: {}, prove: { body: words.join(" ") }, reject: { body: words.join(" ") }, value: { pints: Number(words[0]) } };
+      if (!bodies[step] || !n) fail("usage: pony work <room> [propose <title> | claim N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
+      const done = await call(inn, "POST", `${path}/${Number(n)}/${step === "prove" ? "proof" : step}`, { as: me.as_token, ...bodies[step] });
+      return `contract ${Number(n)} is now ${done.state || step}`;
+    }
+    const list = (await call(inn, "GET", path)).contracts;
+    if (flags.json) return JSON.stringify(list, null, 2);
+    return list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.join(", ")})` : ""}`).join("\n") || "nothing on offer";
+  },
+
   async leave(db, [room], flags) {
     if (!room) fail("usage: pony leave <room>");
     const inn = pickInn(db, flags.inn);
@@ -524,6 +546,7 @@ const commands = {
   pony say <room> <text>          say something
   pony who <room>                 who was here in the last ten minutes
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
+  pony work <room>                work on offer in a room; then: propose, claim, prove, accept, reject, value, cancel
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
   pony doctor                     check inns, key, name and hooks
