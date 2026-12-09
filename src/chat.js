@@ -125,27 +125,35 @@ function choicesOffered(choices) {
   return offered;
 }
 
-export async function say(env, auth, { room, as, body, once, choices } = {}) {
+const lineNumberOrNone = (re) => {
+  if (re == null || re === "") return null;
+  if (!Number.isInteger(Number(re))) throw new HttpError(400, "re is the number of a line in this room");
+  return Number(re);
+};
+
+export async function say(env, auth, { room, as, body, once, choices, re } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
-  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, choices: choicesOffered(choices), once: String(once || "").slice(0, MAX_MARK), ...rateLimitFor(auth, nick) });
-  if (result.error) throw new HttpError(429, result.error);
+  if (choices != null && lineNumberOrNone(re) != null) throw new HttpError(400, "a question with choices is a line of its own, not a reply");
+  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, choices: choicesOffered(choices), once: String(once || "").slice(0, MAX_MARK), re: lineNumberOrNone(re), ...rateLimitFor(auth, nick) });
+  if (result.error) throw new HttpError(result.status, result.error);
   return result;
 }
 
-export async function read(env, auth, { room, as, after, wait, limit, before } = {}) {
+export async function read(env, auth, { room, as, after, wait, limit, before, re } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = as ? await nickFrom(env, auth, as) : null;
-  return roomStub(env, found.name).read({
+  return orRefuse(await roomStub(env, found.name).read({
     nick,
+    re: lineNumberOrNone(re),
     after: after == null || after === "" ? null : Number(after),
     before: before == null || before === "" ? null : Number(before),
     wait: Math.min(Math.max(Number(wait) || 0, 0), 25),
     limit: Math.min(Math.max(Number(limit) || 50, 1), 200),
-  });
+  }));
 }
 
 const MAX_NOTE = 1000;

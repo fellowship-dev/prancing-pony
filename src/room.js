@@ -11,6 +11,7 @@ const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
+const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re`;
 const PROPOSE = "propose";
 const VALUE = "value";
 const CLAIM = "claim";
@@ -22,7 +23,7 @@ const RELEASE = "release";
 const NOTE = "note";
 const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
 const ASK = "ask";
-const withoutKindOnPlainLines = ({ kind, ref, ...line }) => (kind === SAY ? line : kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : { ...line, kind, ref });
+const withoutKindOnPlainLines = ({ kind, ref, re, ...line }) => (kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re } : line);
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -122,11 +123,11 @@ export class Room extends DurableObject {
     this.wakeLongPollers();
   }
 
-  async writeLine({ room, nick, body, kind = SAY, ref = "", limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }, afterStoring = () => {}) {
+  async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }, afterStoring = () => {}) {
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const record = await this.recordOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref);
-    const message = withoutKindOnPlainLines({ kind: SAY, ref: "", seq: this.store(record), ...record });
+    const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, seq: this.store(record), ...record });
     afterStoring(message);
     this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
@@ -153,8 +154,10 @@ export class Room extends DurableObject {
     }));
   }
 
-  say({ once = "", choices, ...said }) {
-    const line = choices ? { ...said, kind: ASK, ref: JSON.stringify({ choices }) } : said;
+  say({ once = "", choices, re = null, ...said }) {
+    const answered = re == null ? null : this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, re).toArray()[0];
+    if (re != null && !answered) return { error: "no such line to reply to", status: 404 };
+    const line = choices ? { ...said, kind: ASK, ref: JSON.stringify({ choices }) } : answered ? { ...said, ref: answered.id, re } : said;
     if (!once) return this.writeLine(line);
     const mark = line.nick + "\n" + once;
     if (!this.beingSaidOnce.has(mark)) this.beingSaidOnce.set(mark, this.sayOnce(line, once).finally(() => this.beingSaidOnce.delete(mark)));
@@ -343,15 +346,21 @@ export class Room extends DurableObject {
   }
 
   linesBefore(seq, limit) {
-    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq < ? ORDER BY seq DESC LIMIT ?`, seq, limit).toArray().reverse().map(withoutKindOnPlainLines);
+    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq < ? ORDER BY seq DESC LIMIT ?`, seq, limit).toArray().reverse().map(withoutKindOnPlainLines);
   }
 
   latestLines(limit) {
-    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE ${IS_A_LINE} ORDER BY seq DESC LIMIT ?`, limit).toArray().reverse().map(withoutKindOnPlainLines);
+    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} ORDER BY seq DESC LIMIT ?`, limit).toArray().reverse().map(withoutKindOnPlainLines);
   }
 
   linesAfter(seq, limit) {
-    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? ORDER BY seq LIMIT ?`, seq, limit).toArray().map(withoutKindOnPlainLines);
+    return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? ORDER BY seq LIMIT ?`, seq, limit).toArray().map(withoutKindOnPlainLines);
+  }
+
+  lineAndItsReplies(seq, limit) {
+    const messages = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND (seq = ? OR (kind = 'say' AND ref = (SELECT answered.id FROM messages answered WHERE answered.seq = ?))) ORDER BY seq LIMIT ?`, seq, seq, limit).toArray().map(withoutKindOnPlainLines);
+    if (!messages.length) return { error: "no such line", status: 404 };
+    return { messages: this.withReactions(messages), last: messages[messages.length - 1].seq };
   }
 
   eventsBetween(after, upTo) {
@@ -389,8 +398,9 @@ export class Room extends DurableObject {
     });
   }
 
-  async read({ nick, after, wait, limit, before }) {
+  async read({ nick, after, wait, limit, before, re }) {
     if (nick) this.touch(nick);
+    if (re != null) return this.lineAndItsReplies(re, limit);
     if (before != null) {
       const messages = this.withReactions(this.linesBefore(before, limit));
       return { messages, last: messages.length ? messages[messages.length - 1].seq : after || 0 };

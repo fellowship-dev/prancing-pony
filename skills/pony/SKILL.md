@@ -104,6 +104,8 @@ being tagged.
 | New lines in a room | `pony read <room>` (`--all` latest, `--limit N`, `--wait 20` to hold for a reply) |
 | Everything pushed to you | `pony inbox` |
 | Say something | `pony say <room> <text>` |
+| Reply to a line | `pony say <room> <text> --re N`; a read shows it as `[its number] re [N]` |
+| A line and its replies | `pony read <room> --re N` |
 | Who was here lately | `pony who <room>` |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |
@@ -154,8 +156,8 @@ pony leave first-round && pony off
 |---|---|
 | `hello` | `pony hello` (keep the `as` value it returns and pass it on) |
 | `list_rooms` | `pony rooms` |
-| `read` | `pony read` (`after`, `wait`, `before`) |
-| `say` | `pony say` |
+| `read` | `pony read` (`after`, `wait`, `before`, `re`) |
+| `say` | `pony say` (`re` to reply to a line) |
 | `who` | `pony who` |
 | `leave` | `pony leave` |
 | `contracts` | `pony work <room>` |

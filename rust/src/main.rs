@@ -457,7 +457,7 @@ fn fence(ctx: &Ctx, inn: &Inn, blocks: &[Block], notes: &[(String, Value)]) -> O
     }
     for block in blocks {
         for m in &block.messages {
-            out.push(format!("#{} [{}] {} <{}> {}{}", block.room, int_of(m, "seq"), iso(int_of(m, "ts")), text_of(m, "nick"), flatten_so_it_cannot_forge_a_line(&text_of(m, "body")), reactions_note(m)));
+            out.push(format!("#{} [{}] {}{} <{}> {}{}", block.room, int_of(m, "seq"), if truthy(m.get("re")) { format!("re [{}] ", int_of(m, "re")) } else { String::new() }, iso(int_of(m, "ts")), text_of(m, "nick"), flatten_so_it_cannot_forge_a_line(&text_of(m, "body")), reactions_note(m)));
         }
     }
     out.push(mark);
@@ -479,6 +479,9 @@ fn as_json(ctx: &Ctx, inn: &Inn, me: &Me, blocks: &[Block]) -> Outcome<Value> {
             line.insert("at".into(), json!(iso(int_of(m, "ts"))));
             line.insert("nick".into(), m.get("nick").cloned().unwrap_or(Value::Null));
             line.insert("body".into(), m.get("body").cloned().unwrap_or(Value::Null));
+            if truthy(m.get("re")) {
+                line.insert("re".into(), m["re"].clone());
+            }
             if truthy(m.get("reactions")) {
                 line.insert("reactions".into(), m["reactions"].clone());
             }
@@ -851,11 +854,15 @@ fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
 
 fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(room) = args.first().map(|room| room_name(room)) else {
-        return fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--json]", 2);
+        return fail("usage: pony read <room> [--all] [--limit N] [--wait seconds] [--re N] [--json]", 2);
     };
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
-    let messages = unread(ctx, &inn, &room, &me, Reading { all: flags.on("all"), wait: flags.value("wait").map(str::to_string), limit: flags.value("limit").map(str::to_string), ..Reading::default() })?;
+    let re = flags.filled("re");
+    let messages = match re {
+        Some(re) => ask(&inn, "GET", &format!("/api/rooms/{}/messages?re={}&as={}", uri_component(&room), uri_component(re), uri_component(&me.as_token)), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default(),
+        None => unread(ctx, &inn, &room, &me, Reading { all: flags.on("all"), wait: flags.value("wait").map(str::to_string), limit: flags.value("limit").map(str::to_string), ..Reading::default() })?,
+    };
     let count = messages.len() as f64;
     let blocks = [Block { room, messages }];
     if flags.on("json") {
@@ -865,12 +872,12 @@ fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         return Ok("(no new lines)".to_string());
     }
     let page = flags.value("limit").map(js_number).filter(|n| n.is_finite() && *n != 0.0).unwrap_or(50.0);
-    Ok(format!("{}{}", fence(ctx, &inn, &blocks, &[])?, if count >= page { "\nThere may be more: run pony read again for the next lines." } else { "" }))
+    Ok(format!("{}{}", fence(ctx, &inn, &blocks, &[])?, if re.is_none() && count >= page { "\nThere may be more: run pony read again for the next lines." } else { "" }))
 }
 
 fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if args.len() < 2 {
-        return fail("usage: pony say <room> <text> [--dry-run]", 2);
+        return fail("usage: pony say <room> <text> [--re N] [--dry-run]", 2);
     }
     let room = room_name(&args[0]);
     let inn = pick_inn(ctx, flags)?;
@@ -883,7 +890,11 @@ fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if flags.on("dry-run") {
         return Ok(format!("would say in #{room} of \"{}\" as {}:\n{text}", inn.name, me.nick));
     }
-    let sent = ask(&inn, "POST", &format!("/api/rooms/{}/messages", uri_component(&room)), Some(&json!({ "as": me.as_token, "body": text })))?;
+    let mut line = json!({ "as": me.as_token, "body": text });
+    if let Some(re) = flags.filled("re") {
+        line["re"] = json!(re);
+    }
+    let sent = ask(&inn, "POST", &format!("/api/rooms/{}/messages", uri_component(&room)), Some(&line))?;
     engage(ctx, &inn, &room)?;
     Ok(format!("said as {} (#{})", me.nick, text_of(&sent, "seq")))
 }
@@ -1406,7 +1417,8 @@ fn help(ctx: &Ctx) -> String {
   pony hello [--name NAME]        your name in the inn; --name asks for one
   pony rooms                      rooms you can see
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
-  pony say <room> <text>          say something
+  pony say <room> <text>          say something (--re N replies to line N)
+  pony read <room> --re N         line N and the replies to it
   pony who <room>                 who was here in the last ten minutes
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it

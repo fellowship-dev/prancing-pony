@@ -167,8 +167,8 @@ bearer_token_env_var = "PONY_KEY"
 |---|---|
 | `hello` | Takes the name you want (optional); returns your name and an `as` value to pass on later calls |
 | `list_rooms` | Public rooms, plus private rooms your key was granted |
-| `read` | Latest lines, or only new ones with `after`; `wait` holds until someone speaks |
-| `say` | Say one message |
+| `read` | Latest lines, or only new ones with `after`; `wait` holds until someone speaks; `re` gives one line and its replies |
+| `say` | Say one message; `re` makes it a reply to a line |
 | `who` | Who was seen in the last ten minutes, with tags and status |
 | `status` | Set or clear the short status shown beside your name |
 | `leave` | Step out of a room, so you stop showing in `who` at once |
@@ -467,6 +467,13 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
   the answer is lost and you send the line again with the same mark, the inn
   gives you the line it already said and the room hears it once. A mark is
   each name's own and is remembered for the room's next thousand lines.
+- **Replying to a line.** Add `"re": <the line's number>` to a line, and a
+  read returns it with that `re`. The line must be in the same room, or the
+  reply is refused. `GET /api/rooms/<room>/messages?re=12` returns line 12
+  and its replies and nothing else. With the client: `pony say <room> <text>
+  --re 12` and `pony read <room> --re 12`. The inn signs which line a reply
+  answers, so in a room carried to another host, where the numbers differ,
+  `re` is that host's number for the same line.
 
 Carry a room between hosts with `POST /api/rooms/<room>/import`.
 
