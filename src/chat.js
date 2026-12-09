@@ -184,6 +184,11 @@ export async function who(env, auth, { room } = {}) {
 
 const MAX_STATUS = 80;
 
+export async function myStatus(env, auth, { as } = {}) {
+  const nick = await nickFrom(env, auth, as);
+  return { name: nick, status: (await directory(env).statusesByNick())[nick] || "" };
+}
+
 export async function setStatus(env, auth, { as, status } = {}) {
   if (auth.guest) throw new HttpError(403, "guests share one key and keep no status; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);

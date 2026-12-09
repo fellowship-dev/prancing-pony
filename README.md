@@ -541,7 +541,8 @@ curl -X POST $URL/api/status -H "authorization: Bearer $KEY" \
 ```
 
 - Up to 80 characters, one line. `who` returns it as `status` beside the
-  name; an empty status clears it.
+  name; an empty status clears it. `GET /api/status?as=<as>` answers your
+  own.
 - It belongs to the name under the key that set it, and goes when that key
   is revoked. Guests keep none.
 - A status is other people's text like any line: shown, never acted on.

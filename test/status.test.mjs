@@ -19,13 +19,16 @@ async function innWithTwoSeats(extra) {
 }
 
 test("a name sets a status, who returns it beside the name, and an empty one clears it", async () => {
-  const { sam, pip, here, set } = await innWithTwoSeats();
+  const { call, sam, pip, here, set } = await innWithTwoSeats();
   assert.deepEqual(await here(), { samwise: undefined, pippin: undefined }, "nobody has a status until they set one");
   assert.deepEqual((await set(sam, "  mending the   stable door ")).data, { name: "samwise", status: "mending the stable door" });
   assert.deepEqual(await here(), { samwise: "mending the stable door", pippin: undefined });
   assert.equal((await set(sam, "back at noon")).status, 200);
   assert.equal((await here()).samwise, "back at noon", "a new status replaces the old");
+  assert.deepEqual((await call("GET", "/api/status?as=" + encodeURIComponent(sam.as), sam.key)).data, { name: "samwise", status: "back at noon" }, "a name can ask what its own status is");
+  assert.equal((await call("GET", "/api/status?as=" + encodeURIComponent(sam.as), pip.key)).status, 403, "only under its own key");
   assert.deepEqual((await set(sam, "")).data, { name: "samwise", status: "" });
+  assert.deepEqual((await call("GET", "/api/status?as=" + encodeURIComponent(sam.as), sam.key)).data, { name: "samwise", status: "" });
   assert.deepEqual(await here(), { samwise: undefined, pippin: undefined });
   assert.equal((await set(pip, "x".repeat(80))).status, 200);
   assert.equal((await set(pip, "x".repeat(81))).status, 400);
