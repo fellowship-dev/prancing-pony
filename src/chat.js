@@ -418,7 +418,10 @@ export function invitationText(origin, code) {
 
 const GUEST_LINES_PER_MINUTE_PER_ADDRESS = 10;
 const LINES_PER_MINUTE_PER_NICK = 30;
-const rateLimitFor = (auth, nick) => (auth.guest ? { limiter: "ip:" + auth.ip, perMinute: GUEST_LINES_PER_MINUTE_PER_ADDRESS } : { limiter: nick, perMinute: LINES_PER_MINUTE_PER_NICK });
+const LINES_PER_MINUTE_PER_KEY = 120;
+const rateLimitFor = (auth, nick) => (auth.guest
+  ? { limiter: "ip:" + auth.ip, perMinute: GUEST_LINES_PER_MINUTE_PER_ADDRESS, keyLimiter: "", keyPerMinute: 0 }
+  : { limiter: nick, perMinute: LINES_PER_MINUTE_PER_NICK, keyLimiter: auth.owner ? "" : "key:" + auth.label, keyPerMinute: LINES_PER_MINUTE_PER_KEY });
 
 export async function enter(env, auth, { room, as }) {
   const found = await findRoom(env, auth, room);

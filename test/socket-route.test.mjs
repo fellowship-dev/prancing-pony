@@ -52,3 +52,30 @@ test("with the door open a guest's socket reaches public rooms only, and is coun
   assert.equal(await knock("lobby", { as: guest.as }), 200);
   assert.deepEqual(reached.map((r) => [r.room, r["x-pony-nick"], r["x-pony-key-hash"], r["x-pony-limiter"], r["x-pony-rate"]]), [["lobby", guest.nick, "", "ip:203.0.113.7", "10"]]);
 });
+
+test("the key can come as a subprotocol, so it need not be in the address", async () => {
+  const { samKey, sam, reached, knock } = await innWithItsRoomsListening();
+  assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": `pony.v1, pony.key.${samKey}` } }), 200);
+  assert.deepEqual(reached.map((r) => [r["x-pony-nick"], r["x-pony-key-hash"], r["x-pony-answers-protocol"]]), [["samwise", await sha256(samKey), "pony.v1"]], "the inn answers with the plain protocol name, never with the one that carries the key");
+  assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": "pony.v1, pony.key.pony_not-a-key" } }), 401);
+  assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": "pony.v1" } }), 401);
+});
+
+test("an inn can offer no sockets at all, and says so", async () => {
+  const { call, samKey, sam, reached, knock } = await innWithItsRoomsListening({ SOCKETS: "false" });
+  assert.equal(await knock("ops", { key: samKey, as: sam.as }), 404);
+  assert.deepEqual(reached, []);
+  assert.equal((await call("GET", "/api/rooms", samKey)).data.sockets, false);
+  const open = await innWithItsRoomsListening();
+  assert.equal((await open.call("GET", "/api/rooms", open.samKey)).data.sockets, true);
+});
+
+test("an inn that does not serve the page still answers an invitation link", async () => {
+  const { env } = await innWithItsRoomsListening({ PAGE: "false" });
+  const browser = { headers: { accept: "text/html,application/xhtml+xml" } };
+  assert.equal((await worker.fetch(new Request("https://pony.test/", browser), env)).status, 404);
+  const invitation = await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32), browser), env);
+  assert.equal(invitation.status, 200);
+  assert.match(invitation.headers.get("content-type"), /^text\/plain/);
+  assert.ok((await invitation.text()).includes("/api/invites/redeem"), "a browser is told how to redeem, since there is no page to do it");
+});

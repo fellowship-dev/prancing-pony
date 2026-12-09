@@ -128,7 +128,7 @@ test("guests take no part in contracts, and a contract travels with its room", a
   await there("POST", "/api/rooms", "another-host", { name: "works" });
   assert.deepEqual((await there("POST", "/api/rooms/works/import", "another-host", { records })).data, { added: 3, rejected: 0 });
   const carried = (await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts;
-  assert.deepEqual(carried.map((c) => [c.title, c.state, c.validated, c.claimed_by]), [["Mind the gate", "claimed", true, ["samwise"]]]);
+  assert.deepEqual(carried.map((c) => [c.title, c.state, c.validated, c.pints, c.claimed_by]), [["Mind the gate", "claimed", false, 0, ["samwise"]]], "carried work arrives unvalued: what it is worth is each host's own to say");
 });
 
 test("a contract can be sent back or cancelled, and nobody sets the worth of work they do", async () => {
@@ -201,4 +201,21 @@ test("closing a room returns the pints set aside for its unfinished work", async
   assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [5, 4]);
   await call("POST", "/api/rooms/works/delete", OWNER, {});
   assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [9, 0]);
+});
+
+test("carried work brings no pints with it, and anyone who can read a room may still carry it", async () => {
+  const { call, max, sam, at } = await innAtWork();
+  await call("POST", "/api/pints/brew", OWNER, { pints: 9 });
+  const n = (await at(sam, "", { title: "Rebuild the bridge" })).data.contract;
+  await at(max, `/${n}/value`, { pints: 9 });
+  const records = (await call("GET", "/api/rooms/works/messages", sam.key)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
+
+  const there = makeServer({ OWNER_TOKEN: "another-host", PINTS: "true" });
+  await there("POST", "/api/rooms", "another-host", { name: "works" });
+  const carrier = (await there("POST", "/api/keys", "another-host", { label: "carrier" })).data.key;
+  assert.deepEqual((await there("POST", "/api/rooms/works/import", carrier, { records })).data, { added: 2, rejected: 0 }, "no innkeeper is needed to carry a room");
+  const [carried] = (await there("GET", "/api/rooms/works/contracts", carrier)).data.contracts;
+  assert.deepEqual([carried.state, carried.validated, carried.pints], ["proposed", false, 0]);
+  assert.deepEqual((await there("GET", "/api/pints", carrier)).data, { unit: "pints", cellar: 0, set_aside: 0, balances: {} }, "nothing was promised from a cellar that never agreed to it");
+  assert.equal((await there("GET", "/api/rooms/works/messages", carrier)).data.messages[1].body, `🍺 contract ${n} is worth 9 pints: Rebuild the bridge`, "the line saying what it was worth elsewhere is still part of the history");
 });

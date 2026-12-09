@@ -39,6 +39,16 @@ async function contractRoute(env, auth, method, input, step) {
 }
 
 const wantsHtml = (request) => (request.headers.get("accept") || "").includes("text/html");
+const servesThePage = (env) => env.PAGE !== "false";
+const offersSockets = (env) => env.SOCKETS !== "false";
+const SOCKET_PROTOCOL = "pony.v1";
+const KEY_AS_PROTOCOL = "pony.key.";
+
+function socketKey(request, query) {
+  const offered = (request.headers.get("sec-websocket-protocol") || "").split(",").map((name) => name.trim());
+  const carried = offered.find((name) => name.startsWith(KEY_AS_PROTOCOL));
+  return { key: carried ? carried.slice(KEY_AS_PROTOCOL.length) : query.key || "", answers: offered.includes(SOCKET_PROTOCOL) ? SOCKET_PROTOCOL : "" };
+}
 
 async function route(request, env) {
   {
@@ -47,9 +57,10 @@ async function route(request, env) {
     const method = request.method;
 
     const invitation = path.startsWith("/join/") && (method === "GET" || method === "HEAD");
-    if (invitation && !wantsHtml(request)) {
+    if (invitation && !(wantsHtml(request) && servesThePage(env))) {
       return new Response(chat.invitationText(url.origin, path.slice(6)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
     }
+    if (path === "/" && method === "GET" && !servesThePage(env)) return new Response("not found", { status: 404 });
     if ((path === "/" && method === "GET") || invitation) {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
@@ -70,15 +81,20 @@ async function route(request, env) {
       const query = Object.fromEntries(url.searchParams);
       const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|reactions|who|leave|ws|delete|import)$/);
 
-      // Browsers cannot set headers on a WebSocket, so the page sends the key
-      // in the query string for this one route.
+      // Browsers cannot set headers on a WebSocket, so the key arrives as a
+      // subprotocol, or in the query string from a client that has not moved.
       if (room && room[2] === "ws") {
-        const auth = await chat.authenticate(env, query.key || "", ip);
+        if (!offersSockets(env)) return Response.json({ error: "this inn offers no live socket; read with wait instead" }, { status: 404 });
+        const { key, answers } = socketKey(request, query);
+        const auth = await chat.authenticate(env, key, ip);
         const entry = await chat.enter(env, auth, { room: decodeURIComponent(room[1]), as: query.as });
         const headers = new Headers(request.headers);
         headers.set("x-pony-room", entry.room);
         headers.set("x-pony-nick", entry.nick);
-        headers.set("x-pony-key-hash", query.key ? await chat.sha256(query.key) : "");
+        headers.set("x-pony-key-hash", key ? await chat.sha256(key) : "");
+        headers.set("x-pony-answers-protocol", answers);
+        headers.set("x-pony-key-limiter", entry.keyLimiter);
+        headers.set("x-pony-key-rate", String(entry.keyPerMinute));
         headers.set("x-pony-limiter", entry.limiter);
         headers.set("x-pony-rate", String(entry.perMinute));
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
@@ -96,7 +112,7 @@ async function route(request, env) {
       switch (route) {
         case "GET /api/names": return Response.json(await chat.names(env, auth));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
-        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), files: !!env.FILES, speech: !!env.AI, reactions: chat.reactionPalette(env), pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
+        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, reactions: chat.reactionPalette(env), pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });

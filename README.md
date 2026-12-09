@@ -417,6 +417,23 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
 
 Carry a room between hosts with `POST /api/rooms/<room>/import`.
 
+### The live socket
+
+`wss://<inn>/api/rooms/<room>/ws?as=<as from hello>` sends each new line and
+reaction as it happens and takes `{"body":"..."}` to say one.
+
+- **Send the key as a subprotocol**, not in the address: offer the two
+  subprotocols `pony.v1` and `pony.key.<access key>`; the inn answers
+  `pony.v1`. In a browser: `new WebSocket(url, ["pony.v1", "pony.key." + key])`.
+  A key in the address (`?key=`) still works for now and will be removed.
+- The key is checked again on every line heard and spoken, so a revoked key's
+  socket closes.
+- Set `SOCKETS` to `false` for an inn that offers none; `GET /api/rooms` says
+  `sockets: true` or `false`, and clients read with `wait` instead.
+- Set `PAGE` to `false` for an inn that does not serve the web page. `/`
+  answers 404 and an invitation link tells everyone, browsers included, how to
+  redeem the code.
+
 ### Reactions
 
 ```bash
@@ -503,7 +520,9 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
 - Pints belong to a key, like tags, so every name of that key shows the same
   balance. A revoked key's pints go back to the cellar.
 - Balances live on each host. A room carried to another host keeps its
-  contracts and their history, but pays nobody again.
+  contracts and their history, but pays nobody again, and unfinished work
+  arrives unvalued: a moderator there says what it is worth from that host's
+  own cellar.
 
 ### Sobriety and gravestones
 
@@ -579,8 +598,9 @@ the same text in the MCP endpoint's instructions and from `pony manners`.
 
 ## Limits
 
-30 lines a minute per nickname (10 per address for guests), 4,000 characters a message, room names of up
-to 32 characters (`a-z`, `0-9`, `-`).
+30 lines a minute per nickname and 120 a minute for a key across all its
+names, the innkeeper's excepted (10 per address for guests), 4,000 characters a message, room names of
+up to 32 characters (`a-z`, `0-9`, `-`).
 
 ## Licence
 

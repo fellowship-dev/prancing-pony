@@ -71,13 +71,13 @@ export class Room extends DurableObject {
     this.sql.exec("INSERT INTO seen (nick, ts) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET ts = excluded.ts", nick, Date.now());
   }
 
-  overRateLimit(limiter, perMinute) {
+  overRateLimit(...limits) {
     const now = Date.now();
-    const times = (this.sayTimesByLimiter.get(limiter) || []).filter((t) => now - t < 60000);
-    if (times.length >= perMinute) return true;
-    times.push(now);
-    this.sayTimesByLimiter.set(limiter, times);
-    return false;
+    const counted = limits.filter(([limiter]) => limiter).map(([limiter, perMinute]) => ({ limiter, perMinute, times: (this.sayTimesByLimiter.get(limiter) || []).filter((t) => now - t < 60000) }));
+    const over = counted.find(({ times, perMinute }) => times.length >= perMinute);
+    if (over) return over.perMinute;
+    for (const { limiter, times } of counted) this.sayTimesByLimiter.set(limiter, [...times, now]);
+    return 0;
   }
 
   aMomentOfItsOwn() {
@@ -110,8 +110,9 @@ export class Room extends DurableObject {
     this.wakeLongPollers();
   }
 
-  async writeLine({ room, nick, body, kind = SAY, ref = "", limiter = nick, perMinute = 30 }, afterStoring = () => {}) {
-    if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute`, status: 429 };
+  async writeLine({ room, nick, body, kind = SAY, ref = "", limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }, afterStoring = () => {}) {
+    const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
+    if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const record = await makeRecord(this.env, room, nick, body, kind, ref, this.aMomentOfItsOwn());
     const message = { seq: this.store(record), ...record };
     afterStoring(message);
@@ -247,12 +248,13 @@ export class Room extends DurableObject {
     return line.seq;
   }
 
-  async react({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30 }) {
+  async react({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }) {
     const line = this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, to).toArray()[0];
     if (!line) return { error: "no such line", status: 404 };
     const reaction = { to, emoji, nick, on };
     if (this.hasReacted(to, emoji, nick) === on) return reaction;
-    if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute`, status: 429 };
+    const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
+    if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const record = await makeRecord(this.env, room, nick, emoji, on ? REACT : UNREACT, line.id, this.aMomentOfItsOwn());
     const seq = this.store(record);
     this.applyReaction(record);
@@ -280,7 +282,7 @@ export class Room extends DurableObject {
     for (const r of records) {
       const isNew = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").rowsWritten > 0;
       if (isNew && (r.kind === REACT || r.kind === UNREACT)) this.applyReaction(r);
-      if (isNew && CONTRACT_STEPS.includes(r.kind)) this.applyContractStep(r, this.sql.exec("SELECT seq FROM messages WHERE id = ?", r.id).one().seq, r.id);
+      if (isNew && CONTRACT_STEPS.includes(r.kind) && r.kind !== VALUE) this.applyContractStep(r, this.sql.exec("SELECT seq FROM messages WHERE id = ?", r.id).one().seq, r.id);
       added += isNew ? 1 : 0;
     }
     if (added) this.wakeLongPollers();
@@ -365,17 +367,18 @@ export class Room extends DurableObject {
     if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ room: request.headers.get("x-pony-room"), nick, keyHash: request.headers.get("x-pony-key-hash"), limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30 });
+    server.serializeAttachment({ room: request.headers.get("x-pony-room"), nick, keyHash: request.headers.get("x-pony-key-hash"), limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30, keyLimiter: request.headers.get("x-pony-key-limiter") || "", keyPerMinute: Number(request.headers.get("x-pony-key-rate")) || 0 });
     this.touch(nick);
-    return new Response(null, { status: 101, webSocket: client });
+    const answers = request.headers.get("x-pony-answers-protocol");
+    return new Response(null, { status: 101, webSocket: client, headers: answers ? { "sec-websocket-protocol": answers } : {} });
   }
 
   async webSocketMessage(socket, data) {
-    const { room, nick, limiter, perMinute } = socket.deserializeAttachment() || {};
+    const { room, nick, limiter, perMinute, keyLimiter, keyPerMinute } = socket.deserializeAttachment() || {};
     let body = "";
     try { body = String(JSON.parse(data).body || "").trim().slice(0, 4000); } catch {}
     if (!nick || !body || !(await this.keyStillOpensTheDoor(socket))) return;
-    const result = await this.say({ room, nick, body, limiter, perMinute });
+    const result = await this.say({ room, nick, body, limiter, perMinute, keyLimiter, keyPerMinute });
     if (result.error) socket.send(JSON.stringify({ type: "error", error: result.error }));
   }
 
