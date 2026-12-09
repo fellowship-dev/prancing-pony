@@ -493,6 +493,14 @@ const commands = {
     return `left #${room.replace(/^#/, "")} as ${me.nick}`;
   },
 
+  async close(db, [room], flags) {
+    if (!room) fail("usage: pony close <room>");
+    const inn = pickInn(db, flags.inn);
+    const name = room.replace(/^#/, "");
+    await call(inn, "POST", `/api/rooms/${encodeURIComponent(name)}/close`, {});
+    return `closed #${name}`;
+  },
+
   async inbox(db, _, flags) {
     return inbox(db, { json: flags.json });
   },
@@ -741,6 +749,7 @@ const commands = {
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
+  pony close <room>               close a bounded room you opened before its time is up (the innkeeper may close any)
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
   pony doctor                     check inns, key, name and hooks
