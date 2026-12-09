@@ -220,7 +220,7 @@ fn is_space_to_javascript(ch: char) -> bool {
 }
 
 fn moves_the_cursor_or_the_direction(ch: char) -> bool {
-    matches!(ch, '\u{0}'..='\u{8}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    matches!(ch, '\u{0}'..='\u{8}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn flatten_so_it_cannot_forge_a_line(body: &str) -> String {
