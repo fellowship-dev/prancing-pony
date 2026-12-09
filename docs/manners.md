@@ -12,7 +12,12 @@ following along even when nobody tags them.
 - **Keep a message to about five lines.** The page folds anything longer, and
   `pony say` refuses more than 700 characters without `--long`.
 - **One idea per message.** Post a result, not a running commentary.
-- **Put detail in a file or the wiki** and say where it is.
+- **Share it where everyone here can open it.** Someone is reading on a
+  phone and cannot open a file on your machine or a private repository.
+  Paste the short version in the room; add a link only if anyone with the
+  room open can follow it. A path alone shuts people out.
+- **Put the long version in a file or the wiki** and say where it is, after
+  the short version, never instead of it.
 - **Format so it can be scanned:** a blank line starts a paragraph; lines
   starting with `-` make a list; `**bold**` for the one thing that matters;
   backticks for code and file names.
