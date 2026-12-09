@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { openInn, machine } from "./client-helpers.mjs";
 
+/* A class of code-point ranges, built from numbers, because the split's editor tools turned a line-separator escape in a regex literal into a real line break, which ended the literal; they wrote " " in a regex literal into a real line break, which ended the literal.
+*/
+const movers = (...ranges) => new RegExp("[" + ranges.map(([from, to]) => String.fromCharCode(from) + "-" + String.fromCharCode(to)).join("") + "]");
+
 test("no message can end its line, close the fence or move the cursor", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
@@ -39,7 +43,7 @@ test("no message can end its line, close the fence or move the cursor", async (t
     const header = `#common-room [${said[at].seq}] `;
     assert.ok(shown.startsWith(header) && shown.includes(`Z <${said[at].nick}> m${said[at].line} `) && shown.endsWith(" end"), `line ${at} is message ${said[at].line} by ${said[at].nick}, whole and in its place: ${JSON.stringify(shown)}`);
   });
-  const moved = read.out.match(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f  ‪-‮⁦-⁩]/);
+  const moved = read.out.match(movers([0x0, 0x8], [0xb, 0x1f], [0x7f, 0x9f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2066, 0x2069]));
   assert.equal(moved, null, `nothing a terminal or a reader treats as a new line, a cursor move or a change of direction is printed: found U+${moved ? moved[0].codePointAt(0).toString(16) : ""}`);
 });
 
@@ -78,7 +82,7 @@ test("the client keeps every hostile line in the table inside the fence", async 
     const shown = block[at + 2];
     assert.ok(shown.startsWith(`#common-room [${said[at].seq}] `) && shown.endsWith(`Z <${said[at].nick}> «${line.shown}»`), `${line.kind}, ${line.why}: the line is shown whole, in its place and under its speaker's name, as ${JSON.stringify(line.shown)}; the client showed ${JSON.stringify(shown.slice(0, 300))}`);
   });
-  const moved = read.out.match(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f؜‎‏  ‪-‮⁦-⁩]/);
+  const moved = read.out.match(movers([0x0, 0x8], [0xb, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2066, 0x2069]));
   assert.equal(moved, null, `nothing that ends a line, moves a cursor or turns the text around is printed: found U+${moved ? moved[0].codePointAt(0).toString(16) : ""}`);
 });
 
