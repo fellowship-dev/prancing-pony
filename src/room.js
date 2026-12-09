@@ -358,9 +358,9 @@ export class Room extends DurableObject {
   }
 
   lineAndItsReplies(seq, limit) {
-    const messages = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND (seq = ? OR (kind = 'say' AND ref = (SELECT answered.id FROM messages answered WHERE answered.seq = ?))) ORDER BY seq LIMIT ?`, seq, seq, limit).toArray().map(withoutKindOnPlainLines);
+    const messages = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND (seq = ? OR (kind = 'say' AND ref = (SELECT answered.id FROM messages answered WHERE answered.seq = ?))) ORDER BY seq = ? DESC, seq LIMIT ?`, seq, seq, seq, limit).toArray().map(withoutKindOnPlainLines);
     if (!messages.length) return { error: "no such line", status: 404 };
-    return { messages: this.withReactions(messages), last: messages[messages.length - 1].seq };
+    return { messages: this.withReactions(messages), last: Math.max(...messages.map((line) => line.seq)) };
   }
 
   eventsBetween(after, upTo) {

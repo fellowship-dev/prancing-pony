@@ -61,7 +61,7 @@ test("a reply carried to another inn still points at the line it answers", async
   const answered = carried.find((m) => m.body === "second breakfast?");
   assert.notEqual(answered.seq, question.seq, "the line has another number on the inn it was carried to");
   assert.equal(carried.find((m) => m.body === "yes, and elevenses").re, answered.seq, "re is that inn's number for the same line, whichever of the two arrived first");
-  assert.deepEqual((await there.reads(`?re=${answered.seq}`)).map((m) => m.body), ["second breakfast?", "yes, and elevenses"]);
+  assert.deepEqual((await there.reads(`?re=${answered.seq}`)).map((m) => m.body), ["second breakfast?", "yes, and elevenses"], "the line comes before its replies even where a reply was carried in first");
 });
 
 test("the MCP door says a reply and shows which line a reply answers", async () => {
