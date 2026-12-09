@@ -104,3 +104,15 @@ test("the settings are off for any plain way of saying no, and no sockets means 
   const told = await (await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32), { headers: { accept: "text/html" } }), env)).text();
   assert.ok(told.includes("A person: paste this link into the page at https://fellowship-dev.github.io/prancing-pony/"), "with no page of its own, the inn points a person at the hosted one");
 });
+
+test("an answer that carries a key or an invitation is never to be kept by anything in between", async () => {
+  const { env } = await innWithItsRoomsListening();
+  const post = (path, body, key) => worker.fetch(new Request("https://pony.test" + path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) } }), env);
+  const made = await post("/api/keys", { label: "courier" }, OWNER);
+  const invited = await post("/api/invites", { label: "guest" }, OWNER);
+  const redeemed = await post("/api/invites/redeem", { code: (await invited.json()).code });
+  for (const answer of [made, invited, redeemed]) {
+    assert.equal(answer.status, 201);
+    assert.equal(answer.headers.get("cache-control"), "no-store");
+  }
+});

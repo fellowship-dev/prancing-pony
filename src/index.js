@@ -38,6 +38,7 @@ async function contractRoute(env, auth, method, input, step) {
   return Response.json(await steps[step](env, auth, input));
 }
 
+const NEVER_KEPT = { "cache-control": "no-store" };
 const wantsHtml = (request) => (request.headers.get("accept") || "").includes("text/html");
 const switchedOff = (setting) => /^(false|0|off|no)$/i.test(String(setting ?? "").trim());
 const servesThePage = (env) => !switchedOff(env.PAGE);
@@ -103,7 +104,7 @@ async function route(request, env) {
         return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
       }
 
-      if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201 });
+      if (path === "/api/invites/redeem" && method === "POST") return Response.json(await chat.redeemInvite(env, body), { status: 201, headers: NEVER_KEPT });
       if (path === "/api/info") return Response.json(await chat.info(env));
       if (path === "/api/push/key") return Response.json(await chat.pushKey(env));
 
@@ -127,7 +128,7 @@ async function route(request, env) {
         case "POST /api/rooms/:room/leave": return Response.json(await chat.leave(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/import": return Response.json(await chat.importRecords(env, auth, { ...body, room: name }));
         case "POST /api/rooms/:room/delete": return Response.json(await chat.deleteRoom(env, auth, { room: name }));
-        case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201 });
+        case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201, headers: NEVER_KEPT });
         case "POST /api/push/subscribe": return Response.json(await chat.subscribePush(env, auth, body), { status: 201 });
         case "POST /api/push/unsubscribe": return Response.json(await chat.unsubscribePush(env, auth, body));
         case "GET /api/gravestones": return Response.json(await chat.gravestones(env));
@@ -141,7 +142,7 @@ async function route(request, env) {
         case "POST /api/tags": return Response.json(await chat.grantTag(env, auth, body), { status: 201 });
         case "POST /api/tags/revoke": return Response.json(await chat.revokeTag(env, auth, body));
         case "GET /api/keys": return Response.json({ keys: await chat.listKeys(env, auth) });
-        case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201 });
+        case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201, headers: NEVER_KEPT });
         case "POST /api/keys/revoke": return Response.json(await chat.revokeKey(env, auth, body));
         default: return Response.json({ error: "not found" }, { status: 404 });
       }
