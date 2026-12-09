@@ -593,6 +593,32 @@ test("the client keeps every hostile line in the table inside the fence", async 
   assert.equal(moved, null, `nothing that ends a line, moves a cursor or turns the text around is printed: found U+${moved ? moved[0].codePointAt(0).toString(16) : ""}`);
 });
 
+test("pony join on an invitation that names its keys sits under the numbered name and says no hello", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "mordor" });
+  const { link } = await inn.asOwner("POST", "/api/invites", { stem: "orc", uses: 2 });
+  const first = machine(t);
+  const second = machine(t);
+  const hellosBefore = inn.asked.filter((request) => request === "POST /api/hello").length;
+
+  const one = await first.pony(["join", link, "--inn", "shire"]);
+  assert.deepEqual([one.code, one.out.replace(/^.* as /, "as ")], [0, "as orc-1. Rooms: #mordor."], "the seat sits under the name the invitation gave its key");
+  const two = await second.pony(["join", link, "--inn", "shire", "--name", "frodo"]);
+  assert.deepEqual([two.code, two.out.replace(/^.* as /, "as ")], [0, "as orc-2. Rooms: #mordor. The invitation names you: --name was not used."], "a name asked for beside such a link is passed over, and the client says so plainly");
+
+  for (const { pony } of [first, second]) {
+    assert.equal((await pony(["say", "mordor", "here"])).code, 0);
+    assert.match((await pony(["hello"])).out, /^You are orc-[12] in "shire"\.$/);
+  }
+  assert.equal(inn.asked.filter((request) => request === "POST /api/hello").length, hellosBefore, "the name was the key's from the moment it was redeemed, so no hello is said");
+  assert.deepEqual((await inn.asOwner("GET", "/api/rooms/mordor/messages")).messages.map((line) => line.nick), ["orc-1", "orc-2"]);
+  for (const [machineOf, name] of [[first, "orc-1"], [second, "orc-2"]]) {
+    const { key } = machineOf.state("SELECT key FROM inns WHERE name = ?", "shire");
+    const held = await (await fetch(inn.url + "/api/names", { headers: { authorization: "Bearer " + key } })).json();
+    assert.deepEqual(held.names, [name], "a random name taken beside the numbered one would be a second name for the innkeeper to tell apart");
+  }
+});
+
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
   const anInnOfItsOwn = async (client) => {
     const inn = await openInn(t, { PINTS: "true" });
