@@ -739,7 +739,7 @@ async function wait(name, turn) {
       const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + "&wait=25" + reading());
       if (current !== name || turn !== watch) return;
       data.messages.forEach(arrive);
-      (data.events || []).forEach((event) => { if (event.kind === "react") applyReaction(event); });
+      (data.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
       failures = 0; $("status").hidden = true;
     } catch (error) {
       failures += 1; if (failures > 1) $("status").hidden = false;
