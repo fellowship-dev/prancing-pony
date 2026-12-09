@@ -17,7 +17,7 @@ test("a reply to your line is pushed to you as if it named you, and a reply to s
     const me = (await call("POST", "/api/hello", key, { name })).data;
     const endpoint = `https://web.push.apple.com/${name}-phone`;
     assert.equal((await call("POST", "/api/push/subscribe", key, { as: me.as, subscription: { endpoint, ...(await subscription()) } })).status, 201);
-    return { as: me.as, nick: me.nick, endpoint };
+    return { key, as: me.as, nick: me.nick, endpoint };
   };
   const [merry, pippin, sam] = [await seat("merry"), await seat("pippin"), await seat("samwise")];
   const arrived = [];
@@ -28,7 +28,7 @@ test("a reply to your line is pushed to you as if it named you, and a reply to s
   const says = async (who, body, re) => {
     t.mock.timers.tick(2 * 60 * 1000);
     arrived.length = 0;
-    const said = await call("POST", "/api/rooms/lobby/messages", OWNER, { as: who.as, body, ...(re && { re }) });
+    const said = await call("POST", "/api/rooms/lobby/messages", who.key, { as: who.as, body, ...(re && { re }) });
     await settle();
     assert.equal(said.status, 201);
     return said.data;
