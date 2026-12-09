@@ -31,11 +31,13 @@ const socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((done) => (socket.onopen = done));
 let nextId = 0;
 const waiting = new Map();
+const asked = [];
+let sayNoOnce = false;
 const problems = [];
 socket.onmessage = (event) => {
   const message = JSON.parse(event.data);
   if (message.id && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); }
-  if (message.method === "Page.javascriptDialogOpening") socket.send(JSON.stringify({ id: ++nextId, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
+  if (message.method === "Page.javascriptDialogOpening") { asked.push(message.params.message); socket.send(JSON.stringify({ id: ++nextId, method: "Page.handleJavaScriptDialog", params: { accept: !sayNoOnce } })); sayNoOnce = false; }
   if (message.method === "Fetch.requestPaused") socket.send(JSON.stringify({ id: ++nextId, method: "Fetch.fulfillRequest", params: { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "image/png" }], body: ONE_DOT_PNG } }));
   if (message.method === "Runtime.exceptionThrown") problems.push("page error: " + (message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text).split("\n")[0]);
   if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") problems.push("console error: " + message.params.args.map((a) => a.value || a.description || "").join(" ").slice(0, 200));
@@ -240,6 +242,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(1500);
     const kept = await run("({ inside: !document.getElementById('app').hidden, lines: document.querySelectorAll('#log .msg').length, key: localStorage.getItem('pony.key') !== null })");
     check(size.name, "a used invitation does not lock out someone already inside", kept.inside && kept.lines > 0 && kept.key, `${kept.lines} lines`);
+    asked.length = 0; sayNoOnce = true;
+    await cdp("Page.navigate", { url: "about:blank" });
+    await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "1".repeat(32) });
+    await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "still inside after saying no to an invitation");
+    const refusedLink = await run(`({ key: localStorage.getItem('pony.key') === ${JSON.stringify(key)}, error: document.getElementById('gateError').textContent })`);
+    check(size.name, "opening the page by an invitation asks before replacing the key, and no keeps it", asked.length === 1 && asked[0].includes(new URL(innBase).host) && refusedLink.key && !refusedLink.error, asked[0] || "nothing was asked");
 
     if (size.mobile) {
       await run("document.getElementById('roomsBtn').click()");

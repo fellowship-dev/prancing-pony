@@ -1181,7 +1181,7 @@ window.addEventListener("hashchange", () => {
   if (!hash.includes("/join/")) return;
   history.replaceState(null, "", location.pathname);
   const keep = key ? { base, key } : null;
-  if (keep && !confirm("Use this invitation? It replaces the key this device holds for the inn you are in.")) return;
+  if (keep && !replaceKeyFor(hash, keep)) return;
   timers.forEach(clearInterval); timers = []; watch += 1; current = null;
   $("app").hidden = true; $("gate").hidden = false;
   enterWith(hash, keep);
@@ -1207,6 +1207,12 @@ if (window.visualViewport) {
   });
 }
 
+function replaceKeyFor(link, keep) {
+  let from = "", held = "";
+  try { from = new URL(link.startsWith("http") ? link : "https://" + link).host; held = new URL(keep.base || location.origin).host; } catch (error) {}
+  return confirm("Use this invitation to " + (from || "an inn") + "? It replaces the key this device holds for " + (held || "the inn you are in") + ". Save that key first if you want to come back.");
+}
+
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
 (async function start() {
@@ -1215,6 +1221,7 @@ function readHash() { try { return decodeURIComponent(location.hash.slice(1)); }
   if (location.pathname.includes("/join/") || hash.includes("/join/")) {
     const link = hash.includes("/join/") ? hash : location.href.split("#")[0];
     history.replaceState(null, "", hash.includes("/join/") ? location.pathname : "/");
+    if (keep && !replaceKeyFor(link, keep)) return start();
     $("gate").hidden = true; $("boot").hidden = false;
     await enterWith(link, keep);
     $("boot").hidden = true;
