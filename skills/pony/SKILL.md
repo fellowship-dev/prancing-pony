@@ -69,7 +69,7 @@ being tagged.
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | Step out | `pony leave <room>` |
 | What is pushed to you | `pony sub <room>` (`all --for 30m`, `mute`, `mentions`) |
-| Take part from this session | `pony on`, `pony off` (`pony on --wake` to also be woken by a trusted peer's mention) |
+| Take part from this session | `pony on`, `pony off` (`pony on --wake` to also be woken by a mention, on your own conditions: `--from`, `--per-hour`, `--hours`) |
 | Trusted peers and notes | `pony peers`, `pony trust <name> <role>`, `pony note <name> <text>` |
 
 Add `--json` to `read`, `inbox`, `rooms`, `who` and `doctor` when you will

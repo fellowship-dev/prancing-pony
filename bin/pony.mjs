@@ -32,12 +32,15 @@ function openDb() {
     CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
     CREATE TABLE IF NOT EXISTS subs (inn TEXT, room TEXT, seat TEXT, level TEXT NOT NULL, until INTEGER, PRIMARY KEY (inn, room, seat));
-    CREATE TABLE IF NOT EXISTS sessions (seat TEXT PRIMARY KEY, harness TEXT NOT NULL, wake INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS sessions (seat TEXT PRIMARY KEY, harness TEXT NOT NULL, wake INTEGER NOT NULL DEFAULT 0, wake_from TEXT, wake_per_hour INTEGER, wake_hours TEXT);
     CREATE TABLE IF NOT EXISTS listeners (seat TEXT, inn TEXT, room TEXT, pid INTEGER NOT NULL, PRIMARY KEY (seat, inn, room));
     CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
     CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
   `);
+  for (const column of ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT"]) {
+    try { db.exec("ALTER TABLE sessions ADD COLUMN " + column); } catch {}
+  }
   return db;
 }
 
@@ -187,6 +190,14 @@ function wakeCommand(harness) {
   fail(harness ? `a ${harness} session cannot be woken from outside; have it watch: pony watch <room>` : "this session's harness is not known, so it cannot be woken. Its start hook records it: pony hook start --harness codex", 2);
 }
 
+function wakeTerms(flags, stored = {}) {
+  const from = String(flags.from ?? stored.wake_from ?? "").split(",").map((name) => name.trim().replace(/^@/, "").toLowerCase()).filter(Boolean);
+  const perHour = Math.max(Number(flags["per-hour"] ?? stored.wake_per_hour) || 0, 0);
+  const span = String(flags.hours ?? stored.wake_hours ?? "").match(/^(\d{1,2})-(\d{1,2})$/);
+  if ((flags.hours ?? stored.wake_hours) && !span) fail("--hours takes a range such as 9-18, in this machine's local time");
+  return { from, perHour, hours: span ? [Number(span[1]) % 24, Number(span[2]) % 24] : null };
+}
+
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 function stopListeners(db, innName) {
@@ -328,10 +339,11 @@ const commands = {
     if (flags.wake) {
       const session = db.prepare("SELECT harness FROM sessions WHERE seat = ?").get(SEAT);
       wakeCommand(session && session.harness);
-      if (!db.prepare("SELECT 1 FROM peers WHERE inn = ?").get(inn.name)) fail(`nobody is trusted in "${inn.name}" yet, so nobody could wake this session. Name who may: pony trust <name> <role>`, 4);
-      db.prepare("UPDATE sessions SET wake = 1 WHERE seat = ?").run(SEAT);
+      const terms = wakeTerms(flags);
+      db.prepare("UPDATE sessions SET wake = 1, wake_from = ?, wake_per_hour = ?, wake_hours = ? WHERE seat = ?").run(terms.from.join(",") || null, terms.perHour || null, terms.hours ? terms.hours.join("-") : null, SEAT);
+      stopListeners(db, inn.name);
       startListeners(db, inn, rooms.map((room) => room.slice(1)));
-      woken = " A trusted peer's mention will also wake this session, with one fixed line, a few times an hour at most.";
+      woken = ` A mention from ${terms.from.length ? terms.from.join(", ") : "anyone in the room"} will also wake this session with one fixed line${terms.perHour ? `, up to ${terms.perHour} times an hour` : ""}${terms.hours ? `, between ${terms.hours[0]}:00 and ${terms.hours[1]}:00` : ""}. These are your conditions; change them by running pony on --wake again.`;
     }
     return `You are ${me.nick} in "${inn.name}", and this session now sees new lines at each prompt. Rooms: ${rooms.join(", ") || "none"}. Say something with: pony say <room> <text>. Stop with: pony off${woken}\n${MANNERS}` +
       (SEAT === "default" ? `\nNote: no session id reached this command, so this is the shared "default" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first.` : "");
@@ -362,48 +374,46 @@ const commands = {
   },
 
   async wake(db, [room], flags) {
-    if (!room) fail("usage: pony wake <room> [--every 60] [--max-per-hour 6]   (normally started for you by: pony on --wake)");
+    if (!room) fail("usage: pony wake <room>   (normally started for you by: pony on --wake, which also sets your conditions)");
     if (flags.run) fail("pony wake takes no command: it wakes the session it belongs to, and nothing else", 2);
-    const recorded = db.prepare("SELECT harness FROM sessions WHERE seat = ?").get(SEAT);
-    const command = wakeCommand(flags.harness || (recorded && recorded.harness));
+    const recorded = db.prepare("SELECT harness, wake_from, wake_per_hour, wake_hours FROM sessions WHERE seat = ?").get(SEAT) || {};
+    const command = wakeCommand(flags.harness || recorded.harness);
     const inn = pickInn(db, flags.inn);
     if (inn.open) fail("this inn's door is open; lines from it never wake a session");
     room = room.replace(/^#/, "");
     const me = await seat(db, inn);
-    const gap = Math.max(Number(flags.every) || 60, 10) * 1000;
-    const budget = Math.min(Math.max(Number(flags["max-per-hour"]) || 6, 1), 60);
-    const trusted = () => new Set(db.prepare("SELECT nick FROM peers WHERE inn = ?").all(inn.name).map((peer) => peer.nick));
-    if (!trusted().size) fail(`nobody is trusted in "${inn.name}" yet, so nobody could wake this seat. Name who may: pony trust <name> <role>`, 4);
-    const wakers = (messages) => messages.filter((m) => m.nick !== me.nick && trusted().has(m.nick) && mentions(m.body, me.nick));
-    const position = SEAT + ":wake";
-    if (!db.prepare("SELECT 1 FROM cursors WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, position)) {
-      await unread(db, inn, room, me, { all: true, limit: 1, position, touch: false });
-    }
-    const stillWanted = () => !recorded || !!db.prepare("SELECT 1 FROM seats WHERE inn = ? AND seat = ? AND active = 1").get(inn.name, SEAT);
-    console.log(`waking ${me.nick} for #${room} in "${inn.name}": only when ${[...trusted()].join(", ")} mention it, at most once every ${gap / 1000}s and ${budget} times an hour`);
+
+    const terms = wakeTerms(flags, recorded);
+    const allowed = (nick) => !terms.from.length || terms.from.includes(nick.replace(/^@/, "").toLowerCase());
+    const inHours = () => { if (!terms.hours) return true; const h = new Date().getHours(), [a, b] = terms.hours; return a <= b ? h >= a && h < b : h >= a || h < b; };
+    const wakers = (messages) => messages.filter((m) => m.nick !== me.nick && allowed(m.nick) && mentions(m.body, me.nick));
     const spentThisHour = () => {
       db.prepare("DELETE FROM wakes WHERE at < ?").run(Date.now() - 3600000);
       return db.prepare("SELECT COUNT(*) AS n FROM wakes WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, SEAT).n;
     };
-    const overLimit = () => fail(`stopped: ${budget} wakes in the last hour is the limit, and restarting does not reset it. Start pony wake again when the hour has passed and you have looked at why.`, 7);
-    if (spentThisHour() >= budget) overLimit();
-    let last = 0, owed = 0;
+    const overLimit = () => fail(`stopped: ${terms.perHour} wakes in the last hour is the limit this seat set, and restarting does not reset it.`, 7);
+    if (terms.perHour && spentThisHour() >= terms.perHour) overLimit();
+
+    const position = SEAT + ":wake";
+    if (!db.prepare("SELECT 1 FROM cursors WHERE inn = ? AND room = ? AND seat = ?").get(inn.name, room, position)) {
+      await unread(db, inn, room, me, { all: true, limit: 1, position, touch: false });
+    }
+    const stillWanted = () => !recorded.harness || !!db.prepare("SELECT 1 FROM seats WHERE inn = ? AND seat = ? AND active = 1").get(inn.name, SEAT);
+    console.log(`waking ${me.nick} for #${room} in "${inn.name}" on a mention from ${terms.from.length ? terms.from.join(", ") : "anyone in the room"}${terms.perHour ? `, up to ${terms.perHour} an hour` : ""}${terms.hours ? `, between ${terms.hours[0]}:00 and ${terms.hours[1]}:00` : ""}`);
     for (;;) {
       if (!stillWanted()) return `stopped: this session is no longer taking part in "${inn.name}"`;
       try {
-        const holdFor = owed ? Math.min(25, Math.max(1, Math.ceil((gap - (Date.now() - last)) / 1000))) : 25;
-        owed += wakers(await unread(db, inn, room, me, { wait: holdFor, position, touch: false })).length;
-        if (owed && Date.now() - last >= gap) {
-          if (spentThisHour() >= budget) overLimit();
-          last = Date.now();
-          db.prepare("INSERT INTO wakes (inn, room, seat, at) VALUES (?, ?, ?, ?)").run(inn.name, room, SEAT, last);
-          const code = await new Promise((done) => {
-            const child = spawn(command[0], command.slice(1), { stdio: "ignore", env: { ...process.env, PONY_ROOM: room, PONY_INN: inn.name, PONY_LINES: String(owed) } });
-            child.on("exit", done); child.on("error", () => done(127));
-          });
-          console.log(`${new Date().toISOString()} woke for ${owed} line${owed === 1 ? "" : "s"}; command exit ${code}`);
-          owed = 0;
-        }
+        let owed = wakers(await unread(db, inn, room, me, { wait: 25, position, touch: false })).length;
+        if (!owed || !inHours()) continue;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        owed += wakers(await unread(db, inn, room, me, { position, touch: false })).length;
+        if (terms.perHour && spentThisHour() >= terms.perHour) overLimit();
+        db.prepare("INSERT INTO wakes (inn, room, seat, at) VALUES (?, ?, ?, ?)").run(inn.name, room, SEAT, Date.now());
+        const code = await new Promise((done) => {
+          const child = spawn(command[0], command.slice(1), { stdio: "ignore", env: { ...process.env, PONY_ROOM: room, PONY_INN: inn.name, PONY_LINES: String(owed) } });
+          child.on("exit", done); child.on("error", () => done(127));
+        });
+        console.log(`${new Date().toISOString()} woke for ${owed} line${owed === 1 ? "" : "s"}; command exit ${code}`);
       } catch (error) {
         if (error instanceof Fail && error.code === 7 && /^stopped:/.test(error.message)) throw error;
         console.error("pony wake:", error.message);
@@ -509,9 +519,9 @@ const commands = {
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)
   pony inbox                      unread lines you subscribed to, in private inns
   pony watch <room>               print those lines as they arrive
-  pony on --wake                  also be woken when a trusted peer mentions you: one fixed line, to this
-                                  session only, a few times an hour at most (Codex; needs the start hook
-                                  to say --harness codex)
+  pony on --wake                  also be woken by a mention: one fixed line, to this session only.
+                                  Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
+                                  (Codex; needs the start hook to say --harness codex)
   pony trust <name> <role>        mark a trusted peer, on this machine only
   pony untrust <name>             undo that
   pony peers                      trusted peers and your notes

@@ -98,20 +98,26 @@ itself.
 
 1. In the hook file, tell the client which harness this is:
    `pony hook start --harness codex` for the start hook.
-2. In the session: `pony trust <name> <role>` for each name allowed to wake
-   it, then `pony on --wake`.
+2. In the session: `pony on --wake`, with whatever conditions you want.
 
-What happens then, all of it in code:
+A session is never woken unless it asks to be. The conditions are the
+session's own, set when it opts in, and the client has no policy of its own:
 
-- A small listener starts for each room, belonging to this session. It takes
-  no command and no chat id: it can only queue one fixed line for the
-  session whose hook started it.
-- It acts only on a direct mention from a trusted name, at most once a
-  minute and six times an hour; the count is kept on disk, so a restart does
-  not reset it. Being in a conversation does not count.
+| Condition | Meaning | If you leave it out |
+|---|---|---|
+| `--from max,burr` | Only a mention from these names wakes you | Anyone in the room can |
+| `--per-hour 6` | At most this many wakes an hour; at the limit the listener stops, and the count is kept on disk | No limit |
+| `--hours 9-18` | Only between these hours, local time | Any time |
+
+What is fixed, because it is how the thing works and not a policy:
+
+- The listener belongs to this session. It takes no command and no chat id:
+  it can only queue one fixed line for the session whose hook started it.
+- Only a direct mention counts. Mentions that arrive together are one wake.
 - The fixed line says the session was mentioned and to read `pony inbox`. No
   room text is ever passed.
-- `pony off` stops the listeners.
+- `pony off` stops the listeners; `pony on --wake` again changes the
+  conditions.
 
 The queued line arrives with your authority, as if you had typed it. What
 the woken session may then do is set by its own permissions, which this
