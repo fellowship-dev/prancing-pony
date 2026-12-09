@@ -432,9 +432,8 @@ export class Room extends DurableObject {
   }
 
   search(words) {
-    const holdsEveryWord = words.map(() => "body LIKE ? ESCAPE '\\'").join(" AND ");
-    const asWritten = words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
-    return { messages: this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND NOT ${TAKEN_BACK} AND ${holdsEveryWord} ORDER BY seq DESC LIMIT ${SEARCH_FINDS}`, ...asWritten).toArray().map(withoutKindOnPlainLines) };
+    const holdsEveryWord = words.map(() => "instr(lower(body), lower(?)) > 0").join(" AND ");
+    return { messages: this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND NOT ${TAKEN_BACK} AND ${holdsEveryWord} ORDER BY seq DESC LIMIT ${SEARCH_FINDS}`, ...words).toArray().map(withoutKindOnPlainLines) };
   }
 
   eventsBetween(after, upTo) {

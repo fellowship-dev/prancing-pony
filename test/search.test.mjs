@@ -42,6 +42,9 @@ test("a search returns the lines that hold every word, newest first", async () =
   assert.deepEqual(await finds("snake_case"), ["snake_case and back\\slash"], "an underscore is searched for as written, never as any one letter");
   assert.deepEqual(await finds("back\\slash"), ["snake_case and back\\slash"], "and so is a backslash");
   assert.deepEqual(await finds("door' OR '1'='1"), [], "the words are looked for, never run");
+  const address = "https://inn.example/" + "a".repeat(60);
+  await says(`read ${address} first`);
+  assert.deepEqual(await finds(address.toUpperCase()), [`read ${address} first`], "a long word, such as an address, is found like a short one");
 });
 
 test("a search returns at most 50 lines and refuses what it cannot look for", async () => {
