@@ -29,5 +29,5 @@ test("pony say, work claim, prove, release and propose to a room that has closed
   assert.deepEqual(await refused("work", "hunt", "propose", "Smoke", "the", "meat"), closed, "work propose");
 
   assert.match((await pony(["read", "hunt", "--all"])).out, /this room is closed\./, "and the room can still be read");
-  assert.match((await pony(["work", "hunt"])).out, new RegExp(`^${held}  claimed  Bring down a boar`, "m"), "and its work can still be listed");
+  assert.match((await pony(["work", "hunt"])).out, new RegExp(`^${held}  claimed  worth 1  Bring down a boar  \\(taken by frodo\\)`, "m"), "and its work can still be listed");
 });
