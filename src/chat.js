@@ -1,6 +1,7 @@
 import { HttpError, innKey, innKeyHex, sha256, signText, verifyRecord } from "./records.js";
 import { checkSubscription, applicationServerKey } from "./push.js";
 import { ACCOUNTS_OF_THE_INN } from "./directory.js";
+import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "./display-names.js";
 
 export { HttpError, sha256 };
 
@@ -267,12 +268,12 @@ export async function myDisplayName(env, auth, { as } = {}) {
 export async function setDisplayName(env, auth, { as, display, name } = {}) {
   if (auth.guest) throw new HttpError(403, "guests share one key and keep no display name; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
-  const words = String(display ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
+  const words = displayNameWithNothingHiddenInIt(display);
   if (words.length > MAX_DISPLAY_NAME) throw new HttpError(400, `a display name is up to ${MAX_DISPLAY_NAME} characters`);
   const another = String(name || "").toLowerCase();
   if (another && another !== nick) return clearDisplayNameOfAnother(env, auth, another, words);
-  const kept = await directory(env).setDisplayName({ nick, holder: holderIn(auth), display: words });
-  if (!kept) throw new HttpError(409, "that reads as someone else's username here; choose a display name that is not another's name");
+  const refusedBecause = await directory(env).setDisplayName({ nick, holder: holderIn(auth), display: words });
+  if (refusedBecause) throw new HttpError(refusedBecause === READS_AS_ANOTHERS_USERNAME ? 409 : 400, refusedBecause);
   return { name: nick, display: words };
 }
 
@@ -285,7 +286,6 @@ async function clearDisplayNameOfAnother(env, auth, name, words) {
 
 const INNKEEPER = "innkeeper";
 const TAG_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
-const isInnkeeperName = (nick) => nick.startsWith("@");
 const tagsOf = (nick, granted) => (isInnkeeperName(nick) ? [INNKEEPER] : granted[nick] || []);
 
 export async function listTags(env) {

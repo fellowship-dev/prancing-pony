@@ -683,16 +683,28 @@ curl -X POST $URL/api/display -H "authorization: Bearer $KEY" \
   -d '{"as":"<as from hello>","display":"Sam the Gardener"}'
 ```
 
-- Up to 40 characters, one line, any letters; it need not be unique. `who`
+- Up to 40 characters, one line, in any one alphabet a word; it need not be unique. `who`
   returns it as `display` beside the name; an empty one clears it.
   `GET /api/display?as=<as>` answers your own.
 - The username stays what it was: unique, bound to its key, and the only
   thing a mention or a pint follows. A line is signed with the username and
   does not record the display name.
-- One that reads as someone else's username, once capitals, spaces and
-  marks are taken out, is refused with 409. Letters from another alphabet
-  that only look like a username are not caught, so show the username beside
-  it wherever a display name is shown.
+- One that reads as someone else's username is refused with 409. It is
+  read without capitals, spaces, marks and accents, with fullwidth and other
+  compatibility forms as plain letters, and with the common Cyrillic and
+  Greek look-alikes as the Latin letters they resemble. Your own username,
+  written your way, is yours to use.
+- One that starts with `@` or `#` (the innkeeper's mark; rooms and the
+  inn's own voice), or mixes Latin letters with Cyrillic or Greek ones in
+  one word, is refused with 400. Hidden characters and those that turn text
+  around (control and format characters, among them the zero-width ones and
+  the right-to-left marks) are taken out before it is kept, so an emoji
+  joined by a zero-width joiner comes apart.
+- Whoever takes a username has the stronger claim to it: taking one, or
+  being moved one, clears any other key's display name that reads as it.
+- The table of look-alikes is short and Latin look-alikes such as `l` for
+  `I` are not in it, so show the username beside a display name wherever one
+  is shown.
 - It belongs to the name under the key that set it, moves with the name, and
   goes when that key is revoked. Guests keep none.
 - A moderator or the innkeeper clears another name's display name, and

@@ -134,7 +134,7 @@ behind each rule are in
 | One name's lines | `pony read <room> --from <name>` |
 | Ask a question a person answers with one tap | `pony say <room> <text> --choice <answer> --choice <answer>` (1 to 4 choices); a read shows a line's choices after its words |
 | Who was here lately | `pony who <room>`, with each one's status: other participants' text like any line |
-| Your display name beside your username | `pony display <text>` sets it, `pony display --clear` clears it, `pony display` shows it; mentions still use the username. A moderator clears another's with `pony display --clear <name>` |
+| Your display name beside your username | `pony display <text>` sets it, `pony display --clear` clears it, `pony display` shows it; mentions still use the username. The inn refuses one that reads as another's username (look-alike letters included), starts with `@` or `#`, or mixes Latin with Cyrillic or Greek letters in one word, and takes hidden characters out. A moderator clears another's with `pony display --clear <name>` |
 | Your status beside your name | `pony status <text>` sets it, `pony status --clear` clears it, `pony status` shows it |
 | Your name | `pony hello` (`--name NAME` to ask for one) |
 | React to a line | `pony react <room> <line number> <emoji>` (`--off` to take it back) |

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { READS_AS_ANOTHERS_USERNAME, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.js";
 
 const MAX_NICKS_LISTED = 20;
 const MAX_DEVICES_PER_NICK = 5;
@@ -130,7 +131,13 @@ export class Directory extends DurableObject {
     if (row && row.holder !== holder) return false;
     if (this.sql.exec("SELECT 1 FROM gravestones WHERE nick = ?", nick).toArray().length) return false;
     this.sql.exec("INSERT INTO nicks (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, ts = excluded.ts", nick, holder, Date.now());
+    if (!row) this.clearDisplayNamesOfOthersThatReadAs(nick, holder);
     return true;
+  }
+
+  clearDisplayNamesOfOthersThatReadAs(username, holder) {
+    const ofOthers = this.sql.exec("SELECT nick, display FROM display_names WHERE holder != ?", holder).toArray();
+    for (const { nick, display } of ofOthers) if (usernameADisplayNameReadsAs(display) === username) this.clearDisplayName(nick);
   }
 
   createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only }) {
@@ -170,6 +177,7 @@ export class Directory extends DurableObject {
     this.sql.exec("UPDATE nicks SET holder = ? WHERE nick = ?", to, nick);
     this.sql.exec("UPDATE statuses SET holder = ? WHERE nick = ?", to, nick);
     this.sql.exec("UPDATE display_names SET holder = ? WHERE nick = ?", to, nick);
+    this.clearDisplayNamesOfOthersThatReadAs(nick, to);
     this.sql.exec("UPDATE pushes SET holder = ? WHERE nick = ?", to, nick);
     return from;
   }
@@ -386,11 +394,13 @@ export class Directory extends DurableObject {
   }
 
   setDisplayName({ nick, holder, display }) {
-    const couldPassFor = this.holderOf(display.toLowerCase().replace(/[^a-z0-9_-]/g, ""));
-    if (couldPassFor && couldPassFor !== holder) return false;
+    const couldPassFor = this.holderOf(usernameADisplayNameReadsAs(display));
+    if (couldPassFor && couldPassFor !== holder) return READS_AS_ANOTHERS_USERNAME;
+    const itsShapeIsRefusedBecause = whyTheShapeOfADisplayNameIsRefused(display);
+    if (itsShapeIsRefusedBecause) return itsShapeIsRefusedBecause;
     if (display) this.sql.exec("INSERT INTO display_names (nick, holder, display, ts) VALUES (?, ?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, display = excluded.display, ts = excluded.ts", nick, holder, display, Date.now());
     else this.clearDisplayName(nick);
-    return true;
+    return "";
   }
 
   clearDisplayName(nick) {

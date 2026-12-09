@@ -46,6 +46,66 @@ test("a display name cannot pass for someone else's username, and may be your ow
   assert.equal((await set(pip, "Pippin Took")).status, 200, "a name that holds a username and more is not that username");
 });
 
+test("a display name in a person's own letters is kept as written", async () => {
+  const { sam, here, set } = await innWithTwoSeats();
+  for (const own of ["José", "Łukasz", "Zoë", "Пиппин", "Ελένη", "Пиппин Took", "Sam 🍺", "Sam the Gardener 🌱✨", "山田太郎", "Sam (he/him) #1", "sam@bagend"]) {
+    assert.deepEqual((await set(sam, own)).data, { name: "samwise", display: own }, own);
+    assert.equal((await here()).samwise, own);
+  }
+  assert.equal((await set(sam, "Ｓａｍｗｉｓｅ")).status, 200, "your own username in fullwidth letters is still your own");
+  assert.equal((await set(sam, "sаmwise")).status, 400, "your own username with a Cyrillic а in it mixes two alphabets in one word");
+});
+
+test("a display name that mixes alphabets in a word, or starts with a mark of the inn, is refused in plain words", async () => {
+  const { sam, here, set } = await innWithTwoSeats();
+  await set(sam, "Sam");
+  for (const [display, error] of [
+    ["Gаndalf", "a display name does not mix Latin letters with Cyrillic or Greek ones in one word"],
+    ["Sam Gαmgee", "a display name does not mix Latin letters with Cyrillic or Greek ones in one word"],
+    ["@gandalf", "a display name does not start with @ or #: @ marks the innkeeper, and # the rooms and the inn's own voice"],
+    ["#board", "a display name does not start with @ or #: @ marks the innkeeper, and # the rooms and the inn's own voice"],
+    ["＠gandalf", "a display name does not start with @ or #: @ marks the innkeeper, and # the rooms and the inn's own voice"],
+    ["\u200b@gandalf", "a display name does not start with @ or #: @ marks the innkeeper, and # the rooms and the inn's own voice"],
+  ]) {
+    const refused = await set(sam, display);
+    assert.deepEqual([refused.status, refused.data.error], [400, error], display);
+  }
+  assert.equal((await here()).samwise, "Sam", "a refused one leaves the old one as it was");
+});
+
+test("a display name reads as a username through look-alike letters, accents and hidden characters", async () => {
+  const { sam, pip, here, set } = await innWithTwoSeats();
+  for (const copy of ["РІРРІΝ", "ριρριη", "𝐩𝐢𝐩𝐩𝐢𝐧", "Pïppín", "p\u200bippin", "p\u00adi\u2060p\ufeffpin"]) {
+    const refused = await set(sam, copy);
+    assert.deepEqual([refused.status, refused.data.error], [409, "that reads as someone else's username here; choose a display name that is not another's name"], JSON.stringify(copy));
+  }
+  assert.deepEqual((await set(sam, "\u202eSam\u200b the\u2066 Gardener\u2069\u0007")).data, { name: "samwise", display: "Sam the Gardener" }, "what is hidden or turns the letters around is taken out, and the rest is kept");
+  assert.equal((await here()).samwise, "Sam the Gardener");
+  assert.equal((await set(pip, "\u200b\u202e")).data.display, "", "one that was only hidden characters is an empty one");
+});
+
+test("taking a username clears another key's display name that reads as it, and leaves the rest", async () => {
+  const { call, sam, pip, here, set } = await innWithTwoSeats();
+  await set(sam, "Gandalf");
+  await set(pip, "Gandalf the Grey");
+  const key = (await call("POST", "/api/keys", OWNER, { label: "gan" })).data.key;
+  assert.equal((await call("POST", "/api/hello", key, { name: "gandalf" })).data.nick, "gandalf", "the username is free, so it is taken");
+  assert.deepEqual(await here(), { samwise: undefined, pippin: "Gandalf the Grey" }, "the one who took the username has the stronger claim; a display name that only holds it stays");
+  assert.equal((await set(sam, "Gandalf")).status, 409, "and it is refused from then on");
+
+  await set(pip, "Strider");
+  await set(sam, "Merry");
+  await call("POST", "/api/hello", pip.key, { name: "strider" });
+  assert.equal((await here()).pippin, "Strider", "a key that takes the username its own display name reads as keeps both");
+  await call("POST", "/api/hello", pip.key, { name: "merry" });
+  assert.equal((await here()).samwise, undefined, "a second name under a key clears another's too");
+
+  assert.equal((await set(pip, "Merry")).status, 200, "one of your own usernames");
+  assert.equal((await call("POST", "/api/names/move", OWNER, { name: "merry", to: "sam" })).status, 200);
+  assert.equal((await here()).pippin, undefined, "a username moved to another key takes the claim with it");
+  assert.equal((await set(sam, "Merry")).status, 200);
+});
+
 test("a display name is yours alone, and goes when the key goes", async () => {
   const { call, sam, pip, here, set } = await innWithTwoSeats({ OPEN_DOOR: "true" });
   assert.equal((await call("POST", "/api/display", pip.key, { as: sam.as, display: "Forged" })).status, 403, "another key cannot set your display name");

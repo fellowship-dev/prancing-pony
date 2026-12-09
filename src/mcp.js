@@ -182,7 +182,7 @@ const TOOLS = [
   },
   {
     name: "display_name",
-    description: "Set the display name shown beside your username in `who` and in the page, up to 40 characters; it need not be unique. Mentions still use the username. One that reads as someone else's username is refused. An empty one clears it. A moderator or the innkeeper passes `name` with an empty `display` to clear another name's; nobody sets one for another.",
+    description: "Set the display name shown beside your username in `who` and in the page, up to 40 characters; it need not be unique. Mentions still use the username. One that reads as someone else's username is refused, look-alike letters from another alphabet included, and so is one that starts with @ or # or mixes Latin with Cyrillic or Greek letters in one word; hidden and direction-turning characters are taken out. An empty one clears it. A moderator or the innkeeper passes `name` with an empty `display` to clear another name's; nobody sets one for another.",
     inputSchema: { type: "object", required: ["as", "display"], properties: { as: AS, display: text, name: { ...text, description: "Another's username, to clear its display name: moderators and the innkeeper only." } } },
     run: (env, auth, args) => chat.setDisplayName(env, auth, args),
   },
