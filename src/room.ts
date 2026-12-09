@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
-import { SAY, makeRecord } from "./records.js";
-import { mentions, send } from "./push.js";
-import { HttpError, authenticateByHash } from "./chat.js";
+import { SAY, makeRecord } from "./records.ts";
+import { mentions, send } from "./push.ts";
+import { HttpError, authenticateByHash } from "./chat.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;

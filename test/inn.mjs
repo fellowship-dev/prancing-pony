@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import worker, { Directory, Room } from "../src/index.js";
-import { IrcConversation, IrcSession, newSessionState } from "../src/irc.js";
+import worker, { Directory, Room } from "../src/index.ts";
+import { IrcConversation, IrcSession, newSessionState } from "../src/irc.ts";
 
 export { worker };
 export const OWNER = "owner-secret";

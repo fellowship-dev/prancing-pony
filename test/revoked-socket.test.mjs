@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, makeEnv, serverOn, socketInto, settle } from "./inn.mjs";
-import { sha256 } from "../src/chat.js";
+import { sha256 } from "../src/chat.ts";
 
 async function innWithSamListening() {
   const env = makeEnv();

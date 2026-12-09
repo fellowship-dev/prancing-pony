@@ -1,4 +1,4 @@
-import { HttpError, base64url, fromBase64url, innKeyHex } from "./records.js";
+import { HttpError, base64url, fromBase64url, innKeyHex } from "./records.ts";
 
 const encoder = new TextEncoder();
 const fromHex = (text) => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));

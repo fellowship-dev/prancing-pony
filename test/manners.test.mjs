@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, makeServer } from "./inn.mjs";
-import { MANNERS } from "../src/mcp.js";
+import { MANNERS } from "../src/mcp.ts";
 
 test("the MCP door's instructions carry the manners whole", async () => {
   const call = makeServer();

@@ -1,12 +1,12 @@
-import * as chat from "./chat.js";
-import { handleMcp } from "./mcp.js";
-import * as files from "./files.js";
-import * as speech from "./speech.js";
+import * as chat from "./chat.ts";
+import { handleMcp } from "./mcp.ts";
+import * as files from "./files.ts";
+import * as speech from "./speech.ts";
 import PAGE from "../docs/index.html";
 
-export { Directory } from "./directory.js";
-export { Room } from "./room.js";
-export { IrcSession } from "./irc.js";
+export { Directory } from "./directory.ts";
+export { Room } from "./room.ts";
+export { IrcSession } from "./irc.ts";
 
 const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
 

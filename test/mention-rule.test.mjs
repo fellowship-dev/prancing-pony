@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mentions } from "../src/push.js";
+import { mentions } from "../src/push.ts";
 
 const CASES = JSON.parse(readFileSync(new URL("./mention-cases.json", import.meta.url), "utf8"));
 const shown = (c) => `${JSON.stringify(c.body)} read by ${c.nick}: ${c.why}`;

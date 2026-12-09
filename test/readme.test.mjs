@@ -11,7 +11,7 @@ test("the README counts the inn's Durable Objects and lines as they are", () => 
   const inWords = ["none", "one", "two", "three", "four", "five", "six"][bound];
   assert.match(readme, new RegExp(`\\b${inWords} Durable Objects`), `the README promises a reader as many Durable Objects as wrangler.jsonc binds, which is ${bound}`);
 
-  const written = readdirSync(new URL("../src/", import.meta.url)).filter((name) => name.endsWith(".js")).reduce((lines, name) => lines + fromRepository("src/" + name).split("\n").length - 1, 0);
+  const written = readdirSync(new URL("../src/", import.meta.url)).filter((name) => name.endsWith(".ts")).reduce((lines, name) => lines + fromRepository("src/" + name).split("\n").length - 1, 0);
   const claimed = Number(readme.match(/About ([\d,]+) lines of JavaScript/)[1].replace(",", ""));
   assert.ok(Math.abs(claimed - written) <= written / 5, `the README says about ${claimed} lines of JavaScript and src/ holds ${written}: someone sizing up the inn before deploying it is told its true size, give or take a fifth`);
 });

@@ -1,5 +1,5 @@
-import { HttpError } from "./records.js";
-import { directory } from "./chat.js";
+import { HttpError } from "./records.ts";
+import { directory } from "./chat.ts";
 
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
 const MAX_CLIP_BYTES = 1024 * 1024;

@@ -1,7 +1,7 @@
-import { HttpError, innKey, innKeyHex, sha256, signText, verifyRecord } from "./records.js";
-import { checkSubscription, applicationServerKey } from "./push.js";
-import { ACCOUNTS_OF_THE_INN } from "./directory.js";
-import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "./display-names.js";
+import { HttpError, innKey, innKeyHex, sha256, signText, verifyRecord } from "./records.ts";
+import { checkSubscription, applicationServerKey } from "./push.ts";
+import { ACCOUNTS_OF_THE_INN } from "./directory.ts";
+import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "./display-names.ts";
 
 export { HttpError, sha256 };
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, dice, makeEnv, serverOn } from "./inn.mjs";
-import { sobrietyOf } from "../src/directory.js";
+import { sobrietyOf } from "../src/directory.ts";
 
 const HOUR = 60 * 60 * 1000;
 const SEEDS = [1, 2, 3, 5, 8, 13, 21, 34];

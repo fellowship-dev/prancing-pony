@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import * as chat from "./chat.js";
+import * as chat from "./chat.ts";
 
 const CAPABILITIES = ["sasl", "server-time", "message-tags", "echo-message", "batch", "draft/chathistory"];
 const ADVERTISED = CAPABILITIES.map((cap) => (cap === "sasl" ? "sasl=PLAIN" : cap)).join(" ");

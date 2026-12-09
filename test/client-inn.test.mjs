@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MANNERS } from "../src/mcp.js";
+import { MANNERS } from "../src/mcp.ts";
 import { openInn, machine, earnsThreePintsAndMayBrew } from "./client-helpers.mjs";
 
 test("pony room-note shows, sets and clears a room's note, fenced as other people's words", async (t) => {
@@ -207,7 +207,7 @@ test("pony on and pony manners print the manners the MCP door gives, word for wo
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
-  const drifted = "a client is one file and cannot import from src/, so each client keeps its own copy of the manners in src/mcp.js; this copy has drifted from it";
+  const drifted = "a client is one file and cannot import from src/, so each client keeps its own copy of the manners in src/mcp.ts; this copy has drifted from it";
   assert.ok((await pony(["on"])).out.includes(MANNERS), `a session that starts taking part is told the manners: ${drifted}`);
   assert.equal((await pony(["manners"])).out.split("\n")[0], MANNERS, `pony manners prints them first: ${drifted}`);
 });

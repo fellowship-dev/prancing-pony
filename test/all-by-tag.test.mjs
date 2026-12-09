@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, makeEnv, serverOn, settle } from "./inn.mjs";
-import { mentions } from "../src/push.js";
+import { mentions } from "../src/push.ts";
 
 const ENDPOINT = "https://web.push.apple.com/watcher-phone";
 

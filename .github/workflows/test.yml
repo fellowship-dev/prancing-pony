@@ -31,6 +31,23 @@ jobs:
       # No install step: the tests have no dependencies.
       - run: npm test
 
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The compiler finds no fault of a kind the source did not already have as JavaScript
+        run: |
+          had="error TS(2339|2345|2349|2362|2363|2365|2554|2794):"
+          status=0
+          npm run --silent types > found.txt 2>&1 || status=$?
+          echo "The compiler left with $status and reported $(grep -c "error TS" found.txt) faults, $(grep -cE "$had" found.txt) of them of the kinds let through."
+          if grep "error TS" found.txt | grep -vE "$had"; then exit 1; fi
+          if [ "$status" -ne 0 ] && ! grep -qE "$had" found.txt; then cat found.txt; exit 1; fi
+
   red-first:
     # A test that has never been seen to fail proves nothing about the change
     # that came with it. This runs each test file a branch adds against the

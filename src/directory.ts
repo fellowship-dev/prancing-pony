@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { READS_AS_ANOTHERS_USERNAME, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.js";
+import { READS_AS_ANOTHERS_USERNAME, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.ts";
 
 const MAX_NICKS_LISTED = 20;
 const MAX_DEVICES_PER_NICK = 5;

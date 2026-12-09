@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, makeEnv, serverOn, ircClient, realSession, settle, worker } from "./inn.mjs";
-import { parseIrcLine } from "../src/irc.js";
+import { parseIrcLine } from "../src/irc.ts";
 
 async function innWithIrc(extra) {
   const env = makeEnv(extra);

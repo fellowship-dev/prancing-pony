@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --import ./test/register.mjs --test \"test/*.test.mjs\""
+    "test": "node --import ./test/register.mjs --test \"test/*.test.mjs\"",
+    "types": "npx --yes --package typescript@5.9.3 tsc --pretty false"
   },
   "devDependencies": {
     "wrangler": "^4"

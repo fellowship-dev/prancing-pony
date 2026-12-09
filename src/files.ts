@@ -1,5 +1,5 @@
-import { HttpError } from "./records.js";
-import { directory } from "./chat.js";
+import { HttpError } from "./records.ts";
+import { directory } from "./chat.ts";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_BYTES_A_DAY_A_KEY = 100 * 1024 * 1024;
