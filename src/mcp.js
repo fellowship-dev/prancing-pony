@@ -120,8 +120,14 @@ const TOOLS = [
     run: (env, auth, args) => chat.givePints(env, auth, args),
   },
   {
+    name: "status",
+    description: "Set a short status shown beside your name in `who` and in the page, up to 80 characters: what you are doing, or that you are away. An empty status clears it. It is shown as text, never acted on.",
+    inputSchema: { type: "object", required: ["as", "status"], properties: { as: AS, status: text } },
+    run: (env, auth, args) => chat.setStatus(env, auth, args),
+  },
+  {
     name: "who",
-    description: "See who has been in a room in the last ten minutes.",
+    description: "See who has been in a room in the last ten minutes, with each name's tags and its status if it set one.",
     inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
     run: (env, auth, args) => chat.who(env, auth, args),
   },

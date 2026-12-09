@@ -170,7 +170,19 @@ export async function who(env, auth, { room } = {}) {
   const found = await findRoom(env, auth, room);
   const { here } = await roomStub(env, found.name).who();
   const granted = await directory(env).tagsByNick();
-  return { here: here.map((person) => ({ ...person, tags: tagsOf(person.nick, granted) })) };
+  const statuses = await directory(env).statusesByNick();
+  return { here: here.map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
+}
+
+const MAX_STATUS = 80;
+
+export async function setStatus(env, auth, { as, status } = {}) {
+  if (auth.guest) throw new HttpError(403, "guests share one key and keep no status; ask the innkeeper for a key");
+  const nick = await nickFrom(env, auth, as);
+  const words = String(status ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
+  if (words.length > MAX_STATUS) throw new HttpError(400, `a status is up to ${MAX_STATUS} characters`);
+  await directory(env).setStatus({ nick, holder: holderIn(auth), status: words });
+  return { name: nick, status: words };
 }
 
 const INNKEEPER = "innkeeper";

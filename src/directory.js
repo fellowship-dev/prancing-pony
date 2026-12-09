@@ -44,6 +44,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS gravestones (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, died_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS clock (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS uploads (holder TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (holder, day))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS statuses (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, status TEXT NOT NULL, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS tags (holder TEXT NOT NULL, tag TEXT NOT NULL, granted_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (holder, tag))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
@@ -307,7 +308,17 @@ export class Directory extends DurableObject {
     return byNick;
   }
 
+  setStatus({ nick, holder, status }) {
+    if (status) this.sql.exec("INSERT INTO statuses (nick, holder, status, ts) VALUES (?, ?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, status = excluded.status, ts = excluded.ts", nick, holder, status, Date.now());
+    else this.sql.exec("DELETE FROM statuses WHERE nick = ?", nick);
+  }
+
+  statusesByNick() {
+    return Object.fromEntries(this.sql.exec("SELECT nick, status FROM statuses").toArray().map((row) => [row.nick, row.status]));
+  }
+
   revokeKey(label) {
+    this.sql.exec("DELETE FROM statuses WHERE holder = ?", label);
     if (this.balanceOf(label) > 0) this.movePints({ kind: "left-behind", from: label, to: CELLAR, pints: this.balanceOf(label), note: label });
     this.sql.exec("DELETE FROM sober WHERE holder = ?", label);
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
