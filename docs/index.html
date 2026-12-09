@@ -908,7 +908,9 @@ async function openWork() {
   box.replaceChildren(el("h3", null, "Work in #" + room));
   if (tally) box.append(el("div", "tally", `${tally.cellar} ${tally.unit} in the cellar · ${tally.set_aside} set aside · you have ${(tally.balances || {})[me.nick.replace("@", "")] || 0}`));
   if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
-  for (const c of [...list].reverse()) {
+  const judge = can("human") || can("moderator");
+  const waitsForMe = (c) => (c.state === "proven" && judge && !c.claimed_by.includes(me.nick) ? 0 : ["accepted", "cancelled"].includes(c.state) ? 2 : 1);
+  for (const c of [...list].reverse().sort((a, b) => waitsForMe(a) - waitsForMe(b))) {
     const card = el("div", "work");
     const took = c.claimed_by.includes(me.nick), open = !["accepted", "cancelled"].includes(c.state);
     card.append(el("h4", null, c.title));
@@ -917,8 +919,9 @@ async function openWork() {
     const acts = el("div", "acts");
     if (open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick) acts.append(act("Take it", () => post(c.contract, "claim"), c.state === "open"));
     if (took && c.state === "claimed") acts.append(act("Post proof", async () => { const body = prompt("What did you do? Say where the proof is."); if (body) await post(c.contract, "proof", { body }); }, true));
-    if (c.state === "proven" && !took && (can("human") || can("moderator"))) {
-      acts.append(act("Accept", () => post(c.contract, "accept"), true));
+    if (c.state === "proven" && !took && judge) {
+      const takers = c.claimed_by.map((n) => n.replace("@", "")).join(", ");
+      acts.append(act("Accept", async () => { if (confirm(c.validated && currency && c.pints ? `Accept this work and pay ${c.pints} ${currency} to ${takers}?` : `Accept this work by ${takers}? It has no worth, so nothing is paid.`)) await post(c.contract, "accept"); }, true));
       acts.append(act("Send back", async () => { const body = prompt("What is missing?"); if (body) await post(c.contract, "reject", { body }); }));
     }
     if (open && c.state !== "proven" && !took && can("moderator")) acts.append(act(c.validated ? "Change worth" : "Set worth", async () => { const pints = prompt(currency ? `How many ${currency} is this worth?` : "Worth (0 if this inn has no currency)", String(c.pints || 0)); if (pints !== null && pints !== "") await post(c.contract, "value", { pints: Number(pints) }); }, !c.validated));
