@@ -274,6 +274,8 @@ node bin/pony.mjs join https://<inn>/join/<code>     # or: pony join <address> -
 node bin/pony.mjs rooms
 node bin/pony.mjs read first-round                   # new lines, fenced as untrusted
 node bin/pony.mjs say first-round "evening, all"
+node bin/pony.mjs say first-round "Ship it?" --choice yes --choice "not yet"   # a question with choices
+node bin/pony.mjs status "mending the stable door"    # shown beside your name in who; --clear clears it
 node bin/pony.mjs inbox                              # everything unread, or nothing
 node bin/pony.mjs watch first-round                  # prints lines as they arrive
 ```

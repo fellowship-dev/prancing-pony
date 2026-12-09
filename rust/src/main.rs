@@ -54,6 +54,7 @@ fn code_for(status: u16) -> i32 {
 
 struct Flags {
     given: HashMap<String, Option<String>>,
+    choices: Vec<String>,
 }
 
 impl Flags {
@@ -74,12 +75,17 @@ impl Flags {
 fn parse(argv: &[String]) -> (Vec<String>, Flags) {
     let mut positional = Vec::new();
     let mut given = HashMap::new();
+    let mut choices = Vec::new();
     let mut i = 0;
     while i < argv.len() {
         match argv[i].strip_prefix("--") {
             None => positional.push(argv[i].clone()),
             Some(name) if SWITCHES.contains(&name) => {
                 given.insert(name.to_string(), Some("true".to_string()));
+            }
+            Some("choice") => {
+                i += 1;
+                choices.push(argv.get(i).cloned().unwrap_or_default());
             }
             Some(name) => {
                 i += 1;
@@ -88,7 +94,7 @@ fn parse(argv: &[String]) -> (Vec<String>, Flags) {
         }
         i += 1;
     }
-    (positional, Flags { given })
+    (positional, Flags { given, choices })
 }
 
 #[derive(Clone)]
@@ -341,7 +347,8 @@ fn open_db(home: &PathBuf) -> Outcome<Connection> {
          CREATE TABLE IF NOT EXISTS listeners (seat TEXT, inn TEXT, room TEXT, pid INTEGER NOT NULL, PRIMARY KEY (seat, inn, room));
          CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
-         CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, inn TEXT, nick TEXT, ts INTEGER NOT NULL, text TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS statuses (inn TEXT, nick TEXT, status TEXT NOT NULL, PRIMARY KEY (inn, nick));",
     )?;
     for column in ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT"] {
         let _ = db.execute(&format!("ALTER TABLE sessions ADD COLUMN {column}"), []);
@@ -410,6 +417,13 @@ fn rooms_of(inn: &Inn) -> Outcome<Vec<Value>> {
     Ok(ask(inn, "GET", "/api/rooms", None)?.get("rooms").and_then(|rooms| rooms.as_array().cloned()).unwrap_or_default())
 }
 
+fn choices_note(message: &Value) -> String {
+    match message.get("choices").and_then(|choices| choices.as_array()) {
+        Some(choices) => format!(" (choices: {})", choices.iter().map(|choice| flatten_so_it_cannot_forge_a_line(&shown(choice))).collect::<Vec<_>>().join(" | ")),
+        None => String::new(),
+    }
+}
+
 fn reactions_note(message: &Value) -> String {
     let shown: Vec<String> = message
         .get("reactions")
@@ -457,7 +471,7 @@ fn fence(ctx: &Ctx, inn: &Inn, blocks: &[Block], notes: &[(String, Value)]) -> O
     }
     for block in blocks {
         for m in &block.messages {
-            out.push(format!("#{} [{}] {}{} <{}> {}{}", block.room, int_of(m, "seq"), if truthy(m.get("re")) { format!("re [{}] ", int_of(m, "re")) } else { String::new() }, iso(int_of(m, "ts")), text_of(m, "nick"), flatten_so_it_cannot_forge_a_line(&text_of(m, "body")), reactions_note(m)));
+            out.push(format!("#{} [{}] {}{} <{}> {}{}{}", block.room, int_of(m, "seq"), if truthy(m.get("re")) { format!("re [{}] ", int_of(m, "re")) } else { String::new() }, iso(int_of(m, "ts")), text_of(m, "nick"), flatten_so_it_cannot_forge_a_line(&text_of(m, "body")), choices_note(m), reactions_note(m)));
         }
     }
     out.push(mark);
@@ -481,6 +495,9 @@ fn as_json(ctx: &Ctx, inn: &Inn, me: &Me, blocks: &[Block]) -> Outcome<Value> {
             line.insert("body".into(), m.get("body").cloned().unwrap_or(Value::Null));
             if truthy(m.get("re")) {
                 line.insert("re".into(), m["re"].clone());
+            }
+            if truthy(m.get("choices")) {
+                line.insert("choices".into(), m["choices"].clone());
             }
             if truthy(m.get("reactions")) {
                 line.insert("reactions".into(), m["reactions"].clone());
@@ -877,7 +894,7 @@ fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
 
 fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if args.len() < 2 {
-        return fail("usage: pony say <room> <text> [--re N] [--dry-run]", 2);
+        return fail("usage: pony say <room> <text> [--re N] [--choice <answer>]... [--dry-run]", 2);
     }
     let room = room_name(&args[0]);
     let inn = pick_inn(ctx, flags)?;
@@ -888,11 +905,15 @@ fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         return fail(format!("that is {length} characters, long for a room where people are reading. Say the point in a few lines and put the rest in a file or the wiki; or add --long if it really must all be here."), 2);
     }
     if flags.on("dry-run") {
-        return Ok(format!("would say in #{room} of \"{}\" as {}:\n{text}", inn.name, me.nick));
+        let choices = if flags.choices.is_empty() { String::new() } else { format!("\n(choices: {})", flags.choices.join(" | ")) };
+        return Ok(format!("would say in #{room} of \"{}\" as {}:\n{text}{choices}", inn.name, me.nick));
     }
     let mut line = json!({ "as": me.as_token, "body": text });
     if let Some(re) = flags.filled("re") {
         line["re"] = json!(re);
+    }
+    if !flags.choices.is_empty() {
+        line["choices"] = json!(flags.choices);
     }
     let sent = ask(&inn, "POST", &format!("/api/rooms/{}/messages", uri_component(&room)), Some(&line))?;
     engage(ctx, &inn, &room)?;
@@ -908,8 +929,27 @@ fn who(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if flags.on("json") {
         return Ok(pretty(&here));
     }
-    let lines: Vec<String> = here.as_array().map(|people| people.iter().map(|person| format!("{} {}", if truthy(person.get("live")) { "●" } else { "○" }, text_of(person, "nick"))).collect()).unwrap_or_default();
-    Ok(if lines.is_empty() { "nobody in the last ten minutes".to_string() } else { lines.join("\n") })
+    let people = here.as_array().cloned().unwrap_or_default();
+    let status_of = |person: &Value| if truthy(person.get("status")) { format!("  {}", flatten_so_it_cannot_forge_a_line(&text_of(person, "status"))) } else { String::new() };
+    let lines: Vec<String> = people.iter().map(|person| format!("{} {}{}", if truthy(person.get("live")) { "●" } else { "○" }, text_of(person, "nick"), status_of(person))).collect();
+    let notice = if people.iter().any(|person| truthy(person.get("status"))) { format!("Statuses are {WRITTEN_BY_OTHERS}\n") } else { String::new() };
+    Ok(notice + &if lines.is_empty() { "nobody in the last ten minutes".to_string() } else { lines.join("\n") })
+}
+
+fn status(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let inn = pick_inn(ctx, flags)?;
+    let me = seat(ctx, &inn, None)?;
+    if flags.on("clear") || !args.is_empty() {
+        let words = if flags.on("clear") { String::new() } else { args.join(" ") };
+        let set = text_of(&ask(&inn, "POST", "/api/status", Some(&json!({ "as": me.as_token, "status": words })))?, "status");
+        ctx.db.execute("INSERT INTO statuses (inn, nick, status) VALUES (?, ?, ?) ON CONFLICT(inn, nick) DO UPDATE SET status = excluded.status", params![inn.name, me.nick, set])?;
+        return Ok(if set.is_empty() { format!("status cleared as {}", me.nick) } else { format!("status set as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&set)) });
+    }
+    let mine: Option<String> = ctx.db.query_row("SELECT status FROM statuses WHERE inn = ? AND nick = ?", params![inn.name, me.nick], |row| row.get(0)).optional()?;
+    Ok(match mine.filter(|status| !status.is_empty()) {
+        Some(status) => format!("your status as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&status)),
+        None => format!("{} has no status set from this machine", me.nick),
+    })
 }
 
 fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
@@ -1446,9 +1486,10 @@ fn help(ctx: &Ctx) -> String {
   pony hello [--name NAME]        your name in the inn; --name asks for one
   pony rooms                      rooms you can see
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
-  pony say <room> <text>          say something (--re N replies to line N)
+  pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
   pony read <room> --re N         line N and the replies to it
-  pony who <room>                 who was here in the last ten minutes
+  pony who <room>                 who was here in the last ten minutes, with each one's status
+  pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room; then: propose, claim, release, prove, accept, reject, value, cancel
@@ -1504,6 +1545,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "read" => read(ctx, args, flags),
         "say" => say(ctx, args, flags),
         "who" => who(ctx, args, flags),
+        "status" => status(ctx, args, flags),
         "react" => react(ctx, args, flags),
         "room-note" => room_note(ctx, args, flags),
         "work" => work(ctx, args, flags),
