@@ -43,4 +43,10 @@ xattr -d com.apple.quarantine ~/.local/bin/pony
 The Linux executable is run by the client tests in the workflow that builds
 it. The two Mac executables are built on Linux, where they cannot run; the
 workflow checks only that each is a Mach-O executable for its processor.
-Running them on a Mac: **not tried** yet.
+
+- **Mac, Intel: tried** on December 9, 2026, from the trial build of this
+  workflow. The archive matched `SHA256SUMS`; `hello`, `doctor`, `inbox`,
+  `read`, `work` and `say` answered against the pilot for two seats, on the
+  `pony.db` the Node client had written.
+- **Mac, Apple silicon: not tried** yet.
+- `pony on`, the hooks and `pony watch` on a Mac: **not tried** yet.
