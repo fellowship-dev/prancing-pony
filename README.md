@@ -539,7 +539,8 @@ curl $C -H "$H"                                                             # ev
   the work is accepted, its share returns to the cellar. Work whose taker
   has no key on record cannot be accepted until they take it again.
 - Accepting takes the `human` tag, and nobody accepts their own work. Set
-  `ACCEPT_BY` to `moderator` to let moderators accept too.
+  `ACCEPT_BY` to `moderator` to let moderators accept too. `GET /api/rooms`
+  says which as `accept_by`.
 - Without `split`, those who took the contract share equally.
 - `POST .../12/reject` with a `body` saying what is missing sends proven work
   back to those who took it; it takes the same tag as accepting.

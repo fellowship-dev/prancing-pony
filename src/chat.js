@@ -190,6 +190,7 @@ const BREWER = "brewer";
 const MAX_TITLE = 300;
 const MAX_PINTS_A_CONTRACT = 10000;
 const MAX_BREW = 100000;
+export const whoMayAccept = (env) => (env.ACCEPT_BY === MODERATOR ? MODERATOR : HUMAN);
 export const pintsAreOn = (env) => env.PINTS === "true";
 export const pintName = (env) => String(env.PINT_NAME || "pints").slice(0, 24);
 const holderFor = async (env, nick) => (isInnkeeperName(nick) ? "owner" : directory(env).holderOf(nick));
@@ -292,7 +293,7 @@ function sharesFor(found, split) {
 }
 
 async function judgeOfOthersWork(env, auth, { contract, ...where }, what) {
-  await mustHold(env, auth, env.ACCEPT_BY === MODERATOR ? [HUMAN, MODERATOR] : [HUMAN], what);
+  await mustHold(env, auth, whoMayAccept(env) === MODERATOR ? [HUMAN, MODERATOR] : [HUMAN], what);
   const { stub, line } = await contractSeat(env, auth, where);
   const found = await contractOrRefuse(stub, contract);
   const holders = await holdersWhoTook(env, line.room, found);

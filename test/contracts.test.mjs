@@ -104,6 +104,9 @@ test("with the pints pack off, contracts still run and carry nothing", async () 
 test("an inn names its own currency and may let moderators accept", async () => {
   const { call, nob, sam, at } = await innAtWork({ PINTS: "true", PINT_NAME: "beads", ACCEPT_BY: "moderator" });
   assert.equal((await call("GET", "/api/rooms", sam.key)).data.pints, "beads");
+  assert.equal((await call("GET", "/api/rooms", sam.key)).data.accept_by, "moderator", "the inn says who may accept, so a page offers Accept to the right people");
+  assert.equal((await makeServer({ ACCEPT_BY: "anyone" })("GET", "/api/rooms", OWNER)).data.accept_by, "human", "any other value leaves it with people");
+  assert.equal((await makeServer()("GET", "/api/rooms", OWNER)).data.accept_by, "human");
   await call("POST", "/api/pints/brew", OWNER, { pints: 4 });
   const n = (await at(sam, "", { title: "Feed the ponies" })).data.contract;
   await at(nob, `/${n}/value`, { pints: 4 });
