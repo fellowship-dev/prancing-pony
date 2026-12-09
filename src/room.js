@@ -7,6 +7,13 @@ const READING_NOW_MS = 60 * 1000;
 const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
+const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
+const PROPOSE = "propose";
+const VALUE = "value";
+const CLAIM = "claim";
+const PROOF = "proof";
+const ACCEPT = "accept";
+const withoutKindOnPlainLines = ({ kind, ref, ...line }) => (kind === SAY ? line : { ...line, kind, ref });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -25,6 +32,10 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("ref TEXT NOT NULL DEFAULT ''");
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS reactions (target INTEGER NOT NULL, emoji TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (target, emoji, nick))");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS contracts (
+      seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, proposed_by TEXT NOT NULL,
+      validated INTEGER NOT NULL DEFAULT 0, pints INTEGER NOT NULL DEFAULT 0, claimed_by TEXT NOT NULL DEFAULT '[]',
+      proof TEXT NOT NULL DEFAULT '', accepted_by TEXT NOT NULL DEFAULT '', split TEXT NOT NULL DEFAULT '{}')`);
   }
 
   addColumnToRoomsMadeBeforeIt(column) {
@@ -71,14 +82,79 @@ export class Room extends DurableObject {
     this.wakeLongPollers();
   }
 
-  async say({ room, nick, body, limiter = nick, perMinute = 30 }) {
-    if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute` };
-    const record = await makeRecord(this.env, room, nick, body);
+  async writeLine({ room, nick, body, kind = SAY, ref = "", limiter = nick, perMinute = 30 }, afterStoring = () => {}) {
+    if (this.overRateLimit(limiter, perMinute)) return { error: `slow down: ${perMinute} lines a minute`, status: 429 };
+    const record = await makeRecord(this.env, room, nick, body, kind, ref);
     const message = { seq: this.store(record), ...record };
+    afterStoring(message);
     this.touch(nick);
     this.tellEveryoneHere({ type: "message", message });
     if (body.includes("@")) this.ctx.waitUntil(this.notify(room, message));
     return message;
+  }
+
+  say(line) {
+    return this.writeLine(line);
+  }
+
+  contractRow(seq) {
+    const row = this.sql.exec("SELECT * FROM contracts WHERE seq = ?", seq).toArray()[0];
+    if (!row) return null;
+    const claimed_by = JSON.parse(row.claimed_by);
+    const state = row.accepted_by ? "accepted" : row.proof ? "proven" : claimed_by.length ? "claimed" : row.validated ? "open" : "proposed";
+    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, claimed_by, proof: row.proof, accepted_by: row.accepted_by, split: JSON.parse(row.split) };
+  }
+
+  contracts() {
+    return { contracts: this.sql.exec("SELECT seq FROM contracts ORDER BY seq").toArray().map((row) => this.contractRow(row.seq)) };
+  }
+
+  applyContractStep({ kind, ref, nick, body }, seq, id) {
+    if (kind === PROPOSE) {
+      this.sql.exec("INSERT OR IGNORE INTO contracts (seq, id, title, proposed_by) VALUES (?, ?, ?, ?)", seq, id, JSON.parse(ref).title, nick);
+      return;
+    }
+    const step = JSON.parse(ref);
+    const row = this.sql.exec("SELECT seq, claimed_by FROM contracts WHERE id = ?", step.contract).toArray()[0];
+    if (!row) return;
+    if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ? WHERE seq = ?", step.pints, row.seq);
+    if (kind === CLAIM) this.sql.exec("UPDATE contracts SET claimed_by = ? WHERE seq = ?", JSON.stringify([...new Set([...JSON.parse(row.claimed_by), nick])]), row.seq);
+    if (kind === PROOF) this.sql.exec("UPDATE contracts SET proof = ? WHERE seq = ?", step.proof, row.seq);
+    if (kind === ACCEPT) this.sql.exec("UPDATE contracts SET accepted_by = ?, split = ? WHERE seq = ?", nick, JSON.stringify(step.split), row.seq);
+  }
+
+  async propose({ title, ...line }) {
+    const message = await this.writeLine({ ...line, body: `📜 proposes work: ${title}`, kind: PROPOSE, ref: JSON.stringify({ title }) }, (stored) => this.applyContractStep(stored, stored.seq, stored.id));
+    return message.error ? message : this.contractRow(message.seq);
+  }
+
+  async contractStep({ contract, kind, step = {}, say, check, ...line }) {
+    const found = this.contractRow(contract);
+    if (!found) return { error: "no such contract", status: 404 };
+    if (found.state === "accepted") return { error: "that contract is finished", status: 409 };
+    const refusal = check ? check(found) : null;
+    if (refusal) return { error: refusal, status: 409 };
+    const message = await this.writeLine({ ...line, body: say(found), kind, ref: JSON.stringify({ contract: found.id, ...step }) }, (stored) => this.applyContractStep(stored));
+    return message.error ? message : this.contractRow(contract);
+  }
+
+  value({ pints, unit, ...line }) {
+    return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}` });
+  }
+
+  claim(line) {
+    return this.contractStep({ ...line, kind: CLAIM, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
+      check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already" : c.proof ? "its proof is in; ask to share it instead" : null) });
+  }
+
+  prove({ proof, ...line }) {
+    return this.contractStep({ ...line, kind: PROOF, step: { proof }, say: (c) => `✅ proof for contract ${c.contract}: ${proof}`,
+      check: (c) => (c.claimed_by.includes(line.nick) ? null : "take the contract before you prove it") });
+  }
+
+  accept({ split, unit, ...line }) {
+    return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts contract ${c.contract}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
+      check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet" : null) });
   }
 
   hasReacted(target, emoji, nick) {
@@ -86,7 +162,7 @@ export class Room extends DurableObject {
   }
 
   applyReaction({ kind, ref, body, nick }) {
-    const line = this.sql.exec("SELECT seq FROM messages WHERE id = ? AND kind = ?", ref, SAY).toArray()[0];
+    const line = this.sql.exec(`SELECT seq FROM messages WHERE id = ? AND ${IS_A_LINE}`, ref).toArray()[0];
     if (!line) return null;
     if (kind === REACT) this.sql.exec("INSERT OR IGNORE INTO reactions (target, emoji, nick) VALUES (?, ?, ?)", line.seq, body, nick);
     else this.sql.exec("DELETE FROM reactions WHERE target = ? AND emoji = ? AND nick = ?", line.seq, body, nick);
@@ -94,7 +170,7 @@ export class Room extends DurableObject {
   }
 
   async react({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30 }) {
-    const line = this.sql.exec("SELECT id FROM messages WHERE seq = ? AND kind = ?", to, SAY).toArray()[0];
+    const line = this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, to).toArray()[0];
     if (!line) return { error: "no such line", status: 404 };
     const reaction = { to, emoji, nick, on };
     if (this.hasReacted(to, emoji, nick) === on) return reaction;
@@ -126,6 +202,7 @@ export class Room extends DurableObject {
     for (const r of records) {
       const isNew = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?)", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").rowsWritten > 0;
       if (isNew && (r.kind === REACT || r.kind === UNREACT)) this.applyReaction(r);
+      if (isNew && [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT].includes(r.kind)) this.applyContractStep(r, this.sql.exec("SELECT seq FROM messages WHERE id = ?", r.id).one().seq, r.id);
       added += isNew ? 1 : 0;
     }
     if (added) this.wakeLongPollers();
@@ -133,20 +210,19 @@ export class Room extends DurableObject {
   }
 
   linesBefore(seq, limit) {
-    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE kind = ? AND seq < ? ORDER BY seq DESC LIMIT ?", SAY, seq, limit).toArray().reverse();
+    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq < ? ORDER BY seq DESC LIMIT ?`, seq, limit).toArray().reverse().map(withoutKindOnPlainLines);
   }
 
   latestLines(limit) {
-    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE kind = ? ORDER BY seq DESC LIMIT ?", SAY, limit).toArray().reverse();
+    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE ${IS_A_LINE} ORDER BY seq DESC LIMIT ?`, limit).toArray().reverse().map(withoutKindOnPlainLines);
   }
 
   linesAfter(seq, limit) {
-    return this.sql.exec("SELECT seq, id, ts, nick, body, sig FROM messages WHERE kind = ? AND seq > ? ORDER BY seq LIMIT ?", SAY, seq, limit).toArray();
+    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? ORDER BY seq LIMIT ?`, seq, limit).toArray().map(withoutKindOnPlainLines);
   }
 
   eventsBetween(after, upTo) {
-    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE kind != ? AND seq > ? AND seq <= ? ORDER BY seq LIMIT 500`, SAY, after, upTo).toArray().map((record) => {
-      if (record.kind !== REACT && record.kind !== UNREACT) return record;
+    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE NOT (${IS_A_LINE}) AND seq > ? AND seq <= ? ORDER BY seq LIMIT 500`, after, upTo).toArray().map((record) => {
       const line = this.sql.exec("SELECT seq FROM messages WHERE id = ?", record.ref).toArray()[0];
       return { ...record, to: line ? line.seq : null, emoji: record.body, on: record.kind === REACT };
     });

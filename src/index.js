@@ -27,6 +27,14 @@ export default {
   },
 };
 
+async function contractRoute(env, auth, method, input, step) {
+  if (method === "GET" && !step) return Response.json(await chat.listContracts(env, auth, input));
+  if (method !== "POST") return Response.json({ error: "not found" }, { status: 404 });
+  if (!step) return Response.json(await chat.proposeContract(env, auth, input), { status: 201 });
+  const steps = { value: chat.valueContract, claim: chat.claimContract, proof: chat.proveContract, accept: chat.acceptContract };
+  return Response.json(await steps[step](env, auth, input));
+}
+
 const wantsHtml = (request) => (request.headers.get("accept") || "").includes("text/html");
 
 async function route(request, env) {
@@ -69,12 +77,14 @@ async function route(request, env) {
       if (path === "/api/push/key") return Response.json(await chat.pushKey(env));
 
       const auth = await chat.authenticate(env, bearer(request), ip);
+      const contract = path.match(/^\/api\/rooms\/([^/]+)\/contracts(?:\/(\d+)\/(value|claim|proof|accept))?$/);
+      if (contract) return await contractRoute(env, auth, method, { ...body, room: decodeURIComponent(contract[1]), contract: contract[2] }, contract[3]);
       const route = `${method} ${room ? "/api/rooms/:room/" + room[2] : path}`;
       const name = room ? decodeURIComponent(room[1]) : null;
       switch (route) {
         case "GET /api/names": return Response.json(await chat.names(env, auth));
         case "POST /api/hello": return Response.json(await chat.hello(env, auth, body));
-        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), reactions: chat.reactionPalette(env) });
+        case "GET /api/rooms": return Response.json({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth), reactions: chat.reactionPalette(env), pints: chat.pintsAreOn(env) ? chat.pintName(env) : null });
         case "POST /api/rooms": return Response.json(await chat.createRoom(env, auth, body), { status: 201 });
         case "GET /api/rooms/:room/messages": return Response.json(await chat.read(env, auth, { ...query, room: name }));
         case "POST /api/rooms/:room/messages": return Response.json(await chat.say(env, auth, { ...body, room: name }), { status: 201 });
@@ -86,6 +96,9 @@ async function route(request, env) {
         case "POST /api/invites": return Response.json(await chat.createInvite(env, auth, body, url.origin), { status: 201 });
         case "POST /api/push/subscribe": return Response.json(await chat.subscribePush(env, auth, body), { status: 201 });
         case "POST /api/push/unsubscribe": return Response.json(await chat.unsubscribePush(env, auth, body));
+        case "GET /api/pints": return Response.json(await chat.pintTally(env));
+        case "POST /api/pints/brew": return Response.json(await chat.brewPints(env, auth, body), { status: 201 });
+        case "POST /api/pints/give": return Response.json(await chat.givePints(env, auth, body), { status: 201 });
         case "GET /api/tags": return Response.json(await chat.listTags(env));
         case "POST /api/tags": return Response.json(await chat.grantTag(env, auth, body), { status: 201 });
         case "POST /api/tags/revoke": return Response.json(await chat.revokeTag(env, auth, body));

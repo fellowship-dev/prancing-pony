@@ -2,6 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 
 const MAX_NICKS_LISTED = 20;
 const MAX_DEVICES_PER_NICK = 5;
+const BREWED_FROM_NOTHING = "";
+const CELLAR = "#cellar";
+const SET_ASIDE = "#set-aside";
+const INNKEEPER_HOLDER = "owner";
 
 export class Directory extends DurableObject {
   constructor(ctx, env) {
@@ -17,6 +21,10 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS pints (holder TEXT PRIMARY KEY, balance INTEGER NOT NULL)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS pint_ledger (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+      from_holder TEXT NOT NULL, to_holder TEXT NOT NULL, pints INTEGER NOT NULL, note TEXT NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS tags (holder TEXT NOT NULL, tag TEXT NOT NULL, granted_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (holder, tag))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
@@ -100,6 +108,51 @@ export class Directory extends DurableObject {
     });
   }
 
+  balanceOf(holder) {
+    const row = this.sql.exec("SELECT balance FROM pints WHERE holder = ?", holder).toArray()[0];
+    return row ? row.balance : 0;
+  }
+
+  movePints({ kind, from, to, pints, note = "" }) {
+    if (!pints) return true;
+    if (from !== BREWED_FROM_NOTHING && this.balanceOf(from) < pints) return false;
+    if (from !== BREWED_FROM_NOTHING) this.sql.exec("UPDATE pints SET balance = balance - ? WHERE holder = ?", pints, from);
+    this.sql.exec("INSERT INTO pints (holder, balance) VALUES (?, ?) ON CONFLICT(holder) DO UPDATE SET balance = balance + excluded.balance", to, pints);
+    this.sql.exec("INSERT INTO pint_ledger (ts, kind, from_holder, to_holder, pints, note) VALUES (?, ?, ?, ?, ?, ?)", Date.now(), kind, from, to, pints, note);
+    return true;
+  }
+
+  brew({ pints, by }) {
+    this.movePints({ kind: "brew", from: BREWED_FROM_NOTHING, to: CELLAR, pints, note: by });
+    return this.balanceOf(CELLAR);
+  }
+
+  setAsideForContract({ pints, note }) {
+    return pints >= 0 ? this.movePints({ kind: "set-aside", from: CELLAR, to: SET_ASIDE, pints, note }) : this.movePints({ kind: "returned", from: SET_ASIDE, to: CELLAR, pints: -pints, note });
+  }
+
+  payOut({ shares, note }) {
+    for (const { holder, pints } of shares) if (pints > 0) this.movePints({ kind: "earned", from: SET_ASIDE, to: holder, pints, note });
+  }
+
+  give({ from, to, pints, note }) {
+    return this.movePints({ kind: "gift", from, to, pints, note });
+  }
+
+  tally() {
+    const balances = {};
+    const holders = this.sql.exec("SELECT holder, balance FROM pints WHERE balance > 0 AND holder NOT IN (?, ?)", CELLAR, SET_ASIDE).toArray();
+    for (const { holder, balance } of holders) {
+      if (holder === INNKEEPER_HOLDER) { balances["@innkeeper"] = balance; continue; }
+      for (const { nick } of this.sql.exec("SELECT nick FROM nicks WHERE holder = ?", holder).toArray()) balances[nick] = balance;
+    }
+    return { cellar: this.balanceOf(CELLAR), set_aside: this.balanceOf(SET_ASIDE), balances };
+  }
+
+  tagsOf(holder) {
+    return this.sql.exec("SELECT tag FROM tags WHERE holder = ? ORDER BY ts, rowid", holder).toArray().map((row) => row.tag);
+  }
+
   holderOf(nick) {
     const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
     return row ? row.holder : null;
@@ -122,6 +175,7 @@ export class Directory extends DurableObject {
   }
 
   revokeKey(label) {
+    if (this.balanceOf(label) > 0) this.movePints({ kind: "left-behind", from: label, to: CELLAR, pints: this.balanceOf(label), note: label });
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
     this.sql.exec("DELETE FROM tags WHERE holder = ?", label);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);

@@ -99,7 +99,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.equal((await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
   const tools = (await rpc(OWNER, "tools/list")).data.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "react", "who", "leave", "create_room", "invite"]);
+  assert.deepEqual(tools, ["hello", "list_rooms", "read", "say", "react", "contracts", "propose", "claim", "prove", "value", "who", "leave", "create_room", "invite"]);
 
   const raw = async (name, args) => (await rpc(OWNER, "tools/call", { name, arguments: args })).data.result.content[0].text;
   const run = async (name, args) => JSON.parse(await raw(name, args));

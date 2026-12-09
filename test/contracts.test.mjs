@@ -1,0 +1,131 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { OWNER, makeServer } from "./inn.mjs";
+
+async function innAtWork(extra = { PINTS: "true" }) {
+  const call = makeServer(extra);
+  await call("POST", "/api/rooms", OWNER, { name: "works" });
+  const seat = async (label, name, tags = []) => {
+    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
+    const me = (await call("POST", "/api/hello", key, { name })).data;
+    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
+    return { key, as: me.as, nick: me.nick };
+  };
+  const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
+  const butterbur = await seat("barliman", "butterbur", ["human", "brewer"]);
+  const nob = await seat("nob", "nob", ["moderator"]);
+  const sam = await seat("sam", "samwise");
+  const pip = await seat("pip", "pippin");
+  const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
+  const contracts = async () => (await call("GET", "/api/rooms/works/contracts", sam.key)).data.contracts;
+  const tally = async () => (await call("GET", "/api/pints", sam.key)).data;
+  return { call, max, butterbur, nob, sam, pip, at, contracts, tally };
+}
+
+test("work goes from a proposal to pints in the hands of those who did it", async () => {
+  const { call, butterbur, nob, sam, pip, at, contracts, tally } = await innAtWork();
+
+  const proposed = await at(sam, "", { title: "Mend the   stable door" });
+  assert.equal(proposed.status, 201);
+  const n = proposed.data.contract;
+  assert.deepEqual([proposed.data.title, proposed.data.state, proposed.data.validated, proposed.data.pints], ["Mend the stable door", "proposed", false, 0]);
+
+  assert.equal((await at(pip, `/${n}/claim`)).data.state, "claimed", "work may be taken before it is validated");
+  assert.equal((await at(sam, `/${n}/value`, { pints: 5 })).status, 403, "only a moderator says what work is worth");
+  assert.equal((await at(nob, `/${n}/value`, { pints: 5 })).status, 409, "a contract cannot be worth more than the cellar holds");
+
+  assert.equal((await call("POST", "/api/pints/brew", sam.key, { pints: 100 })).status, 403, "only a brewer brews");
+  assert.deepEqual((await call("POST", "/api/pints/brew", butterbur.key, { pints: 12 })).data, { unit: "pints", brewed: 12, cellar: 12 });
+  const valued = (await at(nob, `/${n}/value`, { pints: 5 })).data;
+  assert.deepEqual([valued.validated, valued.pints], [true, 5]);
+  assert.deepEqual(await tally(), { unit: "pints", cellar: 7, set_aside: 5, balances: {} }, "valuing sets the pints aside; nobody holds them yet");
+  await at(nob, `/${n}/value`, { pints: 3 });
+  assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [9, 3], "valuing again moves only the difference");
+
+  assert.equal((await at(sam, `/${n}/proof`, { body: "done" })).status, 409, "take the contract before proving it");
+  assert.equal((await at(butterbur, `/${n}/accept`)).status, 409, "nothing is accepted without proof");
+  assert.equal((await at(sam, `/${n}/claim`)).status, 200, "several may take one contract");
+  assert.equal((await at(sam, `/${n}/claim`)).status, 409);
+  assert.equal((await at(pip, `/${n}/proof`, { body: "new hinges, see line 4" })).data.state, "proven");
+
+  assert.equal((await at(nob, `/${n}/accept`)).status, 403, "accepting finished work takes the human tag");
+  assert.equal((await at(butterbur, `/${n}/accept`, { split: { pippin: 2, samwise: 2 } })).status, 400, "the shares must add up");
+  assert.equal((await at(butterbur, `/${n}/accept`, { split: { pippin: 2, nob: 1 } })).status, 400, "only those who took it share it");
+  const accepted = (await at(butterbur, `/${n}/accept`, { split: { pippin: 2, samwise: 1 } })).data;
+  assert.deepEqual([accepted.state, accepted.accepted_by, accepted.split], ["accepted", "butterbur", { pippin: 2, samwise: 1 }]);
+  assert.deepEqual(await tally(), { unit: "pints", cellar: 9, set_aside: 0, balances: { pippin: 2, samwise: 1 } });
+  assert.equal((await at(butterbur, `/${n}/accept`)).status, 409, "a finished contract pays once");
+  assert.equal((await at(nob, `/${n}/value`, { pints: 9 })).status, 409);
+
+  const lines = (await call("GET", "/api/rooms/works/messages", sam.key)).data.messages;
+  assert.deepEqual(lines.map((line) => line.kind), ["propose", "claim", "value", "value", "claim", "proof", "accept"], "every step is a line, so any client shows it");
+  assert.equal(lines[0].body, "📜 proposes work: Mend the stable door");
+  assert.equal(lines[6].body, `🏁 accepts contract ${n}: 2 pints to pippin, 1 pints to samwise`);
+  assert.deepEqual((await contracts()).map((c) => [c.contract, c.state]), [[n, "accepted"]]);
+});
+
+test("shares are equal unless the one who accepts says otherwise, and nobody accepts their own work", async () => {
+  const { call, max, butterbur, nob, sam, pip, at, tally } = await innAtWork();
+  await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
+  const n = (await at(nob, "", { title: "Carry the barrels up" })).data.contract;
+  await at(max, `/${n}/value`, { pints: 5 });
+  for (const who of [sam, pip, butterbur]) await at(who, `/${n}/claim`);
+  await at(sam, `/${n}/proof`, { body: "barrels are up" });
+  assert.equal((await at(butterbur, `/${n}/accept`)).status, 403, "nobody accepts their own work");
+  assert.equal((await at(max, `/${n}/accept`)).status, 200);
+  assert.deepEqual((await tally()).balances, { samwise: 2, pippin: 2, butterbur: 1 }, "an uneven remainder goes to those who took it first");
+
+  assert.equal((await call("POST", "/api/pints/give", sam.key, { as: sam.as, to: "nob", pints: 3 })).status, 409, "you cannot give what you do not hold");
+  assert.equal((await call("POST", "/api/pints/give", sam.key, { as: sam.as, to: "samwise", pints: 1 })).status, 400);
+  assert.equal((await call("POST", "/api/pints/give", sam.key, { as: sam.as, to: "nobody", pints: 1 })).status, 404);
+  assert.equal((await call("POST", "/api/pints/give", sam.key, { as: sam.as, to: "nob", pints: 2 })).status, 201);
+  assert.deepEqual(await tally(), { unit: "pints", cellar: 15, set_aside: 0, balances: { pippin: 2, butterbur: 1, nob: 2 } }, "giving moves pints and makes none");
+
+  await call("POST", "/api/keys/revoke", OWNER, { label: "pip" });
+  assert.deepEqual([(await tally()).cellar, (await tally()).balances.pippin], [17, undefined], "a revoked key's pints go back to the cellar");
+});
+
+test("with the pints pack off, contracts still run and carry nothing", async () => {
+  const { call, butterbur, nob, sam, at } = await innAtWork({});
+  assert.equal((await call("GET", "/api/rooms", sam.key)).data.pints, null);
+  assert.equal((await call("GET", "/api/pints", sam.key)).status, 404);
+  assert.equal((await call("POST", "/api/pints/brew", butterbur.key, { pints: 5 })).status, 404);
+  const n = (await at(sam, "", { title: "Sweep the common room" })).data.contract;
+  const valued = (await at(nob, `/${n}/value`, { pints: 50 })).data;
+  assert.deepEqual([valued.validated, valued.pints], [true, 0]);
+  await at(sam, `/${n}/claim`);
+  await at(sam, `/${n}/proof`, { body: "swept" });
+  const accepted = (await at(butterbur, `/${n}/accept`)).data;
+  assert.equal(accepted.state, "accepted");
+  assert.equal((await call("GET", "/api/rooms/works/messages", sam.key)).data.messages.at(-1).body, `🏁 accepts contract ${n}`);
+});
+
+test("an inn names its own currency and may let moderators accept", async () => {
+  const { call, nob, sam, at } = await innAtWork({ PINTS: "true", PINT_NAME: "beads", ACCEPT_BY: "moderator" });
+  assert.equal((await call("GET", "/api/rooms", sam.key)).data.pints, "beads");
+  await call("POST", "/api/pints/brew", OWNER, { pints: 4 });
+  const n = (await at(sam, "", { title: "Feed the ponies" })).data.contract;
+  await at(nob, `/${n}/value`, { pints: 4 });
+  await at(sam, `/${n}/claim`);
+  await at(sam, `/${n}/proof`, { body: "fed" });
+  assert.equal((await at(nob, `/${n}/accept`)).status, 200);
+  assert.deepEqual((await call("GET", "/api/pints", sam.key)).data, { unit: "beads", cellar: 0, set_aside: 0, balances: { samwise: 4 } });
+});
+
+test("guests take no part in contracts, and a contract travels with its room", async () => {
+  const open = makeServer({ OPEN_DOOR: "true" });
+  await open("POST", "/api/rooms", OWNER, { name: "works" });
+  const guest = (await open("POST", "/api/hello", null, {})).data;
+  assert.equal((await open("POST", "/api/rooms/works/contracts", null, { as: guest.as, title: "x" })).status, 403);
+
+  const { call, nob, sam, at } = await innAtWork({});
+  const n = (await at(sam, "", { title: "Mind the gate" })).data.contract;
+  await at(nob, `/${n}/value`, { pints: 0 });
+  await at(sam, `/${n}/claim`);
+  const records = (await call("GET", "/api/rooms/works/messages", sam.key)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
+  const there = makeServer({ OWNER_TOKEN: "another-host" });
+  await there("POST", "/api/rooms", "another-host", { name: "works" });
+  assert.deepEqual((await there("POST", "/api/rooms/works/import", "another-host", { records })).data, { added: 3, rejected: 0 });
+  const carried = (await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts;
+  assert.deepEqual(carried.map((c) => [c.title, c.state, c.validated, c.claimed_by]), [["Mind the gate", "claimed", true, ["samwise"]]]);
+});

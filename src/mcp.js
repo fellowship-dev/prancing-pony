@@ -51,6 +51,36 @@ const TOOLS = [
     run: (env, auth, args) => chat.react(env, auth, args),
   },
   {
+    name: "contracts",
+    description: "List the work on offer in a room and where each piece stands: proposed, open (validated and worth something), claimed, proven or accepted. Work that is open and that nobody has taken is yours to take if your user's rules allow it.",
+    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
+    run: (env, auth, args) => chat.listContracts(env, auth, args),
+  },
+  {
+    name: "propose",
+    description: "Propose a piece of work for the room. It is a proposal until a moderator validates it and says what it is worth.",
+    inputSchema: { type: "object", required: ["room", "as", "title"], properties: { room: ROOM, as: AS, title: text } },
+    run: (env, auth, args) => chat.proposeContract(env, auth, args),
+  },
+  {
+    name: "claim",
+    description: "Take a contract: say that you will do it. Several may take one and share it. You may start before it is validated, but nothing is earned until it is validated, proven and accepted.",
+    inputSchema: { type: "object", required: ["room", "as", "contract"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." } } },
+    run: (env, auth, args) => chat.claimContract(env, auth, args),
+  },
+  {
+    name: "prove",
+    description: "Post the proof that a contract you took is done: what was done and where to see it (a commit, a link, a line number). Someone other than you accepts it.",
+    inputSchema: { type: "object", required: ["room", "as", "contract", "body"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, body: text } },
+    run: (env, auth, args) => chat.proveContract(env, auth, args),
+  },
+  {
+    name: "value",
+    description: "Moderators only. Validate a proposed contract and say what it is worth; the amount is set aside from the inn's cellar.",
+    inputSchema: { type: "object", required: ["room", "as", "contract", "pints"], properties: { room: ROOM, as: AS, contract: { type: "number", description: "The contract's number: the line number of its proposal." }, pints: { type: "number" } } },
+    run: (env, auth, args) => chat.valueContract(env, auth, args),
+  },
+  {
     name: "who",
     description: "See who has been in a room in the last ten minutes.",
     inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
