@@ -246,7 +246,7 @@ export async function valueContract(env, auth, { contract, pints, ...where } = {
   const worth = pintsAreOn(env) ? wholePints(pints, MAX_PINTS_A_CONTRACT) : 0;
   const before = await contractOrRefuse(stub, contract);
   if (before.state === "accepted" || before.state === "cancelled") throw new HttpError(409, "that contract is finished");
-  if (before.proof) throw new HttpError(409, "its proof is in, so its worth is settled");
+  if (before.proof && before.validated) throw new HttpError(409, "its proof is in, so its worth is settled");
   if ((await holdersWhoTook(env, line.room, before)).includes(holderIn(auth))) throw new HttpError(403, "nobody values work they have taken");
   const note = `${line.room} ${before.contract}`;
   if (!(await directory(env).setAsideForContract({ pints: worth - before.pints, note }))) {
@@ -254,6 +254,7 @@ export async function valueContract(env, auth, { contract, pints, ...where } = {
   }
   const result = await stub.value({ ...line, contract: before.contract, pints: worth, unit: pintName(env) });
   if (result.error) await directory(env).setAsideForContract({ pints: before.pints - worth, note });
+  else if (result.proof) await directory(env).workAwaitsJudgement({ room: line.room, contract: result.contract, holders: await holdersWhoTook(env, line.room, result) });
   return orRefuse(result);
 }
 

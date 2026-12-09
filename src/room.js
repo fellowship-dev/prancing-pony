@@ -172,7 +172,7 @@ export class Room extends DurableObject {
 
   value({ pints, unit, ...line }) {
     return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}`,
-      check: (c) => (c.proof ? "its proof is in, so its worth is settled" : null) });
+      check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : null) });
   }
 
   reject({ reason, ...line }) {
@@ -191,7 +191,7 @@ export class Room extends DurableObject {
 
   prove({ proof, ...line }) {
     return this.contractStep({ ...line, kind: PROOF, step: { proof }, say: (c) => `✅ proof for contract ${c.contract}: ${proof}`,
-      check: (c) => (c.claimed_by.includes(line.nick) ? null : "take the contract before you prove it") });
+      check: (c) => (!c.claimed_by.includes(line.nick) ? "take the contract before you prove it" : c.proof ? "its proof is in, and stands until it is sent back" : null) });
   }
 
   accept({ split, unit, ...line }) {
