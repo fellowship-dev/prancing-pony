@@ -110,7 +110,7 @@ const flattenSoItCannotForgeALine = (body) => String(body)
 const STEP_BEHIND_STATE = { proposed: ["propose", "proposed"], open: ["value", "valued"], claimed: ["claim", "taken"], proven: ["proof", "proven"], accepted: ["accept", "accepted"], cancelled: ["cancel", "cancelled"] };
 const howLongAgo = (c) => {
   const [step, word] = STEP_BEHIND_STATE[c.state] || [];
-  const happened = c.times[step];
+  const happened = (c.times || {})[step];
   if (!happened) return "";
   const seconds = Math.max(0, Math.floor((Date.now() - happened) / 1000));
   const long = seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : seconds < 86400 ? `${Math.floor(seconds / 3600)}h` : `${Math.floor(seconds / 86400)}d`;
@@ -403,7 +403,7 @@ const commands = {
     }
     const list = (await call(inn, "GET", path)).contracts;
     if (flags.json) return JSON.stringify(list, null, 2);
-    return (list.length ? `Titles are ${WRITTEN_BY_OTHERS}\n` : "") + (list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.map((taker) => taker + (Object.hasOwn(c.where, taker) ? ` at ${flattenSoItCannotForgeALine(c.where[taker])}` : "")).join(", ")})` : ""}${howLongAgo(c)}`).join("\n") || "nothing on offer");
+    return (list.length ? `Titles are ${WRITTEN_BY_OTHERS}\n` : "") + (list.map((c) => `${c.contract}  ${c.state}${c.validated ? `  worth ${c.pints}` : ""}  ${flattenSoItCannotForgeALine(c.title)}${c.claimed_by.length ? `  (taken by ${c.claimed_by.map((taker) => taker + (Object.hasOwn(c.where || {}, taker) ? ` at ${flattenSoItCannotForgeALine(c.where[taker])}` : "")).join(", ")})` : ""}${howLongAgo(c)}`).join("\n") || "nothing on offer");
   },
 
   async pints(db, [step, ...words], flags) {

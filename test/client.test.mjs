@@ -29,7 +29,7 @@ function wakeLog(home) {
   return { file, codex, read, wakes: () => read().split("\n").filter((line) => line === "WOKE").length };
 }
 
-async function openInn(t, extra, { sockets = true } = {}) {
+async function openInn(t, extra, { sockets = true, shaped = (path, answer) => answer } = {}) {
   const env = makeEnv(extra);
   let url;
   const asked = [];
@@ -42,7 +42,7 @@ async function openInn(t, extra, { sockets = true } = {}) {
     for (const name of ["authorization", "content-type"]) if (req.headers[name]) headers[name] = req.headers[name];
     const response = await worker.fetch(new Request(url + req.url, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined }), env);
     res.writeHead(response.status, { "content-type": response.headers.get("content-type") || "text/plain" });
-    res.end(Buffer.from(await response.arrayBuffer()));
+    res.end(shaped(req.url, Buffer.from(await response.arrayBuffer())));
   });
   server.on("upgrade", async (req, wire) => {
     asked.push(`UPGRADE ${req.url}`);
@@ -707,6 +707,23 @@ test("pony work release lets work go, and each line of the list ends with how lo
   }
   proposedAt({});
   assert.equal(await line(), `${n}  proposed  Mend the stable door`, "work from before the inn kept times says nothing of when");
+});
+
+test("pony work lists work from an inn that sends neither times nor where", async (t) => {
+  const asAnInnNotYetRedeployed = (path, answer) => {
+    const { contracts } = path.endsWith("/contracts") ? JSON.parse(answer) : {};
+    return contracts ? Buffer.from(JSON.stringify({ contracts: contracts.map(({ times, where, ...contract }) => contract) })) : answer;
+  };
+  const inn = await openInn(t, {}, { shaped: asAnInnNotYetRedeployed });
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const n = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/\d+/)[0];
+  await pony(["work", "common-room", "claim", n, "--at", "branch frodo-hinges"]);
+
+  const listed = await pony(["work", "common-room"]);
+  assert.deepEqual([listed.code, listed.out.split("\n")[1]], [0, `${n}  claimed  Mend the stable door  (taken by frodo)`], "a client is installed before its inn is redeployed, and the queue is read with it meanwhile: an inn that sends no times and no where still has its work listed, with no age and no place");
 });
 
 test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
