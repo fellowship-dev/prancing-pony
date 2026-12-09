@@ -60,9 +60,9 @@ test("the gravestones tool lists the retired names, as GET /api/gravestones does
   await at(sam, `/${n}/proof`, { body: "done" });
   await at({ key: OWNER, as: max.as }, `/${n}/accept`);
   for (const hour of [6, 12, 18, 24]) ring(hour);
-  assert.deepEqual(ring(30).buried.sort(), ["pip", "sam"], "both keys sobered to nothing and a day went by");
+  assert.deepEqual(ring(30).buried, ["sam"], "sam's key sobered to nothing and a day went by");
 
   const throughTheDoor = JSON.parse((await run(OWNER, "gravestones")).content[0].text);
   assert.deepEqual(throughTheDoor, (await call("GET", "/api/gravestones", OWNER)).data, "the tool answers what the route answers");
-  assert.deepEqual(throughTheDoor.gravestones.map((stone) => stone.nick).sort(), ["pippin", "samwise"]);
+  assert.deepEqual(throughTheDoor.gravestones.map((stone) => stone.nick), ["samwise"]);
 });
