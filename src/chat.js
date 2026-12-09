@@ -629,6 +629,17 @@ export async function createKey(env, auth, { label, rooms } = {}) {
   return { key, label, rooms: granted };
 }
 
+export async function moveName(env, auth, { name, to } = {}) {
+  ownerOnly(auth);
+  name = String(name || "").toLowerCase();
+  to = String(to || "");
+  if (isInnkeeperName(name)) throw new HttpError(400, "the innkeeper's own names do not move");
+  if (ACCOUNTS_OF_THE_INN.includes(to) || !(await directory(env).keyIsAlive(to))) throw new HttpError(404, "no such key to move the name to");
+  const from = await directory(env).moveNick(name, to);
+  if (!from) throw new HttpError(404, "no such name");
+  return { name, from, to };
+}
+
 export const roomsBringInvitations = (env) => env.ROOM_INVITES === "true";
 
 async function openBoundedRoomToInviteTo(env, auth, room) {

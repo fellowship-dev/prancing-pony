@@ -163,6 +163,15 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC LIMIT ?", holder, MAX_NICKS_LISTED).toArray().map((row) => row.nick);
   }
 
+  moveNick(nick, to) {
+    const from = this.holderOf(nick);
+    if (!from) return null;
+    this.sql.exec("UPDATE nicks SET holder = ? WHERE nick = ?", to, nick);
+    this.sql.exec("UPDATE statuses SET holder = ? WHERE nick = ?", to, nick);
+    this.sql.exec("UPDATE pushes SET holder = ? WHERE nick = ?", to, nick);
+    return from;
+  }
+
   listKeys() {
     return this.sql.exec("SELECT label, rooms, created_at FROM keys ORDER BY created_at").toArray()
       .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at }));
