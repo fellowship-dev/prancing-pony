@@ -1,5 +1,6 @@
 import { HttpError, innKey, innKeyHex, sha256, signText, verifyRecord } from "./records.js";
 import { checkSubscription, applicationServerKey } from "./push.js";
+import { ACCOUNTS_OF_THE_INN } from "./directory.js";
 
 export { HttpError, sha256 };
 
@@ -449,10 +450,15 @@ function ownerOnly(auth) {
   if (!auth.owner) throw new HttpError(403, "owner only");
 }
 
+function notAnAccountOfTheInn(label) {
+  if (ACCOUNTS_OF_THE_INN.includes(label)) throw new HttpError(400, "that name is one of the inn's own accounts");
+}
+
 export async function createKey(env, auth, { label, rooms } = {}) {
   ownerOnly(auth);
   label = String(label || "").trim().slice(0, 40);
   if (!label) throw new HttpError(400, "give the key a label");
+  notAnAccountOfTheInn(label);
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const granted = (Array.isArray(rooms) ? rooms : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const stored = await directory(env).createKey({ hash: await sha256(key), label, rooms: granted });
@@ -496,5 +502,7 @@ export async function listKeys(env, auth) {
 
 export async function revokeKey(env, auth, { label } = {}) {
   ownerOnly(auth);
-  return { revoked: await directory(env).revokeKey(String(label || "")) };
+  label = String(label || "");
+  notAnAccountOfTheInn(label);
+  return { revoked: await directory(env).revokeKey(label) };
 }
