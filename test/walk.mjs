@@ -169,6 +169,22 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "a line that mentions you is marked", safe.mention && safe.tag === "@" + view.me, String(safe.tag));
     check(size.name, "speakers have a generated picture", safe.picture > 0, `${safe.picture}`);
     check(size.name, "view follows new lines", safe.atBottom);
+
+    // Cut the page's socket, say one line while it is away and one once it is back, and hold the
+    // page's question about what it missed so that the later line reaches it first.
+    if (await run("sockets && !!socket")) {
+      const whileAway = `cut-off-${size.name}-${Date.now()}: said while the page was away`;
+      const onReturn = `returned-${size.name}-${Date.now()}: said once it was back`;
+      await run(`(() => { const plain = window.fetch; window.walkPlainFetch = plain; window.fetch = async (...asked) => { if (String(asked[0]).includes("/messages?after=") && !String(asked[0]).includes("wait=")) await new Promise((later) => setTimeout(later, 2500)); return plain(...asked); }; window.walkCutSocket = socket; socket.close(); })()`);
+      await say(whileAway, outside.as);
+      await until("socket && socket !== window.walkCutSocket && socket.readyState === 1", "the page connects again");
+      await say(onReturn, outside.as);
+      await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(onReturn)}))`, "the line said on return appears");
+      await sleep(3000);
+      const order = await run(`(() => { const said = [...document.querySelectorAll('#log .body')].map((b) => b.textContent); return { whileAway: said.findIndex((t) => t.includes(${JSON.stringify(whileAway)})), onReturn: said.findIndex((t) => t.includes(${JSON.stringify(onReturn)})) }; })()`);
+      await run("window.fetch = window.walkPlainFetch");
+      check(size.name, "a line said while the page was cut off is shown, and before the one that came after it", order.whileAway >= 0 && order.whileAway < order.onReturn, JSON.stringify(order));
+    }
     const shaped = `shape-${size.name}-${Date.now()}`;
     await say(`${shaped} **Summary first.**\n\n- one point\n- a second point with \`code\`\n\nA closing line.`, outside.as);
     await say(`${shaped}-long ` + "A long report that nobody asked for. ".repeat(30), outside.as);
