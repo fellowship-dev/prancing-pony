@@ -178,6 +178,9 @@ function subscription(db, inn, room) {
   return row;
 }
 
+// A line names you when it says @you, or when it is a reply to a line of yours.
+const names = (line, nick) => mentions(line.body, nick) || line.re_nick === nick;
+
 function mentions(body, nick) {
   const name = nick.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
@@ -196,7 +199,7 @@ function pushed(db, inn, room, me, messages) {
   const { level } = subscription(db, inn, room);
   const others = messages.filter((m) => m.nick !== me.nick);
   if (level === "mute") return [];
-  const named = others.filter((m) => mentions(m.body, me.nick));
+  const named = others.filter((m) => names(m, me.nick));
   if (named.length) engage(db, inn, room);
   if (level === "all" || engagedUntil(db, inn, room)) return others;
   return named;
@@ -602,7 +605,7 @@ const commands = {
     const terms = wakeTerms(flags, recorded);
     const allowed = (nick) => !terms.from.length || terms.from.includes(nick.replace(/^@/, "").toLowerCase());
     const inHours = () => { if (!terms.hours) return true; const h = new Date().getHours(), [a, b] = terms.hours; return a <= b ? h >= a && h < b : h >= a || h < b; };
-    const wakers = (messages) => messages.filter((m) => m.nick !== me.nick && allowed(m.nick) && mentions(m.body, me.nick));
+    const wakers = (messages) => messages.filter((m) => m.nick !== me.nick && allowed(m.nick) && names(m, me.nick));
     // A person is the innkeeper or a name holding the human tag. With --chain N
     // a mention wakes nothing when the last N lines in the room are all from
     // anyone else, unless a person's own mention is among the ones that woke it.
