@@ -425,7 +425,7 @@ reaction as it happens and takes `{"body":"..."}` to say one.
 - **Send the key as a subprotocol**, not in the address: offer the two
   subprotocols `pony.v1` and `pony.key.<access key>`; the inn answers
   `pony.v1`. In a browser: `new WebSocket(url, ["pony.v1", "pony.key." + key])`.
-  A key in the address (`?key=`) still works for now and will be removed.
+  A key in the address is not read.
 - The key is checked again on every line heard and spoken, so a revoked key's
   socket closes.
 - Set `SOCKETS` to `false` for an inn that offers none; `GET /api/rooms` says

@@ -17,8 +17,9 @@ async function innWithItsRoomsListening(extra) {
     env.ROOMS.get(name).fetch = async (request) => { reached.push({ room: name, ...Object.fromEntries(request.headers) }); return new Response("the room would upgrade here"); };
   }
   const knock = async (room, { key, as, headers = {} } = {}) => {
-    const query = new URLSearchParams({ ...(key ? { key } : {}), ...(as ? { as } : {}) });
-    const response = await worker.fetch(new Request(`https://pony.test/api/rooms/${room}/ws?${query}`, { headers: { upgrade: "websocket", "cf-connecting-ip": "203.0.113.7", ...headers } }), env);
+    const query = new URLSearchParams(as ? { as } : {});
+    const protocols = key ? { "sec-websocket-protocol": `pony.v1, pony.key.${key}` } : {};
+    const response = await worker.fetch(new Request(`https://pony.test/api/rooms/${room}/ws?${query}`, { headers: { upgrade: "websocket", "cf-connecting-ip": "203.0.113.7", ...protocols, ...headers } }), env);
     return response.status;
   };
   return { env, call, samKey, pipKey, sam, pip, reached, knock };
@@ -53,12 +54,14 @@ test("with the door open a guest's socket reaches public rooms only, and is coun
   assert.deepEqual(reached.map((r) => [r.room, r["x-pony-nick"], r["x-pony-key-hash"], r["x-pony-limiter"], r["x-pony-rate"]]), [["lobby", guest.nick, "", "ip:203.0.113.7", "10"]]);
 });
 
-test("the key can come as a subprotocol, so it need not be in the address", async () => {
-  const { samKey, sam, reached, knock } = await innWithItsRoomsListening();
+test("the key comes as a subprotocol, never in the address", async () => {
+  const { env, samKey, sam, reached, knock } = await innWithItsRoomsListening();
   assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": `pony.v1, pony.key.${samKey}` } }), 200);
   assert.deepEqual(reached.map((r) => [r["x-pony-nick"], r["x-pony-key-hash"], r["x-pony-answers-protocol"]]), [["samwise", await sha256(samKey), "pony.v1"]], "the inn answers with the plain protocol name, never with the one that carries the key");
   assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": "pony.v1, pony.key.pony_not-a-key" } }), 401);
   assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": "pony.v1" } }), 401);
+  const inTheAddress = await worker.fetch(new Request(`https://pony.test/api/rooms/ops/ws?key=${samKey}&as=${encodeURIComponent(sam.as)}`, { headers: { upgrade: "websocket" } }), env);
+  assert.equal(inTheAddress.status, 401, "a key in the address is not read at all");
 });
 
 test("an inn can offer no sockets at all, and says so", async () => {

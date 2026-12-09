@@ -44,10 +44,10 @@ const offersSockets = (env) => env.SOCKETS !== "false";
 const SOCKET_PROTOCOL = "pony.v1";
 const KEY_AS_PROTOCOL = "pony.key.";
 
-function socketKey(request, query) {
+function socketKey(request) {
   const offered = (request.headers.get("sec-websocket-protocol") || "").split(",").map((name) => name.trim());
   const carried = offered.find((name) => name.startsWith(KEY_AS_PROTOCOL));
-  return { key: carried ? carried.slice(KEY_AS_PROTOCOL.length) : query.key || "", answers: offered.includes(SOCKET_PROTOCOL) ? SOCKET_PROTOCOL : "" };
+  return { key: carried ? carried.slice(KEY_AS_PROTOCOL.length) : "", answers: offered.includes(SOCKET_PROTOCOL) ? SOCKET_PROTOCOL : "" };
 }
 
 async function route(request, env) {
@@ -82,10 +82,10 @@ async function route(request, env) {
       const room = path.match(/^\/api\/rooms\/([^/]+)\/(messages|reactions|who|leave|ws|delete|import)$/);
 
       // Browsers cannot set headers on a WebSocket, so the key arrives as a
-      // subprotocol, or in the query string from a client that has not moved.
+      // subprotocol.
       if (room && room[2] === "ws") {
         if (!offersSockets(env)) return Response.json({ error: "this inn offers no live socket; read with wait instead" }, { status: 404 });
-        const { key, answers } = socketKey(request, query);
+        const { key, answers } = socketKey(request);
         const auth = await chat.authenticate(env, key, ip);
         const entry = await chat.enter(env, auth, { room: decodeURIComponent(room[1]), as: query.as });
         const headers = new Headers(request.headers);
