@@ -154,6 +154,20 @@ export class Room extends DurableObject {
     }
   }
 
+  // A record carried in from another inn can take the id between the check in recordOfItsOwn and the
+  // store, since signing yields: the id is then made again from the next moment, never a 500.
+  async storedOfItsOwn(room, nick, body, kind, ref, lastWord = false) {
+    for (;;) {
+      const record = await this.recordOfItsOwn(room, nick, body, kind, ref);
+      if (!lastWord && this.bounds()?.closed_at) return null;
+      try {
+        return { record, seq: this.store(record) };
+      } catch (error) {
+        if (!/constraint|unique/i.test(String(error?.message))) throw error;
+      }
+    }
+  }
+
   store(record) {
     return this.sql.exec("INSERT INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       record.id, record.ts, record.nick, record.body, record.sig, record.kind || SAY, record.ref || "").one().seq;
@@ -183,9 +197,9 @@ export class Room extends DurableObject {
     if (!lastWord && (await this.hasClosed())) return ROOM_HAS_CLOSED;
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
-    const record = await this.recordOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref);
-    if (!lastWord && this.bounds()?.closed_at) return ROOM_HAS_CLOSED;
-    const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, seq: this.store(record), ...record });
+    const stored = await this.storedOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref, lastWord);
+    if (!stored) return ROOM_HAS_CLOSED;
+    const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, seq: stored.seq, ...stored.record });
     afterStoring(message);
     if (!lastWord) this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
@@ -393,8 +407,7 @@ export class Room extends DurableObject {
     if (this.hasReacted(to, emoji, nick) === on) return reaction;
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
-    const record = await this.recordOfItsOwn(room, nick, emoji, on ? REACT : UNREACT, line.id);
-    const seq = this.store(record);
+    const { record, seq } = await this.storedOfItsOwn(room, nick, emoji, on ? REACT : UNREACT, line.id, true);
     this.applyReaction(record);
     this.touch(nick);
     await this.tellEveryoneHere({ type: "reaction", seq, ...reaction });
