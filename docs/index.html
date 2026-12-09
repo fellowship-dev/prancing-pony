@@ -129,12 +129,15 @@
   .work { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
   .work h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
   .work .top { display: flex; gap: 8px; align-items: baseline; }
-  .work .num { flex: none; color: var(--dim); font-size: 13px; }
+  .work .num { flex: none; color: var(--dim); font-size: 13px; text-decoration: none; }
   .group > summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
   .work .meta { color: var(--dim); font-size: 13px; }
   .work .proof { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
   .work .acts { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
   .tally { color: var(--dim); font-size: 13px; margin: -4px 0 12px; }
+  .tally .more { display: inline; padding: 0; }
+  .jump { color: var(--link); font-weight: 500; text-decoration: none; }
+  .work.aim { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
   .board { margin: 0 0 12px; padding: 0; list-style: none; counter-reset: place; }
   .board li { display: flex; gap: 8px; padding: 2px 0; font-size: 14px; counter-increment: place; }
   .board li::before { content: counter(place) "."; color: var(--dim); width: 22px; text-align: right; }
@@ -402,6 +405,7 @@ async function open() {
   if (store.get("notify") === "push") pushOn();
   const first = rooms.find((room) => room.name === last) || rooms[0];
   if (first) await openRoom(first.name); else showEmpty();
+  if (first && asked === first.name && askedJob()) openWork(askedJob());
   timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS));
   checkUnread();
 }
@@ -537,7 +541,28 @@ function mentionsMe(body) {
   return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
 }
 
+const JOB = /\b((?:job|contract) #?\d+)\b/i;
+const ROOM = /^#[a-z][a-z0-9-]{1,39}(?![a-z0-9-])/;
+function roomAddress(name) { return "?room=" + encodeURIComponent(name); }
+function jobAddress(n) { return roomAddress(current) + "&job=" + n; }
+function askedJob() { const n = Number(new URLSearchParams(location.search).get("job")); return Number.isInteger(n) && n > 0 ? n : null; }
+async function goToRoom(name) {
+  if (!rooms.some((room) => room.name === name)) await loadRooms();
+  if (rooms.some((room) => room.name === name)) { closeSheet(); await openRoom(name); }
+  else note("There is no room called " + name + " that you can see.");
+}
 function words(text) {
+  const frag = document.createDocumentFragment();
+  String(text).split(JOB).forEach((part, index) => {
+    if (index % 2 === 0) return frag.append(plainWords(part));
+    const n = Number(part.match(/\d+/)[0]), link = el("a", "jump", part);
+    link.href = jobAddress(n);
+    link.onclick = (event) => { event.preventDefault(); openWork(n); };
+    frag.append(link);
+  });
+  return frag;
+}
+function plainWords(text) {
   const frag = document.createDocumentFragment();
   for (const part of String(text).split(/(\s+)/)) {
     if (part.startsWith("http://") || part.startsWith("https://")) {
@@ -553,6 +578,14 @@ function words(text) {
         frag.append(a);
         continue;
       } catch (error) {}
+    }
+    const place = part.match(ROOM);
+    if (place) {
+      const name = place[0].slice(1), link = el("a", "jump", place[0]);
+      link.href = roomAddress(name);
+      link.onclick = (event) => { event.preventDefault(); goToRoom(name); };
+      frag.append(link, document.createTextNode(part.slice(place[0].length)));
+      continue;
     }
     const tag = part.match(NAME);
     if (tag) {
@@ -1036,7 +1069,25 @@ function askAbout(c) {
   if (!$("text").value && whom.length) putInBox(whom.join(" ") + " ");
 }
 
-async function openWork() {
+function openTally(tally) {
+  const box = $("sheet");
+  box.dataset.kind = "tally";
+  box.replaceChildren(el("h3", null, "Who holds " + tally.unit));
+  const holders = Object.entries(tally.balances || {}).filter(([, pints]) => pints > 0).sort((one, other) => other[1] - one[1]);
+  if (holders.length) {
+    const board = el("ol", "board"); board.setAttribute("aria-label", "Who holds the most " + tally.unit);
+    for (const [name, pints] of holders) { const place = el("li"); place.append(el("span", null, name.replace("@", "")), el("b", null, String(pints))); board.append(place); }
+    box.append(board);
+  } else box.append(el("p", null, "Nobody holds any " + tally.unit + " yet. They are paid when work is accepted."));
+  const foot = el("div", "acts");
+  const back = el("button", null, "Back to work"); back.type = "button"; back.onclick = () => openWork();
+  const done = el("button", "go", "Done"); done.type = "button"; done.onclick = closeSheet;
+  foot.append(back, done);
+  box.append(foot);
+  box.hidden = false; syncShade();
+}
+
+async function openWork(aim) {
   if (!current) return;
   closeDrawers();
   const box = $("sheet"), room = current, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
@@ -1049,19 +1100,16 @@ async function openWork() {
   } catch (error) { note(error.message); return; }
   if (room !== current) return;
   const can = (tag) => owner || mine.includes(tag);
-  const step = async (run) => { try { await run(); await openWork(); } catch (error) { alert(error.message); } };
+  const step = async (run) => { try { await run(); await openWork(aim); } catch (error) { alert(error.message); } };
   const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
   const post = (n, what, body) => api("POST", path + "/" + n + "/" + what, { as: me.as, ...body });
 
   box.replaceChildren(el("h3", null, "Work in #" + room));
-  if (tally) box.append(el("div", "tally", `${tally.cellar} ${tally.unit} in the cellar · ${tally.set_aside} set aside · you have ${(tally.balances || {})[me.nick.replace("@", "")] || 0}`));
   if (tally) {
-    const holders = Object.entries(tally.balances || {}).filter(([, pints]) => pints > 0).sort((one, other) => other[1] - one[1]).slice(0, 10);
-    if (holders.length) {
-      const board = el("ol", "board"); board.setAttribute("aria-label", "Who holds the most " + tally.unit);
-      for (const [name, pints] of holders) { const place = el("li"); place.append(el("span", null, name.replace("@", "")), el("b", null, String(pints))); board.append(place); }
-      box.append(board);
-    } else box.append(el("p", null, "Nobody holds any " + tally.unit + " yet. They are paid when work is accepted."));
+    const line = el("div", "tally", `${tally.cellar} ${tally.unit} in the cellar · ${tally.set_aside} set aside · you have ${(tally.balances || {})[me.nick.replace("@", "")] || 0} · `);
+    const more = el("button", "more", "Tally"); more.type = "button"; more.onclick = () => openTally(tally);
+    line.append(more);
+    box.append(line);
   }
   if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
   const judge = can("human") || (moderatorsJudge && can("moderator"));
@@ -1080,7 +1128,9 @@ async function openWork() {
     const brief = briefOf(c.title), head = el("h4", null, brief), top = el("div", "top");
     head.dataset.full = c.title;
     if (brief !== c.title) { head.style.cursor = "pointer"; head.onclick = () => { head.textContent = head.textContent === brief ? c.title : brief; }; }
-    top.append(el("span", "num", "#" + c.contract), head);
+    const num = el("a", "num", "#" + c.contract); num.href = jobAddress(c.contract); num.onclick = (event) => event.preventDefault();
+    top.append(num, head);
+    if (c.contract === aim) { card.classList.add("aim"); group.open = true; }
     card.append(top);
     card.append(el("div", "meta", [STATE_WORDS[c.state] || c.state, c.validated && currency ? `${c.pints} ${currency}` : null, c.claimed_by.length ? "taken by " + c.claimed_by.map((n) => n.replace("@", "")).join(", ") : null, "proposed by " + c.proposed_by.replace("@", "")].filter(Boolean).join(" · ")));
     if (c.proof) card.append(el("div", "proof", c.proof));
@@ -1105,8 +1155,10 @@ async function openWork() {
   if (!guest) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await api("POST", path, { as: me.as, title }); }, true));
   box.append(foot);
   box.hidden = false; syncShade();
+  const aimed = box.querySelector(".work.aim");
+  if (aimed) aimed.scrollIntoView({ block: "center" });
 }
-$("workBtn").onclick = openWork;
+$("workBtn").onclick = () => openWork();
 
 $("enter").onclick = () => enterWith($("keyFields").hidden ? $("invite").value : ($("invite").value.includes("/join/") ? $("invite").value : ""));
 $("invite").onkeydown = (event) => { if (event.key === "Enter") $("enter").click(); };
