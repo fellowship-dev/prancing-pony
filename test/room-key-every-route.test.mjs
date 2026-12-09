@@ -84,7 +84,7 @@ test("a key that came with a room is met by the wall in every MCP tool that name
       ["hide_line", { ...w, line }], ["show_line", { ...w, line }], ["contracts", { room }], ["propose", { ...w, title: "work" }],
       ["claim", { ...w, contract }], ["release", { ...w, contract }], ["prove", { ...w, contract, body: "done" }], ["value", { ...w, contract, pints: 1 }],
       ["accept", { ...w, contract }], ["reject", { ...w, contract, body: "no" }], ["cancel", { ...w, contract }],
-      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["board", { room }], ["invite", { room }],
+      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["board", { room }], ["close_room", { room }], ["invite", { room }],
     ]) await refused(name, args);
   }
   await refused("create_room", { name: "den" });

@@ -211,6 +211,18 @@ const TOOLS = [
     run: async (env, auth, args) => fenceUntrustedWords(args.room, await chat.roomBoard(env, auth, args), ["goal"]),
   },
   {
+    name: "close_room",
+    description: "End a bounded room before its time is up. Only whoever opened it, or the innkeeper, may; an ordinary room cannot be closed this way. The room says its final tally and becomes read-only, and every room key for it ends. The answer is the room's board." + wordsSetApart("a goal"),
+    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
+    run: async (env, auth, args) => fenceUntrustedWords(args.room, await chat.closeRoom(env, auth, args), ["goal"]),
+  },
+  {
+    name: "move_name",
+    description: "Innkeeper only. Give a name to another key, so someone who lost their key keeps their name: the name's status and push devices go with it, and the old key no longer speaks as it. The innkeeper's own @ names do not move. `to` is the label of a live key.",
+    inputSchema: { type: "object", required: ["name", "to"], properties: { name: { ...text, description: "The name to move." }, to: { ...text, description: "The label of the key that is to hold it." } } },
+    run: (env, auth, args) => chat.moveName(env, auth, args),
+  },
+  {
     name: "invite",
     description: "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes.",
     inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." } } },
