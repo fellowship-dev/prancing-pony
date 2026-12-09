@@ -24,6 +24,7 @@ export class Room extends DurableObject {
     this.sql = ctx.storage.sql;
     this.longPollWakers = new Set();
     this.sayTimesByLimiter = new Map();
+    this.contractStepsBefore = Promise.resolve();
     this.schema();
   }
 
@@ -160,7 +161,13 @@ export class Room extends DurableObject {
     return message.error ? message : this.contractRow(message.seq);
   }
 
-  async contractStep({ contract, kind, step = {}, say, check, ...line }) {
+  contractStep(step) {
+    const inItsTurn = this.contractStepsBefore.then(() => this.contractStepInItsTurn(step));
+    this.contractStepsBefore = inItsTurn.catch(() => {});
+    return inItsTurn;
+  }
+
+  async contractStepInItsTurn({ contract, kind, step = {}, say, check, ...line }) {
     const found = this.contractRow(contract);
     if (!found) return { error: "no such contract", status: 404 };
     if (found.state === "accepted" || found.state === "cancelled") return { error: "that contract is finished", status: 409 };
