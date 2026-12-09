@@ -338,10 +338,9 @@ export class Room extends DurableObject {
   }
 
   who() {
-    const live = new Set(this.ctx.getWebSockets().map((socket) => socket.deserializeAttachment()?.nick).filter(Boolean));
-    const seen = this.sql.exec("SELECT nick, ts FROM seen WHERE ts > ? ORDER BY ts DESC", Date.now() - HERE_WINDOW_MS).toArray();
-    const here = seen.map((row) => ({ nick: row.nick, last_seen: row.ts, live: live.has(row.nick) }));
-    for (const nick of live) if (!here.some((row) => row.nick === nick)) here.push({ nick, last_seen: Date.now(), live: true });
+    const lastSeen = new Map(this.sql.exec("SELECT nick, ts FROM seen").toArray().map((row) => [row.nick, row.ts]));
+    const live = new Set(this.ctx.getWebSockets().map((socket) => socket.deserializeAttachment()?.nick).filter((nick) => lastSeen.has(nick)));
+    const here = [...lastSeen].filter(([nick, ts]) => live.has(nick) || ts > Date.now() - HERE_WINDOW_MS).sort((a, b) => b[1] - a[1]).map(([nick, ts]) => ({ nick, last_seen: ts, live: live.has(nick) }));
     return { here };
   }
 

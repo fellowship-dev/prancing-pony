@@ -70,6 +70,10 @@ the same thing folded into drawers on a phone.
 `node test/walk.mjs` drives the page in the Chrome on your machine against a
 live inn, at desktop and phone size, and saves screenshots.
 
+Every push is walked too: the `walk` workflow opens a real inn with
+`wrangler dev`, sockets and all, and runs the same walk in headless Chrome.
+The screenshots are kept with the run.
+
 ## Invite someone
 
 The innkeeper makes an invitation; whoever redeems it gets an access key of

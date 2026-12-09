@@ -1,0 +1,43 @@
+name: walk
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The inn itself has no dependencies. This installs wrangler, to run a
+      # real inn here: Durable Objects, sockets and all.
+      - run: npm install --no-audit --no-fund
+      - name: Open an inn on this machine
+        run: |
+          printf 'OWNER_TOKEN=walk-owner\nINN_KEY=%s\n' "$(openssl rand -hex 32)" > .dev.vars
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > inn.log 2>&1 &
+          for attempt in $(seq 1 90); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/api/info > /dev/null
+      - name: A room and a key for the walk
+        run: |
+          as_owner() { curl -sf -X POST "http://127.0.0.1:8787$1" -H "authorization: Bearer walk-owner" -H "content-type: application/json" -d "$2"; }
+          as_owner /api/rooms '{"name":"walk-test"}' > /dev/null
+          as_owner /api/keys '{"label":"walk"}' | node -e 'let all = ""; process.stdin.on("data", (part) => { all += part; }).on("end", () => require("node:fs").writeFileSync("walk.key", JSON.parse(all).key));'
+      - name: Walk the page in a browser, at desktop and phone size
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here && chmod +x chrome-here
+          CHROME="$PWD/chrome-here" node test/walk.mjs --page docs/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key --out walk-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk
+          path: |
+            walk-out
+            inn.log
