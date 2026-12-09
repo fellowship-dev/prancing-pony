@@ -124,7 +124,15 @@
   #roomNote { flex: none; display: block; width: 100%; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #replying { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 16px; padding: 4px 4px 0 14px; color: var(--dim); font-size: 13px; }
   #replying span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .doing { display: block; font-size: 12px; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+  .row .doing { display: block; font-size: 12px; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .handle { font-size: 12px; font-weight: 400; color: var(--dim); margin-left: 6px; }
+  .handle:empty { display: none; }
+  #peopleList .row { padding: 4px 8px; }
+  #peopleList .name { white-space: normal; overflow-wrap: anywhere; }
+  #peopleList .display { color: var(--text); font-weight: 500; }
+  #suggest { max-width: calc(100% - 32px); }
+  #suggest .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sheet .over { font-size: 12px; color: var(--dim); margin: 0 0 4px; }
   #sheet { max-height: 86dvh; overflow-y: auto; }
   .work { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
   .work h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
@@ -142,7 +150,7 @@
   .board li { display: flex; gap: 8px; padding: 2px 0; font-size: 14px; counter-increment: place; }
   .board li::before { content: counter(place) "."; color: var(--dim); width: 22px; text-align: right; }
   .board li b { margin-left: auto; font-weight: 600; }
-  .who { font-weight: 600; }
+  .who { font-weight: 600; overflow-wrap: anywhere; }
   .who.owner::after { content: "innkeeper"; font-weight: 500; font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
   .time { color: var(--dim); font-size: 12px; margin-left: 8px; }
   .body { overflow-wrap: anywhere; max-width: 68ch; line-height: 1.55; }
@@ -300,7 +308,7 @@ function icon(name) {
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo = 0, lastShown = null, missed = 0;
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], here = [];
-let palette = [], chipRows = new Map(), tagsOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
+let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
 async function api(method, path, body) {
@@ -730,6 +738,12 @@ function fillPills(holder) {
   holder.replaceChildren(...tags.map((tag) => el("span", "pill", String(tag).slice(0, 16))));
 }
 
+function fillWho(node) {
+  const nick = node.dataset.nick, display = displayOf[nick];
+  node.textContent = node.classList.contains("handle") ? (display ? "@" + nick.replace("@", "") : "") : display || nick.replace("@", "");
+}
+function whoFor(nick, className) { const node = el("span", className); node.dataset.nick = nick; fillWho(node); return node; }
+
 function draw(message) {
   if (message.seq && message.seq <= lastSeq) return;
   shown.push(message);
@@ -752,9 +766,7 @@ function paint(message) {
   if (first) {
     left.append(identicon(message.nick));
     const top = el("div");
-    const whoEl = el("span", "who" + (message.nick.startsWith("@") ? " owner" : ""), message.nick.replace("@", ""));
-    whoEl.dataset.nick = message.nick;
-    top.append(whoEl, pillsFor(message.nick), el("span", "time", when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })));
+    top.append(whoFor(message.nick, "who" + (message.nick.startsWith("@") ? " owner" : "")), whoFor(message.nick, "handle"), pillsFor(message.nick), el("span", "time", when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })));
     right.append(top);
   }
   if (message.re) {
@@ -1000,16 +1012,23 @@ async function loadPeople() {
     const data = await api("GET", "/api/rooms/" + encodeURIComponent(current) + "/who");
     here = data.here.map((person) => person.nick.replace("@", ""));
     for (const person of data.here) if (Array.isArray(person.tags)) tagsOf[person.nick] = person.tags.map(String);
+    for (const person of data.here) { if (person.display) displayOf[person.nick] = String(person.display).slice(0, 40); else delete displayOf[person.nick]; }
     document.querySelectorAll("#log .pills").forEach(fillPills);
+    document.querySelectorAll("#log .who, #log .handle").forEach(fillWho);
     offerNote();
     $("peopleList").replaceChildren(...data.here.map((person) => {
       const row = el("div", "row");
       const mine = person.nick === me.nick;
-      const name = el("span", "name", person.nick.replace("@", "") + (mine ? " (you)" : ""));
+      const name = el("span", "name", displayOf[person.nick] ? null : person.nick.replace("@", "") + (mine ? " (you)" : ""));
+      if (displayOf[person.nick]) name.append(el("span", "display", displayOf[person.nick]), el("span", "handle", "@" + person.nick.replace("@", "")), mine ? " (you)" : "");
       for (const tag of (person.tags || (person.nick.startsWith("@") ? ["innkeeper"] : []))) name.append(el("span", "pill", String(tag).slice(0, 16)));
       if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
       row.append(el("span", "dot" + (person.live || mine ? " live" : "")), name);
-      if (mine && !guest) { row.style.cursor = "pointer"; row.onclick = () => sheet("What you are doing", [{ type: "text", name: "status", label: "Up to 80 characters; empty clears it", value: person.status || "" }], "Save", async ({ status }) => { await api("POST", "/api/status", { as: me.as, status }); await loadPeople(); }); }
+      if (mine && !guest) { row.style.cursor = "pointer"; row.onclick = () => sheet("Your display name and status", [{ type: "text", name: "display", title: "Display name, shown beside @" + person.nick.replace("@", ""), label: "Up to 40 characters; empty clears it", value: person.display || "", max: 40 }, { type: "text", name: "status", title: "What you are doing", label: "Up to 80 characters; empty clears it", value: person.status || "", max: 80 }], "Save", async ({ display, status }) => {
+        if (display !== (person.display || "")) await api("POST", "/api/display", { as: me.as, display });
+        if (status !== (person.status || "")) await api("POST", "/api/status", { as: me.as, status });
+        await loadPeople();
+      }); }
       row.title = person.live || mine ? "here now" : "seen in the last ten minutes";
       return row;
     }));
@@ -1027,7 +1046,7 @@ function sheet(title, fields, action, run) {
   box.replaceChildren(el("h3", null, title));
   const inputs = {};
   for (const field of fields) {
-    if (field.type === "text") { const input = el("input", "field"); input.placeholder = field.label; input.setAttribute("aria-label", field.label || title); input.value = field.value || ""; input.readOnly = !!field.readOnly; input.autocapitalize = "off"; inputs[field.name] = input; box.append(input); }
+    if (field.type === "text") { if (field.title) box.append(el("div", "over", field.title)); const input = el("input", "field"); if (field.max) input.maxLength = field.max; input.placeholder = field.label; input.setAttribute("aria-label", field.title || field.label || title); input.value = field.value || ""; input.readOnly = !!field.readOnly; input.autocapitalize = "off"; inputs[field.name] = input; box.append(input); }
     else if (field.type === "check") { const label = el("label"); const input = el("input"); input.type = "checkbox"; inputs[field.name] = input; label.append(input, el("span", null, field.label)); box.append(label); }
     else box.append(el("p", null, field.label));
   }
@@ -1291,6 +1310,7 @@ function suggest() {
   list.replaceChildren(...names.map((name, index) => {
     const row = el("button", "row" + (index === choice ? " on" : "")); row.type = "button";
     row.append(el("span", "name", "@" + name));
+    if (displayOf[name] || displayOf["@" + name]) row.append(el("span", "hint", displayOf[name] || displayOf["@" + name]));
     row.onmousedown = (event) => { event.preventDefault(); pick(name); };
     return row;
   }));
