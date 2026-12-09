@@ -17,7 +17,7 @@ async function innWithWork(extra) {
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const n = (await at(max, "", { title: "Mend the stable door" })).data.contract;
   const contract = async () => (await call("GET", "/api/rooms/works/contracts", sam.key)).data.contracts.find((c) => c.contract === n);
-  return { sam, pip, max, at, n, contract };
+  return { call, sam, pip, max, at, n, contract };
 }
 
 test("a claim with no proof that is older than CLAIM_MINUTES no longer blocks another taker", async (t) => {
@@ -76,7 +76,9 @@ test("where several may share a piece, a stale claim is shared with, not replace
 
 test("whoever lost a stale claim can no longer prove the piece, and it is accepted for the one who took it over", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  const { sam, pip, max, at, n, contract } = await innWithWork({ CLAIM_MINUTES: "30" });
+  const { call, sam, pip, max, at, n, contract } = await innWithWork({ CLAIM_MINUTES: "30", PINTS: "true" });
+  await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
+  assert.equal((await at(max, `/${n}/value`, { pints: 4 })).status, 200);
   await at(sam, `/${n}/claim`);
   t.mock.timers.tick(31 * MINUTE);
   assert.equal((await at(pip, `/${n}/claim`)).status, 200);
@@ -86,5 +88,5 @@ test("whoever lost a stale claim can no longer prove the piece, and it is accept
   assert.equal((await at(pip, `/${n}/proof`, { body: "the door shuts" })).status, 200);
   assert.equal((await at(max, `/${n}/accept`)).status, 200);
   const done = await contract();
-  assert.deepEqual([done.state, done.claimed_by, Object.keys(done.split)], ["accepted", ["pippin"], ["pippin"]], "the split names the one who took it over, and not the first taker");
+  assert.deepEqual([done.state, done.claimed_by, done.split], ["accepted", ["pippin"], { pippin: 4 }], "all of its worth goes to the one who took it over");
 });
