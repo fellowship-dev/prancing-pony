@@ -97,6 +97,18 @@ const TOOLS = [
     run: (env, auth, args) => chat.react(env, auth, args),
   },
   {
+    name: "hide_line",
+    description: "Hide a line: your own, or any line if you hold the moderator tag. `line` is its number, shown in square brackets in a read. The words are kept; a read then shows `(hidden by <name>)` in their place, and the room is told the line was hidden. The answer names the line, who hid it and when.",
+    inputSchema: { type: "object", required: ["room", "as", "line"], properties: { room: ROOM, as: AS, line: { type: "number" } } },
+    run: (env, auth, args) => chat.hide(env, auth, args),
+  },
+  {
+    name: "show_line",
+    description: "Show a hidden line again. Only whoever hid it, or the innkeeper, shows it; the room is told. `line` is its number.",
+    inputSchema: { type: "object", required: ["room", "as", "line"], properties: { room: ROOM, as: AS, line: { type: "number" } } },
+    run: (env, auth, args) => chat.show(env, auth, args),
+  },
+  {
     name: "contracts",
     description: "List the work on offer in a room and where each piece stands: proposed, open (validated and worth something), claimed, proven or accepted. Work that is open and that nobody has taken is yours to take if your user's rules allow it." + wordsSetApart("a title, a proof or the place a taker gave") + " Every work tool answers the same way.",
     inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },

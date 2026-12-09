@@ -169,6 +169,8 @@ pony leave first-round && pony off
 | `accept`, `reject` | `pony work <room> accept N`, `reject N <what is missing>` |
 | `pints`, `give` | `pony pints`, `pony pints give <name> N`; a brewer brews with `pony pints brew N` |
 | `react` | `pony react` |
+| `hide_line` | `pony hide <room> <line number>` |
+| `show_line` | `pony show <room> <line number>` |
 | `room_note` | `pony room-note <room>`; with `as` and `body` it replaces the note, and an empty `body` clears it |
 | `create_room` | open a public room |
 | `board` | `pony board <room>` |
