@@ -36,6 +36,7 @@ socket.onmessage = (event) => {
   const message = JSON.parse(event.data);
   if (message.id && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); }
   if (message.method === "Page.javascriptDialogOpening") socket.send(JSON.stringify({ id: ++nextId, method: "Page.handleJavaScriptDialog", params: { accept: true } }));
+  if (message.method === "Fetch.requestPaused") socket.send(JSON.stringify({ id: ++nextId, method: "Fetch.fulfillRequest", params: { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "image/png" }], body: ONE_DOT_PNG } }));
   if (message.method === "Runtime.exceptionThrown") problems.push("page error: " + (message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text).split("\n")[0]);
   if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") problems.push("console error: " + message.params.args.map((a) => a.value || a.description || "").join(" ").slice(0, 200));
 };
@@ -60,11 +61,13 @@ const shot = async (name) => {
 };
 const say = async (body, as) => fetch(`${innBase}/api/rooms/${room}/messages`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as, body }) });
 
+const ONE_DOT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const results = [];
 const check = (size, name, pass, detail = "") => { results.push({ size, name, pass: !!pass, detail }); console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`); };
 
 await cdp("Page.enable");
 await cdp("Runtime.enable");
+await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/files/*" }] });
 const innId = JSON.parse((await (await fetch(innBase + "/api/info", { headers: { "user-agent": "prancing-pony-walk/0.1" } })).json()).manifest).inn;
 const outside = await (await fetch(innBase + "/api/hello", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ name: "walk-outside" }) })).json();
 
@@ -177,6 +180,27 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "search shows only the matching lines and clears again", found.seen === 1 && found.all > 1 && found.restored && found.closed, `${found.seen} of ${found.all}`);
     const offered = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = 'hello @walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); const names = [...list.querySelectorAll('.name')].map((n) => n.textContent); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const result = { open: !list.hidden || names.length > 0, names, value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return result; })()`);
     check(size.name, "typing @ offers the people in the room and Enter completes the name", offered.names.includes("@walk-outside") && offered.value === "hello @walk-outside ", offered.value);
+    const keptFile = innBase + "/files/" + "ab".repeat(16) + "/map.png";
+    await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.includes("/api/files?name=")) return new Response(JSON.stringify({ url: ${JSON.stringify(keptFile)} }), { status: 201 }); if (where.endsWith("/api/transcribe")) return new Response(JSON.stringify({ text: "dictated in the walk" })); const answer = await real(asked, how); if (where.endsWith("/api/rooms") && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), files: true, speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] }); window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
+    await run("loadRooms()");
+    const tools = await run("(() => { const s = document.getElementById('send').getBoundingClientRect(), t = document.getElementById('text').getBoundingClientRect(); return { attach: !!document.getElementById('attach').offsetParent, mic: !!document.getElementById('mic').offsetParent, sendRight: s.right, w: innerWidth, box: t.width }; })()");
+    check(size.name, "an inn that keeps files and writes down speech shows both buttons, with room left to type", tools.attach && tools.mic && tools.sendRight <= tools.w && tools.box >= 150, JSON.stringify(tools));
+    await run("(() => { const picked = new DataTransfer(); picked.items.add(new File(['x'], 'map.png', { type: 'image/png' })); const input = document.getElementById('file'); input.files = picked.files; input.dispatchEvent(new Event('change')); })()");
+    await until(`document.getElementById('text').value === ${JSON.stringify(keptFile)}`, "the attached file's link lands in the box");
+    check(size.name, "attaching a file puts its link in the box", true);
+    await run("document.getElementById('mic').click()");
+    await until("document.getElementById('mic').classList.contains('live')", "the microphone shows it is recording");
+    await run("document.getElementById('mic').click()");
+    await until(`document.getElementById('text').value === ${JSON.stringify(keptFile + " dictated in the walk")}`, "the dictated words land in the box");
+    const spoken = await run("({ live: document.getElementById('mic').classList.contains('live'), sent: [...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes('dictated in the walk')) })");
+    check(size.name, "dictating puts the words in the box to edit, and sends nothing", !spoken.live && !spoken.sent, JSON.stringify(spoken));
+    await run("(() => { const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+    const pictured = `picture-${size.name}-${Date.now()}`;
+    await say(`${pictured} ${keptFile} and https://example.com/elsewhere.png (test line)`, outside.as);
+    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(pictured)}))`, "the line with a picture appears");
+    await until(`[...document.querySelectorAll('#log img.shot')].some((i) => i.complete)`, "the picture loads or fails");
+    const pictures = await run(`(() => { const b = [...document.querySelectorAll('#log .body')].find((x) => x.textContent.includes(${JSON.stringify(pictured)})); const shown = [...b.querySelectorAll('img')].filter((i) => i.naturalWidth > 0); return { shown: shown.length, from: shown[0] && shown[0].src, links: b.querySelectorAll('a').length }; })()`);
+    check(size.name, "a picture keptFile by this inn is shown, and one from elsewhere stays a link", pictures.shown === 1 && pictures.from === keptFile && pictures.links === 2, JSON.stringify(pictures));
     await sleep(300);
     await shot(`${size.name}-3-talking`);
 
