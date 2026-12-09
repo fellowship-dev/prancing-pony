@@ -633,7 +633,7 @@ export async function createKey(env, auth, { label, rooms } = {}) {
 
 export async function moveName(env, auth, { name, to } = {}) {
   ownerOnly(auth);
-  name = String(name || "").toLowerCase();
+  name = String(name || "");
   to = String(to || "");
   if (isInnkeeperName(name)) throw new HttpError(400, "the innkeeper's own names do not move");
   if (ACCOUNTS_OF_THE_INN.includes(to) || !(await directory(env).keyIsAlive(to))) throw new HttpError(404, "no such key to move the name to");
