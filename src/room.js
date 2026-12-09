@@ -90,6 +90,13 @@ export class Room extends DurableObject {
     return this.lastMoment;
   }
 
+  async recordOfItsOwn(room, nick, body, kind, ref) {
+    for (;;) {
+      const record = await makeRecord(this.env, room, nick, body, kind, ref, this.aMomentOfItsOwn());
+      if (!this.sql.exec("SELECT 1 FROM messages WHERE id = ?", record.id).toArray().length) return record;
+    }
+  }
+
   store(record) {
     return this.sql.exec("INSERT INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       record.id, record.ts, record.nick, record.body, record.sig, record.kind || SAY, record.ref || "").one().seq;
@@ -118,7 +125,7 @@ export class Room extends DurableObject {
   async writeLine({ room, nick, body, kind = SAY, ref = "", limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }, afterStoring = () => {}) {
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
-    const record = await makeRecord(this.env, room, nick, body.replaceAll(NUL, ""), kind, ref, this.aMomentOfItsOwn());
+    const record = await this.recordOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref);
     const message = withoutKindOnPlainLines({ kind: SAY, ref: "", seq: this.store(record), ...record });
     afterStoring(message);
     this.touch(nick);
@@ -289,7 +296,7 @@ export class Room extends DurableObject {
     if (this.hasReacted(to, emoji, nick) === on) return reaction;
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
-    const record = await makeRecord(this.env, room, nick, emoji, on ? REACT : UNREACT, line.id, this.aMomentOfItsOwn());
+    const record = await this.recordOfItsOwn(room, nick, emoji, on ? REACT : UNREACT, line.id);
     const seq = this.store(record);
     this.applyReaction(record);
     this.touch(nick);
