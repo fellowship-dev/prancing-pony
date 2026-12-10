@@ -10,6 +10,7 @@ const READING_NOW_MS = 60 * 1000;
 const NUL = "\u0000";
 const MARKS_KEPT_FOR_LINES = 1000;
 const SEARCH_FINDS = 50;
+const MOST_EVENTS_A_READ_RETURNS = 500;
 const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
@@ -580,7 +581,7 @@ export class Room extends DurableObject {
   }
 
   eventsBetween(after, upTo) {
-    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE NOT (${IS_A_LINE}) AND seq > ? AND seq <= ? ORDER BY seq LIMIT 500`, after, upTo).toArray().map((record) => {
+    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE NOT (${IS_A_LINE}) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ${MOST_EVENTS_A_READ_RETURNS}`, after, upTo).toArray().map((record) => {
       const line = this.sql.exec("SELECT seq FROM messages WHERE id = ?", record.ref).toArray()[0];
       return { ...record, to: line ? line.seq : null, emoji: record.body, on: record.kind === REACT };
     });
@@ -602,8 +603,10 @@ export class Room extends DurableObject {
 
   whatHappenedAfter(after, limit, from = null) {
     const lines = this.linesAfter(after, limit, from);
-    const upTo = lines.length === limit ? lines[lines.length - 1].seq : this.newestSeq();
-    return { messages: this.withReactions(lines), events: this.eventsBetween(after, upTo), last: Math.max(upTo, after) };
+    const newest = lines.length === limit ? lines[lines.length - 1].seq : this.newestSeq();
+    const events = this.eventsBetween(after, newest);
+    const upTo = events.length === MOST_EVENTS_A_READ_RETURNS ? events[events.length - 1].seq : newest;
+    return { messages: this.withReactions(lines.filter((line) => line.seq <= upTo)), events, last: Math.max(upTo, after) };
   }
 
   waitForSomethingNew(seconds) {
