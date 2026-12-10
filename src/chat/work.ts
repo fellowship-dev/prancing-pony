@@ -28,7 +28,8 @@ async function holdersWhoTook(env, room: string, found: Job): Promise<(string | 
 }
 
 async function contractOrRefuse(stub, contract: unknown) {
-  return orRefuse(await stub.contractNamed(contract));
+  const { line, ...found } = orRefuse(await stub.contractNamed(contract));
+  return found;
 }
 
 export async function listContracts(env, auth, { room, state } = {}) {

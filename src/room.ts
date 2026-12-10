@@ -325,7 +325,9 @@ export class Room extends DurableObject {
 
   contractNamed(named: unknown) {
     const which = this.whichContract(named);
-    return "error" in which ? which : this.contractRow(which.seq) || NO_SUCH_CONTRACT;
+    if ("error" in which) return which;
+    const found = this.contractRow(which.seq);
+    return found ? { ...found, line: found.contract } : NO_SUCH_CONTRACT;
   }
 
   contractRow(seq) {
@@ -585,7 +587,7 @@ export class Room extends DurableObject {
     const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
     let added = 0;
     let pintsFreed = 0;
-    const judgedElsewhere: { id: string; contract: number }[] = [];
+    const judgedElsewhere: { id: string; contract: number; line: number }[] = [];
     const worthIsSetAsideByEachHost = !this.bounds();
     const spokeUnder = new Set<string>();
     const asItWasHere = new Map<string, ReturnType<Room["contractWithId"]>>();
@@ -611,7 +613,7 @@ export class Room extends DurableObject {
     for (const [contract, was] of asItWasHere) {
       this.rebuildFromItsSteps(contract, worthIsSetAsideByEachHost);
       if (!was || isFinished(was)) continue;
-      if (judgedByACarriedStep.has(contract)) judgedElsewhere.push({ id: contract, contract: was.contract });
+      if (judgedByACarriedStep.has(contract)) judgedElsewhere.push({ id: contract, contract: was.contract, line: was.contract });
       if (isFinished(this.contractRow(was.contract))) pintsFreed += was.pints;
     }
     if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));

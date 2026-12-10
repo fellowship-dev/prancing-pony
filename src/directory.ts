@@ -13,7 +13,8 @@ const NEVER_SOBER = [BREWED_FROM_NOTHING, CELLAR, SET_ASIDE, INNKEEPER_HOLDER];
 const HOUR_MS = 60 * 60 * 1000;
 const CLOCK_STOPPED_AFTER_ROUNDS = 3;
 const A_REMOVED_NAME_STAYS_HELD = true;
-type JobOnThisHost = { room: string; id: string; contract: number };
+type JobOnThisHost = { room: string; id: string; line?: number; contract?: number };
+const numberOnThisHost = (job: JobOnThisHost): number | undefined => job.line ?? job.contract;
 type Taker = { nick: string; holder: string };
 
 export function sobrietyOf(env) {
@@ -383,9 +384,9 @@ export class Directory extends DurableObject {
     for (const holder of holders) if (holder) this.sql.exec("INSERT OR IGNORE INTO jobs_awaiting_judgement (room, job, holder) VALUES (?, ?, ?)", room, id, holder);
   }
 
-  workWasJudged({ room, id, contract }: JobOnThisHost): void {
-    this.sql.exec("DELETE FROM jobs_awaiting_judgement WHERE room = ? AND job = ?", room, id);
-    this.sql.exec("DELETE FROM awaiting_judgement WHERE room = ? AND contract = ?", room, contract);
+  workWasJudged(job: JobOnThisHost): void {
+    this.sql.exec("DELETE FROM jobs_awaiting_judgement WHERE room = ? AND job = ?", job.room, job.id);
+    this.sql.exec("DELETE FROM awaiting_judgement WHERE room = ? AND contract = ?", job.room, numberOnThisHost(job));
   }
 
   soberUp({ now, everyMs, graveAfterMs }) {
@@ -465,14 +466,14 @@ export class Directory extends DurableObject {
     this.sql.exec("INSERT OR IGNORE INTO job_claims (room, job, nick, holder) VALUES (?, ?, ?, ?)", room, id, nick, holder);
   }
 
-  workWasLetGo({ room, id, contract, nick }: JobOnThisHost & { nick: string }): void {
-    this.sql.exec("DELETE FROM job_claims WHERE room = ? AND job = ? AND nick = ?", room, id, nick);
-    this.sql.exec("DELETE FROM contract_claims WHERE room = ? AND contract = ? AND nick = ?", room, contract, nick);
+  workWasLetGo(job: JobOnThisHost & { nick: string }): void {
+    this.sql.exec("DELETE FROM job_claims WHERE room = ? AND job = ? AND nick = ?", job.room, job.id, job.nick);
+    this.sql.exec("DELETE FROM contract_claims WHERE room = ? AND contract = ? AND nick = ?", job.room, numberOnThisHost(job), job.nick);
   }
 
-  whoTook({ room, id, contract }: JobOnThisHost): Record<string, string> {
-    const keptById: Taker[] = this.sql.exec("SELECT nick, holder FROM job_claims WHERE room = ? AND job = ?", room, id).toArray();
-    const keptByNumber: Taker[] = this.sql.exec("SELECT nick, holder FROM contract_claims WHERE room = ? AND contract = ?", room, contract).toArray();
+  whoTook(job: JobOnThisHost): Record<string, string> {
+    const keptById: Taker[] = this.sql.exec("SELECT nick, holder FROM job_claims WHERE room = ? AND job = ?", job.room, job.id).toArray();
+    const keptByNumber: Taker[] = this.sql.exec("SELECT nick, holder FROM contract_claims WHERE room = ? AND contract = ?", job.room, numberOnThisHost(job)).toArray();
     return Object.fromEntries([...keptById, ...keptByNumber].map((row): [string, string] => [row.nick, row.holder]));
   }
 
