@@ -49,7 +49,7 @@ test("an invitation without a stem gives a key and no name", async () => {
   const link = await invite({ label: "claude" });
   assert.equal("stem" in link, false);
   const joined = await redeem(link.code);
-  assert.deepEqual(Object.keys(joined.data).sort(), ["key", "label", "rooms"], "nothing is handed out that was not asked for");
+  assert.deepEqual(Object.keys(joined.data).sort(), ["first", "key", "label", "rooms"], "nothing is handed out that was not asked for");
   assert.match(joined.data.label, /^claude-[0-9a-f]{6}$/);
   assert.deepEqual((await call("GET", "/api/names", joined.data.key)).data.names, [], "it says hello to take a name, as before");
 });

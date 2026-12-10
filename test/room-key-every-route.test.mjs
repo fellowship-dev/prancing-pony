@@ -210,6 +210,7 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "GET /api/dm/setting": friendsDoor(asked("/api/dm/setting")),
   "POST /api/dm/setting": friendsDoor(sent("/api/dm/setting", () => ({ dms: "open" }))),
   "POST /api/dm": friendsDoor(sent("/api/dm", () => ({ to: "samwise" }))),
+  "GET /api/inbox": { ...asked("/api/inbox"), status: 200 },
   "POST /api/files": { at: () => "/api/files?room=acme&name=terms.txt", send: () => "the terms", status: 201, keeps: (w, data) => { w.file = data.url; } },
   "POST /api/files/remove": { at: () => "/api/files/remove", send: (w) => ({ url: w.file }), status: 200 },
   "POST /api/transcribe": { at: () => "/api/transcribe", send: () => "a recording of a few words", status: 200 },
@@ -285,6 +286,7 @@ const WHAT_A_PASS_MEETS_IN_EACH_TOOL = {
   unfriend: refusedBecause(ofTheFriend),
   dm_setting: refusedBecause((w) => ({ as: w.as, dms: "open" })),
   dm: refusedBecause((w) => ({ as: w.as, to: "samwise" })),
+  inbox: answers((w) => ({ as: w.as })),
   archive_room: answers(here()),
   unarchive_room: answers(here()),
 };

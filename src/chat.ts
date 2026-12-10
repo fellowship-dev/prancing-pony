@@ -5,4 +5,5 @@ export { whoMayAccept, listContracts, proposeContract, valueContract, claimContr
 export { pintsAreOn, pintName, pintTally, brewPints, givePints } from "./chat/pints.ts";
 export { who, myStatus, setStatus, myDisplayName, setDisplayName, listTags, grantTag, revokeTag, removeSomeone, pushKey, subscribePush, unsubscribePush } from "./chat/people.ts";
 export { hello, names, gravestones, invitationText, createKey, moveName, roomsBringInvitations, createInvite, redeemInvite, listKeys, revokeKey } from "./chat/keys.ts";
+export { inbox } from "./chat/inbox.ts";
 export { listFriends, askFriend, answerFriend, removeFriend, dmSetting, setDmSetting, openDm } from "./chat/friends.ts";

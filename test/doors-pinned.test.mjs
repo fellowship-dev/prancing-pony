@@ -146,6 +146,7 @@ const KNOCKS = {
   "GET /api/dm/setting": { at: (inn, who) => "/api/dm/setting" + named(who) },
   "POST /api/dm/setting": asYourself("/api/dm/setting", () => ({ dms: "open" })),
   "POST /api/dm": asYourself("/api/dm", (inn, who) => ({ to: who.nick === "samwise" ? "nob" : "samwise" })),
+  "GET /api/inbox": { at: (inn, who) => "/api/inbox" + named(who) },
 };
 
 const CALLERS = { anyone: "sam", samwise: "sam", innkeeper: "max" };

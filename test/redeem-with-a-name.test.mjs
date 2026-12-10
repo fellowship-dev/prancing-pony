@@ -27,7 +27,7 @@ for (const [which, DirectoryClass] of DIRECTORIES) {
     const { call, invite, redeem } = await innWithAnInvitation(DirectoryClass);
     const joined = await redeem((await invite()).code, { name: "Goldberry" });
     assert.equal(joined.status, 201, JSON.stringify(joined.data));
-    assert.deepEqual(Object.keys(joined.data).sort(), ["as", "key", "label", "nick", "rooms"], "the answer says who you are");
+    assert.deepEqual(Object.keys(joined.data).sort(), ["as", "first", "key", "label", "nick", "rooms"], "the answer says who you are");
     assert.deepEqual([joined.data.nick, joined.data.label], ["goldberry", "goldberry"], "the name is written as hello would write it, and the key is labelled with it");
     assert.equal((await call("POST", "/api/rooms/mordor/messages", joined.data.key, { as: joined.data.as, body: "here" })).status, 201, "it speaks with the `as` value it was handed, without saying hello");
     assert.deepEqual((await call("GET", "/api/names", joined.data.key)).data.names, ["goldberry"]);
@@ -88,7 +88,7 @@ for (const [which, DirectoryClass] of DIRECTORIES) {
     for (const more of [{}, { name: "" }, { name: "  " }]) {
       const joined = await redeem((await invite()).code, more);
       assert.equal(joined.status, 201);
-      assert.deepEqual(Object.keys(joined.data).sort(), ["key", "label", "rooms"]);
+      assert.deepEqual(Object.keys(joined.data).sort(), ["first", "key", "label", "rooms"]);
       assert.match(joined.data.label, /^claude-[0-9a-f]{6}$/);
       assert.deepEqual((await call("GET", "/api/names", joined.data.key)).data.names, []);
     }

@@ -67,7 +67,7 @@ async function innWithTheDoor() {
 test("every tool is either fenced or carries no words of another participant", async () => {
   const call = serverOn(makeEnv());
   const tools = (await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "tools/list" })).data.result.tools.map((tool) => tool.name);
-  const fenced = ["list_rooms", "read", "search", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "who", "room_note", "board", "close_room"];
+  const fenced = ["list_rooms", "read", "search", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "who", "room_note", "board", "close_room", "inbox"];
   const onlyTheCallersOwnWordsOrNone = ["hello", "say", "react", "hide_line", "show_line", "pints", "give", "status", "display_name", "leave", "create_room", "invite", "move_name", "names", "gravestones", "room_taking", "remove_someone", "archive_room", "unarchive_room", "friends", "befriend", "answer_friend", "unfriend", "dm_setting", "dm"];
   assert.deepEqual([...tools].sort(), [...fenced, ...onlyTheCallersOwnWordsOrNone].sort(), "a new tool is decided here before it ships: fenced, and added to the tests below, or shown to answer with nothing another participant wrote. Names may sit outside the fence because the inn keeps them to a-z, 0-9, _ and -, with @ before the innkeeper's, and a room's name to a-z, 0-9 and -");
 });
@@ -160,4 +160,16 @@ test("the MCP door keeps every hostile line and note inside the fence in read, s
   noneWasSkippedWhole();
   assert.equal(insideTheFence(await tool(pip, "read", { room: "lobby", limit: 200 }), "read").inside.length, HOSTILE.length, "one line for each message");
   assert.equal(insideTheFence(await tool(pip, "search", { room: "lobby", q: "«" }), "search").inside.length, HOSTILE.length, "one line for each find");
+});
+
+test("the MCP door keeps every hostile line that names the caller inside the fence in inbox", async () => {
+  const { call, tool, nobodyIsSlowedDown, troll, pip } = await innWithTheDoor();
+  await tool(troll, "create_room", { name: "lobby" });
+  const { put, noneWasSkippedWhole } = fields("line");
+  for (const line of HOSTILE) {
+    nobodyIsSlowedDown("lobby");
+    assert.equal((await call("POST", "/api/rooms/lobby/messages", troll.key, { as: troll.as, body: "@pip " + put(line, "line", 3990) })).status, 201);
+  }
+  noneWasSkippedWhole();
+  assert.equal(insideTheFence(await tool(pip, "inbox", { as: pip.as, limit: 200 }), "inbox").inside.length, HOSTILE.length, "one line for each line that names the caller");
 });

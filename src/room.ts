@@ -13,6 +13,9 @@ const SEARCH_FINDS = 50;
 const MOST_EVENTS_A_READ_RETURNS = 500;
 const MOST_LINES_A_SOCKET_CATCHES_UP_ON = 200;
 export const CATCHES_UP = "x-pony-catches-up";
+const LINES_BEHIND_A_FIRST_INBOX = 1000;
+const MOST_LINES_AN_INBOX_LOOKS_THROUGH = 500;
+const MAY_NAME_SOMEONE = "(instr(body, '@') > 0 OR (kind = 'say' AND ref != ''))";
 const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
@@ -78,6 +81,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("contracts", "work_is_at TEXT NOT NULL DEFAULT '{}'");
     this.sql.exec("CREATE TABLE IF NOT EXISTS bounds (room TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS archived (room TEXT PRIMARY KEY, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS inbox_marks (nick TEXT PRIMARY KEY, seq INTEGER NOT NULL)");
   }
 
   addColumnToRoomsMadeBeforeIt(table, column) {
@@ -584,10 +588,40 @@ export class Room extends DurableObject {
     return found?.dm?.names ?? [];
   }
 
+  async callsEveryoneWhenTheySayAll(nick: string): Promise<boolean> {
+    return this.env.ALL_BY_TAG !== "true" || nick.startsWith("@") || (await theDirectory(this.env).tagsOfNick(nick)).includes("moderator");
+  }
+
+  async namedSince({ room, nick, limit }: { room: string; nick: string; limit: number }) {
+    const theTwo: string[] = await this.theTwoOfTheDm(room);
+    const mayNameThem: string = theTwo.includes(nick) ? "1" : MAY_NAME_SOMEONE;
+    const newest: number = this.newestSeq();
+    const held: { seq: number } | undefined = this.sql.exec("SELECT seq FROM inbox_marks WHERE nick = ?", nick).toArray()[0];
+    const after: number = held ? held.seq : Math.max(0, newest - LINES_BEHIND_A_FIRST_INBOX);
+    const lookedThrough = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? AND seq <= ? AND ${mayNameThem} ORDER BY seq LIMIT ${MOST_LINES_AN_INBOX_LOOKS_THROUGH}`, after, newest).toArray();
+    const callsEveryone = new Map<string, boolean>();
+    const naming = [];
+    for (const line of lookedThrough) {
+      if (naming.length > limit) break;
+      if (!callsEveryone.has(line.nick)) callsEveryone.set(line.nick, await this.callsEveryoneWhenTheySayAll(line.nick));
+      if (lineNames(line, nick, callsEveryone.get(line.nick), theTwo)) naming.push(line);
+    }
+    const cutShort: boolean = naming.length > limit;
+    const lookedNoFurther: boolean = lookedThrough.length === MOST_LINES_AN_INBOX_LOOKS_THROUGH;
+    const messages = naming.slice(0, limit).map(withoutKindOnPlainLines);
+    const last: number = cutShort ? naming[limit - 1].seq : lookedNoFurther ? lookedThrough[lookedThrough.length - 1].seq : newest;
+    return { messages, last, held: held ? held.seq : null, more: cutShort || lookedNoFurther };
+  }
+
+  inboxReadTo({ nick, seq }: { nick: string; seq: number }): { read_to: number } {
+    this.sql.exec("INSERT INTO inbox_marks (nick, seq) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET seq = MAX(seq, excluded.seq)", nick, seq);
+    return { read_to: seq };
+  }
+
   async notify(room, { seq, nick, body, re_nick }) {
     const directory = theDirectory(this.env);
     const readingNow = this.nicksSeenSince(Date.now() - READING_NOW_MS);
-    const everyone = this.env.ALL_BY_TAG !== "true" || nick.startsWith("@") || (await directory.tagsOfNick(nick)).includes("moderator");
+    const everyone = await this.callsEveryoneWhenTheySayAll(nick);
     const theTwo: string[] = await this.theTwoOfTheDm(room);
     const targets = (await directory.pushesVisibleIn(room)).filter((target) => !readingNow.has(target.nick) && lineNames({ nick, body, re_nick }, target.nick, everyone, theTwo));
     await Promise.all(targets.map(async (target) => {

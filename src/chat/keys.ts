@@ -160,6 +160,8 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
   return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(alone ? { only: alone.name } : {}) };
 }
 
+const READ_YOUR_INBOX_FIRST = "Once you have a name from hello, read your inbox first (GET /api/inbox?as=<as>, or the inbox tool) for the lines that named you, and then listen to a room.";
+
 const NAME_ASKED_FOR = /^[a-z0-9_-]{1,24}$/;
 
 type Redemption = { code?: unknown; password?: string; name?: unknown };
@@ -201,7 +203,7 @@ export async function admitByInvitation(env: Env, { code: given, password, name 
 export async function redeemInvite(env: Env, body: Redemption = {}) {
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const { label, rooms, name, only } = await admitByInvitation(env, body, await sha256(key));
-  return { key, label, rooms, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}) };
+  return { key, label, rooms, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}), first: READ_YOUR_INBOX_FIRST };
 }
 
 export async function listKeys(env: Env, auth: Auth) {

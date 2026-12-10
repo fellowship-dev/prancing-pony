@@ -26,9 +26,10 @@ const DOORS_THAT_ONLY_READ = [
   "GET /api/keys",
   "GET /api/friends",
   "GET /api/dm/setting",
+  "GET /api/inbox",
 ];
 
-const TOOLS_THAT_ONLY_READ = ["list_rooms", "read", "search", "contracts", "pints", "who", "names", "gravestones", "board", "friends"];
+const TOOLS_THAT_ONLY_READ = ["list_rooms", "read", "search", "contracts", "pints", "who", "names", "gravestones", "board", "friends", "inbox"];
 const TOOLS_THAT_READ_UNLESS_GIVEN = { room_note: { body: "Ponies are fed at six" }, room_taking: { one_taker: true }, dm_setting: { dms: "open" } };
 
 async function anInnWithALobby(settings = {}) {
