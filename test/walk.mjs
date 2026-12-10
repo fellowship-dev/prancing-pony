@@ -433,6 +433,38 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "Remove with the name removes them: the box closes, the room says who removed whom in a quiet line, the inn refuses their key at once, and what they said is still there", confirmed.tapped && confirmed.off && confirmed.reads === "Removing…" && shutAfter && toldInRoom && inThePage.quiet && inThePage.earlier && atTheInn.key === 401 && atTheInn.speaks === 401 && atTheInn.earlier && atTheInn.told === view.me && !atTheInn.here, JSON.stringify({ confirmed, shutAfter, toldInRoom, inThePage, atTheInn }));
       check(size.name, "the people list then shows them as not here and removed, with no Remove left to tap", !!inThePage.row && inThePage.row.away && !inThePage.row.live && inThePage.row.pills.includes("removed") && !inThePage.row.remove, JSON.stringify(inThePage.row));
 
+      await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+      if (size.mobile && !(await run("document.getElementById('people').classList.contains('open')"))) await run("document.getElementById('peopleBtn').click()");
+      await soon(`${peopleRows}.some((one) => one.name === ${JSON.stringify(absent.nick)} && one.remove) && [...document.querySelectorAll('#peopleList .pill')].some((p) => p.textContent === 'removed')`);
+      await sleep(400);
+      await shot(`${size.name}-people-dark`);
+      const inDark = await run(`(() => {
+        const ink = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const read = (colour) => { ink.clearRect(0, 0, 1, 1); ink.fillStyle = colour; ink.fillRect(0, 0, 1, 1); const [r, g, b, a] = ink.getImageData(0, 0, 1, 1).data; return { r, g, b, a: a / 255 }; };
+        const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+        const chain = (node) => { const up = []; for (let at = node; at instanceof Element; at = at.parentElement) up.unshift(at); return up; };
+        const behind = (node) => chain(node).reduce((under, at) => over(read(getComputedStyle(at).backgroundColor), under), { r: 255, g: 255, b: 255, a: 1 });
+        const strength = (node) => chain(node).reduce((all, at) => all * Number(getComputedStyle(at).opacity), 1);
+        const light = (colour) => { const [r, g, b] = [colour.r, colour.g, colour.b].map((part) => { const s = part / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const contrast = (node) => { const under = behind(node), text = read(getComputedStyle(node).color), seen = over({ ...text, a: text.a * strength(node) }, under); const [more, less] = [light(seen), light(under)].sort((a, b) => b - a); return Math.round(((more + 0.05) / (less + 0.05)) * 100) / 100; };
+        const list = document.getElementById('peopleList');
+        const pick = (selector, keep = () => true) => [...list.querySelectorAll(selector)].filter(keep);
+        const kinds = [
+          { what: "names of those here", least: 4.5, needed: true, nodes: pick('.row:not(.away) .name') },
+          { what: "display names", least: 4.5, needed: false, nodes: pick('.row:not(.away) .display') },
+          { what: "usernames beside display names", least: 3, needed: false, nodes: pick('.handle', (node) => node.textContent) },
+          { what: "statuses", least: 3, needed: false, nodes: pick('.doing') },
+          { what: "the words Not here now", least: 3, needed: true, nodes: pick('.label', (node) => node.textContent === 'Not here now') },
+          { what: "names of those not here now", least: 3, needed: true, nodes: pick('.row.away .name') },
+          { what: "role tags", least: 3, needed: true, nodes: pick('.pill', (node) => node.textContent !== 'removed') },
+          { what: "the removed tag", least: 3, needed: true, nodes: pick('.pill', (node) => node.textContent === 'removed') },
+          { what: "Remove", least: 3, needed: true, nodes: pick('button.remove') },
+        ].map((kind) => { const each = kind.nodes.map(contrast); return { what: kind.what, least: kind.least, n: each.length, lowest: each.length ? Math.min(...each) : null, readable: (each.length > 0 || !kind.needed) && each.every((one) => one >= kind.least) }; });
+        return { dark: matchMedia('(prefers-color-scheme: dark)').matches, behindTheList: Math.round(light(behind(list)) * 1000) / 1000, shown: document.getElementById('people').getBoundingClientRect().right <= innerWidth + 1, kinds };
+      })()`);
+      await cdp("Emulation.setEmulatedMedia", { features: [] });
+      check(size.name, "in the dark theme the people list is dark and its words stand out from it: names of those here at 4.5 to 1 or more; Not here now and the names under it, role tags, the removed tag and Remove at 3 to 1 or more", inDark.dark && inDark.behindTheList < 0.1 && inDark.shown && inDark.kinds.every((kind) => kind.readable), `behind the list ${inDark.behindTheList}; ` + inDark.kinds.map((kind) => `${kind.what} ${kind.n ? kind.lowest : "none"} (needs ${kind.least})`).join("; "));
+
       await tapRemove(absent.nick);
       const confirmedAbsent = await tapGo();
       const shutAfterAbsent = await soon("document.getElementById('sheet').hidden", 10000);
@@ -742,6 +774,48 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await shot(`${size.name}-4-name`);
       await run("document.querySelector('#sheet .acts button').click()");
     }
+    const NOTIFY_OFF = "Notify me of mentions", NOTIFY_OPEN = "Notifying you while this page is open", NOTIFY_CLOSED = "Notifying you, even when closed", NOTIFY_REFUSED = "This browser is not allowing notifications for this page.";
+    const notifyRow = `(() => { const row = document.getElementById('notifyBtn'), name = row.querySelector('.name'), r = row.getBoundingClientRect(); return { label: name.textContent, kept: store.get('notify'), seen: !row.hidden && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, whole: name.scrollWidth <= name.clientWidth + 1, refusals: [...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify(NOTIFY_REFUSED)}).length, unsubscribed: window.walkNotify.offs }; })()`;
+    const tapNotify = async (label) => { await run("document.getElementById('notifyBtn').click()"); await soon(`document.querySelector('#notifyBtn .name').textContent === ${JSON.stringify(label)}`, 4000); await sleep(200); return run(notifyRow); };
+    const showRooms = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+    const able = await run("'Notification' in window");
+    if (able) {
+      await run(`(() => { window.walkNotify = { was: { permission: Object.getOwnPropertyDescriptor(Notification, 'permission'), request: Notification.requestPermission, pushOn, pushOff, kept: store.get('notify') }, allowed: 'default', answer: 'denied', push: false, offs: 0 }; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => window.walkNotify.allowed }); Notification.requestPermission = async () => (window.walkNotify.allowed = window.walkNotify.answer); pushOn = async () => window.walkNotify.push; pushOff = async () => { window.walkNotify.offs += 1; }; store.set('notify', 'off'); drawNotify(); })()`);
+      await showRooms(true);
+      const notAsked = await run(notifyRow);
+      await shot(`${size.name}-notify-off`);
+      check(size.name, "before you ask for notifications, the room list has a row that says Notify me of mentions", notAsked.label === NOTIFY_OFF && notAsked.seen, JSON.stringify(notAsked));
+
+      await run("document.getElementById('notifyBtn').click()");
+      await soon(`${notifyRow}.refusals === 1`, 4000);
+      await sleep(300);
+      const refusedByBrowser = await run(notifyRow);
+      await showRooms(false);
+      await shot(`${size.name}-notify-refused`);
+      await run(`[...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify(NOTIFY_REFUSED)}).forEach((one) => one.remove())`);
+      await showRooms(true);
+      check(size.name, "when the browser refuses, the room says once that this browser is not allowing notifications for this page, and the row still says Notify me of mentions", refusedByBrowser.label === NOTIFY_OFF && refusedByBrowser.refusals === 1 && refusedByBrowser.kept === "off" && refusedByBrowser.seen, JSON.stringify(refusedByBrowser));
+
+      await run("window.walkNotify.answer = 'granted'; window.walkNotify.push = false");
+      const whileOpen = await tapNotify(NOTIFY_OPEN);
+      await shot(`${size.name}-notify-while-open`);
+      const withdrawn = await run(`(() => { window.walkNotify.allowed = 'denied'; drawNotify(); const without = document.querySelector('#notifyBtn .name').textContent; window.walkNotify.allowed = 'granted'; drawNotify(); return { without, again: document.querySelector('#notifyBtn .name').textContent }; })()`);
+      const offAgain = await tapNotify(NOTIFY_OFF);
+      check(size.name, "allowed by the browser, on an inn or browser that cannot push, the row says Notifying you while this page is open; a tap on it turns it off and it says Notify me of mentions again", whileOpen.label === NOTIFY_OPEN && whileOpen.kept === "on" && whileOpen.seen && whileOpen.refusals === 0 && offAgain.label === NOTIFY_OFF && offAgain.kept === "off" && offAgain.unsubscribed === 1, JSON.stringify({ whileOpen, offAgain }));
+      check(size.name, "if the browser's permission is taken away afterwards, the row goes back to Notify me of mentions without a tap", withdrawn.without === NOTIFY_OFF && withdrawn.again === NOTIFY_OPEN, JSON.stringify(withdrawn));
+
+      await run("window.walkNotify.push = true");
+      const evenClosed = await tapNotify(NOTIFY_CLOSED);
+      await shot(`${size.name}-notify-even-closed`);
+      const offOnceMore = await tapNotify(NOTIFY_OFF);
+      check(size.name, "allowed by the browser and subscribed to push, the row says Notifying you, even when closed; a tap on it turns it off and unsubscribes", evenClosed.label === NOTIFY_CLOSED && evenClosed.kept === "push" && evenClosed.seen && offOnceMore.label === NOTIFY_OFF && offOnceMore.kept === "off" && offOnceMore.unsubscribed === 2, JSON.stringify({ evenClosed, offOnceMore }));
+      check(size.name, "each of the three things the notify row says is shown whole, not cut short", notAsked.whole && whileOpen.whole && evenClosed.whole, JSON.stringify({ [NOTIFY_OFF]: notAsked.whole, [NOTIFY_OPEN]: whileOpen.whole, [NOTIFY_CLOSED]: evenClosed.whole }));
+
+      const unable = await run(`(() => { const real = window.Notification; delete window.Notification; drawNotify(); const hidden = document.getElementById('notifyBtn').hidden, gone = !('Notification' in window); window.Notification = real; drawNotify(); return { hidden, gone, back: !document.getElementById('notifyBtn').hidden }; })()`);
+      check(size.name, "a browser that has no notifications at all is shown no notify row", unable.gone && unable.hidden && unable.back, JSON.stringify(unable));
+      await run(`(() => { const was = window.walkNotify.was; if (was.permission) Object.defineProperty(Notification, 'permission', was.permission); else delete Notification.permission; Notification.requestPermission = was.request; pushOn = was.pushOn; pushOff = was.pushOff; if (was.kept === null) store.drop('notify'); else store.set('notify', was.kept); drawNotify(); })()`);
+      await showRooms(false);
+    } else check(size.name, "this browser has notifications, so the notify row can be walked", false, "Notification is not in window here");
     try { await run(`fetch(base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
   } catch (error) {
     check(size.name, "walk completed", false, error.message);
