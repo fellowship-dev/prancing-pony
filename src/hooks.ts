@@ -1,5 +1,6 @@
 import { HttpError, innKeyHex, sha256 } from "./records.ts";
-import { MAX_BODY, MODERATOR, asToken, authenticateByHash, directory, findRoom, hex, holderIn, isADmRoomName, mustHold, orRefuse, rateLimitFor, roomStub, speakerIn } from "./chat/caller.ts";
+import type { Bytes } from "./records.ts";
+import { MODERATOR, lineLength, asToken, authenticateByHash, directory, findRoom, hex, holderIn, isADmRoomName, mustHold, orRefuse, rateLimitFor, roomStub, speakerIn } from "./chat/caller.ts";
 
 export const HOOK_LINE = "hook";
 const KINDS = ["plain", "github", "slack"];
@@ -31,7 +32,7 @@ async function roomItsManagerSees(env: Env, auth: Auth, room: unknown, what: str
   return found;
 }
 
-async function hmacHex(secret: string, bytes: Uint8Array): Promise<string> {
+async function hmacHex(secret: string, bytes: Bytes): Promise<string> {
   const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", key, bytes));
 }
@@ -76,7 +77,7 @@ async function hookBehind(env: Env, secret: unknown): Promise<{ auth: Auth; hook
   return { auth, hook };
 }
 
-async function mustBeSignedBy(env: Env, secret: string, request: Request, bytes: Uint8Array): Promise<void> {
+async function mustBeSignedBy(env: Env, secret: string, request: Request, bytes: Bytes): Promise<void> {
   const given = String(request.headers.get("x-hub-signature-256") || "");
   const wanted = "sha256=" + (await hmacHex(await signingSecretOf(env, secret), bytes));
   let differs = given.length !== wanted.length ? 1 : 0;
@@ -216,7 +217,7 @@ export async function postToHook(env: Env, secret: unknown, request: Request) {
   if (!said.words.trim()) throw new HttpError(400, "nothing to say");
   const found = await findRoom(env, auth, hook.room).catch(() => { throw new HttpError(404, NOT_FOUND); });
   const nick = await speakerIn(env, auth, found, await asToken(env, hook.name));
-  const line = cutToFit(hook.mentions ? said : { words: wakesNobody(said.words), link: said.link && wakesNobody(said.link) }, MAX_BODY);
+  const line = cutToFit(hook.mentions ? said : { words: wakesNobody(said.words), link: said.link && wakesNobody(said.link) }, lineLength(env));
   const message = orRefuse(await roomStub(env, found.name).say({ room: found.name, nick, body: line, kind: HOOK_LINE, ...rateLimitFor(auth, nick) }));
   return { said: true, seq: message.seq };
 }

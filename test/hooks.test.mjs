@@ -176,10 +176,10 @@ test("a long payload is cut to fit a line, and the link is kept", async () => {
   assert.equal((await github(hook, "issues", { action: "opened", issue: { number: 9, title, html_url: "https://github.com/i/9" }, repository: REPO, sender: SENDER })).status, 200);
   assert.equal((await json(plain.url, { text: "x".repeat(9000) })).status, 200, "a plain hook's long text is cut, not refused");
   const [cut, cutPlain] = (await lines()).map((line) => line.body);
-  assert.equal(cut.length, 4000);
+  assert.equal(cut.length, 700, "a line is cut to LINE_LENGTH, 700 when unset");
   assert.ok(cut.endsWith("… https://github.com/i/9"), cut.slice(-40));
   assert.ok(cut.startsWith("📝 theycomeinpints opened issue #9"));
-  assert.equal(cutPlain, "x".repeat(3999) + "…");
+  assert.equal(cutPlain, "x".repeat(699) + "…");
 });
 
 test("a hook is held to the rate of any name: 30 lines a minute", async () => {
