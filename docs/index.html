@@ -667,11 +667,17 @@ function mentionsMe(body) {
   return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
 }
 
-const JOB = /(?<![\w\/.@#-])((?:job|contract) #?\d+)\b/i;
+const JOB_NAME = "[0-9a-f]{8,64}|\\d{1,7}";
+const JOB = new RegExp("(?<![\\w\\/.@#-])((?:job|contract) #?(?:" + JOB_NAME + "))\\b", "i");
+const ONLY_A_JOB_NAME = new RegExp("^(?:" + JOB_NAME + ")$");
+const A_JOB_NUMBER = /^\d{1,7}$/;
 const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
 function roomAddress(name) { return "?room=" + encodeURIComponent(name); }
-function jobAddress(n) { return roomAddress(current) + "&job=" + n; }
-function askedJob() { const n = Number(new URLSearchParams(location.search).get("job")); return Number.isInteger(n) && n > 0 ? n : null; }
+function jobName(c) { return c.code || String(c.contract); }
+function jobNamedIn(text) { const name = String(text || "").split(/[\s#]/).pop().toLowerCase(); return ONLY_A_JOB_NAME.test(name) ? name : null; }
+function jobsNamed(list, name) { return list.filter((c) => (A_JOB_NUMBER.test(name) ? String(c.contract) === name : String(c.id || c.code || "").startsWith(name))); }
+function jobAddress(name) { return roomAddress(current) + "&job=" + name; }
+function askedJob() { return jobNamedIn(new URLSearchParams(location.search).get("job")); }
 async function goToRoom(name) {
   if (!rooms.some((room) => room.name === name)) await loadRooms();
   if (rooms.some((room) => room.name === name)) { closeSheet(); await openRoom(name); }
@@ -681,9 +687,9 @@ function words(text) {
   const frag = document.createDocumentFragment();
   String(text).split(JOB).forEach((part, index) => {
     if (index % 2 === 0) return frag.append(plainWords(part));
-    const n = Number(part.match(/\d+/)[0]), link = el("a", "jump", part);
-    link.href = jobAddress(n);
-    link.onclick = (event) => { event.preventDefault(); openWork(n); };
+    const name = jobNamedIn(part), link = el("a", "jump", part);
+    link.href = jobAddress(name);
+    link.onclick = (event) => { event.preventDefault(); openWork(name); };
     frag.append(link);
   });
   return frag;
@@ -1309,7 +1315,7 @@ function briefOf(title) {
 function askAbout(c) {
   closeSheet();
   const whom = (c.claimed_by.length ? c.claimed_by : [c.proposed_by]).filter((name) => name !== me.nick).map((name) => "@" + name.replace("@", ""));
-  replyTo(c.contract, "job " + c.contract + ": " + briefOf(c.title));
+  replyTo(c.contract, "job " + jobName(c) + ": " + briefOf(c.title));
   if (!$("text").value && whom.length) putInBox(whom.join(" ") + " ");
 }
 
@@ -1348,7 +1354,8 @@ async function openWork(aim, again) {
   const can = (tag) => owner || mine.includes(tag);
   const step = async (run) => { try { await run(); await openWork(aim, true); } catch (error) { alert(error.message); } };
   const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
-  const post = (n, what, body) => api("POST", path + "/" + n + "/" + what, { as: me.as, ...body });
+  const post = (c, what, body) => api("POST", path + "/" + jobName(c) + "/" + what, { as: me.as, ...body });
+  const named = aim ? jobsNamed(list, aim) : [];
 
   box.replaceChildren(el("h3", null, "Work in #" + room));
   if (tally) {
@@ -1359,6 +1366,8 @@ async function openWork(aim, again) {
   }
   if (archivedHere) box.append(el("p", null, "This room is archived. Its work can be read, and nothing here can be taken or changed until the room is brought back."));
   if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
+  if (named.length > 1) box.append(el("p", null, "More than one job here starts with " + aim + ". Ask whoever wrote it for more of the code."));
+  if (aim && !named.length) box.append(el("p", null, "There is no job " + aim + " in this room."));
   const judge = can("human") || (moderatorsJudge && can("moderator"));
   const waitsForMe = (c) => (c.state === "proven" && judge && !c.claimed_by.includes(me.nick) ? 0 : ["accepted", "cancelled"].includes(c.state) ? 2 : 1);
   const groups = [["Waiting for you", []], ["Under way", []], ["Finished", []]];
@@ -1375,22 +1384,22 @@ async function openWork(aim, again) {
     const brief = briefOf(c.title), head = el("h4", null, brief), top = el("div", "top");
     head.dataset.full = c.title;
     if (brief !== c.title) { head.style.cursor = "pointer"; head.onclick = () => { head.textContent = head.textContent === brief ? c.title : brief; }; }
-    const num = el("a", "num", "#" + c.contract); num.href = jobAddress(c.contract); num.onclick = (event) => event.preventDefault();
+    const num = el("a", "num", "#" + jobName(c)); num.href = jobAddress(jobName(c)); num.onclick = (event) => event.preventDefault();
     top.append(num, head);
-    if (c.contract === aim) { card.classList.add("aim"); group.open = true; }
+    if (named.length === 1 && named[0] === c) { card.classList.add("aim"); group.open = true; }
     card.append(top);
     card.append(el("div", "meta", [STATE_WORDS[c.state] || c.state, c.validated && currency ? `${c.pints} ${currency}` : null, c.claimed_by.length ? "taken by " + c.claimed_by.map((n) => n.replace("@", "")).join(", ") : null, "proposed by " + c.proposed_by.replace("@", "")].filter(Boolean).join(" · ")));
     if (c.proof) card.append(el("div", "proof", c.proof));
     const acts = el("div", "acts");
-    if (open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick) acts.append(act("Take it", () => post(c.contract, "claim"), c.state === "open"));
-    if (took && c.state === "claimed") acts.append(act("Post proof", async () => { const body = prompt("What did you do? Say where the proof is."); if (body) await post(c.contract, "proof", { body }); }, true));
+    if (open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick) acts.append(act("Take it", () => post(c, "claim"), c.state === "open"));
+    if (took && c.state === "claimed") acts.append(act("Post proof", async () => { const body = prompt("What did you do? Say where the proof is."); if (body) await post(c, "proof", { body }); }, true));
     if (c.state === "proven" && !took && judge) {
       const takers = c.claimed_by.map((n) => n.replace("@", "")).join(", ");
-      acts.append(act("Accept", async () => { if (confirm(c.validated && currency && c.pints ? `Accept this work and pay ${c.pints} ${currency} to ${takers}?` : `Accept this work by ${takers}? It has no worth, so nothing is paid.`)) await post(c.contract, "accept"); }, true));
-      acts.append(act("Send back", async () => { const body = prompt("What is missing?"); if (body) await post(c.contract, "reject", { body }); }));
+      acts.append(act("Accept", async () => { if (confirm(c.validated && currency && c.pints ? `Accept this work and pay ${c.pints} ${currency} to ${takers}?` : `Accept this work by ${takers}? It has no worth, so nothing is paid.`)) await post(c, "accept"); }, true));
+      acts.append(act("Send back", async () => { const body = prompt("What is missing?"); if (body) await post(c, "reject", { body }); }));
     }
-    if (open && c.state !== "proven" && !took && can("moderator")) acts.append(act(c.validated ? "Change worth" : "Set worth", async () => { const pints = prompt(currency ? `How many ${currency} is this worth?` : "Worth (0 if this inn has no currency)", String(c.pints || 0)); if (pints !== null && pints !== "") await post(c.contract, "value", { pints: Number(pints) }); }, !c.validated));
-    if (open && can("moderator")) acts.append(act("Cancel", async () => { if (confirm("Cancel this work? Its " + (currency || "reward") + " goes back to the cellar.")) await post(c.contract, "cancel"); }));
+    if (open && c.state !== "proven" && !took && can("moderator")) acts.append(act(c.validated ? "Change worth" : "Set worth", async () => { const pints = prompt(currency ? `How many ${currency} is this worth?` : "Worth (0 if this inn has no currency)", String(c.pints || 0)); if (pints !== null && pints !== "") await post(c, "value", { pints: Number(pints) }); }, !c.validated));
+    if (open && can("moderator")) acts.append(act("Cancel", async () => { if (confirm("Cancel this work? Its " + (currency || "reward") + " goes back to the cellar.")) await post(c, "cancel"); }));
     if (open && !guest) { const asks = el("button", null, "Ask"); asks.type = "button"; asks.onclick = () => askAbout(c); acts.append(asks); }
     if (acts.children.length && !archivedHere) card.append(acts);
     group.append(card);
