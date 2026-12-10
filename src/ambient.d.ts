@@ -58,8 +58,15 @@ interface Auth {
   ip?: string;
 }
 
+interface DirectMessages {
+  names: string[];
+  holders: string[];
+  speaks: string[];
+}
+
 interface RoomRow {
   name: string;
+  dm?: DirectMessages;
   visibility: string;
   reward?: string;
   ends_at?: number;

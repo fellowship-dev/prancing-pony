@@ -62,6 +62,7 @@ async function anInnMidEvening() {
   await call("POST", "/api/rooms/attic/archive", OWNER, { as: max.as });
   const { code } = await call("POST", "/api/invites", OWNER, { uses: 5 });
   await call("POST", "/api/friends", nob.key, { as: nob.as, name: "samwise" });
+  await call("POST", "/api/dm/setting", nob.key, { as: nob.as, dms: "open" });
   env.ROOMS.get("stable").fetch = async () => new Response("the room would upgrade here");
   return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code };
 }
@@ -144,6 +145,7 @@ const KNOCKS = {
   "POST /api/friends/remove": asYourself("/api/friends/remove", (inn, who) => ({ name: who.nick === "samwise" ? "nob" : "samwise" })),
   "GET /api/dm/setting": { at: (inn, who) => "/api/dm/setting" + named(who) },
   "POST /api/dm/setting": asYourself("/api/dm/setting", () => ({ dms: "open" })),
+  "POST /api/dm": asYourself("/api/dm", (inn, who) => ({ to: who.nick === "samwise" ? "nob" : "samwise" })),
 };
 
 const CALLERS = { anyone: "sam", samwise: "sam", innkeeper: "max" };

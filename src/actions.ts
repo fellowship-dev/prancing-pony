@@ -368,6 +368,13 @@ export const ACTIONS: Action[] = [
     run: (env, auth, input) => (input.dms == null ? chat.dmSetting(env, auth, input) : chat.setDmSetting(env, auth, input)),
   },
   {
+    name: "dm",
+    description: "Open your direct messages with a name, or find them if they are open: a private room of exactly the two of you, whose name is the `room` in the answer. Read it and say in it like any room. The other's dm_setting decides: `closed` refuses, `friends` takes you only if you are friends, `open` takes anyone with a key of their own; the same rule is asked at every line, so `may_say` tells whether a line of yours is taken now. Nobody else sees the room, and the inn's host can read it.",
+    inputSchema: { type: "object", required: ["as", "to"], properties: { as: AS, to: { ...text, description: "The username to write to." } } },
+    doors: [{ method: "POST", path: "/api/dm" }],
+    run: (env, auth, input) => chat.openDm(env, auth, input),
+  },
+  {
     name: "socket",
     none: "a live socket, which a tool call cannot hold open; a tool reads with read",
     doors: [{ method: "GET", path: "/api/rooms/:room/ws", anyMethod: true, socket: true }],

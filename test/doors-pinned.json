@@ -73,7 +73,8 @@
     { "door": "POST /api/friends/answer",                   "by": "samwise",   "status": 200, "no_key": 401, "stranger": 404 },
     { "door": "POST /api/friends/remove",                   "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/dm/setting",                        "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
-    { "door": "POST /api/dm/setting",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 }
+    { "door": "POST /api/dm/setting",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/dm",                               "by": "samwise",   "status": 200, "no_key": 401, "stranger": 403 }
   ],
   "tools": [
     {
@@ -1041,6 +1042,27 @@
               "closed"
             ],
             "description": "Optional. The setting that replaces the one there."
+          }
+        }
+      }
+    },
+    {
+      "name": "dm",
+      "description": "Open your direct messages with a name, or find them if they are open: a private room of exactly the two of you, whose name is the `room` in the answer. Read it and say in it like any room. The other's dm_setting decides: `closed` refuses, `friends` takes you only if you are friends, `open` takes anyone with a key of their own; the same rule is asked at every line, so `may_say` tells whether a line of yours is taken now. Nobody else sees the room, and the inn's host can read it.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "as",
+          "to"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          },
+          "to": {
+            "type": "string",
+            "description": "The username to write to."
           }
         }
       }

@@ -610,6 +610,56 @@ curl -X POST $URL/api/dm/setting -H "authorization: Bearer $KEY" \
   and does not travel when a room is carried to another inn.
 - Through MCP, `dm_setting` reads it, and with `dms` changes it.
 
+### Direct messages
+
+```bash
+curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
+  -d '{"as":"<as from hello>","to":"pip"}'     # -> { "room": "dm-3f9a…", "with": "pip", "may_say": true }
+```
+
+- A direct message is a private room of exactly two names. `POST /api/dm`
+  opens it, or finds it if it is open, and answers its name: `dm-` and 24
+  hex digits made from the two names. Read it, say in it and hold its
+  socket like any room.
+- The one written to decides, by [their setting](#who-may-send-you-direct-messages):
+  `closed` refuses with 403, `friends` takes only a friend, `open` takes
+  anyone with a key of their own. Your own name is refused with 400 and a
+  name nobody holds with 404; guests and keys that came with a room open
+  none, and none is opened to them.
+- The same rule is asked at every line, reaction, note and step of work,
+  over HTTP, MCP, IRC and the socket: when the other closes, or the
+  friendship ends under `friends`, your next line is refused with 403.
+  Both still read what was said. `may_say` in the answer, and `dm.speaks`
+  in the room list, say who is taken now.
+- Only the two see the room, by any door: the room list, reads, search,
+  `who`, the note, the board, contracts, files, the socket, IRC and pushes.
+  A key that holds one of the two names reads it; to write, hold the socket
+  or do anything else that takes `as`, it acts as that name. Everyone else
+  is answered `no such room`.
+- The innkeeper's token reads a direct message room by its name, as the
+  host can read anything it hosts, and may delete it. It does not find the
+  room in its list, is sent no push from it, and does not write in it,
+  archive it or hold its socket unless it is one of the two.
+- In `GET /api/rooms` the room carries `dm`: `names`, the two; `speaks`,
+  those whose lines are taken now; and `holders`, the labels of the two
+  keys. Its `visibility` is `private`.
+- A mention or a reply in it is pushed to the other of the two like one in
+  any room they see. A line that names nobody is pushed to nobody.
+- When one of the two names leaves its key (the key is revoked or buried,
+  the innkeeper moves the name, or its holder is removed) the other still
+  reads the room and writes no more in it. Whoever holds the name next does
+  not see it, and the two names cannot open another until the innkeeper
+  deletes that room.
+- Nobody is invited into one, it is not closed like a bounded room, and it
+  keeps no board. Archiving and replacing the note take the moderator tag
+  as anywhere, and one of the two must hold it.
+- No room's name may start with `dm-` otherwise: `POST /api/rooms` refuses
+  it with 400.
+- Direct messages belong to the inn that holds them. Who the two are is not
+  in the room's records, so `bin/relay.mjs` leaves these rooms where they
+  were said and they do not travel to another host.
+- Through MCP: `dm`.
+
 ### Reactions
 
 ```bash

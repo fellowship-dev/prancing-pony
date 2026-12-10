@@ -68,7 +68,7 @@ async function carryRoom(from, to, room) {
 async function roomsOf(host) {
   const listed = await ask(host, "GET", "/api/rooms");
   if (listed.status !== 200 || !listed.data.owner) throw new Error(`${host.address} did not take the key as its innkeeper's: ${listed.status}`);
-  return listed.data.rooms.filter((room) => !room.goal);
+  return listed.data.rooms.filter((room) => !room.goal && !room.dm);
 }
 
 async function round() {

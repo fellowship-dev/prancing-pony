@@ -254,8 +254,12 @@ export class IrcConversation {
     return present;
   }
 
+  async roomsListed(): Promise<RoomRow[]> {
+    return chat.listRooms(this.env, await this.auth());
+  }
+
   async topic(room: string): Promise<void> {
-    const found = (await chat.listRooms(this.env, await this.auth())).find((listed: { name: string }) => listed.name === room);
+    const found = (await this.roomsListed()).find((listed: { name: string }) => listed.name === room);
     if (found && found.topic) this.numeric(332, channel(room), found.topic);
     else this.numeric(331, channel(room), "No topic is set");
   }
@@ -313,7 +317,7 @@ export class IrcConversation {
   }
 
   async onLIST(): Promise<void> {
-    for (const room of await chat.listRooms(this.env, await this.auth())) this.numeric(322, channel(room.name), "0", room.topic || "");
+    for (const room of await this.roomsListed()) this.numeric(322, channel(room.name), "0", room.topic || "");
     this.numeric(323, "End of list");
   }
 
@@ -360,6 +364,16 @@ export class IrcConversation {
     });
   }
 
+  async stillSees(room: string): Promise<boolean> {
+    try {
+      await chat.findRoom(this.env, await this.auth(), room);
+      return true;
+    } catch (error) {
+      if (!(error instanceof chat.HttpError)) throw error;
+      return false;
+    }
+  }
+
   async deliver(room: string, message: IrcMessage): Promise<boolean> {
     try {
       await this.auth();
@@ -369,6 +383,10 @@ export class IrcConversation {
       this.send("ERROR :Your key no longer opens this door");
       this.close();
       return false;
+    }
+    if (chat.isADmRoomName(room) && !(await this.stillSees(room))) {
+      await this.leave(room);
+      return true;
     }
     const joined = this.state.rooms.includes(room);
     if (joined && (message.nick !== this.state.nick || this.has("echo-message"))) this.say(room, message);

@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { SAY, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash } from "./chat.ts";
-import { directory as theDirectory, holderFor } from "./chat/caller.ts";
+import { directory as theDirectory, holderFor, findRoom, isADmRoomName, whyNoLineIsTakenFrom } from "./chat/caller.ts";
 import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
@@ -224,7 +224,9 @@ export class Room extends DurableObject {
 
   async keyStillOpensTheDoor(socket) {
     try {
-      await authenticateByHash(this.env, socket.deserializeAttachment()?.keyHash);
+      const { keyHash, room } = socket.deserializeAttachment() || {};
+      const auth: Auth = await authenticateByHash(this.env, keyHash);
+      if (isADmRoomName(room)) await findRoom(this.env, auth, room);
       return true;
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
@@ -736,7 +738,9 @@ export class Room extends DurableObject {
     let body = "";
     try { body = String(JSON.parse(data).body || "").trim().slice(0, 4000); } catch {}
     if (!nick || !body || !(await this.keyStillOpensTheDoor(socket))) return;
-    const result = await this.say({ room, nick, body, limiter, perMinute, keyLimiter, keyPerMinute });
+    const found: RoomRow | null = isADmRoomName(room) ? await theDirectory(this.env).getRoom(room) : null;
+    const refusedBecause: string = found ? whyNoLineIsTakenFrom(found, nick) : "";
+    const result = refusedBecause ? { error: refusedBecause } : await this.say({ room, nick, body, limiter, perMinute, keyLimiter, keyPerMinute });
     if (result.error) socket.send(JSON.stringify({ type: "error", error: result.error }));
   }
 

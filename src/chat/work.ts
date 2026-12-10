@@ -1,5 +1,5 @@
 import { HttpError } from "../records.ts";
-import { MAX_BODY, directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, HUMAN, mustHold, orRefuse, rateLimitFor } from "./caller.ts";
+import { MAX_BODY, directory, roomStub, holderIn, speakerIn, findRoom, MODERATOR, HUMAN, mustHold, orRefuse, rateLimitFor } from "./caller.ts";
 import { MAX_PINTS_A_CONTRACT, pintsAreOn, pintName, wholePints } from "./pints.ts";
 
 const MAX_TITLE = 300;
@@ -14,7 +14,7 @@ const claimGoesStaleAfterMs = (room) => (room.one_taker ? (room.claim_minutes ||
 async function contractSeat(env, auth, { room, as }) {
   if (auth.guest) throw new HttpError(403, "guests cannot take part in contracts; ask the innkeeper for a key");
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, auth, as);
+  const nick = await speakerIn(env, auth, found, as);
   return { stub: roomStub(env, found.name), reward: found.reward, taking: { oneTaker: !!found.one_taker, staleMs: claimGoesStaleAfterMs(found) }, line: { room: found.name, nick, ...rateLimitFor(auth, nick) } };
 }
 

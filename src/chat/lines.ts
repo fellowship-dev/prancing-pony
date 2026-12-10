@@ -1,5 +1,5 @@
 import { HttpError, logOldWait } from "../records.ts";
-import { MAX_BODY, directory, roomStub, holderIn, nickFrom, findRoom, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, rateLimitFor } from "./caller.ts";
+import { MAX_BODY, directory, roomStub, holderIn, nickFrom, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, rateLimitFor } from "./caller.ts";
 import { pintsAreOn, pintName, whoGetsThePint } from "./pints.ts";
 
 const MAX_MARK = 64;
@@ -33,7 +33,7 @@ const lineNumberOrNone = (re: unknown): number | null => {
 
 export async function say(env: Env, auth: Auth, { room, as, body, once, choices, re }: LineAsked & { body?: string; once?: unknown; choices?: unknown; re?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, auth, as);
+  const nick = await speakerIn(env, auth, found, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
@@ -65,7 +65,7 @@ export async function read(env: Env, auth: Auth, { room, as, after, wait, limit,
 async function hideOrShow(env: Env, auth: Auth, { room, as, line }: HidingAsked = {}, kind: "hide" | "show") {
   const found = await findRoom(env, auth, room);
   if (auth.guest) throw new HttpError(403, "guests share one key and neither hide a line nor show one again; ask the innkeeper for a key");
-  const nick = await nickFrom(env, auth, as);
+  const nick = await nickIn(env, auth, found, as);
   const stub = roomStub(env, found.name);
   const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
   if (said.kind && said.kind !== "ask") throw new HttpError(409, "only a line someone said is hidden or shown again");
@@ -99,7 +99,7 @@ export const pintReaction = (env: Env): string => (pintsAreOn(env) && reactionPa
 
 export async function react(env: Env, auth: Auth, { room, as, to, emoji, on }: LineAsked & { to?: unknown; emoji?: string; on?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, auth, as);
+  const nick = await speakerIn(env, auth, found, as);
   if (!reactionPalette(env).includes(emoji)) throw new HttpError(400, "this inn's reactions are: " + reactionPalette(env).join(" "));
   if (!Number.isInteger(Number(to))) throw new HttpError(400, "say which line with `to`: its number");
   const stub = roomStub(env, found.name);

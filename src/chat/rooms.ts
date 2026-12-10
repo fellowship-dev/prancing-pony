@@ -1,5 +1,5 @@
 import { HttpError, verifyRecord } from "../records.ts";
-import { ROOM_NAME, directory, roomStub, nickFrom, canSee, findRoom, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, directory, roomStub, nickIn, speakerIn, isListedFor, isADmRoomName, findRoom, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
 import { tellOfRemoval } from "./people.ts";
 import type { Removal } from "./people.ts";
 
@@ -37,7 +37,7 @@ interface InnSignedLine {
 }
 
 export async function listRooms(env: Env, auth: Auth, { closed, archived }: { closed?: unknown; archived?: unknown } = {}): Promise<RoomRow[]> {
-  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1", archivedToo: archived === true || archived === "1" })).filter((room: RoomRow) => canSee(auth, room));
+  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1", archivedToo: archived === true || archived === "1" })).filter((room: RoomRow) => isListedFor(auth, room));
 }
 
 export async function roomOfYourKey(env: Env, auth: Auth) {
@@ -64,6 +64,7 @@ export async function createRoom(env: Env, auth: Auth, { name, topic, visibility
   name = String(name || "").replace(/^#/, "");
   visibility = visibility === "private" ? "private" : "public";
   if (!ROOM_NAME.test(name)) throw new HttpError(400, "room names are 1-32 characters: a-z, 0-9 and -");
+  if (isADmRoomName(name)) throw new HttpError(400, "room names that start with dm- are kept for direct messages; open one with POST /api/dm");
   if (auth.guest) throw new HttpError(403, "guests cannot open rooms; ask the innkeeper for a key");
   if (auth.only) throw new HttpError(403, "a key that came with a room opens no other");
   if (visibility === "private" && !auth.owner) throw new HttpError(403, "only the owner creates private rooms");
@@ -108,7 +109,7 @@ export async function roomNote(env: Env, auth: Auth, { room }: RoomAsked = {}) {
 export async function setRoomNote(env: Env, auth: Auth, { room, as, body }: RoomAndNickAsked & { body?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   await mustBeAllowedToReplaceNote(env, auth, found);
-  const nick = await nickFrom(env, auth, as);
+  const nick = await speakerIn(env, auth, found, as);
   const note = String(body || "").trim();
   if (note.length > MAX_NOTE) throw new HttpError(400, `keep a room's note within ${MAX_NOTE} characters`);
   return orRefuse(await roomStub(env, found.name).setNote({ room: found.name, nick, note, ...rateLimitFor(auth, nick) }));
@@ -138,12 +139,12 @@ export async function setRoomTaking(env: Env, auth: Auth, { room, one_taker, cla
 
 export async function leave(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
   const found = await findRoom(env, auth, room);
-  return roomStub(env, found.name).leave(await nickFrom(env, auth, as));
+  return roomStub(env, found.name).leave(await nickIn(env, auth, found, as));
 }
 
 export async function enter(env: Env, auth: Auth, { room, as }: RoomAndNickAsked) {
   const found = await findRoom(env, auth, room);
-  const nick = await nickFrom(env, auth, as);
+  const nick = await nickIn(env, auth, found, as);
   return { room: found.name, nick, ...rateLimitFor(auth, nick) };
 }
 
@@ -187,13 +188,13 @@ export async function closeRoom(env: Env, auth: Auth, { room }: RoomAsked = {}) 
 export async function archiveRoom(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
   await mustHold(env, auth, [MODERATOR], "archiving a room");
   const found = await findRoom(env, auth, room);
-  return roomStub(env, found.name).archive({ room: found.name, nick: await nickFrom(env, auth, as) });
+  return roomStub(env, found.name).archive({ room: found.name, nick: await nickIn(env, auth, found, as) });
 }
 
 export async function unarchiveRoom(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
   await mustHold(env, auth, [MODERATOR], "bringing a room back from the archive");
   const found = await findRoom(env, auth, room);
-  const broughtBack = orRefuse(await roomStub(env, found.name).unarchive({ room: found.name, nick: await nickFrom(env, auth, as) }));
+  const broughtBack = orRefuse(await roomStub(env, found.name).unarchive({ room: found.name, nick: await nickIn(env, auth, found, as) }));
   const removedMeanwhile: Removal[] = found.closed ? [] : await directory(env).removals();
   for (const removal of removedMeanwhile) await tellOfRemoval(env, removal, [found.name]);
   return broughtBack;

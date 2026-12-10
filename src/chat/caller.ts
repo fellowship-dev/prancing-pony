@@ -1,5 +1,6 @@
 import { HttpError, innKey, innKeyHex, sha256, signText } from "../records.ts";
 import { isInnkeeperName } from "../display-names.ts";
+import { DM_ROOM_PREFIX, isOneOfTheTwo } from "../directory.ts";
 
 export { HttpError, sha256 };
 
@@ -67,12 +68,37 @@ export async function nickFrom(env: Env, auth: Auth, as: unknown): Promise<strin
   return nick;
 }
 
-export const canSee = (auth: Auth, room: RoomRow): boolean => (auth.only ? room.name === auth.only : auth.owner || room.visibility === "public" || auth.rooms.includes(room.name));
+const isOneOfItsTwo = (auth: Auth, room: RoomRow): boolean => !auth.guest && !auth.only && isOneOfTheTwo(holderIn(auth), room);
+const seesTheRoomThatIsNoDm = (auth: Auth, room: RoomRow): boolean => (auth.only ? room.name === auth.only : auth.owner || room.visibility === "public" || auth.rooms.includes(room.name));
+
+export const canSee = (auth: Auth, room: RoomRow): boolean => (room.dm ? auth.owner || isOneOfItsTwo(auth, room) : seesTheRoomThatIsNoDm(auth, room));
+export const isListedFor = (auth: Auth, room: RoomRow): boolean => canSee(auth, room) && (!room.dm || isOneOfItsTwo(auth, room));
+export const isADmRoomName = (name: unknown): boolean => String(name || "").startsWith(DM_ROOM_PREFIX);
+
+export const whyNoLineIsTakenFrom = (room: RoomRow, nick: string): string => {
+  if (!room.dm || room.dm.speaks.includes(nick)) return "";
+  const other: string | undefined = room.dm.names.find((name: string): boolean => name !== nick);
+  return room.dm.names.includes(nick) ? `${other} takes no new direct messages from ${nick}: they are closed, kept to friends, or one of the two names has left its key` : "these direct messages are between two other names";
+};
 
 export async function findRoom(env: Env, auth: Auth, name: unknown): Promise<RoomRow> {
   const room = await directory(env).getRoom(String(name || "").replace(/^#/, ""));
   if (!room || !canSee(auth, room)) throw new HttpError(404, "no such room");
   return room;
+}
+
+export async function nickIn(env: Env, auth: Auth, room: RoomRow, as: unknown): Promise<string> {
+  const nick: string = await nickFrom(env, auth, as);
+  const isItsOwnPlace: boolean = !room.dm || room.dm.holders[room.dm.names.indexOf(nick)] === holderIn(auth);
+  if (!isItsOwnPlace) throw new HttpError(403, "these direct messages are between two other names; act here as the name they are yours under");
+  return nick;
+}
+
+export async function speakerIn(env: Env, auth: Auth, room: RoomRow, as: unknown): Promise<string> {
+  const nick: string = await nickIn(env, auth, room, as);
+  const refusedBecause: string = whyNoLineIsTakenFrom(room, nick);
+  if (refusedBecause) throw new HttpError(403, refusedBecause);
+  return nick;
 }
 
 export const MODERATOR = "moderator";
