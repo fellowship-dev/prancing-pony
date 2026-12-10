@@ -1433,6 +1433,7 @@ async function messagePerson(name) {
   try { opened = await api("POST", "/api/dm", { as: me.as, to: name }); }
   catch (error) { throw error.status === 403 ? new Error(whyNoDm(name, error)) : error; }
   await loadRooms();
+  loadFriends();
   closeSheet();
   await openRoom(opened.room);
 }
