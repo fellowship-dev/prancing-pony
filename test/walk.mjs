@@ -482,6 +482,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const roomsDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
       const atInn = async (query = "") => ((await knock(key, "/api/rooms" + query)).data.rooms || []).find((one) => one.name === shelved) || null;
       const inRoomList = `[...document.querySelectorAll('#roomList .name')].some((n) => n.textContent === ${JSON.stringify(shelved)})`;
+      const inArchivedList = `[...document.querySelectorAll('#archivedList .row .name')].some((n) => n.textContent === ${JSON.stringify(shelved)})`;
       const inShelved = `current === ${JSON.stringify(shelved)}`;
       const seen = "const seen = (node) => !!node && node.getClientRects().length > 0;";
       const boxShows = `(() => { ${seen} return seen(document.getElementById('composer')) && seen(document.getElementById('text')) && !seen(document.getElementById('archivedBar')); })()`;
@@ -492,6 +493,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const archiveControl = () => run(`(() => { const button = document.getElementById('archiveBtn'), foot = document.querySelector('#rooms .foot'), panel = document.getElementById('rooms'); if (!button || button.hidden) return { there: false }; const b = button.getBoundingClientRect(), f = foot.getBoundingClientRect(), p = panel.getBoundingClientRect(), name = button.querySelector('.name'); const rows = [...foot.querySelectorAll('.row')].filter((row) => !row.hidden).map((row) => row.id); return { there: true, says: name.textContent, inFoot: button.parentElement === foot, after: rows[rows.indexOf('archiveBtn') - 1], inside: p.left >= 0 && b.left >= p.left && b.right <= p.right + 1 && b.top >= f.top && b.bottom <= innerHeight + 1, whole: name.scrollWidth <= name.clientWidth + 1, tall: Math.round(b.height), listRoom: Math.round(document.querySelector('#rooms .scroll').getBoundingClientRect().height), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
       const offeredByRight = () => run(`(() => { ${seen} const was = [owner, guest, tagsOf[me.nick]]; const offered = () => { offerArchive(); const bar = document.getElementById('archivedBar'); return { foot: !document.getElementById('archiveBtn').hidden, bar: !!bar && seen(bar.querySelector('button')) }; }; try { owner = false; tagsOf[me.nick] = []; const untagged = offered(); tagsOf[me.nick] = ["human"]; const person = offered(); tagsOf[me.nick] = ["moderator"]; guest = true; const asGuest = offered(); guest = was[1]; const moderator = offered(); tagsOf[me.nick] = []; owner = true; const innkeeper = offered(); return { untagged, person, asGuest, moderator, innkeeper }; } catch (error) { return { error: String(error.message) }; } finally { owner = was[0]; guest = was[1]; tagsOf[me.nick] = was[2]; if (typeof offerArchive === "function") offerArchive(); } })()`);
       const noneOffered = (one) => !!one && one.foot === false && one.bar === false;
+      const foldArchived = (folded) => run(`(() => { const list = document.getElementById('archivedList'); if (list.hidden !== ${folded}) document.getElementById('archivedToggle').click(); })()`);
+      const sheetOffers = () => run(`(() => { const box = document.getElementById('sheet'), title = box.querySelector('h3'); return { open: !box.hidden, kind: box.dataset.kind || '', title: title ? title.textContent : '', jobs: [...box.querySelectorAll('.work h4')].map((h) => h.dataset.full), buttons: [...box.querySelectorAll('button')].map((b) => b.textContent).filter((label) => !["Done", "Tally"].includes(label)), inputs: box.querySelectorAll('input').length, says: [...box.querySelectorAll('p')].map((p) => p.textContent).join(" ") }; })()`);
+      const sheetOffersWhen = async (settled) => { let offers = await sheetOffers(); for (let tries = 0; tries < 24 && !settled(offers); tries++) { await sleep(250); offers = await sheetOffers(); } return offers; };
+      const WORK_OFFERS = ["Take it", "Set worth", "Cancel", "Ask", "Propose work"];
+      const offersAll = (offers) => offers.open && offers.kind === "work" && WORK_OFFERS.every((label) => offers.buttons.includes(label));
 
       await knock(ownerKey, "/api/rooms", { name: shelved });
       await knock(ownerKey, `/api/rooms/${shelved}/messages`, { as: keeper.as, body: keptLine });
@@ -552,7 +558,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const folded = await run(`(() => { const toggle = document.getElementById('archivedToggle'), list = document.getElementById('archivedList'); return toggle && list ? { there: true, says: toggle.textContent.trim(), open: toggle.getAttribute('aria-expanded'), hidden: list.hidden, rows: list.querySelectorAll('.row').length, afterRooms: !!(document.getElementById('newRoom').compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING) && toggle.parentElement === document.getElementById('roomList').parentElement } : { there: false }; })()`);
       const askedWhileFolded = requested.slice(sinceArchiveWalk).filter((one) => one.address.includes("archived=1")).length;
       await run("(() => { const toggle = document.getElementById('archivedToggle'); if (toggle) toggle.click(); })()");
-      const unfolded = await soon(`[...document.querySelectorAll('#archivedList .row .name')].some((n) => n.textContent === ${JSON.stringify(shelved)})`, 8000);
+      const unfolded = await soon(inArchivedList, 8000);
       await sleep(300);
       const listedArchived = await run(`(() => { const toggle = document.getElementById('archivedToggle'), list = document.getElementById('archivedList'), panel = document.getElementById('rooms'); if (!toggle || !list) return { there: false }; const row = [...list.querySelectorAll('.row')].find((one) => one.querySelector('.name').textContent === ${JSON.stringify(shelved)}); if (!row) return { there: false }; row.scrollIntoView({ block: 'nearest' }); const r = row.getBoundingClientRect(), p = panel.getBoundingClientRect(), s = panel.querySelector('.scroll').getBoundingClientRect(), name = row.querySelector('.name'); return { there: true, open: toggle.getAttribute('aria-expanded'), inside: p.left >= 0 && r.left >= p.left && r.right <= p.right + 1 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1, whole: name.scrollWidth <= name.clientWidth + 1, tall: Math.round(r.height), amongRooms: ${inRoomList}, wide: document.documentElement.scrollWidth > innerWidth }; })()`);
       const askedOnceOpened = requested.slice(sinceArchiveWalk).filter((one) => one.address.includes("archived=1")).length;
@@ -569,7 +575,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
       await run("openWork()");
       await soon("!document.getElementById('sheet').hidden && document.getElementById('sheet').dataset.kind === 'work' && document.querySelectorAll('#sheet .work').length > 0");
-      const archivedWork = await run(`({ jobs: [...document.querySelectorAll('#sheet .work h4')].map((h) => h.dataset.full), buttons: [...document.querySelectorAll('#sheet button')].map((b) => b.textContent).filter((label) => !["Done", "Tally"].includes(label)), says: [...document.querySelectorAll('#sheet p')].map((p) => p.textContent).join(" ") })`);
+      const archivedWork = await sheetOffers();
       await run("closeSheet()");
       check(size.name, "Work in an archived room shows its work and offers nothing to do with it: no Take it, Set worth, Cancel, Ask or Propose work, and it says the room is archived", archivedWork.jobs.includes(shelvedJob) && archivedWork.buttons.length === 0 && /This room is archived/.test(archivedWork.says), JSON.stringify(archivedWork));
 
@@ -608,6 +614,47 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await knock(ownerKey, `/api/rooms/${shelved}/unarchive`, { as: keeper.as });
       const boxReturned = await soon(`${inShelved} && ${boxShows} && ${inRoomList}`, 12000);
       check(size.name, "when someone else archives the room you are in you stay in it, the message box gives way to the line that says it is archived and the room leaves your list; when they bring it back the box and the room return", gaveWay && leftTheList && boxReturned, JSON.stringify({ gaveWay, leftTheList, boxReturned }));
+
+      await run("openWork()");
+      const workBefore = await sheetOffersWhen(offersAll);
+      await knock(ownerKey, `/api/rooms/${shelved}/archive`, { as: keeper.as });
+      await soon(`${inShelved} && ${barShows}`, 12000);
+      const workArchived = await sheetOffersWhen((offers) => offers.buttons.length === 0);
+      await knock(ownerKey, `/api/rooms/${shelved}/unarchive`, { as: keeper.as });
+      await soon(`${inShelved} && ${boxShows}`, 12000);
+      const workBack = await sheetOffersWhen(offersAll);
+      await run("closeSheet(); document.getElementById('noteBtn').click()");
+      const noteBefore = await sheetOffersWhen((offers) => offers.title === "Room note" && offers.inputs === 1);
+      await knock(ownerKey, `/api/rooms/${shelved}/archive`, { as: keeper.as });
+      await soon(`${inShelved} && ${barShows}`, 12000);
+      const noteArchived = await sheetOffersWhen((offers) => offers.inputs === 0);
+      await run("closeSheet()");
+      check(size.name, "a Work box open when someone else archives the room stops offering Take it, Set worth, Cancel, Ask and Propose work and says the room is archived, and offers them again when the room is brought back; a Room note box open then loses its input and Save", offersAll(workBefore) && workArchived.open && workArchived.kind === "work" && workArchived.jobs.includes(shelvedJob) && workArchived.buttons.length === 0 && /This room is archived/.test(workArchived.says) && offersAll(workBack) && noteBefore.open && noteBefore.inputs === 1 && noteBefore.buttons.join("|") === "Cancel|Save" && noteArchived.open && noteArchived.title === "Room note" && noteArchived.inputs === 0 && noteArchived.buttons.length === 0, JSON.stringify({ workBefore, workArchived, workBack, noteBefore, noteArchived }));
+
+      const badge = await run(`(() => { const title = document.getElementById('roomTitle'), pill = title.querySelector('.pill'); if (!pill) return { there: false }; const t = title.getBoundingClientRect(), p = pill.getBoundingClientRect(), h = title.parentElement.getBoundingClientRect(); return { there: true, says: pill.textContent, whole: pill.scrollWidth <= pill.clientWidth + 1 && p.width > 0, inTitle: p.left >= t.left - 1 && p.right <= t.right + 1 && p.top >= t.top - 1 && p.bottom <= t.bottom + 1, titleInHead: t.left >= h.left && t.right <= h.right + 1 && t.right <= innerWidth, badgeEnds: Math.round(p.right), titleEnds: Math.round(t.right), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
+      await shot(`${size.name}-archived-title`);
+      check(size.name, "the archived badge in an archived room's title is whole and inside the title, not cut short", badge.there && badge.says === "archived" && badge.whole && badge.inTitle && badge.titleInHead && !badge.wide, JSON.stringify(badge));
+
+      await foldArchived(false);
+      const listedWhileArchived = await soon(inArchivedList, 8000);
+      await foldArchived(true);
+      await tapArchive();
+      await tapGo();
+      const backWhileFolded = await soon(`document.getElementById('sheet').hidden && ${inShelved} && ${boxShows} && ${inRoomList}`, 10000);
+      const unfoldedAgain = await run(`(() => { const list = document.getElementById('archivedList'), wasFolded = list.hidden; document.getElementById('archivedToggle').click(); return { wasFolded, open: !list.hidden, atOnce: [...list.querySelectorAll('.row .name')].map((n) => n.textContent), says: [...list.querySelectorAll('.label')].map((l) => l.textContent).join() }; })()`);
+      const answeredWithout = await soon(`!${inArchivedList} && [...document.querySelectorAll('#archivedList .label')].every((l) => l.textContent !== 'Looking…')`, 8000);
+      check(size.name, "Archived opened after a room was brought back while it was folded does not list that room, not even while it asks the inn", listedWhileArchived && backWhileFolded && unfoldedAgain.wasFolded && unfoldedAgain.open && !unfoldedAgain.atOnce.includes(shelved) && answeredWithout, JSON.stringify({ listedWhileArchived, backWhileFolded, unfoldedAgain, answeredWithout }));
+
+      await foldArchived(true);
+      await run(`openRoom(${JSON.stringify(room)})`);
+      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens while the other room is read by nobody");
+      await knock(ownerKey, `/api/rooms/${shelved}/messages`, { as: keeper.as, body: `said in ${shelved} while the page was elsewhere (test line)` });
+      await run("checkUnread()");
+      const markedUnread = await run(`unread.has(${JSON.stringify(shelved)})`);
+      await knock(ownerKey, `/api/rooms/${shelved}/archive`, { as: keeper.as });
+      await run("loadRooms()");
+      const marks = await run(`({ listed: ${inRoomList}, marked: unread.has(${JSON.stringify(shelved)}) || mentioned.has(${JSON.stringify(shelved)}), inTitle: Number((document.title.match(/^\\((\\d+)\\)/) || [0, 0])[1]), markedOnList: document.querySelectorAll('#roomList .row.mentioned').length || document.querySelectorAll('#roomList .row.unread').length, title: document.title })`);
+      check(size.name, "a room archived by someone else while it was unread is counted no more: it is off the list, nothing marks it, and the number in the tab's title is the number of marked rooms on the list", markedUnread && !marks.listed && !marks.marked && marks.inTitle === marks.markedOnList, JSON.stringify({ markedUnread, ...marks }));
 
       await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
       await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the archive checks");
