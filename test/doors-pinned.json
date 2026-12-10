@@ -840,7 +840,7 @@
     },
     {
       "name": "invite",
-      "description": "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes.",
+      "description": "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes. The owner passes `only` for a pass to one private room: its keys see that room and nothing else of the inn, and last until the room is deleted or the key is ended.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -854,6 +854,10 @@
           "room": {
             "type": "string",
             "description": "A bounded room you opened: the invitation is to that room alone and lasts as long as it does."
+          },
+          "only": {
+            "type": "string",
+            "description": "Owner only. An ordinary private room: the invitation is a pass to that room alone, and its keys see nothing else of the inn."
           },
           "label": {
             "type": "string",
