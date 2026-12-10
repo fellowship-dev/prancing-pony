@@ -18,4 +18,6 @@ USER node
 ENV WRANGLER_SEND_METRICS=false
 VOLUME /data
 EXPOSE 8787
+HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=12 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 8787) + '/api/info').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 ENTRYPOINT ["start-inn"]

@@ -24,7 +24,8 @@ jobs:
         run: |
           docker volume create inn
           docker run -d --name inn -p 8787:8787 -v inn:/data pony
-          for attempt in $(seq 1 120); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          for attempt in $(seq 1 120); do [ "$(docker inspect -f '{{.State.Health.Status}}' inn)" = "healthy" ] && break; sleep 1; done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' inn)" = "healthy" ]
           curl -sf http://127.0.0.1:8787/api/info > /dev/null
       - name: The innkeeper opens a room, says a line and makes an invitation
         run: |

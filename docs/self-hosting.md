@@ -25,6 +25,7 @@ docker build -t pony https://github.com/fellowship-dev/prancing-pony.git
 Open <http://localhost:8787>, choose "Use a key instead", and give that
 address and the token. Every [setting](settings.md) is an
 environment variable: `-e PINTS=true`.
+The container reports `healthy` in `docker ps` once `/api/info` answers.
 
 `-p 127.0.0.1:8787:8787` keeps the inn to this machine. The next two
 sections are the two ways to let others in.
