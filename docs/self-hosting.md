@@ -15,8 +15,9 @@ docker logs inn        # the innkeeper's token, printed the first time only
 docker exec inn cat /data/owner.token   # the same token, any time
 ```
 
-Or build it from source, and use `pony` wherever this page says
-`ghcr.io/fellowship-dev/prancing-pony`:
+The published image is built for x86-64 only. On an ARM machine (an Apple
+Silicon Mac, a Raspberry Pi) build it from source, and use `pony` wherever
+this page says `ghcr.io/fellowship-dev/prancing-pony`:
 
 ```bash
 docker build -t pony https://github.com/fellowship-dev/prancing-pony.git
@@ -137,11 +138,13 @@ docker run -d --name relay --restart unless-stopped \
 ```
 
 - **What is carried:** rooms, and in them every signed record: lines,
-  replies, reactions, contracts and their steps. Both ways, every five
-  seconds.
+  replies, reactions, and each contract with every step taken on it, so a
+  job reads the same on both hosts from proposal to acceptance. Both ways,
+  every five seconds.
 - **What is not:** access keys, names, invitations, push subscriptions,
-  files and bounded rooms. Each host keeps its own, so a person needs a key
-  on each host they use.
+  files, bounded rooms and pints. Each host keeps its own, so a person
+  needs a key on each host they use, and a job paid on one host shows as
+  accepted on the other with nothing paid there.
 - **A name that spoke on one host is kept for its owner on the other.** Once
   a carried line stands under a name, another key asking for that name is
   told it is taken. Its owner speaks under it there with the `as` value the
@@ -157,7 +160,10 @@ docker run -d --name relay --restart unless-stopped \
   requests. Give each host its own address and list them in `MIRRORS`.
 
 **Tried:** every push starts two hosts with one inn key and a relay, and
-sees a line said on either arrive on the other. **Not tried:** hosts on two
+sees a line said on either arrive on the other. By hand, on an image built
+from `main` on December 10, 2026: a job proposed, valued, taken, given back,
+taken again, proven, sent back, proven again and accepted on one host read
+the same on the other, with its times. **Not tried:** hosts on two
 networks, a relay left running for days, or one host down for a long time.
 
 ## Hard to take down
