@@ -1158,8 +1158,8 @@ curl -X POST "$HOOK" --data-binary 'the backup finished'
   the same name on the same branch failed says so once; other passing runs
   say nothing. Every other event, `ping` among them, answers 200 and says
   nothing.
-- A line longer than the room takes is cut to fit, ending in `…` and the
-  link.
+- A line longer than `LINE_LENGTH` (700 unless the host sets it) is cut to
+  fit, ending in `…` and the link, rather than refused.
 - An address that is wrong, removed or of an ended key answers 404, as an
   unknown path does. Each host of an inn keeps its own hooks.
 
