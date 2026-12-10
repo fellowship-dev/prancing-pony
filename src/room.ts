@@ -27,6 +27,8 @@ const REMOVE = "remove";
 const ARCHIVE = "archive";
 const UNARCHIVE = "unarchive";
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
+type Reaction = { to: number; emoji: string; nick: string; on: boolean };
+const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", seq, ...reaction });
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
 export class Room extends DurableObject {
@@ -227,11 +229,11 @@ export class Room extends DurableObject {
     }
   }
 
-  async tellEveryoneHere(frame) {
-    const text = JSON.stringify(frame);
+  async tellEveryoneHere(...frames: object[]) {
+    const texts = frames.map((frame) => JSON.stringify(frame));
     for (const socket of this.ctx.getWebSockets()) {
       if (!(await this.keyStillOpensTheDoor(socket))) continue;
-      try { socket.send(text); } catch {}
+      try { for (const text of texts) socket.send(text); } catch {}
     }
     this.wakeLongPollers();
   }
@@ -514,7 +516,7 @@ export class Room extends DurableObject {
     const { record, seq } = await this.storedOfItsOwn(room, nick, emoji, on ? REACT : UNREACT, line.id, true);
     this.applyReaction(record);
     this.touch(nick);
-    await this.tellEveryoneHere({ type: "reaction", seq, ...reaction });
+    await this.tellEveryoneHere(reactionFrame(seq, reaction));
     return { seq, ...reaction };
   }
 
@@ -533,7 +535,8 @@ export class Room extends DurableObject {
     }));
   }
 
-  importVerifiedRecords(records) {
+  async importVerifiedRecords(records) {
+    const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
     let added = 0;
     let pintsFreed = 0;
     const judgedElsewhere = [];
@@ -544,7 +547,9 @@ export class Room extends DurableObject {
       if (!stored) continue;
       added += 1;
       spokeUnder.add(r.nick);
-      if (r.kind === REACT || r.kind === UNREACT) this.applyReaction(r);
+      const isAReaction: boolean = r.kind === REACT || r.kind === UNREACT;
+      const to: number | null = isAReaction ? this.applyReaction(r) : null;
+      if (!isAReaction || to != null) carriedIn.push({ seq: stored.seq, reaction: isAReaction ? { to, emoji: r.body, nick: r.nick, on: r.kind === REACT } : null });
       if (!STEPS.includes(r.kind)) continue;
       const here = judges(r.kind) && this.sql.exec("SELECT seq FROM contracts WHERE id = ?", JSON.parse(r.ref).contract).toArray()[0];
       const judged = here && this.contractRow(here.seq);
@@ -554,7 +559,7 @@ export class Room extends DurableObject {
       this.applyContractStep(r, stored.seq, r.id, worthIsSetAsideByEachHost);
       if (r.kind === PROPOSE) for (const early of this.stepsCarriedBeforeTheirProposal(r.id)) this.applyContractStep(early, early.seq, early.id, worthIsSetAsideByEachHost);
     }
-    if (added) this.wakeLongPollers();
+    if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
     return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
   }
 

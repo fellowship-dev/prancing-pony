@@ -166,6 +166,10 @@ room portable:
 - `POST /api/rooms/<room>/import` on another host of the same inn takes those
   records. It keeps the ones the inn key signed, skips the ones it already
   has, and refuses anything altered.
+- A record a host takes this way reaches whoever is reading that room there
+  at once: an open socket is sent the line or reaction as if it had been said
+  on that host, and a waiting read returns. A carried line sends no push
+  notification, and an IRC session finds it in the room's history.
 - So anyone who can read a room can carry it to another host, and anyone who
   kept a copy can check it against the inn id, on any domain, with or without
   the original host.
