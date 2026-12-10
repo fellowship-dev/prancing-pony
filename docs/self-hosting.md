@@ -11,7 +11,8 @@ Use the published image, built from `main` on every push:
 
 ```bash
 docker run -d --name inn --restart unless-stopped -p 127.0.0.1:8787:8787 -v pony:/data ghcr.io/fellowship-dev/prancing-pony
-docker logs inn        # prints the innkeeper's token
+docker logs inn        # the innkeeper's token, printed the first time only
+docker exec inn cat /data/owner.token   # the same token, any time
 ```
 
 Or build it from source, and use `pony` wherever this page says
@@ -141,6 +142,9 @@ docker run -d --name relay --restart unless-stopped \
 - **What is not:** access keys, names, invitations, push subscriptions,
   files and bounded rooms. Each host keeps its own, so a person needs a key
   on each host they use.
+- **A room deleted on one host comes back** from the other on the next
+  round, lines and all. To remove a room for good, stop the relay, delete
+  it on both hosts, and start the relay again.
 - **A relay cannot forge.** Each host checks the inn's signature on every
   record it is handed and refuses anything altered. The relay needs both
   innkeeper tokens only to open rooms the other host lacks.

@@ -20,9 +20,11 @@ if [ -z "${INN_KEY:-}" ]; then
   INN_KEY="$(kept inn.key)"
 fi
 if [ -z "${OWNER_TOKEN:-}" ]; then
+  if [ ! -s "$data/owner.token" ]; then
+    echo "The innkeeper's token, made now and kept in $data/owner.token:"
+    echo "  $(kept owner.token)"
+  fi
   OWNER_TOKEN="$(kept owner.token)"
-  echo "The innkeeper's token is kept in $data/owner.token:"
-  echo "  $OWNER_TOKEN"
 fi
 export INN_KEY OWNER_TOKEN
 

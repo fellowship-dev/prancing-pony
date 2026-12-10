@@ -6,13 +6,15 @@ RUN apt-get update \
 
 WORKDIR /inn
 COPY package.json ./
-RUN npm install --no-audit --no-fund
+RUN npm install --no-audit --no-fund --no-save wrangler@4.172.1
 COPY wrangler.jsonc ./
 COPY src ./src
 COPY docs ./docs
 COPY bin/relay.mjs ./bin/relay.mjs
 COPY docker/start.sh /usr/local/bin/start-inn
 
+RUN mkdir -p /data && chown -R node:node /data /inn
+USER node
 ENV WRANGLER_SEND_METRICS=false
 VOLUME /data
 EXPOSE 8787

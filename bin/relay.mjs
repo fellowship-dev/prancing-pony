@@ -32,19 +32,36 @@ async function sameInn() {
 
 const signedFields = ({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref });
 
+const MOST_AN_IMPORT_TAKES = 500;
+const MOST_EVENTS_A_READ_RETURNS = 500;
+
+async function hand(to, room, records) {
+  let added = 0;
+  for (let from = 0; from < records.length; from += MOST_AN_IMPORT_TAKES) {
+    const taken = await ask(to, "POST", `/api/rooms/${room.name}/import`, { records: records.slice(from, from + MOST_AN_IMPORT_TAKES).map(signedFields) });
+    if (taken.status !== 200) throw new Error(`${to.address} would not take ${room.name}: ${taken.status} ${JSON.stringify(taken.data)}`);
+    if (taken.data.rejected) console.error(`${to.address} refused ${taken.data.rejected} records of ${room.name}`);
+    added += taken.data.added;
+  }
+  return added;
+}
+
 async function carryRoom(from, to, room) {
   let carried = 0;
   for (;;) {
     const after = from.carriedUpTo.get(room.name) || 0;
     const page = await ask(from, "GET", `/api/rooms/${room.name}/messages?after=${after}&limit=200`);
     if (page.status !== 200) throw new Error(`${from.address} would not be read in ${room.name}: ${page.status} ${JSON.stringify(page.data)}`);
-    const records = [...page.data.messages, ...(page.data.events || [])].filter((record) => record.id && record.sig).map(signedFields);
-    if (!records.length) return carried;
-    const taken = await ask(to, "POST", `/api/rooms/${room.name}/import`, { records });
-    if (taken.status !== 200) throw new Error(`${to.address} would not take ${room.name}: ${taken.status} ${JSON.stringify(taken.data)}`);
-    if (taken.data.rejected) console.error(`${to.address} refused ${taken.data.rejected} records of ${room.name} that ${from.address} holds`);
-    carried += taken.data.added;
-    from.carriedUpTo.set(room.name, Math.max(page.data.last || 0, ...page.data.messages.map((line) => line.seq)));
+    const signed = (record) => record.id && record.sig;
+    const lines = page.data.messages.filter(signed);
+    const events = (page.data.events || []).filter(signed);
+    if (!lines.length && !events.length) return carried;
+    carried += await hand(to, room, lines);
+    carried += await hand(to, room, events);
+    const eventsWereCutShort = (page.data.events || []).length >= MOST_EVENTS_A_READ_RETURNS;
+    const reached = eventsWereCutShort ? Math.max(...page.data.events.map((event) => event.seq)) : page.data.last;
+    if (!(reached > after)) return carried;
+    from.carriedUpTo.set(room.name, reached);
   }
 }
 
