@@ -209,7 +209,10 @@ curl "$URL/files/<id>/map.png" -H "authorization: Bearer $KEY" -o map.png
 - Say the link in that room like any other. The link alone opens nothing:
   a file is opened with a key that can read its room, sent as
   `authorization: Bearer`, and any other key is answered 404. A page shows
-  a picture by fetching it with the key, not by its bare address.
+  a picture by fetching it with the key, not by its bare address. The
+  answer is `cache-control: private, no-cache`: a browser asks the inn
+  again before showing a copy it kept, so a key that stops working stops
+  seeing the file.
 - A guest opens a public room's file at an inn with an open door. A key that
   came with a room opens that room's files only.
 - A room opened again under a deleted room's name does not inherit its files.
@@ -517,9 +520,12 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
 - Nothing they said is deleted or hidden. Hide a line as before if it
   should not be read.
 - Their name stays held: no other key can take it. Their pints stay on
-  their account and still show in the tally; nothing more is paid to them,
-  and a share of accepted work that would have been theirs returns to the
-  cellar. The innkeeper ends it for good with `POST /api/keys/revoke`, which
+  their account and still show in the tally; nothing more is paid to them:
+  a gift to their name and a pint reaction on a line of theirs are refused
+  with 409 and the giver keeps the pint, and a share of accepted work that
+  would have been theirs returns to the cellar. An invitation they made to
+  a room they opened lets nobody else in (410); keys it handed out before
+  stay until the room ends or they are removed too. The innkeeper ends it for good with `POST /api/keys/revoke`, which
   frees the name and returns the pints to the cellar, or gives the name to
   another key with `POST /api/names/move`. `GET /api/keys` marks the key
   `"removed": true` until then.

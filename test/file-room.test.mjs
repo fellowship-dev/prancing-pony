@@ -44,7 +44,7 @@ test("a file left in a private room is opened by a key that reads that room, and
   const served = await open(left.url, pip);
   assert.equal(served.status, 200, "a key that reads the vault opens it");
   assert.deepEqual(new Uint8Array(await served.arrayBuffer()), PICTURE);
-  assert.equal(served.headers.get("cache-control"), "private, max-age=31536000, immutable", "no shared cache keeps a copy to hand to someone else");
+  assert.equal(served.headers.get("cache-control"), "private, no-cache", "no shared cache keeps a copy to hand to someone else, and a browser asks the inn again before showing its own");
   assert.equal(served.headers.get("vary"), "authorization");
   assert.equal(served.headers.get("access-control-allow-origin"), "*", "a page on another address may fetch it with the key");
   assert.equal((await open(left.url, OWNER)).status, 200, "the innkeeper reads every room");

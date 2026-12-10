@@ -37,6 +37,7 @@ export class Directory extends DurableObject {
       password TEXT, uses_left INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_stems (hash TEXT PRIMARY KEY, stem TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_invites (hash TEXT PRIMARY KEY, room TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS invite_makers (hash TEXT PRIMARY KEY, holder TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_keys (label TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
@@ -138,6 +139,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM room_keys WHERE room = ?", name);
     this.sql.exec("DELETE FROM invites WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
     this.sql.exec("DELETE FROM invite_stems WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
+    this.sql.exec("DELETE FROM invite_makers WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
     this.sql.exec("DELETE FROM room_invites WHERE room = ?", name);
   }
 
@@ -190,18 +192,22 @@ export class Directory extends DurableObject {
     for (const { nick, display } of ofOthers) if (usernameADisplayNameReadsAs(display) === username) this.clearDisplayName(nick);
   }
 
-  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only }) {
+  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "" }) {
     this.sql.exec("DELETE FROM invites WHERE expires_at < ? OR uses_left < 1", Date.now());
     this.sql.exec("DELETE FROM invite_stems WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM room_invites WHERE hash NOT IN (SELECT hash FROM invites)");
+    this.sql.exec("DELETE FROM invite_makers WHERE hash NOT IN (SELECT hash FROM invites)");
     if (only) this.sql.exec("INSERT INTO room_invites (hash, room) VALUES (?, ?)", hash, only);
     this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
     if (stem) this.sql.exec("INSERT INTO invite_stems (hash, stem) VALUES (?, ?)", hash, stem);
+    if (by) this.sql.exec("INSERT INTO invite_makers (hash, holder) VALUES (?, ?)", hash, by);
   }
 
   redeemInvite({ hash, password }) {
     const row = this.sql.exec("SELECT label, rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
     if (!row || row.uses_left < 1 || row.expires_at < Date.now()) return { error: "this invitation is not valid any more" };
+    const made = this.sql.exec("SELECT holder FROM invite_makers WHERE hash = ?", hash).toArray()[0];
+    if (made && !this.keyIsAlive(made.holder)) return { error: "this invitation is not valid any more" };
     if (row.password && row.password !== password) return { error: "wrong password", needsPassword: true };
     const cameWith = this.sql.exec("SELECT room FROM room_invites WHERE hash = ?", hash).toArray()[0];
     if (cameWith && this.roomIsOver(cameWith.room)) return { error: "this invitation is not valid any more" };
@@ -389,7 +395,8 @@ export class Directory extends DurableObject {
     return row ? row.holder === holder : this.claimNick(nick, holder);
   }
 
-  give({ from, to, pints, note }) {
+  give({ from, to, pints, note, back = false }) {
+    if (!back && !this.keyIsAlive(to)) return false;
     return this.movePints({ kind: "gift", from, to, pints, note });
   }
 

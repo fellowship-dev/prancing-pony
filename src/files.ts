@@ -111,7 +111,7 @@ export async function serve(env: FilesEnv, auth: FilesAuth, path: string): Promi
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
       "cross-origin-resource-policy": "cross-origin",
-      "cache-control": "private, max-age=31536000, immutable",
+      "cache-control": "private, no-cache",
       "vary": "authorization",
     },
   });

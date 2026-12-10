@@ -106,6 +106,6 @@ export async function react(env: Env, auth: Auth, { room, as, to, emoji, on }: L
   if (!(await directory(env).give({ from: holderIn(auth), to: gift.receiver, ...pint }))) throw new HttpError(409, `you hold no ${pintName(env)} to give`);
   const result = await stub.react(reaction);
   const beerIsOnTheLine = !result.error && result.seq != null;
-  if (!beerIsOnTheLine) await directory(env).give({ from: gift.receiver, to: holderIn(auth), ...pint, note: pint.note + ", returned" });
+  if (!beerIsOnTheLine) await directory(env).give({ from: gift.receiver, to: holderIn(auth), ...pint, note: pint.note + ", returned", back: true });
   return beerIsOnTheLine ? { ...orRefuse(result), gave: { to: gift.author, pints: 1, unit: pintName(env) } } : orRefuse(result);
 }

@@ -41,6 +41,7 @@ export async function givePints(env: Env, auth: Auth, { as, to, pints }: PintBod
   if (receiver === holderIn(auth)) throw new HttpError(400, "those are yours already");
   const given = wholePints(pints, MAX_PINTS_A_CONTRACT);
   if (!given) throw new HttpError(400, "give at least one");
+  if (!(await directory(env).keyIsAlive(receiver))) throw new HttpError(409, `${to} was removed from the inn and is given nothing more`);
   if (!(await directory(env).give({ from: auth.label, to: receiver, pints: given, note: `${nick} to ${to}` }))) throw new HttpError(409, `you hold fewer than ${given} ${pintName(env)}`);
   return { unit: pintName(env), given, to, from: nick };
 }
@@ -54,5 +55,6 @@ export async function whoGetsThePint(env: Env, auth: Auth, stub: LineAuthors, to
   const receiver: string | null = await holderFor(env, author);
   if (!receiver || receiver === "guest") throw new HttpError(409, `nobody with a key holds the name ${author}, so there is nobody to give to`);
   if (receiver === holderIn(auth)) throw new HttpError(400, "you cannot buy yourself a pint");
+  if (!(await directory(env).keyIsAlive(receiver))) throw new HttpError(409, `${author} was removed from the inn and is given nothing more`);
   return { author, receiver };
 }

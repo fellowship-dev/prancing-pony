@@ -1,7 +1,7 @@
 import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN } from "../directory.ts";
 import { isInnkeeperName } from "../display-names.ts";
-import { ROOM_NAME, hex, asToken, directory, findRoom, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
@@ -129,6 +129,7 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, label, m
     expiresAt,
     stem: nameStem,
     only: cameWith ? cameWith.name : null,
+    by: holderIn(auth),
   });
   return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(cameWith ? { only: cameWith.name } : {}) };
 }
