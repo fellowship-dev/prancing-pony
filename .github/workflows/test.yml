@@ -47,6 +47,25 @@ jobs:
           echo "The compiler left with $status and reported $(grep -c "error TS" found.txt) faults, $(grep -cE "$had" found.txt) of them of the kinds let through."
           if grep "error TS" found.txt | grep -vE "$had"; then exit 1; fi
           if [ "$status" -ne 0 ] && ! grep -qE "$had" found.txt; then cat found.txt; exit 1; fi
+      - name: The faults let through number no more than the ceiling kept in types-ceiling.txt
+        run: |
+          had="error TS(2339|2345|2349|2362|2363|2365|2554|2794):"
+          count="$(grep -cE "$had" found.txt || true)"
+          ceiling="$(tr -d '[:space:]' < types-ceiling.txt)"
+          if ! [[ "$ceiling" =~ ^[0-9]+$ ]]; then
+            echo "::error file=types-ceiling.txt::types-ceiling.txt must hold one whole number and nothing else. It holds: $ceiling"
+            exit 1
+          fi
+          if [ "$count" -gt "$ceiling" ]; then
+            echo "::error file=types-ceiling.txt::The compiler reported $count faults of the kinds let through and the ceiling is $ceiling. New faults of those kinds were added. Mend them; the ceiling only goes down."
+            grep -E "$had" found.txt | sed -E 's/\([0-9]+,[0-9]+\): error (TS[0-9]+):.*/ \1/' | sort | uniq -c | sort -rn | head -40
+            exit 1
+          fi
+          if [ "$count" -lt "$ceiling" ]; then
+            echo "::notice file=types-ceiling.txt::The compiler reported $count faults of the kinds let through and the ceiling is $ceiling. Please lower the number in types-ceiling.txt to $count."
+          else
+            echo "The compiler reported $count faults of the kinds let through, which is the ceiling."
+          fi
 
   red-first:
     # A test that has never been seen to fail proves nothing about the change
