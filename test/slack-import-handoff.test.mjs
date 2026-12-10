@@ -35,7 +35,7 @@ test("the guide's sample dry run is what the script prints for the repository's 
   const { said, world } = anInn();
   assert.equal(await main([EXPORT, "--dry-run"], world({ PONY_OWNER_TOKEN: "" })), 0);
   const guide = readFileSync(GUIDE, "utf8");
-  const sample = guide.slice(guide.indexOf("## 3. Dry run")).match(/\n```\n([\s\S]*?)\n```/)[1];
+  const sample = guide.slice(guide.indexOf("## 3. Dry run")).match(/\n```\n(Dry run[\s\S]*?)\n```/)[1];
   assert.equal(said.join("\n"), sample);
   assert.match(sample, /#random: 1 line$/m, "one line is a line, not lines");
 });
