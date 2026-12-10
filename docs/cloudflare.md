@@ -29,7 +29,10 @@ npx wrangler secret put INN_KEY        # openssl rand -hex 32
 npx wrangler secret put OWNER_TOKEN    # another long random value
 ```
 
-The inn answers 500 until both secrets are set.
+The inn answers 500 until both secrets are set. A 500 the inn did not mean
+leaves one line in the Worker's log (`npx wrangler tail`): `pony-fault`, the
+method, the door's pattern, and the error's name and message, and never the
+address, a header or the body.
 
 ## First five minutes
 

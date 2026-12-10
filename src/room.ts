@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { SAY, makeRecord } from "./records.ts";
+import { SAY, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash } from "./chat.ts";
 import { directory as theDirectory, holderFor } from "./chat/caller.ts";
@@ -277,7 +277,7 @@ export class Room extends DurableObject {
     if (!this.env.IRC) return;
     await Promise.all(this.sql.exec("SELECT session FROM irc_sessions").toArray().map(async ({ session }) => {
       let reached = false;
-      try { reached = await this.env.IRC.get(this.env.IRC.idFromString(session)).deliver(room, message); } catch {}
+      try { reached = await this.env.IRC.get(this.env.IRC.idFromString(session)).deliver(room, message); } catch (error) { logFault(error, "DELIVER", "irc"); }
       if (!reached) this.unsubscribeIrc(session);
     }));
   }

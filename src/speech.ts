@@ -1,4 +1,4 @@
-import { HttpError } from "./records.ts";
+import { HttpError, logFault } from "./records.ts";
 import { directory } from "./chat.ts";
 
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
@@ -46,7 +46,8 @@ export async function transcribe(env: SpeechEnv, auth: SpeechAuth, request: Requ
   let heard: Heard | undefined;
   try {
     heard = await env.AI.run(MODEL, { audio: base64(bytes), ...(language ? { language } : {}) });
-  } catch {
+  } catch (error) {
+    logFault(error, "POST", "/api/speech");
     throw new HttpError(502, "the recording could not be written down; try again or type it");
   }
   return { text: String((heard && heard.text) || "").trim() };

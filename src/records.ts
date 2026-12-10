@@ -22,6 +22,15 @@ export class HttpError extends Error {
   }
 }
 
+const FAULT_MARK = "pony-fault";
+const onOneLine = (text: unknown, most: number): string => String(text).replace(/\s+/g, " ").trim().slice(0, most);
+
+export function logFault(error: unknown, method: string, door: string = ""): void {
+  if (error instanceof HttpError) return;
+  const { name, message } = error instanceof Error ? error : { name: typeof error, message: String(error) };
+  console.error([FAULT_MARK, onOneLine(method, 16), door, onOneLine(name, 60), onOneLine(message, 300)].filter(Boolean).join(" "));
+}
+
 const encoder = new TextEncoder();
 const hex = (buffer: ArrayBuffer): string => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const fromHex = (text: string): Bytes => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));

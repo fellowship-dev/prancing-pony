@@ -1,4 +1,4 @@
-import { HttpError } from "../records.ts";
+import { HttpError, logFault } from "../records.ts";
 import { checkSubscription, applicationServerKey } from "../push.ts";
 import { INNKEEPER, READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
@@ -95,7 +95,7 @@ export type Removal = { by: string; at: number; names: string[] };
 export async function tellOfRemoval(env: Env, removal: Removal, rooms: string[]): Promise<string[]> {
   const untold: string[] = [];
   for (const room of removal.names.length ? rooms : []) {
-    await roomStub(env, room).sayWhoWasRemoved({ room, nick: removal.by, names: removal.names, since: removal.at }).catch(() => untold.push(room));
+    await roomStub(env, room).sayWhoWasRemoved({ room, nick: removal.by, names: removal.names, since: removal.at }).catch((error: unknown) => { logFault(error, "TELL", "removal"); untold.push(room); });
   }
   return untold;
 }

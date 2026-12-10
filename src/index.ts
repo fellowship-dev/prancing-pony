@@ -2,6 +2,7 @@ import * as chat from "./chat.ts";
 import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
 import { doorFor, offersSockets, switchedOff } from "./actions.ts";
+import { logFault } from "./records.ts";
 import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.ts";
@@ -80,18 +81,21 @@ async function route(request, env) {
   const asksForAFile = path.startsWith("/files/") && method === "GET";
   if (!path.startsWith("/api/") && !asksForAFile) return new Response("not found", { status: 404 });
 
+  let door = asksForAFile ? "/files" : "";
   try {
     if (asksForAFile) return await files.serve(env, await chat.authenticate(env, bearer(request), ip), path);
     const query = Object.fromEntries(url.searchParams);
     const found = doorFor(method, path);
+    if (found) door = found.door.path;
     if (found?.door.socket) return await openSocket(request, env, ip, found.given.room, query.as);
     const auth = found?.door.keyless ? null : await chat.authenticate(env, bearer(request), ip);
     if (!found) return Response.json({ error: "not found" }, { status: 404 });
-    const { door, given } = found;
-    const body = method === "POST" && !door.rawBody ? await request.json().catch(() => ({})) : {};
-    const answer = await door.run(env, auth, { ...(method === "POST" ? body : query), ...given, ...(given.room == null ? {} : { room: decodeURIComponent(given.room) }) }, url.origin, request);
-    return Response.json(answer, { status: door.status || 200, ...(door.noStore ? { headers: NEVER_KEPT } : {}) });
+    const { door: opened, given } = found;
+    const body = method === "POST" && !opened.rawBody ? await request.json().catch(() => ({})) : {};
+    const answer = await opened.run(env, auth, { ...(method === "POST" ? body : query), ...given, ...(given.room == null ? {} : { room: decodeURIComponent(given.room) }) }, url.origin, request);
+    return Response.json(answer, { status: opened.status || 200, ...(opened.noStore ? { headers: NEVER_KEPT } : {}) });
   } catch (error) {
+    logFault(error, method, door);
     const status = error instanceof chat.HttpError ? error.status : 500;
     return Response.json({ error: status === 500 ? "server error" : error.message }, { status });
   }
