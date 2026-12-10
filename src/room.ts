@@ -27,6 +27,12 @@ const HIDE = "hide";
 const REMOVE = "remove";
 const ARCHIVE = "archive";
 const UNARCHIVE = "unarchive";
+const SHORTEST_CODE = 8;
+const A_NUMBER = /^[0-9]{1,7}$/;
+const A_CODE = new RegExp(`^[0-9a-f]{${SHORTEST_CODE},64}$`);
+const AFTER_EVERY_HEX_DIGIT = "g";
+type Refusal = { error: string; status: number };
+const NO_SUCH_CONTRACT: Refusal = { error: "no such contract", status: 404 };
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 type Reaction = { to: number; emoji: string; nick: string; on: boolean };
 type ReactionRecord = { id: string; ts: number; nick: string; body: string; kind: string; ref: string };
@@ -296,12 +302,38 @@ export class Room extends DurableObject {
     return message;
   }
 
+  seqsOfJobsStartingWith(start: string): number[] {
+    return this.sql.exec("SELECT seq FROM contracts WHERE id >= ? AND id < ? ORDER BY seq LIMIT 2", start, start + AFTER_EVERY_HEX_DIGIT).toArray().map((row: { seq: number }) => row.seq);
+  }
+
+  codeOf(id: string): string {
+    for (let length = SHORTEST_CODE; length < id.length; length++) {
+      if (this.seqsOfJobsStartingWith(id.slice(0, length)).length === 1) return id.slice(0, length);
+    }
+    return id;
+  }
+
+  whichContract(named: unknown): { seq: number } | Refusal {
+    const written: string = String(named ?? "").trim();
+    if (A_NUMBER.test(written)) return { seq: Number(written) };
+    const code: string = written.replace(/^#/, "").toLowerCase();
+    if (!A_CODE.test(code)) return NO_SUCH_CONTRACT;
+    const seqs: number[] = this.seqsOfJobsStartingWith(code);
+    if (seqs.length > 1) return { error: `more than one job here starts with ${code}: give more characters`, status: 409 };
+    return seqs.length ? { seq: seqs[0] } : NO_SUCH_CONTRACT;
+  }
+
+  contractNamed(named: unknown) {
+    const which = this.whichContract(named);
+    return "error" in which ? which : this.contractRow(which.seq) || NO_SUCH_CONTRACT;
+  }
+
   contractRow(seq) {
     const row = this.sql.exec("SELECT * FROM contracts WHERE seq = ?", seq).toArray()[0];
     if (!row) return null;
     const claimed_by = JSON.parse(row.claimed_by);
     const state = STATES_LATEST_FIRST.find(([, reached]) => reached(row, claimed_by))[0];
-    return { contract: row.seq, id: row.id, title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, where: JSON.parse(row.work_is_at), proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
+    return { contract: row.seq, id: row.id, code: this.codeOf(row.id), title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, where: JSON.parse(row.work_is_at), proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
   }
 
   contracts(state = null, staleMs = 0) {
@@ -350,8 +382,10 @@ export class Room extends DurableObject {
   async contractStepInItsTurn({ contract, kind, step = {}, say, check, rule = async (found) => null, undo = async (found) => {}, answer = (after) => after, ...line }) {
     const shut = await this.whyItTakesNoNewLines();
     if (shut) return shut;
-    const found = this.contractRow(contract);
-    if (!found) return { error: "no such contract", status: 404 };
+    const which = this.whichContract(contract);
+    if ("error" in which) return which;
+    const found = this.contractRow(which.seq);
+    if (!found) return NO_SUCH_CONTRACT;
     if (isFinished(found)) return { error: "that contract is finished", status: 409 };
     const refusal = check ? check(found) : null;
     if (refusal) return { error: refusal, status: 409 };
@@ -363,12 +397,12 @@ export class Room extends DurableObject {
       return message;
     }
     await this.hasClosed();
-    return answer(this.contractRow(contract));
+    return answer(this.contractRow(which.seq));
   }
 
   async takersOf(room, contract) {
     const directory = theDirectory(this.env);
-    const recorded = await directory.whoTook({ room, contract: contract.contract });
+    const recorded = await directory.whoTook({ room, id: contract.id, contract: contract.contract });
     const onRecord = contract.claimed_by.map((nick) => recorded[nick] || null);
     const named = await Promise.all(contract.claimed_by.map((nick) => holderFor(this.env, nick)));
     return { onRecord, keys: [...onRecord, ...named] };
@@ -547,7 +581,7 @@ export class Room extends DurableObject {
     const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
     let added = 0;
     let pintsFreed = 0;
-    const judgedElsewhere: number[] = [];
+    const judgedElsewhere: { id: string; contract: number }[] = [];
     const worthIsSetAsideByEachHost = !this.bounds();
     const spokeUnder = new Set<string>();
     const asItWasHere = new Map<string, ReturnType<Room["contractWithId"]>>();
@@ -573,7 +607,7 @@ export class Room extends DurableObject {
     for (const [contract, was] of asItWasHere) {
       this.rebuildFromItsSteps(contract, worthIsSetAsideByEachHost);
       if (!was || isFinished(was)) continue;
-      if (judgedByACarriedStep.has(contract)) judgedElsewhere.push(was.contract);
+      if (judgedByACarriedStep.has(contract)) judgedElsewhere.push({ id: contract, contract: was.contract });
       if (isFinished(this.contractRow(was.contract))) pintsFreed += was.pints;
     }
     if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));

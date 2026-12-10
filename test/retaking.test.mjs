@@ -16,7 +16,7 @@ test("pay follows only a key on record; work taken before keys were recorded is 
   const first = (await at(OWNER, max, "", { title: "Oil the hinges" })).data.contract;
   await at(OWNER, max, `/${first}/value`, { pints: 3 });
   await at(samKey, sam, `/${first}/claim`);
-  env.DIRECTORY.get("directory").sql.exec("DELETE FROM contract_claims");
+  env.DIRECTORY.get("directory").sql.exec("DELETE FROM job_claims");
   await at(samKey, sam, `/${first}/proof`, { body: "oiled" });
   const refused = await at(OWNER, max, `/${first}/accept`);
   assert.deepEqual([refused.status, refused.data.error], [409, "no key is on record for samwise; they take the work again first, so the pay reaches them"], "work is not ended with its pay going nowhere");
@@ -28,7 +28,7 @@ test("pay follows only a key on record; work taken before keys were recorded is 
   const second = (await at(OWNER, max, "", { title: "Sweep the yard" })).data.contract;
   await at(OWNER, max, `/${second}/value`, { pints: 3 });
   await at(samKey, sam, `/${second}/claim`);
-  env.DIRECTORY.get("directory").sql.exec("DELETE FROM contract_claims");
+  env.DIRECTORY.get("directory").sql.exec("DELETE FROM job_claims");
   assert.equal((await at(samKey, sam, `/${second}/claim`)).status, 200, "taking it again puts the key on record");
   assert.equal((await at(samKey, sam, `/${second}/claim`)).status, 409, "and once it is, taking it again is refused as before");
   await at(samKey, sam, `/${second}/proof`, { body: "swept" });

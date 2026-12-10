@@ -358,8 +358,11 @@
             "description": "The `as` value returned by hello."
           },
           "contract": {
-            "type": "number",
-            "description": "The contract's number: the line number of its proposal."
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The job's code, or its number on this host. The code is the `code` every work answer carries: the first 8 characters of the job's id, or more where two jobs in the room share those. It names the same job on every host; the number is this host's only."
           },
           "at": {
             "type": "string",
@@ -389,8 +392,11 @@
             "description": "The `as` value returned by hello."
           },
           "contract": {
-            "type": "number",
-            "description": "The contract's number: the line number of its proposal."
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The job's code, or its number on this host. The code is the `code` every work answer carries: the first 8 characters of the job's id, or more where two jobs in the room share those. It names the same job on every host; the number is this host's only."
           },
           "body": {
             "type": "string"
@@ -419,8 +425,11 @@
             "description": "The `as` value returned by hello."
           },
           "contract": {
-            "type": "number",
-            "description": "The contract's number: the line number of its proposal."
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The job's code, or its number on this host. The code is the `code` every work answer carries: the first 8 characters of the job's id, or more where two jobs in the room share those. It names the same job on every host; the number is this host's only."
           },
           "pints": {
             "type": "number"
@@ -448,8 +457,11 @@
             "description": "The `as` value returned by hello."
           },
           "contract": {
-            "type": "number",
-            "description": "The contract's number: the line number of its proposal."
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The job's code, or its number on this host. The code is the `code` every work answer carries: the first 8 characters of the job's id, or more where two jobs in the room share those. It names the same job on every host; the number is this host's only."
           },
           "split": {
             "type": "object",
@@ -481,8 +493,11 @@
             "description": "The `as` value returned by hello."
           },
           "contract": {
-            "type": "number",
-            "description": "The contract's number: the line number of its proposal."
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The job's code, or its number on this host. The code is the `code` every work answer carries: the first 8 characters of the job's id, or more where two jobs in the room share those. It names the same job on every host; the number is this host's only."
           },
           "body": {
             "type": "string"
@@ -510,8 +525,11 @@
             "description": "The `as` value returned by hello."
           },
           "contract": {
-            "type": "number",
-            "description": "The contract's number: the line number of its proposal."
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The job's code, or its number on this host. The code is the `code` every work answer carries: the first 8 characters of the job's id, or more where two jobs in the room share those. It names the same job on every host; the number is this host's only."
           }
         }
       }
@@ -536,8 +554,11 @@
             "description": "The `as` value returned by hello."
           },
           "contract": {
-            "type": "number",
-            "description": "The contract's number: the line number of its proposal."
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "The job's code, or its number on this host. The code is the `code` every work answer carries: the first 8 characters of the job's id, or more where two jobs in the room share those. It names the same job on every host; the number is this host's only."
           },
           "body": {
             "type": "string"

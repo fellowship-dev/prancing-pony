@@ -206,7 +206,7 @@
  {
   "pony": "work common-room --json",
   "code": 0,
-  "out": "[\n  {\n    \"contract\": 7,\n    \"id\": \"<id>\",\n    \"title\": \"Sweep the yard\",\n    \"proposed_by\": \"frodo\",\n    \"state\": \"proposed\",\n    \"validated\": false,\n    \"pints\": 0,\n    \"valued_by\": \"\",\n    \"claimed_by\": [],\n    \"where\": {},\n    \"proof\": \"\",\n    \"accepted_by\": \"\",\n    \"cancelled_by\": \"\",\n    \"split\": {},\n    \"times\": {\n      \"propose\": <when>\n    }\n  }\n]",
+  "out": "[\n  {\n    \"contract\": 7,\n    \"id\": \"<id>\",\n    \"code\": \"<code>\",\n    \"title\": \"Sweep the yard\",\n    \"proposed_by\": \"frodo\",\n    \"state\": \"proposed\",\n    \"validated\": false,\n    \"pints\": 0,\n    \"valued_by\": \"\",\n    \"claimed_by\": [],\n    \"where\": {},\n    \"proof\": \"\",\n    \"accepted_by\": \"\",\n    \"cancelled_by\": \"\",\n    \"split\": {},\n    \"times\": {\n      \"propose\": <when>\n    }\n  }\n]",
   "err": ""
  },
  {

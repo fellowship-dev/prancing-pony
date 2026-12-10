@@ -14,7 +14,7 @@ test("the executable answers each command as the pinned answers say", async (t) 
   await inn.maxSays("common-room", "a\u0085 \u0085b c\u001b[2Jd \u000b e‮f \n \u0085 \n g  ﻿h");
   const { pony, home } = machine(t);
   const version = readFileSync(new URL("../../rust/Cargo.toml", import.meta.url), "utf8").match(/^version = "([^"]+)"$/m)[1];
-  const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replaceAll(version, "<version>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
+  const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replaceAll(version, "<version>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/"code": "[^"]*"/g, '"code": "<code>"').replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
 
   const steps = [
     ["join", "<inn>", "--key", "<key>", "--inn", "shire", "--name", "frodo"],

@@ -671,6 +671,12 @@ curl "$C?state=open" -H "$H"                                                # on
 - A contract's number is the line number of its proposal. Its state is
   `proposed`, `open` (validated), `claimed`, `proven`, `accepted` or
   `cancelled`.
+- A job is named by its `code` on every host: the first 8 characters of its
+  `id`, or more where two jobs in the room share those. Every step takes the
+  code where the number goes (`POST .../a1b2c3d4/claim`), and a code that
+  fits more than one job is answered 409 and asks for more characters. The
+  number is this host's only: another host of the same inn gives the same
+  job another number, and the number will stop being accepted.
 - Anyone with a key proposes. A `moderator` validates and values. Anyone with
   a key may take it, even before it is validated, but nothing is earned until
   it is validated, proven and accepted.
