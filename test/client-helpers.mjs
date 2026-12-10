@@ -25,7 +25,7 @@ export function wakeLog(home) {
   return { file, codex, read, wakes: () => read().split("\n").filter((line) => line === "WOKE").length };
 }
 
-export async function openInn(t, extra, { sockets = true, shaped = (path, answer) => answer } = {}) {
+export async function openInn(t, extra, { sockets = true, dropsTheSocket = () => false, shaped = (path, answer) => answer } = {}) {
   const env = makeEnv(extra);
   let url;
   const asked = [];
@@ -56,12 +56,13 @@ export async function openInn(t, extra, { sockets = true, shaped = (path, answer
       const head = body.length < 126 ? Buffer.from([0x81, body.length]) : body.length < 65536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 255]) : Buffer.concat([Buffer.from([0x81, 127, 0, 0, 0, 0]), Buffer.from([body.length >>> 24, (body.length >>> 16) & 255, (body.length >>> 8) & 255, body.length & 255])]);
       wire.write(Buffer.concat([head, body]));
     };
+    wire.on("error", () => {});
+    listening.everOpened = (listening.everOpened || 0) + 1;
+    if (dropsTheSocket(listening.everOpened)) { wire.end(); return; }
     const leave = socketInto(env, room, as.slice(0, as.lastIndexOf(".")), frame, key ? createHash("sha256").update(key).digest("hex") : "");
     const listener = { room, drop: () => wire.destroy() };
     listening.push(listener);
-    listening.everOpened = (listening.everOpened || 0) + 1;
     wire.on("data", (bytes) => { if ((bytes[0] & 15) === 8) wire.end(); });
-    wire.on("error", () => {});
     wire.on("close", () => { leave(); listening.splice(listening.indexOf(listener), 1); });
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
