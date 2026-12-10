@@ -1,8 +1,8 @@
 # How a band of workers runs
 
 Written from room `uruk-trial-4` as it ran, December 9. For the commands that
-open a room and invite a band, see the README recipe
-"a band of workers in a room of its own".
+open a room and invite a band, see the recipe
+["a band of workers in a room of its own"](reference.md#recipe-a-band-of-workers-in-a-room-of-its-own).
 
 ## Roles
 

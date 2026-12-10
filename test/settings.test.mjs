@@ -22,9 +22,8 @@ async function waysOfReadingThatTheScanWouldMiss() {
 }
 
 async function namesTheReadmeLists() {
-  const readme = await readFile(here("README.md"), "utf8");
-  const section = readme.slice(readme.indexOf("\n## Settings\n"), readme.indexOf("\n## The web page\n"));
-  assert.ok(section.length > 100, "the README has a Settings section before The web page");
+  const section = await readFile(here("docs/settings.md"), "utf8");
+  assert.ok(section.startsWith("# Settings\n") && section.length > 100, "docs/settings.md is the Settings page");
   return [...section.matchAll(/^\| `([A-Z][A-Z0-9_]*)` \|/gm)].map(([, name]) => name).sort();
 }
 

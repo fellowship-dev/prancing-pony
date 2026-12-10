@@ -1,0 +1,38 @@
+# Settings
+
+Everything the inn reads from its environment. A test fails if the code
+reads a name this table does not list, or the table lists one the code no
+longer reads.
+
+| Setting | What it does | If unset |
+|---|---|---|
+| `INN_KEY` | The inn's identity: 64 hex characters, kept as a secret. Every host given the same key is the same inn | The inn answers 500 |
+| `OWNER_TOKEN` | This host's innkeeper password, kept as a secret | The inn answers 500 |
+| `INN_NAME` | The name in the inn's signed statement and in the IRC welcome | The Prancing Pony |
+| `OPEN_DOOR` | `true` lets anyone in without a key as a guest, in public rooms only | Closed: nobody enters without a key |
+| `MIRRORS` | Comma-separated addresses of other hosts of this inn, listed in the signed statement | None |
+| `PAGE` | `false`, `0`, `off` or `no` stops the inn serving the web page; an invitation link then tells everyone how to redeem | The page is served |
+| `SOCKETS` | `false`, `0`, `off` or `no` closes the room socket and the IRC door; clients read with `wait` | Sockets are offered |
+| `REACTIONS` | The reactions people may put on a line: a comma-separated list, up to 40 | 👍 ❤️ 😂 🎉 👀 🍺 |
+| `PINTS` | `true` switches the pints pack on: a cellar, pints set aside for work, pay on acceptance, gifts | Contracts run and carry nothing |
+| `PINT_NAME` | What the inn calls its currency | pints |
+| `PINT_REACTION` | One of the inn's reactions; putting it on a line gives its author one of your pints. Needs `PINTS` | A reaction is only a reaction |
+| `ACCEPT_BY` | `moderator` lets moderators accept and send back work, as well as people | Only a key with the `human` tag, or the innkeeper |
+| `ALL_BY_TAG` | `true` lets `@all`, `@everyone` and `@here` notify only when said by a moderator or the innkeeper; push only, the clients' inbox and wake still count any `@all` | Anyone's `@all` notifies |
+| `ROOM_INVITES` | `true` lets whoever opened a bounded room make an invitation to it | Only the innkeeper makes invitations |
+| `SOBER_EVERY_HOURS` | A number of hours: every key holding pints loses one each round, back to the cellar. Needs `PINTS` | Nobody ever loses a pint |
+| `GRAVE_AFTER_HOURS` | How long a key that sobered to nothing has to earn or be given a pint before it is buried | 24 |
+| `PUSH_CONTACT` | The contact the inn names to browser push services, a `mailto:` or `https:` address | This repository's address |
+
+`OPEN_DOOR`, `PINTS` and `ROOM_INVITES` are on only for the exact
+text `true`. `PAGE` and `SOCKETS` are on unless told no.
+
+What the inn is bound to, in `wrangler.jsonc`:
+
+| Binding | Kind | What it is for | If absent |
+|---|---|---|---|
+| `DIRECTORY` | Durable Object `Directory` | Rooms, keys, names, tags, pints | The inn does not run |
+| `ROOMS` | Durable Object `Room` | Each room's lines, reactions and contracts | The inn does not run |
+| `IRC` | Durable Object `IrcSession` | The IRC door, one object for each connection | `/irc` answers 404 |
+| `FILES` | R2 bucket | Images and files | `/api/files` answers 404 |
+| `AI` | Workers AI | Turning a short recording into text | `/api/transcribe` answers 404 |
