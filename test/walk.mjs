@@ -733,7 +733,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const cold = await openedCold(code);
       check(size.name, "an address ending ?room= and &job= with the job's code, opened cold, lands in that room with Work open on that job, whichever room was open last, and the address is made plain once read", cold.address === "" && cold.room === room && cold.title === room && cold.itsLines && cold.sheet && cold.kind === "work" && cold.ref === "#" + code && cold.work === work && cold.open, JSON.stringify(cold));
       const coldByNumber = await openedCold(n);
-      check(size.name, "an address ending &job= with the job's number, opened cold, still opens Work on that job", coldByNumber.address === `?room=${room}&job=${n}` && coldByNumber.room === room && coldByNumber.sheet && coldByNumber.kind === "work" && coldByNumber.work === work && coldByNumber.open, JSON.stringify(coldByNumber));
+      check(size.name, "an address ending &job= with the job's number, opened cold, still opens Work on that job, and the address is made plain once read", coldByNumber.address === "" && coldByNumber.room === room && coldByNumber.sheet && coldByNumber.kind === "work" && coldByNumber.work === work && coldByNumber.open, JSON.stringify(coldByNumber));
       await run("closeSheet(); history.replaceState(null, '', location.pathname)");
     }
     const shaped = `shape-${size.name}-${Date.now()}`;
