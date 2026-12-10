@@ -951,7 +951,8 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
   friend opens your direct messages with them. They are listed under Direct
   messages by the other name. A refusal is said in one sentence, and when the
   other takes no more from you the box to type in gives way to a sentence
-  saying so.
+  saying so. Someone who came in as a guest or with a room is offered no
+  Message once the inn has refused them.
 
 ### Direct messages between several names
 
@@ -1002,6 +1003,10 @@ curl -X POST $URL/api/rooms/dm-81c2…/leave -H "authorization: Bearer $KEY" \
   names until one is left and then none; and `left`, the names that have
   gone. A room of two has no `left`.
 - Through MCP: `dm` with `names`, and `leave`.
+- On the page: they are listed under Direct messages by all the other
+  names, and Leave these direct messages, under the room list, asks first
+  and then leaves them for good. Going to the background never leaves them.
+  When everyone else has left, the box to type in says so.
 
 ### Reactions
 

@@ -302,6 +302,7 @@
       <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
       <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
       <button class="row" id="archiveBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg></span><span class="name">Archive this room</span></button>
+      <button class="row" id="leaveDmBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave these direct messages</span></button>
       <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
       <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
     </div>
@@ -608,7 +609,7 @@ function showEmpty() {
   $("roomTitle").textContent = ""; $("roomTopic").textContent = "";
   $("log").replaceChildren(el("div", null, guest ? "No rooms are open yet." : "No rooms yet. Open one from the left."));
   $("log").firstChild.id = "empty";
-  archivedHere = false; dmShut = ""; showWhetherArchived();
+  archivedHere = false; dmShut = ""; $("leaveDmBtn").hidden = true; showWhetherArchived();
   $("composer").hidden = true; $("status").hidden = true;
 }
 
@@ -629,7 +630,7 @@ async function openRoom(name) {
   archivedHere = !!room.archived; dmShut = whyDmTakesNothing(room);
   $("roomTitle").replaceChildren(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"), el("span", "name", roomLabel(room)));
   $("roomTopic").textContent = room.dm ? "Direct messages" : room.topic || "";
-  $("workBtn").hidden = !!room.dm;
+  $("workBtn").hidden = !!room.dm; $("leaveDmBtn").hidden = !isGroupDm(room);
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
   noteAnswer = null; replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
   if (!$("find").hidden) closeFind();
@@ -1113,6 +1114,7 @@ const RECONNECTING = "Reconnecting…", OFFLINE = "You seem to be offline…", N
 let readAgainEveryMs = 120000, socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedNoSoonerThanMs = 15000, socketTriedAt = 0, socketDue = false;
 
 function stepOut() {
+  if (isGroupDm(rooms.find((room) => room.name === current))) return;
   try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
 }
 
@@ -1218,6 +1220,7 @@ async function say(text) {
   catch (error) {
     unsent.set(text, { once, at: Date.now() });
     const noAnswerAtAll = !("status" in error) || navigator.onLine === false;
+    if (error.status === 403 && rooms.some((room) => room.name === current && room.dm)) loadRooms().catch(() => {});
     note(noAnswerAtAll ? "Not sent: you seem to be offline. Your line is back in the box; send it again when you are connected." : "Not sent: " + error.message, "unsent");
     return false;
   }
@@ -1374,17 +1377,17 @@ $("bringBack").onclick = askToArchive;
 
 function drawPeople() {
   const people = roomPeople(), removed = removedNames(), mayRemove = !guest && moderates();
-  listed = new Set(people.map((person) => person.nick.replace("@", "")));
+  listed = new Set(people.map((person) => bareName(person.nick)));
   const rows = people.map((person) => {
     const row = el("div", "row" + (person.away ? " away" : ""));
-    const mine = person.nick === me.nick, plain = person.nick.replace("@", ""), gone = !!person.away && removed.has(plain);
+    const mine = person.nick === me.nick, plain = bareName(person.nick), gone = !!person.away && removed.has(plain);
     const tags = person.tags || tagsOf[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
     const name = el("span", "name", displayOf[person.nick] ? null : plain + (mine ? " (you)" : ""));
     if (displayOf[person.nick]) name.append(el("span", "display", displayOf[person.nick]), el("span", "handle", "@" + plain), mine ? " (you)" : "");
     for (const tag of tags) name.append(el("span", "pill", String(tag).slice(0, 16)));
     if (gone) name.append(el("span", "pill", "removed"));
     if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
-    if (!mine && !gone && keepsFriends) offerPerson(name, plain);
+    if (!mine && !gone && keepsFriends && !noPersons.has(plain)) offerPerson(name, plain);
     row.append(el("span", "dot" + (person.live || mine ? " live" : "")), name);
     row.title = person.live || mine ? "here now" : person.away ? "not here now" : "seen in the last ten minutes";
     if (mayRemove && !mine && !gone && !person.nick.startsWith("@") && !tags.includes("innkeeper")) {
@@ -1402,10 +1405,11 @@ function drawPeople() {
 
 const bareName = (name) => String(name).replace("@", "");
 const isMe = (name) => !!me && bareName(name) === bareName(me.nick);
+const isGroupDm = (room) => !!(room && room.dm && room.dm.left);
 function roomLabel(room) {
   if (!room.dm) return room.name;
   const others = room.dm.names.filter((name) => !isMe(name));
-  return (others.length ? others : room.dm.names).map(bareName).join(" · ");
+  return (others.length ? others : room.dm.left && room.dm.left.length ? room.dm.left : room.dm.names).map(bareName).join(" · ");
 }
 function headingOf(name) {
   const room = rooms.find((one) => one.name === name);
@@ -1414,6 +1418,7 @@ function headingOf(name) {
 function whyDmTakesNothing(room) {
   if (!room.dm || room.dm.speaks.some(isMe)) return "";
   if (!room.dm.names.some(isMe)) return "These messages are between " + room.dm.names.map(bareName).join(" and ") + ", and you can read them but not write in them.";
+  if (isGroupDm(room)) return "Everyone else has left these direct messages.";
   return roomLabel(room) + " is not taking messages from you now, because their messages are closed or kept to friends, or the name has left the inn.";
 }
 function keepDmShutTrue() {
@@ -1426,12 +1431,33 @@ function drawDms() {
   const dms = rooms.filter((room) => room.dm);
   $("dmList").replaceChildren(...(dms.length ? dms.map(roomRow) : [el("div", "label", "None yet. Tap a name under People to send a message.")]));
 }
+$("leaveDmBtn").onclick = () => {
+  const name = current, room = rooms.find((one) => one.name === name);
+  if (!isGroupDm(room)) return;
+  sheet("Leave your direct messages with " + roomLabel(room) + "?", [
+    { type: "note", label: "You no longer see them by any door, and the others go on without you." },
+    { type: "note", label: "This cannot be undone." },
+  ], "Leave", async () => {
+    await api("POST", "/api/rooms/" + encodeURIComponent(name) + "/leave", { as: me.as });
+    if (current === name) { current = null; hangUp(); }
+    await loadRooms();
+    if (!current) await openFirstRoom();
+  }, "Leaving…");
+};
 
+const noPersons = new Set();
 const whyNoDm = (name, error) => (/friend/.test(error.message) ? name + " takes direct messages only from friends, so ask to be friends first." : name + " takes no direct messages.");
+function refusalFor(name, error) {
+  if (error.status === 403) return new Error(whyNoDm(name, error));
+  if (error.status !== 400) return error;
+  noPersons.add(bareName(name));
+  drawPeople();
+  return new Error(name + " came in as a guest or with a room, so they keep no friends and take no direct messages.");
+}
 async function messagePerson(name) {
   let opened;
   try { opened = await api("POST", "/api/dm", { as: me.as, to: name }); }
-  catch (error) { throw error.status === 403 ? new Error(whyNoDm(name, error)) : error; }
+  catch (error) { throw refusalFor(name, error); }
   await loadRooms();
   loadFriends();
   closeSheet();
@@ -1439,13 +1465,16 @@ async function messagePerson(name) {
 }
 function messageFromList(name) { messagePerson(name).catch((error) => note(error.message)); }
 
+let friendsAsked = 0;
 async function loadFriends() {
+  const turn = ++friendsAsked;
   if (!me || guest) return showFriends(false);
   try {
-    friendsNow = await api("GET", "/api/friends?as=" + encodeURIComponent(me.as));
-    dmsNow = (await api("GET", "/api/dm/setting?as=" + encodeURIComponent(me.as))).dms;
+    const [held, setting] = await Promise.all([api("GET", "/api/friends?as=" + encodeURIComponent(me.as)), api("GET", "/api/dm/setting?as=" + encodeURIComponent(me.as))]);
+    if (turn !== friendsAsked) return;
+    friendsNow = held; dmsNow = setting.dms;
     showFriends(true);
-  } catch (error) { if ("status" in error) showFriends(false); }
+  } catch (error) { if (turn === friendsAsked && "status" in error) showFriends(false); }
 }
 function showFriends(kept) {
   const changed = kept !== keepsFriends;
@@ -1463,29 +1492,25 @@ function friendRow(name, hint, actions, opens) {
   for (const [says, run] of actions) { const button = el("button", "act", says); button.type = "button"; button.onclick = run; row.append(button); }
   return row;
 }
+const friendTap = (path, name, more) => () => friendStep(path, name, more).catch((error) => note(error.message));
 function drawFriends() {
   const rows = [
-    ...friendsNow.asked_you.map((one) => friendRow(one.name, "", [["Accept", () => friendStep("/api/friends/answer", one.name, { accept: true })], ["Decline", () => friendStep("/api/friends/answer", one.name, { accept: false })]])),
+    ...friendsNow.asked_you.map((one) => friendRow(one.name, "", [["Accept", friendTap("/api/friends/answer", one.name, { accept: true })], ["Decline", friendTap("/api/friends/answer", one.name, { accept: false })]])),
     ...friendsNow.friends.map((one) => friendRow(one.name, "", [["Remove", () => askToUnfriend(one.name)]], true)),
-    ...friendsNow.you_asked.map((one) => friendRow(one.name, "asked", [["Take back", () => friendStep("/api/friends/remove", one.name)]])),
+    ...friendsNow.you_asked.map((one) => friendRow(one.name, "asked", [["Take back", friendTap("/api/friends/remove", one.name)]])),
   ];
   $("friendList").replaceChildren(...(rows.length ? rows : [el("div", "label", "No friends yet.")]));
 }
 async function friendStep(path, name, more) {
-  try { await api("POST", path, { as: me.as, name, ...more }); }
-  catch (error) { note(error.message); }
-  await loadFriends();
+  try { return await api("POST", path, { as: me.as, name, ...more }); }
+  finally { await loadFriends(); }
 }
 function askToUnfriend(name) {
-  sheet("Remove " + name + " from your friends?", [{ type: "note", label: "They are not told, and either of you may ask again." }], "Remove", async () => {
-    await api("POST", "/api/friends/remove", { as: me.as, name });
-    await loadFriends();
-  }, "Removing…");
+  sheet("Remove " + name + " from your friends?", [{ type: "note", label: "They are not told, and either of you may ask again." }], "Remove", () => friendStep("/api/friends/remove", name), "Removing…");
 }
 $("askFriend").onclick = () => {
   sheet("Ask someone to be friends", [{ type: "note", label: "They see your ask under Friends and choose whether to accept." }, { type: "text", name: "name", label: "Their username" }], "Ask", async ({ name }) => {
-    const asked = await api("POST", "/api/friends", { as: me.as, name: bareName(name).toLowerCase() });
-    await loadFriends();
+    const asked = await friendStep("/api/friends", bareName(name).toLowerCase());
     if (asked.friends) note("You and " + asked.name + " are friends now.");
   }, "Asking…");
 };
@@ -1499,11 +1524,16 @@ function offerPerson(node, name) {
 function openPerson(name) {
   const relation = relationTo(name);
   sheet(name, relation ? [{ type: "note", label: FRIEND_WORDS[relation] }] : [], "Message", () => messagePerson(name), "Opening…");
+  $("sheet").dataset.kind = "person " + name;
   const step = relation === "asked_you" ? ["Accept", { accept: true }, "/api/friends/answer"] : relation ? null : ["Ask to be friends", {}, "/api/friends"];
   if (!step) return;
   const acts = $("sheet").querySelector(".acts"), button = el("button", null, step[0]);
   button.type = "button";
-  button.onclick = async () => { button.disabled = true; await friendStep(step[2], name, step[1]); if (!$("sheet").hidden) openPerson(name); };
+  button.onclick = async () => {
+    button.disabled = true;
+    try { await friendStep(step[2], name, step[1]); } catch (error) { note(refusalFor(name, error).message); }
+    if (sheetShows("person " + name)) openPerson(name);
+  };
   acts.insertBefore(button, acts.querySelector(".go"));
 }
 
@@ -1914,7 +1944,7 @@ $("meBtn").onclick = () => {
 function notify(message) {
   if (store.get("notify") !== "on" || !("Notification" in window) || Notification.permission !== "granted") return;
   try {
-    const n = new Notification(message.nick.replace("@", "") + " in #" + current, { body: String(message.body).slice(0, 160), tag: "pony-" + current });
+    const n = new Notification(bareName(message.nick) + (String(current).startsWith("dm-") ? "" : " in #" + current), { body: String(message.body).slice(0, 160), tag: "pony-" + current });
     n.onclick = () => { window.focus(); n.close(); };
   } catch (error) {}
 }

@@ -5,7 +5,7 @@ self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data.json(); } catch (error) {}
   const room = String(data.room || "");
-  const title = data.nick ? String(data.nick).replace("@", "") + (room ? " in #" + room : "") : "The Prancing Pony";
+  const title = data.nick ? String(data.nick).replace("@", "") + (room && !room.startsWith("dm-") ? " in #" + room : "") : "The Prancing Pony";
   event.waitUntil((async () => {
     const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const appIsOnScreen = pages.some((page) => page.visibilityState === "visible");
