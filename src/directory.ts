@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { READS_AS_ANOTHERS_USERNAME, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.ts";
+import { READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, isInnkeeperName, readsAsTheInnkeeper, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.ts";
 
 const MAX_NICKS_LISTED = 20;
 const MAX_DEVICES_PER_NICK = 5;
@@ -194,13 +194,18 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT 1 FROM names_that_spoke_on_another_host WHERE nick = ?", nick).toArray().length > 0;
   }
 
+  isKeptFrom(nick: string, holder: string, wasHandedItByTheInn: boolean = false): boolean {
+    const heldBy: string | null = this.holderOf(nick);
+    if (heldBy && heldBy !== holder) return true;
+    if (this.sql.exec("SELECT 1 FROM gravestones WHERE nick = ?", nick).toArray().length) return true;
+    return !heldBy && !wasHandedItByTheInn && this.spokeOnAnotherHost(nick);
+  }
+
   claimNick(nick: string, holder: string, wasHandedItByTheInn: boolean = false) {
-    const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
-    if (row && row.holder !== holder) return false;
-    if (this.sql.exec("SELECT 1 FROM gravestones WHERE nick = ?", nick).toArray().length) return false;
-    if (!row && !wasHandedItByTheInn && this.spokeOnAnotherHost(nick)) return false;
+    if (this.isKeptFrom(nick, holder, wasHandedItByTheInn)) return false;
+    const isNewlyTaken = !this.holderOf(nick);
     this.sql.exec("INSERT INTO nicks (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, ts = excluded.ts", nick, holder, Date.now());
-    if (!row) this.clearDisplayNamesOfOthersThatReadAs(nick, holder);
+    if (isNewlyTaken) this.clearDisplayNamesOfOthersThatReadAs(nick, holder);
     return true;
   }
 
@@ -469,8 +474,10 @@ export class Directory extends DurableObject {
   }
 
   setDisplayName({ nick, holder, display }) {
-    const couldPassFor = this.holderOf(usernameADisplayNameReadsAs(display));
-    if (couldPassFor && couldPassFor !== holder) return READS_AS_ANOTHERS_USERNAME;
+    const readsAs: string = usernameADisplayNameReadsAs(display);
+    const isItsOwnName = readsAs === nick.replace(/^@/, "");
+    if (!isItsOwnName && this.isKeptFrom(readsAs, holder)) return READS_AS_ANOTHERS_USERNAME;
+    if (!isItsOwnName && !isInnkeeperName(nick) && !this.holderOf(readsAs) && readsAsTheInnkeeper(readsAs)) return READS_AS_THE_INNKEEPER;
     const itsShapeIsRefusedBecause = whyTheShapeOfADisplayNameIsRefused(display);
     if (itsShapeIsRefusedBecause) return itsShapeIsRefusedBecause;
     if (display) this.sql.exec("INSERT INTO display_names (nick, holder, display, ts) VALUES (?, ?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, display = excluded.display, ts = excluded.ts", nick, holder, display, Date.now());

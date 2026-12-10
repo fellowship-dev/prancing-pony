@@ -10,15 +10,21 @@ const HIDDEN_OR_TURNS_LETTERS_AROUND = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u034F\u115F\u1
 
 export const displayNameWithNothingHiddenInIt = (written) => String(written ?? "").replace(/\s+/g, " ").replace(HIDDEN_OR_TURNS_LETTERS_AROUND, "").replace(/ +/g, " ").trim();
 
+const MORE_MARKS_ON_ONE_LETTER_THAN_WRITING_NEEDS = /[\p{Mn}\p{Me}]{3,}/u;
 const LATIN_LETTER = /\p{Script=Latin}/u;
 const CYRILLIC_OR_GREEK_LETTER = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
 
 export const isInnkeeperName = (name) => name.startsWith("@");
+export const INNKEEPER = "innkeeper";
+export const NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE = "owner";
+export const READS_AS_THE_INNKEEPER = "that reads as the innkeeper; choose a display name that is not the innkeeper's name or title";
+export const readsAsTheInnkeeper = (username: string): boolean => username === INNKEEPER || username === NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE;
 const isNameOfTheInnItself = (name) => name.startsWith("#");
 
 export function whyTheShapeOfADisplayNameIsRefused(display) {
   const asRead = display.normalize("NFKC");
   if (isInnkeeperName(asRead) || isNameOfTheInnItself(asRead)) return "a display name does not start with @ or #: @ marks the innkeeper, and # the rooms and the inn's own voice";
   if (display.split(" ").some((word) => LATIN_LETTER.test(word) && CYRILLIC_OR_GREEK_LETTER.test(word))) return "a display name does not mix Latin letters with Cyrillic or Greek ones in one word";
+  if (MORE_MARKS_ON_ONE_LETTER_THAN_WRITING_NEEDS.test(display.normalize("NFD"))) return "a display name carries at most two accents or other marks on one letter";
   return "";
 }

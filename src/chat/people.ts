@@ -1,6 +1,6 @@
 import { HttpError } from "../records.ts";
 import { checkSubscription, applicationServerKey } from "../push.ts";
-import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
+import { INNKEEPER, READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
 
 type Granted = { [nick: string]: string[] };
@@ -47,7 +47,7 @@ export async function setDisplayName(env: Env, auth: Auth, { as, display, name }
   const another = String(name || "").toLowerCase();
   if (another && another !== nick) return clearDisplayNameOfAnother(env, auth, another, words);
   const refusedBecause = await directory(env).setDisplayName({ nick, holder: holderIn(auth), display: words });
-  if (refusedBecause) throw new HttpError(refusedBecause === READS_AS_ANOTHERS_USERNAME ? 409 : 400, refusedBecause);
+  if (refusedBecause) throw new HttpError(refusedBecause === READS_AS_ANOTHERS_USERNAME || refusedBecause === READS_AS_THE_INNKEEPER ? 409 : 400, refusedBecause);
   return { name: nick, display: words };
 }
 
@@ -58,7 +58,6 @@ async function clearDisplayNameOfAnother(env: Env, auth: Auth, name: string, wor
   return { name, display: "" };
 }
 
-const INNKEEPER = "innkeeper";
 const TAG_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
 const tagsOf = (nick: string, granted: Granted): string[] => (isInnkeeperName(nick) ? [INNKEEPER] : granted[nick] || []);
 

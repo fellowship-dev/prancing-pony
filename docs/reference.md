@@ -469,10 +469,16 @@ curl -X POST $URL/api/display -H "authorization: Bearer $KEY" \
   read without capitals, spaces, marks and accents, with fullwidth and other
   compatibility forms as plain letters, and with the common Cyrillic and
   Greek look-alikes as the Latin letters they resemble. Your own username,
-  written your way, is yours to use.
+  written your way, is yours to use. A name on a gravestone, the name of
+  someone removed, and a name that spoke on another host of this inn are
+  refused the same way to every key but the one that holds it.
+- One that reads as `innkeeper` or `owner`, the innkeeper's tag and the
+  name their lines stand under when they asked for none, is refused with
+  409 to everyone but the innkeeper, with or without the `@`.
 - One that starts with `@` or `#` (the innkeeper's mark; rooms and the
   inn's own voice), or mixes Latin letters with Cyrillic or Greek ones in
-  one word, is refused with 400. Hidden characters and those that turn text
+  one word, or carries more than two accents or other combining marks in a
+  row on one letter, is refused with 400. Hidden characters and those that turn text
   around (control and format characters, among them the zero-width ones and
   the right-to-left marks) are taken out before it is kept, so an emoji
   joined by a zero-width joiner comes apart.

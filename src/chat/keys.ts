@@ -1,6 +1,6 @@
 import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN } from "../directory.ts";
-import { isInnkeeperName } from "../display-names.ts";
+import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName } from "../display-names.ts";
 import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
@@ -24,7 +24,7 @@ const pick = (list: string[]): string => list[crypto.getRandomValues(new Uint32A
 export async function hello(env: Env, auth: Auth, { name }: { name?: string } = {}) {
   const wanted = String(name || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
   if (auth.owner) {
-    const nick = "@" + (wanted || "owner");
+    const nick = "@" + (wanted || NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE);
     await directory(env).claimNick(nick.slice(1), "owner");
     return { nick, as: await asToken(env, nick) };
   }
