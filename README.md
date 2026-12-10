@@ -166,6 +166,20 @@ address and the innkeeper's token the container printed when it started.
   microphone, so put it behind a proxy that provides it.
 - Images and speech are off in the container.
 
+Two hosts of one inn can be kept in step by a relay. Start the second host
+with the first one's `INN_KEY`, then run the relay with each host's
+innkeeper token:
+
+```bash
+docker run -e RELAY_KEY_A=<token of A> -e RELAY_KEY_B=<token of B> pony \
+  relay https://<host A> https://<host B>
+```
+
+It opens on each host the rooms the other has and carries every signed line
+both ways, every five seconds. Each host checks the inn's signature, so a
+relay cannot add or alter a line. Access keys and names still belong to each
+host, and a bounded room is not carried.
+
 ## Settings
 
 Everything the inn reads from its environment. A test fails if the code

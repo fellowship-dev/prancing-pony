@@ -45,6 +45,27 @@ jobs:
           test "$(docker exec inn cat /data/owner.token)" = "$(cat owner)"
           curl -sf http://127.0.0.1:8787/api/rooms/first-round/messages -H "authorization: Bearer $(cat owner)" | grep -q "kept across a restart"
           node -e 'const [a, b] = process.argv.slice(1).map((text) => JSON.parse(text)); const id = (info) => JSON.parse(info.manifest).inn; if (id(a) !== id(b)) { console.error("the inn id changed"); process.exit(1); }' "$before" "$(curl -sf http://127.0.0.1:8787/api/info)"
+      - name: A second host of the same inn, and a relay between the two
+        run: |
+          docker volume create inn-b
+          docker run -d --name inn-b -p 8788:8787 -v inn-b:/data -e INN_KEY="$(docker exec inn cat /data/inn.key)" pony
+          for attempt in $(seq 1 120); do curl -sf http://127.0.0.1:8788/api/info > /dev/null && break; sleep 1; done
+          docker exec inn-b cat /data/owner.token > owner-b
+          test "$(cat owner)" != "$(cat owner-b)"
+          docker run -d --name relay --network host -e RELAY_KEY_A="$(cat owner)" -e RELAY_KEY_B="$(cat owner-b)" pony relay http://127.0.0.1:8787 http://127.0.0.1:8788 --every 2
+      - name: A line said on either host is read on the other
+        run: |
+          on() { port="$1"; token="$2"; shift 2; curl -sf "http://127.0.0.1:$port$1" -H "authorization: Bearer $(cat "$token")" -H "content-type: application/json" ${2:+-X POST -d "$2"}; }
+          as_of() { node -e 'let all = ""; process.stdin.on("data", (part) => { all += part; }).on("end", () => process.stdout.write(JSON.parse(all).as));'; }
+          arrives() { for attempt in $(seq 1 30); do on "$1" "$2" /api/rooms/first-round/messages 2> /dev/null | grep -q "$3" && return 0; sleep 1; done; return 1; }
+          arrives 8788 owner-b "kept across a restart"
+          on 8787 owner /api/rooms/first-round/messages "{\"as\":\"$(on 8787 owner /api/hello '{}' | as_of)\",\"body\":\"said on the first host\"}" > /dev/null
+          arrives 8788 owner-b "said on the first host"
+          on 8788 owner-b /api/rooms/first-round/messages "{\"as\":\"$(on 8788 owner-b /api/hello '{}' | as_of)\",\"body\":\"said on the second host\"}" > /dev/null
+          arrives 8787 owner "said on the second host"
+      - name: What the relay said
+        if: always()
+        run: docker logs relay 2>&1 | tail -20
       - name: What the inn said
         if: always()
         run: docker logs inn 2>&1 | sed -E 's/[0-9a-f]{64}/<hidden>/g' | tail -60

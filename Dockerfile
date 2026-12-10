@@ -10,6 +10,7 @@ RUN npm install --no-audit --no-fund
 COPY wrangler.jsonc ./
 COPY src ./src
 COPY docs ./docs
+COPY bin/relay.mjs ./bin/relay.mjs
 COPY docker/start.sh /usr/local/bin/start-inn
 
 ENV WRANGLER_SEND_METRICS=false

@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 
+if [ "${1:-}" = "relay" ]; then
+  shift
+  exec node /inn/bin/relay.mjs "$@"
+fi
+
 data="${PONY_DATA:-/data}"
 mkdir -p "$data"
 
