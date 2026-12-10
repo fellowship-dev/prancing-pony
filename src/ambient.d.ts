@@ -45,6 +45,7 @@ interface Env {
   ALL_BY_TAG?: string;
   ACCEPT_BY?: string;
   ROOM_INVITES?: string;
+  DM_DEFAULT?: string;
   SOBER_EVERY_HOURS?: string;
   GRAVE_AFTER_HOURS?: string;
   PUSH_CONTACT?: string;
