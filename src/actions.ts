@@ -309,7 +309,7 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "unarchive_room",
-    description: "Moderators and the innkeeper only. Bring an archived room back: it is on the room list again and takes new lines, with every line and contract it held. The room is told who brought it back. Refused for a room that is not archived. The answer names the room, who brought it back and when.",
+    description: "Moderators and the innkeeper only. Bring an archived room back: it is on the room list again and takes new lines, with every line and contract it held. The room is told who brought it back, and then of each person removed from the inn while it was put away who was in it or spoke in it. Refused for a room that is not archived. The answer names the room, who brought it back and when.",
     inputSchema: { type: "object", required: ["room", "as"], properties: { room: ROOM, as: AS } },
     doors: [{ method: "POST", path: "/api/rooms/:room/unarchive" }],
     run: (env, auth, input) => chat.unarchiveRoom(env, auth, input),

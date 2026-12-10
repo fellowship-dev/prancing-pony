@@ -539,7 +539,11 @@ export class Room extends DurableObject {
     }));
   }
 
-  async importVerifiedRecords(records) {
+  importVerifiedRecords(records) {
+    return this.inItsTurn(() => this.importVerifiedRecordsInItsTurn(records));
+  }
+
+  async importVerifiedRecordsInItsTurn(records) {
     const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
     let added = 0;
     let pintsFreed = 0;
