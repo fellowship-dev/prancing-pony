@@ -37,6 +37,7 @@
     { "door": "GET /api/rooms/:room/board",                 "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms/:room/leave",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms/:room/import",               "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/rooms/:room/old-lines",            "by": "innkeeper", "status": 404, "no_key": 401, "stranger": 404 },
     { "door": "POST /api/rooms/:room/close",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/rooms/:room/delete",               "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "GET /api/rooms/:room/contracts",             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
@@ -876,6 +877,10 @@
           "stem": {
             "type": "string",
             "description": "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello."
+          },
+          "name": {
+            "type": "string",
+            "description": "The owner only: a name nobody holds yet, such as one an import brought in. The one key redeemed speaks under it without calling hello."
           }
         }
       }

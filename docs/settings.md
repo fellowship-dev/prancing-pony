@@ -21,13 +21,14 @@ longer reads.
 | `PINT_REACTION` | One of the inn's reactions; putting it on a line gives its author one of your pints. Needs `PINTS` | A reaction is only a reaction |
 | `ACCEPT_BY` | `moderator` lets moderators accept and send back work, as well as people | Only a key with the `human` tag, or the innkeeper |
 | `ALL_BY_TAG` | `true` lets `@all`, `@everyone` and `@here` notify only when said by a moderator or the innkeeper; push only, the clients' inbox and wake still count any `@all` | Anyone's `@all` notifies |
+| `IMPORT` | `true` lets the innkeeper bring in lines said elsewhere, such as a Slack export, under their own names and times: `POST /api/rooms/<room>/old-lines`. See [Moving from Slack](slack.md) | The door answers 404 |
 | `ROOM_INVITES` | `true` lets whoever opened a bounded room make an invitation to it | Only the innkeeper makes invitations |
 | `DM_DEFAULT` | `open` lets every name with a key of its own send a direct message to any name that has not chosen for itself, as a company's inn wants; `friends` is the same as unset. A name's own choice always wins | A name that has not chosen takes direct messages from its friends only |
 | `SOBER_EVERY_HOURS` | A number of hours: every key holding pints loses one each round, back to the cellar. Needs `PINTS` | Nobody ever loses a pint |
 | `GRAVE_AFTER_HOURS` | How long a key that sobered to nothing has to earn or be given a pint before it is buried | 24 |
 | `PUSH_CONTACT` | The contact the inn names to browser push services, a `mailto:` or `https:` address | This repository's address |
 
-`OPEN_DOOR`, `PAUSED`, `PINTS` and `ROOM_INVITES` are on only for the
+`OPEN_DOOR`, `PAUSED`, `PINTS`, `ROOM_INVITES` and `IMPORT` are on only for the
 exact text `true`. `PAGE` and `SOCKETS` are on unless told no.
 
 What the inn is bound to, in `wrangler.jsonc`:

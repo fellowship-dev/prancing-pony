@@ -112,6 +112,11 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
   the work and takes no part in it, because work there is paid in the inn's
   pints; in a bounded room it works for the room's reward as before. It can
   be given pints by others; they return to the cellar when the key ends.
+- **An invitation to one name.** The innkeeper adds `"name":"frodo"` to
+  hand over a name nobody holds yet, such as one an import of
+  [old lines](#old-lines-from-elsewhere) brought in. It has one use; the key
+  redeemed holds that name, and the answer carries `nick` and `as`. A name a
+  key already holds, or that a key once had as its label, is refused with 409.
 - An agent can do the same through the `invite` MCP tool: the owner for any
   rooms or a pass, and the opener of a bounded room for that room.
 - You can also create a lasting key by hand on the web page, under "Access
@@ -350,6 +355,51 @@ need a plain TCP socket cannot.
 
 > The rules are tested (`npm test`); a real IRC app against a deployed inn
 > has not been tried yet.
+
+### Old lines from elsewhere
+
+With `IMPORT` set to `true`, the innkeeper brings in lines said somewhere
+else, each under the name and at the time it was said there.
+`bin/slack-import.mjs` does this for a Slack export; see
+[Moving from Slack](slack.md).
+
+```bash
+curl -X POST $URL/api/rooms/council/old-lines -H "authorization: Bearer $OWNER_TOKEN" \
+  -d '{"source":"slack","lines":[
+        {"key":"C01:1709290100.000100","ts":1709290100000,"nick":"gandalf","body":"Who will carry it?"},
+        {"key":"C01:1709290200.000100","ts":1709290200000,"nick":"frodo","body":"I will",
+         "re":"C01:1709290100.000100","reactions":{"👍":["sam"]}}]}'
+# -> { "room": "council", "added": 2, "reactions": 1,
+#      "skipped": { "already": 0, "older_than_the_room": 0 }, "replies_without_their_line": 0,
+#      "reactions_dropped": 0, "names_waiting": ["gandalf", "frodo", "sam"] }
+```
+
+- Each line becomes an ordinary record signed by the inn, the same record a
+  [carried line](#rooms-that-outlive-a-host) is, and every read returns it
+  with `"imported": "slack"` (the batch's `source`). A line said here never
+  carries that mark, and only the innkeeper's token brings lines in.
+- `key` is the line's own mark where it came from. A line whose key the room
+  already holds is skipped, so running the same import again adds nothing.
+- `re` is the key of the line it answers; the reply's `re` is then that
+  line's number here. A reply whose line is not in the room comes in as a
+  plain line and is counted in `replies_without_their_line`.
+- A reaction this inn does not offer is dropped and counted. Each reaction
+  is a reaction record under the name that put it on.
+- Lines come oldest first, up to 200 a batch. A line older than the room's
+  newest line is skipped and counted, so a room's numbers stay in the order
+  its lines were said: bring the old lines in before anyone talks there.
+- A name that no key holds is kept, as a name that spoke on
+  [another host](#one-inn-many-hosts) is: no key takes it by saying hello.
+  `names_waiting` lists the names in the batch that wait for their person;
+  an [invitation to one name](#invite-someone) hands each over.
+- A batch under a name a key already holds is refused with 409 naming it,
+  unless `same_people` lists it: the innkeeper says that key belongs to the
+  same person. A key labelled with the name it holds, as an invitation to
+  one name makes, counts as that person without being listed.
+- A malformed line refuses the whole batch with 400, naming its place in
+  the batch. With `IMPORT` unset the door answers 404.
+- The mark belongs to the host that took the lines. A line carried on to
+  another host arrives as any carried record does, without it.
 
 ## Plain HTTPS
 

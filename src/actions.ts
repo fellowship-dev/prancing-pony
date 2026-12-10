@@ -303,7 +303,7 @@ export const ACTIONS: Action[] = [
   {
     name: "invite",
     description: "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes. The owner passes `only` for a pass to one private room: its keys see that room and nothing else of the inn, and last until the room is deleted or the key is ended.",
-    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, only: { ...text, description: "Owner only. An ordinary private room: the invitation is a pass to that room alone, and its keys see nothing else of the inn." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." } } },
+    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, only: { ...text, description: "Owner only. An ordinary private room: the invitation is a pass to that room alone, and its keys see nothing else of the inn." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." }, name: { ...text, description: "The owner only: a name nobody holds yet, such as one an import brought in. The one key redeemed speaks under it without calling hello." } } },
     doors: [{ method: "POST", path: "/api/invites", status: 201, noStore: true }],
     run: (env, auth, input, origin) => chat.createInvite(env, auth, input, origin),
   },
@@ -392,6 +392,12 @@ export const ACTIONS: Action[] = [
     none: "a bulk copy of a room's records between hosts of one inn, which anyone who can read the room may carry; it is run from a command line, so it has no tool",
     doors: [{ method: "POST", path: "/api/rooms/:room/import" }],
     run: (env, auth, input) => chat.importRecords(env, auth, input),
+  },
+  {
+    name: "old_lines",
+    none: "bringing in lines said elsewhere, under their own names and times, is the innkeeper's, run once from a command line when an inn moves in",
+    doors: [{ method: "POST", path: "/api/rooms/:room/old-lines" }],
+    run: (env, auth, input) => chat.importOldLines(env, auth, input),
   },
   {
     name: "delete_room",

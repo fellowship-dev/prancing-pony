@@ -1,0 +1,25 @@
+[
+ {
+  "type": "message",
+  "user": "U05",
+  "text": "build 42 passed",
+  "ts": "1709460000.000100",
+  "bot_id": "B05"
+ },
+ {
+  "type": "message",
+  "subtype": "bot_message",
+  "bot_id": "B09",
+  "username": "Release Notes",
+  "text": "v1.2.0 is out <https://example.com/notes>",
+  "ts": "1709460100.000100"
+ },
+ {
+  "type": "message",
+  "subtype": "channel_topic",
+  "user": "U03",
+  "text": "set the channel topic: deploys",
+  "topic": "deploys",
+  "ts": "1709460200.000100"
+ }
+]

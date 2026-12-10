@@ -1,0 +1,43 @@
+[
+ {
+  "id": "C01",
+  "name": "general",
+  "created": 1709280000,
+  "members": [
+   "U01",
+   "U02",
+   "U03",
+   "U04"
+  ],
+  "topic": {
+   "value": "Everything"
+  },
+  "purpose": {
+   "value": "The whole fellowship"
+  }
+ },
+ {
+  "id": "C02",
+  "name": "random",
+  "created": 1709280000,
+  "members": [
+   "U01",
+   "U02"
+  ],
+  "purpose": {
+   "value": ""
+  }
+ },
+ {
+  "id": "C03",
+  "name": "dev_ops",
+  "created": 1709280000,
+  "members": [
+   "U03",
+   "U05"
+  ],
+  "purpose": {
+   "value": "Builds and deploys"
+  }
+ }
+]
