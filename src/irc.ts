@@ -223,8 +223,8 @@ export class IrcConversation {
     try {
       me = await chat.hello(this.env, await this.auth(), { name: state.wanted });
     } catch (error) {
-      if (!(error instanceof chat.HttpError) || error.status !== 409) throw error;
-      return this.numeric(433, state.wanted, "That name is taken; choose another");
+      if (!(error instanceof chat.HttpError) || (error.status !== 409 && error.status !== 400)) throw error;
+      return error.status === 409 ? this.numeric(433, state.wanted, "That name is taken; choose another") : this.numeric(432, state.wanted, error.message);
     }
     Object.assign(state, { nick: me.nick, as: me.as, registered: true });
     const inn = String(this.env.INN_NAME || "The Prancing Pony");

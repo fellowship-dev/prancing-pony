@@ -98,7 +98,7 @@ test("a bounded room counts its reward in an inn that pours no pints, and closin
 test("when all its work is finished a bounded room says the final tally once and closes to new lines, still readable by name", async () => {
   const { call, sam, pip, nob, work, say, lines, board, listed, wonBy } = await innWithAHunt();
   assert.equal((await say(pip, "off we go")).status, 201);
-  assert.equal((await call("POST", "/api/hello", pip.key, { name: "#board" })).data.nick, "board", "no participant can take the name the room speaks under: a name never starts with #");
+  assert.equal((await call("POST", "/api/hello", pip.key, { name: "#board" })).status, 400, "no participant can take the name the room speaks under: a name never starts with #");
   const { n, accepted } = await wonBy([sam, pip], 5);
   assert.equal(accepted.status, 200);
 
