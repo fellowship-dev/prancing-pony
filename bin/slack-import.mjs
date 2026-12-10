@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 
 export const USAGE = [
-  "usage: PONY_OWNER_TOKEN=<innkeeper token> slack-import <export folder or .zip> <inn address> [--dry-run] [--only general,random] [--since 2024-01-31] [--map map.json] [--invite]",
-  "  PONY_OWNER_TOKEN_FILE=<path to a file holding the token> works in place of PONY_OWNER_TOKEN; the token is never taken from the command line.",
+  "usage: PONY_OWNER_TOKEN=<innkeeper token> slack-import <export folder or .zip> <inn address> [--dry-run] [--only general,random] [--since 2024-01-31] [--map map.json] [--invite] [--allow-skips]",
+  "  --token-file <path>, or PONY_OWNER_TOKEN_FILE=<path>, reads the token from a file in place of PONY_OWNER_TOKEN; the token itself is never taken from the command line.",
   "  --dry-run reads the export and says what it would bring in; it needs no inn address or token.",
   "  --map names a JSON file: {\"people\": {\"<slack handle or id>\": \"<name>\"}, \"rooms\": {\"<channel>\": \"<room>\"}, \"same_people\": [\"<name>\"]}",
   "  --invite makes one invitation for each person whose name waits for them, and prints the links.",
+  "  --allow-skips ends with success even when a room skipped lines older than its newest line.",
+  "  --help prints this.",
 ].join("\n");
 
 export const LINES_IN_A_BATCH = 200;
@@ -17,8 +19,9 @@ export const DEFAULT_REACTIONS = ["👍", "❤️", "😂", "🎉", "👀", "�
 const MOST_CHARACTERS_IN_A_LINE = 4000;
 const INVITATION_MINUTES = 7 * 24 * 60;
 const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const FLAGS_WITH_A_VALUE = new Set(["only", "since", "map"]);
-const FLAGS_WITHOUT = new Set(["dry-run", "invite"]);
+const FLAGS_WITH_A_VALUE = new Set(["only", "since", "map", "token-file"]);
+const FLAGS_WITHOUT = new Set(["dry-run", "invite", "allow-skips"]);
+const SKIPS_WERE_NOT_ALLOWED = 1;
 const NOT_CARRIED = new Map([
   ["channel_join", "joins and leaves"], ["channel_leave", "joins and leaves"], ["group_join", "joins and leaves"], ["group_leave", "joins and leaves"],
   ["channel_topic", "topic, purpose and name changes"], ["channel_purpose", "topic, purpose and name changes"], ["channel_name", "topic, purpose and name changes"],
@@ -34,6 +37,9 @@ const EMOJI = {
 };
 
 class Refusal extends Error {}
+
+const counted = (count, one, many = one + "s") => `${count} ${count === 1 ? one : many}`;
+const quotedForAShell = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
 
 function parse(argv) {
   const words = [];
@@ -183,25 +189,31 @@ export function readExport(source, { map = {}, only = null, since = 0 } = {}) {
           reactions[emoji] = [...new Set([...(reactions[emoji] || []), ...(reaction.users || []).map(nameOf)])];
         }
         const answers = message.thread_ts && message.thread_ts !== message.ts ? `${conversation.id}:${message.thread_ts}` : "";
-        lines.push({ key: `${conversation.id}:${message.ts}`, ts, nick: speaker.name, body, ...(answers ? { re: answers } : {}), ...(Object.keys(reactions).length ? { reactions } : {}) });
+        lines.push({ key: `${conversation.id}:${message.ts}`, ts, nick: speaker.name, body, ...(answers ? { re: answers } : {}), ...(speaker.bot ? { bot: true } : {}), ...(Object.keys(reactions).length ? { reactions } : {}) });
       }
     }
     lines.sort((one, other) => one.ts - other.ts || (one.key < other.key ? -1 : 1));
-    rooms.push({ room: conversation.room, slack: conversation.slack, private: conversation.private, topic: words(conversation.topic).slice(0, 200), lines });
+    if (lines.length) rooms.push({ room: conversation.room, slack: conversation.slack, private: conversation.private, topic: words(conversation.topic).slice(0, 200), lines });
   }
   const speaking = new Set(rooms.flatMap((room) => room.lines.flatMap((line) => [line.nick, ...Object.values(line.reactions || {}).flat()])));
   const everyone = [...people.values()].filter((person) => speaking.has(person.name));
   return { rooms, people: everyone, left };
 }
 
-function tokenFrom(env) {
-  if (env.PONY_OWNER_TOKEN) return String(env.PONY_OWNER_TOKEN).trim();
-  if (env.PONY_OWNER_TOKEN_FILE) return readFileSync(env.PONY_OWNER_TOKEN_FILE, "utf8").trim();
-  throw new Refusal("give the innkeeper's token in PONY_OWNER_TOKEN, or the path of a file holding it in PONY_OWNER_TOKEN_FILE");
+const fromAFile = (path) => {
+  if (!existsSync(path)) throw new Refusal(`there is no token file at ${path}`);
+  return { token: readFileSync(path, "utf8").trim(), inACommand: `$(cat ${quotedForAShell(resolve(path))})` };
+};
+
+function tokenFrom(env, flags) {
+  if (flags["token-file"]) return fromAFile(flags["token-file"]);
+  if (env.PONY_OWNER_TOKEN) return { token: String(env.PONY_OWNER_TOKEN).trim(), inACommand: "$PONY_OWNER_TOKEN" };
+  if (env.PONY_OWNER_TOKEN_FILE) return fromAFile(env.PONY_OWNER_TOKEN_FILE);
+  throw new Refusal("give the innkeeper's token in PONY_OWNER_TOKEN, or the path of a file holding it with --token-file or PONY_OWNER_TOKEN_FILE");
 }
 
 function describe(world, plan, palette) {
-  for (const room of plan.rooms) world.print(`#${room.room}${room.room === room.slack ? "" : ` (from ${room.slack})`}${room.private ? ", private" : ""}: ${room.lines.length} lines`);
+  for (const room of plan.rooms) world.print(`#${room.room}${room.room === room.slack ? "" : ` (from ${room.slack})`}${room.private ? ", private" : ""}: ${counted(room.lines.length, "line")}`);
   world.print(`names: ${plan.people.map((person) => person.name + (person.bot ? " (bot)" : person.deactivated ? " (deactivated in Slack)" : "")).join(", ") || "none"}`);
   const reactions = plan.rooms.flatMap((room) => room.lines.flatMap((line) => Object.entries(line.reactions || {})));
   const outside = reactions.filter(([emoji]) => !palette.includes(emoji)).reduce((sum, [, nicks]) => sum + nicks.length, 0);
@@ -214,11 +226,12 @@ async function ask(world, inn, token, method, path, body) {
   return { status: answer.status, data: await answer.json().catch(() => ({})) };
 }
 
-async function bringIn(world, inn, token, plan, map, invite) {
+async function bringIn(world, inn, { token, inACommand }, plan, map, invite) {
   const listed = await ask(world, inn, token, "GET", "/api/rooms?closed=1&archived=1");
   if (listed.status !== 200 || !listed.data.owner) throw new Refusal(`${inn} did not take the token as its innkeeper's: ${listed.status}`);
   const there = new Map(listed.data.rooms.map((room) => [room.name, room]));
   const waiting = new Set();
+  const skippedIn = [];
   let added = 0;
   for (const room of plan.rooms) {
     if (!there.has(room.room)) {
@@ -237,23 +250,42 @@ async function bringIn(world, inn, token, plan, map, invite) {
       for (const name of taken.data.names_waiting) waiting.add(name);
     }
     added += counts.added;
-    world.print(`#${room.room}: ${counts.added} lines brought in${counts.already ? `, ${counts.already} were here already` : ""}${counts.older ? `, ${counts.older} skipped as older than the room's newest line` : ""}`);
+    if (counts.older) skippedIn.push(`#${room.room} (${counted(counts.older, "line")})`);
+    world.print(`#${room.room}: ${counted(counts.added, "line")} brought in${counts.already ? `, ${counted(counts.already, "was", "were")} here already` : ""}${counts.older ? `, ${counts.older} skipped as older than the room's newest line` : ""}`);
   }
-  world.print(`${added} lines brought in.`);
+  world.print(`${counted(added, "line")} brought in.`);
   const toInvite = plan.people.filter((person) => waiting.has(person.name) && !person.bot && !person.deactivated);
   const keptOnly = plan.people.filter((person) => waiting.has(person.name) && (person.bot || person.deactivated)).map((person) => person.name);
   if (keptOnly.length) world.print(`Kept for nobody until you invite someone to them: ${keptOnly.join(", ")} (bots and people deactivated in Slack).`);
-  if (!toInvite.length) return;
+  if (toInvite.length) await invitationsFor(world, inn, { token, inACommand }, plan, toInvite, invite);
+  return skippedIn;
+}
+
+async function invitationsFor(world, inn, { token, inACommand }, plan, toInvite, invite) {
   world.print(invite ? "Invitations, one for each person, each good for one use within a week:" : "Each of these names waits for its person. Invite each one to their name (add --invite to make these now):");
   for (const person of toInvite) {
     const body = { name: person.name, label: person.name, rooms: [...person.rooms].filter((name) => plan.rooms.some((room) => room.room === name && room.private)), minutes: INVITATION_MINUTES };
-    if (!invite) { world.print(`  ${person.name}${person.real ? ` (${person.real})` : ""}: curl -X POST ${inn}/api/invites -H "authorization: Bearer $PONY_OWNER_TOKEN" -d '${JSON.stringify(body)}'`); continue; }
+    if (!invite) { world.print(`  ${person.name}${person.real ? ` (${person.real})` : ""}: curl -X POST ${inn}/api/invites -H "authorization: Bearer ${inACommand}" -H "content-type: application/json" -d '${JSON.stringify(body)}'`); continue; }
     const made = await ask(world, inn, token, "POST", "/api/invites", body);
     world.print(made.status === 201 ? `  ${person.name}${person.real ? ` (${person.real})` : ""}: ${made.data.link}` : `  ${person.name}: not invited: ${made.status} ${made.data.error || ""}`);
   }
 }
 
+function skipsAreRefused(world, skippedIn) {
+  world.complain([
+    `Skipped old lines in ${counted(skippedIn.length, "room")}: ${skippedIn.join(", ")}.`,
+    "A room takes an old line only if it is no older than the newest line the room already holds, so that its lines stay in the order they were said.",
+    "Those rooms already have newer lines, said in the inn or brought in before, so these lines were not brought in.",
+    "Import before people start talking (see docs/slack.md), or run again with --allow-skips to accept the gap.",
+  ].join("\n"));
+  return SKIPS_WERE_NOT_ALLOWED;
+}
+
 export async function main(argv, world) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    world.print(USAGE);
+    return 0;
+  }
   try {
     const { words: [path, address], flags } = parse(argv);
     if (!path || (!address && !flags["dry-run"])) throw new Refusal(USAGE);
@@ -264,16 +296,16 @@ export async function main(argv, world) {
     for (const room of plan.rooms) if (!ROOM_NAME.test(room.room)) throw new Refusal(`#${room.slack} has no usable room name here; name it in --map under rooms`);
     const inn = address ? address.replace(/\/+$/, "") : "";
     if (flags["dry-run"]) {
-      const palette = inn && (world.env.PONY_OWNER_TOKEN || world.env.PONY_OWNER_TOKEN_FILE) ? (await ask(world, inn, tokenFrom(world.env), "GET", "/api/rooms")).data.reactions || DEFAULT_REACTIONS : DEFAULT_REACTIONS;
+      const palette = inn && (flags["token-file"] || world.env.PONY_OWNER_TOKEN || world.env.PONY_OWNER_TOKEN_FILE) ? (await ask(world, inn, tokenFrom(world.env, flags).token, "GET", "/api/rooms")).data.reactions || DEFAULT_REACTIONS : DEFAULT_REACTIONS;
       world.print("Dry run: nothing is sent to an inn.");
       describe(world, plan, palette);
       return 0;
     }
-    const token = tokenFrom(world.env);
-    const palette = (await ask(world, inn, token, "GET", "/api/rooms")).data.reactions || DEFAULT_REACTIONS;
+    const token = tokenFrom(world.env, flags);
+    const palette = (await ask(world, inn, token.token, "GET", "/api/rooms")).data.reactions || DEFAULT_REACTIONS;
     describe(world, plan, palette);
-    await bringIn(world, inn, token, plan, map, !!flags.invite);
-    return 0;
+    const skippedIn = await bringIn(world, inn, token, plan, map, !!flags.invite);
+    return skippedIn.length && !flags["allow-skips"] ? skipsAreRefused(world, skippedIn) : 0;
   } catch (trouble) {
     if (!(trouble instanceof Refusal)) throw trouble;
     world.complain(trouble.message);

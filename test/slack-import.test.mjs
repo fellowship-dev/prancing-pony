@@ -64,10 +64,10 @@ test("a dry run says which rooms, names and lines an export brings, and what it 
   const { said, world, call } = anInn();
   assert.equal(await main([EXPORT, "--dry-run"], world({ PONY_OWNER_TOKEN: "" })), 0);
   const told = said.join("\n");
-  for (const expected of ["#general: 7 lines", "#random: 1 lines", "#dev-ops (from dev_ops): 2 lines", "#council-secret, private: 2 lines", "#chat-frodo-samwise (from D01), private: 2 lines", "left out: 2 joins and leaves", "left out: 1 topic, purpose and name changes", "left out: 1 reactions with no match here (:ring_of_power:)", "left out: 1 file contents"]) {
+  for (const expected of ["#general: 7 lines", "#random: 1 line\n", "#dev-ops (from dev_ops): 2 lines", "#council-secret, private: 2 lines", "#chat-ana-ben (from D01), private: 2 lines", "left out: 2 joins and leaves", "left out: 1 topic, purpose and name changes", "left out: 1 reactions with no match here (:shipit-pony:)", "left out: 1 file contents"]) {
     assert.ok(told.includes(expected), `the dry run says "${expected}":\n${told}`);
   }
-  assert.match(told, /names: .*frodo.*boromir \(deactivated in Slack\).*deploybot \(bot\)/);
+  assert.match(told, /names: .*ana.*dora \(deactivated in Slack\).*deploybot \(bot\)/);
   assert.deepEqual((await call("GET", "/api/rooms", OWNER)).data.rooms, []);
 });
 
@@ -76,27 +76,28 @@ test("an export comes in as rooms of signed lines under each person's name, with
   assert.equal(await main([EXPORT, INN], world()), 0, said.join("\n"));
   const general = await bodies("general");
   assert.deepEqual(general.map((line) => [line.nick, line.body]), [
-    ["frodo", "Hello @all, we meet at noon"],
-    ["gandalf-grey", "Who will carry it, @frodo?"],
-    ["frodo", "I will"],
-    ["samwise", "Not without me, @frodo (edited)"],
-    ["boromir", "One does not simply walk into Mordor (https://mordor.example/map) & back"],
-    ["samwise", "the map\n📎 map.png (the file stayed in Slack)"],
-    ["gandalf-grey", "See #random for second breakfast"],
+    ["ana", "Hello @all, we meet at noon"],
+    ["cleo-vale", "Who will take the release, @ana?"],
+    ["ana", "I will"],
+    ["ben", "Not without me, @ana (edited)"],
+    ["dora", "The plan is in the route doc (https://plans.example/route) & nowhere else"],
+    ["ben", "the diagram\n📎 diagram.png (the file stayed in Slack)"],
+    ["cleo-vale", "See #random for the lunch order"],
   ]);
   assert.equal(general[0].ts, 1709290001000, "a line keeps the time it was said in Slack");
   assert.ok(general.every((line) => line.imported === "slack"));
   assert.deepEqual([general[2].re, general[3].re], [general[1].seq, general[1].seq], "a thread's replies answer its first line");
-  assert.deepEqual(general[0].reactions, { "👍": ["samwise", "gandalf-grey"] });
-  assert.deepEqual(general[3].reactions, { "❤️": ["frodo"] });
-  assert.deepEqual((await bodies("dev-ops")).map((line) => line.nick), ["deploybot", "release-notes"], "a bot's lines keep the bot's name");
+  assert.deepEqual(general[0].reactions, { "👍": ["ben", "cleo-vale"] });
+  assert.deepEqual(general[3].reactions, { "❤️": ["ana"] });
+  assert.deepEqual((await bodies("dev-ops")).map((line) => [line.nick, line.kind]), [["deploybot", "hook"], ["release-notes", "hook"]], "a bot's lines keep the bot's name and are marked as a machine's, as a hook's are");
+  assert.ok(general.every((line) => line.kind === undefined), "a person's lines are plain lines");
 
   const rooms = Object.fromEntries((await call("GET", "/api/rooms", OWNER)).data.rooms.map((room) => [room.name, room.visibility]));
-  assert.deepEqual(rooms, { general: "public", random: "public", "dev-ops": "public", "council-secret": "private", "chat-frodo-samwise": "private" });
+  assert.deepEqual(rooms, { general: "public", random: "public", "dev-ops": "public", "council-secret": "private", "chat-ana-ben": "private" });
   const told = said.join("\n");
   assert.match(told, /14 lines brought in\./);
-  assert.match(told, /frodo \(Frodo Baggins\): curl -X POST https:\/\/pony\.test\/api\/invites .*"name":"frodo"/);
-  assert.match(told, /Kept for nobody until you invite someone to them: .*boromir/);
+  assert.match(told, /ana \(Ana Ruiz\): curl -X POST https:\/\/pony\.test\/api\/invites .*"name":"ana"/);
+  assert.match(told, /Kept for nobody until you invite someone to them: .*dora/);
   assert.ok(!told.includes(OWNER), "the token is never printed");
 
   said.length = 0;
@@ -107,23 +108,23 @@ test("an export comes in as rooms of signed lines under each person's name, with
 
 test("each person redeems an invitation to their own name and sees the private rooms they were in", async () => {
   const { said, world, call } = anInn();
-  const strangerKey = (await call("POST", "/api/keys", OWNER, { label: "bill" })).data.key;
+  const strangerKey = (await call("POST", "/api/keys", OWNER, { label: "eli" })).data.key;
   assert.equal(await main([EXPORT, INN, "--invite"], world()), 0, said.join("\n"));
-  assert.equal((await call("POST", "/api/hello", strangerKey, { name: "frodo" })).status, 409, "a stranger's key does not take frodo's name");
-  const link = said.join("\n").match(/ {2}frodo \(Frodo Baggins\): (\S+)/)[1];
+  assert.equal((await call("POST", "/api/hello", strangerKey, { name: "ana" })).status, 409, "a stranger's key does not take ana's name");
+  const link = said.join("\n").match(/ {2}ana \(Ana Ruiz\): (\S+)/)[1];
   const redeemed = await call("POST", "/api/invites/redeem", null, { code: link.split("/join/")[1] });
-  assert.equal(redeemed.data.nick, "frodo");
+  assert.equal(redeemed.data.nick, "ana");
   const seen = (await call("GET", "/api/rooms", redeemed.data.key)).data.rooms.map((room) => room.name).sort();
-  assert.deepEqual(seen, ["chat-frodo-samwise", "council-secret", "dev-ops", "general", "random"]);
+  assert.deepEqual(seen, ["chat-ana-ben", "council-secret", "dev-ops", "general", "random"]);
 });
 
 test("--only, --since and a map choose what comes in and under which names", async () => {
   const { said, world, bodies, call } = anInn();
   const map = join(mkdtempSync(join(tmpdir(), "slack-map-")), "map.json");
-  writeFileSync(map, JSON.stringify({ people: { samwise: "sam" }, rooms: { general: "lobby" } }));
+  writeFileSync(map, JSON.stringify({ people: { ben: "benji" }, rooms: { general: "lobby" } }));
   assert.equal(await main([EXPORT, INN, "--only", "general", "--since", "2024-03-02", "--map", map], world()), 0, said.join("\n"));
   assert.deepEqual((await call("GET", "/api/rooms", OWNER)).data.rooms.map((room) => room.name), ["lobby"]);
-  assert.deepEqual((await bodies("lobby")).map((line) => line.nick), ["sam", "gandalf-grey"]);
+  assert.deepEqual((await bodies("lobby")).map((line) => line.nick), ["benji", "cleo-vale"]);
 });
 
 test("a zipped export reads as the folder does", async () => {

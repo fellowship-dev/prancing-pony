@@ -377,6 +377,7 @@ export class Directory extends DurableObject {
   }
 
   createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "", name = "", tags = [] }: { hash: string; label: string; rooms: string[]; password: string | null; uses: number; expiresAt: number; stem: string; only: string | null; by?: string; name?: string; tags?: string[] }): { tags: string[] } {
+    if (name) this.sql.exec("DELETE FROM invites WHERE hash IN (SELECT hash FROM invite_names WHERE name = ?)", name);
     this.sql.exec("DELETE FROM invites WHERE expires_at < ? OR uses_left < 1", Date.now());
     this.sql.exec("DELETE FROM invite_stems WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM invite_names WHERE hash NOT IN (SELECT hash FROM invites)");

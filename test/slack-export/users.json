@@ -1,29 +1,29 @@
 [
  {
   "id": "U01",
-  "name": "frodo",
-  "real_name": "Frodo Baggins",
+  "name": "ana",
+  "real_name": "Ana Ruiz",
   "deleted": false,
   "is_bot": false
  },
  {
   "id": "U02",
-  "name": "samwise",
-  "real_name": "Samwise Gamgee",
+  "name": "ben",
+  "real_name": "Ben Ito",
   "deleted": false,
   "is_bot": false
  },
  {
   "id": "U03",
-  "name": "gandalf.grey",
-  "real_name": "Gandalf",
+  "name": "cleo.vale",
+  "real_name": "Cleo Vale",
   "deleted": false,
   "is_bot": false
  },
  {
   "id": "U04",
-  "name": "boromir",
-  "real_name": "Boromir",
+  "name": "dora",
+  "real_name": "Dora Lind",
   "deleted": true,
   "is_bot": false
  },

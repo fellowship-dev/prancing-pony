@@ -147,7 +147,7 @@ pub(crate) fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
             if from <= to { hour >= from && hour < to } else { hour >= from || hour < to }
         }
     };
-    let wakers = |messages: Vec<Value>| -> Vec<String> { messages.iter().filter(|m| text_of(m, "nick") != me.nick && allowed(&text_of(m, "nick")) && mentions_or_replies_to(m, &me.nick)).map(|m| text_of(m, "nick")).collect() };
+    let wakers = |messages: Vec<Value>| -> Vec<String> { messages.iter().filter(|m| m.get("imported").map_or(true, Value::is_null) && text_of(m, "nick") != me.nick && allowed(&text_of(m, "nick")) && mentions_or_replies_to(m, &me.nick)).map(|m| text_of(m, "nick")).collect() };
     let no_innkeeper_or_human_in_the_chain = |found: &[String]| -> Outcome<bool> {
         if terms.chain == 0 || found.is_empty() {
             return Ok(false);

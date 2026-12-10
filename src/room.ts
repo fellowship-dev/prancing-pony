@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { SAY, makeRecord, logFault } from "./records.ts";
+import { SAY, HOOK_LINE, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash } from "./chat.ts";
 import { directory as theDirectory, holderFor, findRoom, isADmRoomName, whyNoLineIsTakenFrom, whyALineIsTooLong } from "./chat/caller.ts";
@@ -21,6 +21,7 @@ const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
 const IS_A_REACTION = "kind IN ('react', 'unreact')";
+const SAID_HERE = "NOT EXISTS (SELECT 1 FROM imported carried WHERE carried.id = messages.id)";
 const SAID_BY = "(? IS NULL OR nick = ?)";
 const HIDDEN = "(SELECT CASE step.kind WHEN 'hide' THEN json_object('by', step.nick, 'at', step.ts) END FROM messages step WHERE step.kind IN ('hide', 'show') AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1)";
 const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden, (SELECT carried.source FROM imported carried WHERE carried.id = messages.id LIMIT 1) AS imported`;
@@ -47,8 +48,8 @@ type Reaction = { to: number; emoji: string; nick: string; on: boolean };
 type ReactionRecord = { id: string; ts: number; nick: string; body: string; kind: string; ref: string };
 const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", seq, ...reaction });
 const reactionIn = (to: number, record: ReactionRecord): Reaction => ({ to, emoji: record.body, nick: record.nick, on: record.kind === REACT });
-type OldLine = { key: string; ts: number; nick: string; body: string; re: string; reactions: [string, string[]][] };
-const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(imported && { imported }) });
+type OldLine = { key: string; ts: number; nick: string; body: string; re: string; bot: boolean; reactions: [string, string[]][] };
+const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind === HOOK_LINE ? { ...line, kind } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(imported && { imported }) });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -601,7 +602,7 @@ export class Room extends DurableObject {
     const newest: number = this.newestSeq();
     const held: { seq: number } | undefined = this.sql.exec("SELECT seq FROM inbox_marks WHERE nick = ?", nick).toArray()[0];
     const after: number = held ? held.seq : Math.max(0, newest - LINES_BEHIND_A_FIRST_INBOX);
-    const lookedThrough = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? AND seq <= ? AND ${mayNameThem} ORDER BY seq LIMIT ${MOST_LINES_AN_INBOX_LOOKS_THROUGH}`, after, newest).toArray();
+    const lookedThrough = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND ${SAID_HERE} AND seq > ? AND seq <= ? AND ${mayNameThem} ORDER BY seq LIMIT ${MOST_LINES_AN_INBOX_LOOKS_THROUGH}`, after, newest).toArray();
     const callsEveryone = new Map<string, boolean>();
     const naming = [];
     for (const line of lookedThrough) {
@@ -697,9 +698,9 @@ export class Room extends DurableObject {
       if (taken.has(line.key) || this.idOfImported(line.key)) { skipped.already += 1; continue; }
       if (line.ts < newest) { skipped.older_than_the_room += 1; continue; }
       newest = line.ts;
-      const answers: string = line.re ? taken.get(line.re) || this.idOfImported(line.re) : "";
-      if (line.re && !answers) repliesWithoutTheirLine += 1;
-      const record = await makeRecord(this.env, room, line.nick, line.body, SAY, answers, line.ts);
+      const answers: string = line.re && !line.bot ? taken.get(line.re) || this.idOfImported(line.re) : "";
+      if (line.re && !line.bot && !answers) repliesWithoutTheirLine += 1;
+      const record = await makeRecord(this.env, room, line.nick, line.body, line.bot ? HOOK_LINE : SAY, answers, line.ts);
       taken.set(line.key, record.id);
       records.push(record);
       for (const [emoji, nicks] of line.reactions) for (const nick of nicks) records.push(await makeRecord(this.env, room, nick, emoji, REACT, record.id, line.ts));

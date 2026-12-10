@@ -3,22 +3,22 @@
   "type": "message",
   "subtype": "file_share",
   "user": "U02",
-  "text": "the map",
+  "text": "the diagram",
   "ts": "1709380100.000100",
   "files": [
    {
     "id": "F01",
-    "name": "map.png",
-    "title": "map.png",
+    "name": "diagram.png",
+    "title": "diagram.png",
     "mimetype": "image/png",
-    "url_private": "https://files.slack.example/F01/map.png"
+    "url_private": "https://files.slack.example/F01/diagram.png"
    }
   ]
  },
  {
   "type": "message",
   "user": "U03",
-  "text": "See <#C02|random> for second breakfast",
+  "text": "See <#C02|random> for the lunch order",
   "ts": "1709380200.000100"
  }
 ]

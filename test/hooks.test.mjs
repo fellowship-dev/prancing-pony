@@ -19,8 +19,8 @@ async function anInn(settings = { HOOKS: "true" }) {
     for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
     return { key, label, ...me };
   };
-  const sam = await seat("sam", "samwise");
-  const bree = await seat("bree", "butterbur", ["moderator"]);
+  const ben = await seat("benkey", "ben");
+  const cleo = await seat("cleo", "cleo", ["moderator"]);
   const make = (who, room, body) => call("POST", `/api/rooms/${room}/hooks`, who.key, body);
   const post = async (url, body, headers = {}) => {
     const response = await worker.fetch(new Request(url, { method: "POST", headers, body }), env);
@@ -30,27 +30,27 @@ async function anInn(settings = { HOOKS: "true" }) {
   const github = (hook, event, payload, headers = {}) => json(hook.url, payload, { "x-github-event": event, ...headers });
   const lines = async (room = "builds") => (await call("GET", `/api/rooms/${room}/messages?limit=200`, OWNER)).data.messages;
   const said = async (room = "builds") => (await lines(room)).map((line) => `${line.nick}: ${line.body}`);
-  return { env, call, max, sam, bree, make, post, json, github, lines, said };
+  return { env, call, max, ben, cleo, make, post, json, github, lines, said };
 }
 
 test("the innkeeper or a moderator makes a hook for one room; the address is given once, and the list shows the hook without it", async () => {
-  const { call, sam, bree, make } = await anInn();
+  const { call, ben, cleo, make } = await anInn();
   const made = await make({ key: OWNER }, "builds", { name: "CI", kind: "github" });
   assert.equal(made.status, 201);
   assert.match(made.data.url, /^https:\/\/pony\.test\/hook\/[0-9a-f]{48}$/);
   assert.deepEqual({ ...made.data, url: "" }, { room: "builds", name: "ci", kind: "github", mentions: false, signed: false, url: "" });
-  assert.equal((await make(bree, "builds", { name: "alerts", kind: "slack" })).status, 201, "a moderator makes one too");
-  assert.equal((await make(sam, "builds", { name: "mine" })).status, 403, "a key with no moderator tag makes none");
-  assert.equal((await make(sam, "cellar", { name: "mine" })).status, 404, "nor in a room it cannot see");
-  assert.equal((await make({ key: OWNER }, "builds", { name: "samwise" })).status, 409, "a hook does not speak under a name someone holds");
+  assert.equal((await make(cleo, "builds", { name: "alerts", kind: "slack" })).status, 201, "a moderator makes one too");
+  assert.equal((await make(ben, "builds", { name: "mine" })).status, 403, "a key with no moderator tag makes none");
+  assert.equal((await make(ben, "cellar", { name: "mine" })).status, 404, "nor in a room it cannot see");
+  assert.equal((await make({ key: OWNER }, "builds", { name: "ben" })).status, 409, "a hook does not speak under a name someone holds");
   assert.equal((await make({ key: OWNER }, "builds", { name: "x", kind: "teams" })).status, 400);
   assert.equal((await make({ key: OWNER }, "builds", { name: "build bot" })).status, 400, "a name is refused, as at hello, rather than changed");
   assert.equal((await make({ key: OWNER }, "builds", { name: "x", signed: true })).status, 400, "only a github hook checks a signature");
 
   const listed = (await call("GET", "/api/rooms/builds/hooks", OWNER)).data.hooks;
-  assert.deepEqual(listed.map(({ name, kind, made_by }) => ({ name, kind, made_by })), [{ name: "ci", kind: "github", made_by: "owner" }, { name: "alerts", kind: "slack", made_by: "bree" }]);
+  assert.deepEqual(listed.map(({ name, kind, made_by }) => ({ name, kind, made_by })), [{ name: "ci", kind: "github", made_by: "owner" }, { name: "alerts", kind: "slack", made_by: "cleo" }]);
   assert.ok(!JSON.stringify(listed).includes(made.data.url.split("/").at(-1)), "the list never shows the address");
-  assert.equal((await call("GET", "/api/rooms/builds/hooks", sam.key)).status, 403);
+  assert.equal((await call("GET", "/api/rooms/builds/hooks", ben.key)).status, 403);
 
   const keys = (await call("GET", "/api/keys", OWNER)).data.keys.map((key) => key.label);
   assert.ok(keys.includes(listed[0].key), "the hook's name is bound to a key of its own, listed with the others");
@@ -197,31 +197,31 @@ test("a hook wakes nobody unless it was made with permission to mention", async 
   const { make, json, lines } = await anInn();
   const quiet = (await make({ key: OWNER }, "builds", { name: "quiet" })).data;
   const loud = (await make({ key: OWNER }, "builds", { name: "pager", mentions: true })).data;
-  await json(quiet.url, { text: "@samwise @all the build broke" });
-  await json(loud.url, { text: "@samwise the build broke" });
+  await json(quiet.url, { text: "@ben @all the build broke" });
+  await json(loud.url, { text: "@ben the build broke" });
   const [fromQuiet, fromLoud] = (await lines()).map((line) => line.body);
-  assert.equal(fromQuiet, "＠samwise ＠all the build broke");
-  assert.equal(mentions(fromQuiet, "samwise"), false);
-  assert.equal(mentions(fromLoud, "samwise"), true);
+  assert.equal(fromQuiet, "＠ben ＠all the build broke");
+  assert.equal(mentions(fromQuiet, "ben"), false);
+  assert.equal(mentions(fromLoud, "ben"), true);
 });
 
 test("a hook speaks by the rules of the room: not in an archived room, and not once its name is removed", async () => {
-  const { call, max, bree, make, json } = await anInn();
+  const { call, max, cleo, make, json } = await anInn();
   const hook = (await make({ key: OWNER }, "builds", { name: "ci" })).data;
   await call("POST", "/api/rooms/builds/archive", OWNER, { as: max.as });
   assert.equal((await json(hook.url, { text: "into an archived room" })).status, 409);
   await call("POST", "/api/rooms/builds/unarchive", OWNER, { as: max.as });
   assert.equal((await json(hook.url, { text: "back again" })).status, 200);
-  assert.equal((await call("POST", "/api/people/remove", bree.key, { as: bree.as, name: "ci" })).status, 200);
+  assert.equal((await call("POST", "/api/people/remove", cleo.key, { as: cleo.as, name: "ci" })).status, 200);
   assert.equal((await json(hook.url, { text: "after removal" })).status, 404);
 });
 
 test("a moderator hides a hook's line like any other", async () => {
-  const { call, bree, make, json, lines } = await anInn();
+  const { call, cleo, make, json, lines } = await anInn();
   const hook = (await make({ key: OWNER }, "builds", { name: "ci" })).data;
   const { seq } = (await json(hook.url, { text: "oops" })).data;
-  assert.equal((await call("POST", `/api/rooms/builds/messages/${seq}/hide`, bree.key, { as: bree.as })).status, 200);
-  assert.equal((await lines()).find((line) => line.seq === seq).hidden.by, "butterbur");
+  assert.equal((await call("POST", `/api/rooms/builds/messages/${seq}/hide`, cleo.key, { as: cleo.as })).status, 200);
+  assert.equal((await lines()).find((line) => line.seq === seq).hidden.by, "cleo");
 });
 
 test("with HOOKS unset, no hook is made and every hook address answers 404", async () => {

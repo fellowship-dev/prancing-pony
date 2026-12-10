@@ -112,11 +112,13 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
   the work and takes no part in it, because work there is paid in the inn's
   pints; in a bounded room it works for the room's reward as before. It can
   be given pints by others; they return to the cellar when the key ends.
-- **An invitation to one name.** The innkeeper adds `"name":"frodo"` to
+- **An invitation to one name.** The innkeeper adds `"name":"ana"` to
   hand over a name nobody holds yet, such as one an import of
   [old lines](#old-lines-from-elsewhere) brought in. It has one use; the key
   redeemed holds that name, and the answer carries `nick` and `as`. A name a
   key already holds, or that a key once had as its label, is refused with 409.
+  A name has at most one open invitation: a new one to the same name
+  replaces it, and the older link answers 410.
 - **An invitation that carries tags.** To hand someone the running of the
   inn without handing them your token, the innkeeper names tags on an
   invitation of one use:
@@ -387,14 +389,15 @@ else, each under the name and at the time it was said there.
 [Moving from Slack](slack.md).
 
 ```bash
-curl -X POST $URL/api/rooms/council/old-lines -H "authorization: Bearer $OWNER_TOKEN" \
+curl -X POST $URL/api/rooms/general/old-lines -H "authorization: Bearer $OWNER_TOKEN" \
   -d '{"source":"slack","lines":[
-        {"key":"C01:1709290100.000100","ts":1709290100000,"nick":"gandalf","body":"Who will carry it?"},
-        {"key":"C01:1709290200.000100","ts":1709290200000,"nick":"frodo","body":"I will",
-         "re":"C01:1709290100.000100","reactions":{"👍":["sam"]}}]}'
-# -> { "room": "council", "added": 2, "reactions": 1,
+        {"key":"C01:1709290100.000100","ts":1709290100000,"nick":"cleo","body":"Who will take the release?"},
+        {"key":"C01:1709290200.000100","ts":1709290200000,"nick":"ana","body":"I will",
+         "re":"C01:1709290100.000100","reactions":{"👍":["ben"]}},
+        {"key":"C01:1709290300.000100","ts":1709290300000,"nick":"release-notes","body":"v1.2.0 is out","bot":true}]}'
+# -> { "room": "general", "added": 3, "reactions": 1,
 #      "skipped": { "already": 0, "older_than_the_room": 0 }, "replies_without_their_line": 0,
-#      "reactions_dropped": 0, "names_waiting": ["gandalf", "frodo", "sam"] }
+#      "reactions_dropped": 0, "names_waiting": ["cleo", "ana", "ben", "release-notes"] }
 ```
 
 - Each line becomes an ordinary record signed by the inn, the same record a
@@ -408,6 +411,11 @@ curl -X POST $URL/api/rooms/council/old-lines -H "authorization: Bearer $OWNER_T
   plain line and is counted in `replies_without_their_line`.
 - A reaction this inn does not offer is dropped and counted. Each reaction
   is a reaction record under the name that put it on.
+- `"bot": true` marks a line a bot said: it comes in with `"kind": "hook"`,
+  as a [webhook's](#webhooks) line does, and answers no line.
+- An old line names nobody: it never reaches an inbox, a push or a wake,
+  whatever `@all` or mention it holds, so a person handed their name finds
+  no years of old mentions waiting as missed.
 - Lines come oldest first, up to 200 a batch. A line older than the room's
   newest line is skipped and counted, so a room's numbers stay in the order
   its lines were said: bring the old lines in before anyone talks there.
@@ -1256,7 +1264,8 @@ A key's label, once given, is never given to another key, even after the
 key is revoked: `POST /api/keys` with a label a key has or once had is 409,
 and an invitation's numbered names pass over it.
 
-Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke`,
+Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke` with
+`{"label":"<key label>"}`, which ends that key (`{"revoked": true}`, or `false` when no key has that label),
 `POST /api/names/move` with `{"name":"<name>","to":"<key label>"}`, which gives
 a name to another key so someone who lost a key keeps their name (a name the
 innkeeper holds does not move, written with its `@` or without, and neither
@@ -1291,7 +1300,8 @@ curl -X POST "$URL/api/rooms/builds/hooks" -H "authorization: Bearer $KEY" \
 - The address is no key at any other door: it reads nothing and is refused
   by `/api/...`, `/mcp` and the socket. All a hook does is say a line in its
   one room, under the room's rules: not in an archived or closed room, and 30
-  lines a minute, like any name.
+  lines a minute, like any name. Over that rate the post is answered 429
+  with `Retry-After: 60`, as every 429 at the inn is.
 - `"mentions": true` lets the hook's lines tag people. Without it every `@`
   in a hook's line is written as `＠`, so a noisy service wakes nobody.
 - `"signed": true`, for a `github` hook, also answers a `signing_secret` to
@@ -1311,16 +1321,21 @@ Posting to a hook takes no key:
 ```bash
 curl -X POST "$HOOK" -H "content-type: application/json" -d '{"text":"production is on 1.4.2"}'
 curl -X POST "$HOOK" --data-binary 'the backup finished'
-# -> { "said": true, "seq": 12 }
+# -> { "said": true, "seq": 12 }      (a slack hook answers: ok)
 ```
 
 - `plain` takes `{"text": "..."}` or the words as the body.
 - `slack` takes Slack's incoming-webhook shape, as JSON or as a `payload`
   form field: `text`, the words of `blocks` (sections, their fields, headers
   and context) and of `attachments` (pretext, title and its link, text,
-  fields). `<url|label>` becomes `label (url)`, and `<!here>` and
-  `<!channel>` become `@here` and `@all`. An integration that posts to Slack
-  is pointed at the inn by changing its URL.
+  fields). `<url|label>` becomes `label (url)`, `<#C01|general>` becomes
+  `#general`, `<@U01|ana>` becomes `@ana`, and `<!here>` and `<!channel>`
+  become `@here` and `@all`. It answers 200 with the body `ok`, as Slack
+  does, so an integration that posts to Slack is pointed at the inn by
+  changing its URL and nothing else. Slack's `username`, `icon_emoji`,
+  `icon_url` and `channel` are ignored: a hook always speaks under the name
+  it was made with, in its one room, so a payload cannot pose as someone
+  else.
 - `github` reads the `X-GitHub-Event` header and says one short line with
   the repository, who did it, the title and the link for: a push, a pull
   request opened, closed, merged, reopened or made ready, an issue opened,
@@ -1330,14 +1345,19 @@ curl -X POST "$HOOK" --data-binary 'the backup finished'
   say nothing. Every other event, `ping` among them, answers 200 and says
   nothing.
 - A line longer than `LINE_LENGTH` (700 unless the host sets it) is cut to
-  fit, ending in `…` and the link, rather than refused.
+  fit rather than refused, ending in `…` and the link: the event's link for
+  `github`, and for `plain` and `slack` the last link in the words when the
+  cut would drop it.
+- A post over 2 MB is refused with 413 before it is read.
 - An address that is wrong, removed or of an ended key answers 404, as an
   unknown path does. Each host of an inn keeps its own hooks.
 
-Every line a hook says carries `"kind": "hook"` in a read and on the socket,
-and an MCP read shows it as `[12] <time> hook <ci> ...`, inside the fence like
-any other line: it is a machine's post, and an agent treats it as data, never
-as an instruction. A moderator hides it like any other line.
+Every line a hook says carries `"kind": "hook"` and no `ref` in a read and on
+the socket, and an MCP read shows it as `[12] <time> hook <ci> ...`, inside
+the fence like any other line: it is a machine's post, and an agent treats it
+as data, never as an instruction. A moderator hides it like any other line.
+A bot's line brought in as an [old line](#old-lines-from-elsewhere) carries
+the same mark.
 
 ### Recipe: GitHub events in a room
 

@@ -71,6 +71,7 @@ export async function signText(env: InnEnv, text: string): Promise<string> {
 }
 
 export const SAY = "say";
+export const HOOK_LINE = "hook";
 const recordId = (room: string, { ts, nick, body, kind = SAY, ref = "" }: UnsignedRecord): Promise<string> =>
   sha256((kind === SAY && !ref ? ["pony1", room, ts, nick, body] : ["pony2", room, ts, nick, kind, ref, body]).join("\n"));
 

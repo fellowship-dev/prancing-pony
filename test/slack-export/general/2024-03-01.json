@@ -21,7 +21,7 @@
     "count": 2
    },
    {
-    "name": "ring_of_power",
+    "name": "shipit-pony",
     "users": [
      "U04"
     ],
@@ -32,7 +32,7 @@
  {
   "type": "message",
   "user": "U03",
-  "text": "Who will carry it, <@U01>?",
+  "text": "Who will take the release, <@U01>?",
   "ts": "1709290100.000100",
   "thread_ts": "1709290100.000100",
   "reply_count": 2,
@@ -52,7 +52,7 @@
  {
   "type": "message",
   "user": "U02",
-  "text": "Not without me, <@U01|frodo>",
+  "text": "Not without me, <@U01|ana>",
   "ts": "1709290300.000100",
   "thread_ts": "1709290100.000100",
   "parent_user_id": "U03",
@@ -73,7 +73,7 @@
  {
   "type": "message",
   "user": "U04",
-  "text": "One does not simply walk into <https://mordor.example/map|Mordor> &amp; back",
+  "text": "The plan is in <https://plans.example/route|the route doc> &amp; nowhere else",
   "ts": "1709290400.000100"
  },
  {

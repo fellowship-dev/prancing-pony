@@ -9,7 +9,7 @@ const MOST_CHARACTERS_IN_A_KEY = 200;
 const NAME = /^[a-z0-9_-]{1,24}$/;
 const SOURCE = /^[a-z0-9-]{1,20}$/;
 
-type OldLineAsked = { key?: unknown; ts?: unknown; nick?: unknown; body?: unknown; re?: unknown; reactions?: unknown };
+type OldLineAsked = { key?: unknown; ts?: unknown; nick?: unknown; body?: unknown; re?: unknown; bot?: unknown; reactions?: unknown };
 type OldLinesAsked = { room?: unknown; source?: unknown; lines?: unknown; same_people?: unknown };
 
 export const takesOldLines = (env: Env): boolean => env.IMPORT === "true";
@@ -26,6 +26,7 @@ function oldLineAt(at: number, line: OldLineAsked, palette: string[], dropped: {
   const body = typeof line.body === "string" ? line.body.replaceAll("\u0000", "").trim() : "";
   if (!body || body.length > MAX_BODY) refuse(`body is the line's words, 1 to ${MAX_BODY} characters`);
   if (line.re != null && !aKey(line.re)) refuse("re is the key of the line it answers");
+  if (line.bot != null && typeof line.bot !== "boolean") refuse("bot is true for a line a bot said");
   const offered: unknown = line.reactions ?? {};
   if (typeof offered !== "object" || Array.isArray(offered)) refuse("reactions is an object of each reaction to the names that put it on");
   const reactions: [string, string[]][] = [];
@@ -35,7 +36,7 @@ function oldLineAt(at: number, line: OldLineAsked, palette: string[], dropped: {
     if (palette.includes(emoji)) reactions.push([emoji, [...new Set(nicks)]]);
     else dropped.reactions += nicks.length;
   }
-  return { key: line.key as string, ts: line.ts as number, nick: line.nick as string, body, re: (line.re as string) || "", reactions };
+  return { key: line.key as string, ts: line.ts as number, nick: line.nick as string, body, re: (line.re as string) || "", bot: line.bot === true, reactions };
 }
 
 async function namesHeldByAKey(env: Env, names: string[], samePeople: string[]): Promise<string[]> {

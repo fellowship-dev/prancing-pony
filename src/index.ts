@@ -48,6 +48,7 @@ function keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request) {
 }
 
 const RETRY_AFTER_SECONDS = "30";
+const RETRY_AFTER_A_RATE_LIMIT = "60";
 
 function lineNumberToCatchUpFrom(after: string | undefined): string | null {
   if (after == null || after === "") return null;
@@ -123,10 +124,11 @@ async function route(request, env) {
     doorIsShutWhilePaused(env, auth, opened);
     const body = method === "POST" && !opened.rawBody ? await request.json().catch(() => ({})) : {};
     const answer = await opened.run(env, auth, { ...(method === "POST" ? body : query), ...given, ...(given.room == null ? {} : { room: decodeURIComponent(given.room) }) }, url.origin, request);
+    if (answer instanceof Response) return answer;
     return Response.json(answer, { status: opened.status || 200, ...(opened.noStore ? { headers: NEVER_KEPT } : {}) });
   } catch (error) {
     logFault(error, method, door);
     const status = error instanceof chat.HttpError ? error.status : 500;
-    return Response.json({ error: status === 500 ? "server error" : error.message }, { status, ...(status === 503 ? { headers: { "retry-after": RETRY_AFTER_SECONDS } } : {}) });
+    return Response.json({ error: status === 500 ? "server error" : error.message }, { status, ...(status === 503 ? { headers: { "retry-after": RETRY_AFTER_SECONDS } } : status === 429 ? { headers: { "retry-after": RETRY_AFTER_A_RATE_LIMIT } } : {}) });
   }
 }

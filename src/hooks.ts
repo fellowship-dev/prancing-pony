@@ -1,13 +1,13 @@
-import { HttpError, innKeyHex, sha256 } from "./records.ts";
+import { HOOK_LINE, HttpError, innKeyHex, sha256 } from "./records.ts";
 import type { Bytes } from "./records.ts";
 import { MODERATOR, lineLength, asToken, authenticateByHash, directory, findRoom, hex, holderIn, isADmRoomName, mustHold, orRefuse, rateLimitFor, roomStub, speakerIn } from "./chat/caller.ts";
 
-export const HOOK_LINE = "hook";
 const KINDS = ["plain", "github", "slack"];
 const SECRET = /^[0-9a-f]{48}$/;
 const SECRET_SALT = "hook:";
 const SIGNING_SALT = "hook-signing:";
 const MOST_BYTES_A_POST = 2 * 1024 * 1024;
+const TOO_BIG = "a hook takes up to 2 MB a post";
 const MOST_WORDS_OF_A_COMMENT = 140;
 const NOT_FOUND = "not found";
 const A_MENTION_THAT_WAKES_NOBODY = "＠";
@@ -109,6 +109,8 @@ function plainSaid(text: string): Said {
 const SLACK_EVERYONE: Record<string, string> = { here: "here", channel: "all", everyone: "everyone" };
 const fromSlackMarkup = (text: unknown): string => String(text)
   .replace(/<!(here|channel|everyone)(\|[^>]*)?>/g, (whole, who) => "@" + SLACK_EVERYONE[who])
+  .replace(/<([#@])[A-Z0-9]+\|[#@]?([^<>]+)>/g, "$1$2")
+  .replace(/<!(?:subteam\^|date\^)[^|<>]*\|([^<>]+)>/g, "$1")
   .replace(/<([^|<>]+)\|([^<>]+)>/g, "$2 ($1)")
   .replace(/<([^<>]+)>/g, "$1")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -194,20 +196,49 @@ async function githubSaid(env: Env, label: string, event: string, p: any): Promi
   return null;
 }
 
+const A_LINK = /https?:\/\/[^\s()<>]+/g;
+
+function linkACutWouldDrop(words: string, most: number): string {
+  const last = words.match(A_LINK)?.at(-1) ?? "";
+  return last && !words.slice(0, most - 1).includes(last) ? last : "";
+}
+
 export function cutToFit({ words, link = "" }: Said, most: number): string {
+  const said = words.trim();
   const tail = link ? " " + link : "";
-  const whole = words.trim() + tail;
+  const whole = said + tail;
   if (whole.length <= most) return whole;
-  if (tail.length >= most) return words.trim().slice(0, most - 1) + "…";
-  return words.trim().slice(0, most - tail.length - 1) + "…" + tail;
+  const kept = link || linkACutWouldDrop(said, most);
+  if (!kept || kept.length + 2 >= most) return said.slice(0, most - 1) + "…";
+  return said.slice(0, most - kept.length - 2) + "… " + kept;
 }
 
 const wakesNobody = (text: string): string => text.replaceAll("@", A_MENTION_THAT_WAKES_NOBODY);
 
+async function bytesUpToTheLimit(request: Request): Promise<Bytes> {
+  if (Number(request.headers.get("content-length")) > MOST_BYTES_A_POST) throw new HttpError(413, TOO_BIG);
+  if (!request.body) return new Uint8Array(0);
+  const parts: Uint8Array[] = [];
+  let count = 0;
+  const reader = request.body.getReader();
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    count += read.value.length;
+    if (count > MOST_BYTES_A_POST) {
+      await reader.cancel();
+      throw new HttpError(413, TOO_BIG);
+    }
+    parts.push(read.value);
+  }
+  const bytes = new Uint8Array(count);
+  parts.reduce((at, part) => (bytes.set(part, at), at + part.length), 0);
+  return bytes;
+}
+
+const SLACK_ANSWERS_OK = (): Response => new Response("ok", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+
 export async function postToHook(env: Env, secret: unknown, request: Request) {
   const { auth, hook } = await hookBehind(env, secret);
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.length > MOST_BYTES_A_POST) throw new HttpError(413, "a hook takes up to 2 MB a post");
+  const bytes = await bytesUpToTheLimit(request);
   if (hook.signed) await mustBeSignedBy(env, String(secret), request, bytes);
   const text = new TextDecoder().decode(bytes);
   const said: Said | null = hook.kind === "github"
@@ -219,5 +250,5 @@ export async function postToHook(env: Env, secret: unknown, request: Request) {
   const nick = await speakerIn(env, auth, found, await asToken(env, hook.name));
   const line = cutToFit(hook.mentions ? said : { words: wakesNobody(said.words), link: said.link && wakesNobody(said.link) }, lineLength(env));
   const message = orRefuse(await roomStub(env, found.name).say({ room: found.name, nick, body: line, kind: HOOK_LINE, ...rateLimitFor(auth, nick) }));
-  return { said: true, seq: message.seq };
+  return hook.kind === "slack" ? SLACK_ANSWERS_OK() : { said: true, seq: message.seq };
 }
