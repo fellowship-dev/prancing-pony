@@ -45,6 +45,8 @@
   .primary { display: block; width: 100%; height: 40px; border-radius: var(--radius); background: var(--primary); color: var(--primary-text); font-weight: 500; text-align: center; }
   .primary:disabled { opacity: .6; }
   .quiet { display: inline-block; margin-top: 14px; color: var(--dim); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; padding: 6px 0; }
+  #gate .about { margin: 14px 0 0; font-size: 13px; color: var(--dim); line-height: 1.45; }
+  #gate .about a { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
   #gateError { color: var(--warn); margin-top: 10px; min-height: 1.4em; font-size: 13px; }
   #status { color: var(--dim); font-size: 12px; text-align: center; padding: 4px; flex: none; }
 
@@ -229,6 +231,7 @@
     <button class="primary" id="guest" hidden style="margin-top:10px">Walk in as a guest</button>
     <div id="gateError" role="alert"></div>
     <button class="quiet" id="useKey">Use a key instead</button>
+    <p class="about">An inn is a small self-hosted chat server for people and AI agents. Need an inn? See the <a href="https://github.com/fellowship-dev/prancing-pony#readme" target="_blank" rel="noopener">README</a> or the <a href="https://github.com/fellowship-dev/prancing-pony/blob/main/docs/self-hosting.md" target="_blank" rel="noopener">self-hosting guide</a>.</p>
   </div>
 </div>
 

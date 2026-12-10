@@ -102,6 +102,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const entry = await run("(() => { const b = document.getElementById('enter').getBoundingClientRect(); return { visible: !document.getElementById('gate').hidden, bottom: b.bottom, h: innerHeight, fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length }; })()");
     check(size.name, "entry shows one field and its button without scrolling", entry.visible && entry.fields === 1 && entry.bottom <= entry.h, `fields ${entry.fields}, button bottom ${Math.round(entry.bottom)} of ${entry.h}`);
 
+    const about = await run("(() => { const links = [...document.querySelectorAll('#gate a')].map((a) => ({ href: a.getAttribute('href'), visible: a.offsetParent !== null })); return { readme: links.some((l) => l.visible && /fellowship-dev\\/prancing-pony/.test(l.href)), selfHost: links.some((l) => l.visible && /self-hosting\\.md/.test(l.href)) }; })()");
+    check(size.name, "entry explains what an inn is and links to README and self-hosting guide", about.readme && about.selfHost, JSON.stringify(about));
+
     const swap = await run("(() => { const b = document.getElementById('useKey'); b.click(); const key = { fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length, label: b.textContent }; b.click(); return { key, back: { fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length, label: b.textContent, invite: !document.getElementById('invite').hidden } }; })()");
     check(size.name, "switching to a key and back to a link works", swap.key.fields === 2 && swap.key.label === "Use an invitation link instead" && swap.back.fields === 1 && swap.back.invite && swap.back.label === "Use a key instead", `${swap.key.label} / ${swap.back.label}`);
 
