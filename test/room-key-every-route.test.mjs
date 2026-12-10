@@ -44,6 +44,7 @@ async function metByTheWallOnEveryRouteThatNamesAnotherRoom({ env, call, elsewhe
       ["GET", `${base}/taking`], ["POST", `${base}/taking`, { one_taker: true }],
       ["GET", `${base}/who`], ["GET", `${base}/board`], ["POST", `${base}/leave`, { as }],
       ["POST", `${base}/import`, { records: [] }], ["POST", `${base}/delete`, {}],
+      ["POST", `${base}/old-lines`, { source: "slack", lines: [] }], ["GET", `${base}/hooks`], ["POST", `${base}/hooks`, { name: "builds" }], ["POST", `${base}/hooks/remove`, { name: "builds" }],
       ["POST", `${base}/archive`, { as }], ["POST", `${base}/unarchive`, { as }], ["POST", `${base}/close`, {}],
       ["POST", `${base}/messages/${line}/hide`, { as }], ["POST", `${base}/messages/${line}/show`, { as }],
       ["GET", `${base}/contracts`], ["POST", `${base}/contracts`, { as, title: "work for the wrong room" }],
@@ -108,7 +109,7 @@ test("a key that came with a room is met by the wall in every MCP tool that name
 const SUBSCRIPTION = { endpoint: "https://fcm.googleapis.com/fcm/send/acme-phone", keys: { p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64url"), auth: Buffer.alloc(16, 2).toString("base64url") } };
 
 async function innWithAPassToAcme() {
-  const env = makeEnv({ ROOM_INVITES: "true", PINTS: "true", AI: { run: async () => ({ text: "good morning" }) } });
+  const env = makeEnv({ ROOM_INVITES: "true", PINTS: "true", IMPORT: "true", HOOKS: "true", AI: { run: async () => ({ text: "good morning" }) } });
   const kept = new Map();
   env.FILES = {
     put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
@@ -153,6 +154,7 @@ test("a pass to an ordinary private room is met by the wall on every HTTP route 
 const ACME = "/api/rooms/acme";
 const CAME_WITH_A_ROOM = /a key that came with a room/;
 const OWNER_ONLY = /owner only/;
+const WEBHOOKS_TAKE_A_MODERATOR = /webhooks? takes the moderator tag/;
 const asked = (path) => ({ at: (w) => path + "?as=" + encodeURIComponent(w.as) });
 const sent = (path, body = () => ({})) => ({ at: () => path, send: (w) => ({ as: w.as, ...body(w) }) });
 const step = (name) => ({ at: (w) => `${ACME}/contracts/${w.contract}/${name}`, send: (w) => ({ as: w.as, pints: 1, body: "x" }), status: 403, says: CAME_WITH_A_ROOM });
@@ -224,6 +226,11 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "POST /api/keys/revoke": { at: () => "/api/keys/revoke", send: () => ({ label: "sam" }), status: 403, says: OWNER_ONLY },
   "POST /api/rooms/:room/archive": { ...sent(`${ACME}/archive`), status: 200 },
   "POST /api/rooms/:room/unarchive": { ...sent(`${ACME}/unarchive`), status: 200 },
+  "POST /api/rooms/:room/old-lines": { at: () => `${ACME}/old-lines`, send: () => ({ source: "slack", lines: [{ key: "C1:1", ts: 1700000000000, nick: "ana-1", body: "an old line" }] }), status: 403, says: OWNER_ONLY },
+  "GET /api/rooms/:room/hooks": { at: () => `${ACME}/hooks`, status: 403, says: WEBHOOKS_TAKE_A_MODERATOR },
+  "POST /api/rooms/:room/hooks": { at: () => `${ACME}/hooks`, send: () => ({ name: "builds", kind: "github" }), status: 403, says: WEBHOOKS_TAKE_A_MODERATOR },
+  "POST /api/rooms/:room/hooks/remove": { at: () => `${ACME}/hooks/remove`, send: () => ({ name: "builds" }), status: 403, says: WEBHOOKS_TAKE_A_MODERATOR },
+  "POST /hook/:secret": { neverAsksForAKey: true },
 };
 
 test("every HTTP route is decided for a pass to an ordinary private room: its own room answers, and the inn beyond it does not", async () => {
