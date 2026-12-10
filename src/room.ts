@@ -537,10 +537,12 @@ export class Room extends DurableObject {
     let pintsFreed = 0;
     const judgedElsewhere = [];
     const worthIsSetAsideByEachHost = !this.bounds();
+    const spokeUnder = new Set<string>();
     for (const r of records) {
       const stored = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").toArray()[0];
       if (!stored) continue;
       added += 1;
+      spokeUnder.add(r.nick);
       if (r.kind === REACT || r.kind === UNREACT) this.applyReaction(r);
       if (!STEPS.includes(r.kind)) continue;
       const here = judges(r.kind) && this.sql.exec("SELECT seq FROM contracts WHERE id = ?", JSON.parse(r.ref).contract).toArray()[0];
@@ -551,7 +553,7 @@ export class Room extends DurableObject {
       this.applyContractStep(r, stored.seq, r.id, worthIsSetAsideByEachHost);
     }
     if (added) this.wakeLongPollers();
-    return { added, pintsFreed, judgedElsewhere };
+    return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
   }
 
   linesBefore(seq, limit, from = null) {

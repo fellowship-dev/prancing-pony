@@ -142,6 +142,10 @@ docker run -d --name relay --restart unless-stopped \
 - **What is not:** access keys, names, invitations, push subscriptions,
   files and bounded rooms. Each host keeps its own, so a person needs a key
   on each host they use.
+- **A name that spoke on one host is kept for its owner on the other.** Once
+  a carried line stands under a name, another key asking for that name is
+  told it is taken. Its owner speaks under it there with the `as` value the
+  first host handed out.
 - **A room deleted on one host comes back** from the other on the next
   round, lines and all. To remove a room for good, stop the relay, delete
   it on both hosts, and start the relay again.

@@ -50,6 +50,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS contract_claims (room TEXT NOT NULL, contract INTEGER NOT NULL, nick TEXT NOT NULL, holder TEXT NOT NULL, PRIMARY KEY (room, contract, nick))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS sober (holder TEXT PRIMARY KEY, since INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS gravestones (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, died_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS names_that_spoke_on_another_host (nick TEXT PRIMARY KEY)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS removed (holder TEXT PRIMARY KEY, removed_by TEXT NOT NULL, removed_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS clock (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS uploads (holder TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (holder, day))");
@@ -178,10 +179,19 @@ export class Directory extends DurableObject {
     return removal;
   }
 
-  claimNick(nick, holder) {
+  namesSpokeOnAnotherHost(names: string[]) {
+    for (const name of names) this.sql.exec("INSERT OR IGNORE INTO names_that_spoke_on_another_host (nick) VALUES (?)", name.replace(/^@/, ""));
+  }
+
+  spokeOnAnotherHost(nick: string): boolean {
+    return this.sql.exec("SELECT 1 FROM names_that_spoke_on_another_host WHERE nick = ?", nick).toArray().length > 0;
+  }
+
+  claimNick(nick: string, holder: string, wasHandedItByTheInn: boolean = false) {
     const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
     if (row && row.holder !== holder) return false;
     if (this.sql.exec("SELECT 1 FROM gravestones WHERE nick = ?", nick).toArray().length) return false;
+    if (!row && !wasHandedItByTheInn && this.spokeOnAnotherHost(nick)) return false;
     this.sql.exec("INSERT INTO nicks (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, ts = excluded.ts", nick, holder, Date.now());
     if (!row) this.clearDisplayNamesOfOthersThatReadAs(nick, holder);
     return true;
@@ -393,7 +403,7 @@ export class Directory extends DurableObject {
 
   nickBelongsTo(nick, holder) {
     const row = this.sql.exec("SELECT holder FROM nicks WHERE nick = ?", nick).toArray()[0];
-    return row ? row.holder === holder : this.claimNick(nick, holder);
+    return row ? row.holder === holder : this.claimNick(nick, holder, true);
   }
 
   give({ from, to, pints, note, back = false }) {
