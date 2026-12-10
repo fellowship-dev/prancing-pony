@@ -54,6 +54,7 @@ export class Directory extends DurableObject {
       hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
       password TEXT, uses_left INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_stems (hash TEXT PRIMARY KEY, stem TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS invite_names (hash TEXT PRIMARY KEY, name TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_invites (hash TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_makers (hash TEXT PRIMARY KEY, holder TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_keys (label TEXT PRIMARY KEY, room TEXT NOT NULL)");
@@ -290,20 +291,28 @@ export class Directory extends DurableObject {
     return known.filter((username: string): boolean => usernameADisplayNameReadsAs(username) === readsAs);
   }
 
-  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "" }) {
+  nameWaitsForItsPerson(name: string): boolean {
+    const heldBy: string | null = this.holderOf(name);
+    return (!heldBy || heldBy === name) && !this.labelWasEverGiven(name) && !readsAsTheInnkeeper(name);
+  }
+
+  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "", name = "" }) {
     this.sql.exec("DELETE FROM invites WHERE expires_at < ? OR uses_left < 1", Date.now());
     this.sql.exec("DELETE FROM invite_stems WHERE hash NOT IN (SELECT hash FROM invites)");
+    this.sql.exec("DELETE FROM invite_names WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM room_invites WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM invite_makers WHERE hash NOT IN (SELECT hash FROM invites)");
     if (only) this.sql.exec("INSERT INTO room_invites (hash, room) VALUES (?, ?)", hash, only);
     this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
     if (stem) this.sql.exec("INSERT INTO invite_stems (hash, stem) VALUES (?, ?)", hash, stem);
+    if (name) this.sql.exec("INSERT INTO invite_names (hash, name) VALUES (?, ?)", hash, name);
     if (by) this.sql.exec("INSERT INTO invite_makers (hash, holder) VALUES (?, ?)", hash, by);
   }
 
   endInvitationsMadeBy(holder: string) {
     this.sql.exec("DELETE FROM invites WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM invite_stems WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
+    this.sql.exec("DELETE FROM invite_names WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM room_invites WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM invite_makers WHERE holder = ?", holder);
   }
@@ -317,9 +326,11 @@ export class Directory extends DurableObject {
     const cameWith = this.sql.exec("SELECT room FROM room_invites WHERE hash = ?", hash).toArray()[0];
     if (cameWith && this.roomIsOver(cameWith.room)) return { error: "this invitation is not valid any more" };
     if (cameWith && "archived" in this.archivalOf(cameWith.room)) return { error: "this invitation is not valid any more", archived: cameWith.room };
+    const handed = this.sql.exec("SELECT name FROM invite_names WHERE hash = ?", hash).toArray()[0];
+    if (handed && !(this.nameWaitsForItsPerson(handed.name) && this.claimNick(handed.name, handed.name, true))) return { error: "the name this invitation hands over is held by someone now" };
     this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
     const numbered = this.sql.exec("SELECT stem FROM invite_stems WHERE hash = ?", hash).toArray()[0];
-    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : null, ...(cameWith ? { only: cameWith.room } : {}) };
+    return { label: row.label, rooms: JSON.parse(row.rooms), name: handed ? handed.name : numbered ? this.takeNextNameFrom(numbered.stem) : null, ...(cameWith ? { only: cameWith.room } : {}) };
   }
 
   inviteWasNotUsed(hash: string): void {

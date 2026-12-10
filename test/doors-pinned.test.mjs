@@ -108,6 +108,7 @@ const KNOCKS = {
   "GET /api/rooms/:room/board": plainly(`${HUNT}/board`),
   "POST /api/rooms/:room/leave": asYourself(`${STABLE}/leave`),
   "POST /api/rooms/:room/import": plainly(`${STABLE}/import`, { records: [] }),
+  "POST /api/rooms/:room/old-lines": plainly(`${STABLE}/old-lines`, { source: "slack", lines: [{ key: "C1:1", ts: 1700000000000, nick: "frodo", body: "the ring is found" }] }),
   "POST /api/rooms/:room/close": plainly(`${HUNT}/close`, {}),
   "POST /api/rooms/:room/delete": plainly(`${STABLE}/delete`, {}),
   "GET /api/rooms/:room/contracts": plainly(`${STABLE}/contracts`),

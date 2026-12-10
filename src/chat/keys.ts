@@ -12,6 +12,7 @@ type InviteBody = {
   uses?: unknown;
   password?: string;
   stem?: string;
+  name?: unknown;
 };
 
 type RoomRow = { name: string; reward?: unknown; closed?: unknown; ends_at?: number };
@@ -115,18 +116,28 @@ async function openBoundedRoomToInviteTo(env: Env, auth: Auth, room: string): Pr
   return found;
 }
 
-export async function createInvite(env: Env, auth: Auth, { rooms, room, label, minutes, uses, password, stem }: InviteBody = {}, origin: string = "") {
+async function nameToHandOver(env: Env, auth: Auth, name: unknown, stem: string): Promise<string> {
+  if (name == null || name === "") return "";
+  ownerOnly(auth);
+  const handed = String(name);
+  if (stem || !/^[a-z0-9_-]{1,24}$/.test(handed)) throw new HttpError(400, "an invitation hands over one name of 1 to 24 characters: a-z, 0-9, - and _, and has no stem");
+  if (!(await directory(env).nameWaitsForItsPerson(handed))) throw new HttpError(409, "an invitation hands over a name nobody holds yet, such as one an import brought in");
+  return handed;
+}
+
+export async function createInvite(env: Env, auth: Auth, { rooms, room, label, minutes, uses, password, stem, name }: InviteBody = {}, origin: string = "") {
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
   if (!cameWith) ownerOnly(auth);
+  const handed: string = await nameToHandOver(env, auth, name, String(stem || ""));
   const granted: string[] = cameWith ? [cameWith.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));
   const lifetime = Math.min(Math.max(Number(minutes) || 60, 1), 7 * 24 * 60);
-  const count = Math.min(Math.max(Number(uses) || 1, 1), 100);
+  const count = handed ? 1 : Math.min(Math.max(Number(uses) || 1, 1), 100);
   const expiresAt = cameWith ? cameWith.ends_at : Date.now() + lifetime * 60000;
   const nameStem = String(stem || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
   await directory(env).createInvite({
     hash: await sha256(code),
-    label: String(label || (cameWith ? cameWith.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
+    label: String(label || handed || (cameWith ? cameWith.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
     rooms: granted,
     password: password ? await sha256(code + ":" + password) : null,
     uses: count,
@@ -134,8 +145,9 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, label, m
     stem: nameStem,
     only: cameWith ? cameWith.name : null,
     by: holderIn(auth),
+    name: handed,
   });
-  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(cameWith ? { only: cameWith.name } : {}) };
+  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(handed ? { name: handed } : {}), ...(cameWith ? { only: cameWith.name } : {}) };
 }
 
 export async function redeemInvite(env: Env, body: { code?: unknown; password?: string } = {}) {

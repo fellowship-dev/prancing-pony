@@ -904,7 +904,7 @@ function paint(message) {
   if (first) {
     left.append(identicon(message.nick));
     const top = el("div");
-    top.append(whoFor(message.nick, "who" + (message.nick.startsWith("@") ? " owner" : "")), whoFor(message.nick, "handle"), pillsFor(message.nick), el("span", "time", when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })));
+    top.append(whoFor(message.nick, "who" + (message.nick.startsWith("@") ? " owner" : "")), whoFor(message.nick, "handle"), pillsFor(message.nick), el("span", "time", when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) + (message.imported ? " · imported from " + String(message.imported).slice(0, 20).replace(/^./, (letter) => letter.toUpperCase()) : "")));
     right.append(top);
   }
   if (message.re) {

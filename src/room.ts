@@ -18,7 +18,7 @@ const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
 const IS_A_REACTION = "kind IN ('react', 'unreact')";
 const SAID_BY = "(? IS NULL OR nick = ?)";
 const HIDDEN = "(SELECT CASE step.kind WHEN 'hide' THEN json_object('by', step.nick, 'at', step.ts) END FROM messages step WHERE step.kind IN ('hide', 'show') AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1)";
-const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden`;
+const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden, (SELECT carried.source FROM imported carried WHERE carried.id = messages.id LIMIT 1) AS imported`;
 const NOTE = "note";
 const ASK = "ask";
 const THE_BOARD = "#board";
@@ -38,7 +38,8 @@ type Reaction = { to: number; emoji: string; nick: string; on: boolean };
 type ReactionRecord = { id: string; ts: number; nick: string; body: string; kind: string; ref: string };
 const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", seq, ...reaction });
 const reactionIn = (to: number, record: ReactionRecord): Reaction => ({ to, emoji: record.body, nick: record.nick, on: record.kind === REACT });
-const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
+type OldLine = { key: string; ts: number; nick: string; body: string; re: string; reactions: [string, string[]][] };
+const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(imported && { imported }) });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -72,6 +73,8 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("contracts", "work_is_at TEXT NOT NULL DEFAULT '{}'");
     this.sql.exec("CREATE TABLE IF NOT EXISTS bounds (room TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS archived (room TEXT PRIMARY KEY, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS imported (key TEXT PRIMARY KEY, id TEXT NOT NULL, source TEXT NOT NULL)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS imported_line ON imported (id)");
   }
 
   addColumnToRoomsMadeBeforeIt(table, column) {
@@ -614,6 +617,36 @@ export class Room extends DurableObject {
     if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
     if (added) this.ctx.waitUntil(this.tellIrcSessionsEachInTurn(room, carriedIn.filter(({ reaction }) => !reaction).map(({ seq }): object => this.linesAfter(seq - 1, 1)[0])));
     return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
+  }
+
+  takeOldLines(lines: OldLine[], room: string, source: string) {
+    return this.inItsTurn(() => this.takeOldLinesInItsTurn(lines, room, source));
+  }
+
+  idOfImported(key: string): string {
+    return this.sql.exec("SELECT id FROM imported WHERE key = ?", key).toArray()[0]?.id || "";
+  }
+
+  async takeOldLinesInItsTurn(lines: OldLine[], room: string, source: string) {
+    let newest: number = this.sql.exec("SELECT COALESCE(MAX(ts), 0) AS ts FROM messages").one().ts;
+    const taken = new Map<string, string>();
+    const records = [];
+    const skipped = { already: 0, older_than_the_room: 0 };
+    let repliesWithoutTheirLine = 0;
+    for (const line of lines) {
+      if (taken.has(line.key) || this.idOfImported(line.key)) { skipped.already += 1; continue; }
+      if (line.ts < newest) { skipped.older_than_the_room += 1; continue; }
+      newest = line.ts;
+      const answers: string = line.re ? taken.get(line.re) || this.idOfImported(line.re) : "";
+      if (line.re && !answers) repliesWithoutTheirLine += 1;
+      const record = await makeRecord(this.env, room, line.nick, line.body, SAY, answers, line.ts);
+      taken.set(line.key, record.id);
+      records.push(record);
+      for (const [emoji, nicks] of line.reactions) for (const nick of nicks) records.push(await makeRecord(this.env, room, nick, emoji, REACT, record.id, line.ts));
+    }
+    for (const [key, id] of taken) this.sql.exec("INSERT OR IGNORE INTO imported (key, id, source) VALUES (?, ?, ?)", key, id, source);
+    const { spokeUnder } = await this.importVerifiedRecordsInItsTurn(records, room);
+    return { added: taken.size, reactions: records.length - taken.size, skipped, replies_without_their_line: repliesWithoutTheirLine, spokeUnder };
   }
 
   contractWithId(id: string) {

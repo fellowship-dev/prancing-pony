@@ -1,0 +1,14 @@
+[
+ {
+  "id": "G01",
+  "name": "council-secret",
+  "created": 1709280000,
+  "members": [
+   "U01",
+   "U03"
+  ],
+  "purpose": {
+   "value": "Not for everyone"
+  }
+ }
+]

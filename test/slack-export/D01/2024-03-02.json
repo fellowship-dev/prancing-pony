@@ -1,0 +1,14 @@
+[
+ {
+  "type": "message",
+  "user": "U01",
+  "text": "Sam, pack the rope",
+  "ts": "1709382000.000100"
+ },
+ {
+  "type": "message",
+  "user": "U02",
+  "text": "Already packed, <@U01>",
+  "ts": "1709382100.000100"
+ }
+]

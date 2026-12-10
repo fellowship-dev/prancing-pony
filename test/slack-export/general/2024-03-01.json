@@ -1,0 +1,86 @@
+[
+ {
+  "type": "message",
+  "subtype": "channel_join",
+  "user": "U04",
+  "text": "<@U04> has joined the channel",
+  "ts": "1709290000.000100"
+ },
+ {
+  "type": "message",
+  "user": "U01",
+  "text": "Hello <!channel>, we meet at noon",
+  "ts": "1709290001.000200",
+  "reactions": [
+   {
+    "name": "+1",
+    "users": [
+     "U02",
+     "U03"
+    ],
+    "count": 2
+   },
+   {
+    "name": "ring_of_power",
+    "users": [
+     "U04"
+    ],
+    "count": 1
+   }
+  ]
+ },
+ {
+  "type": "message",
+  "user": "U03",
+  "text": "Who will carry it, <@U01>?",
+  "ts": "1709290100.000100",
+  "thread_ts": "1709290100.000100",
+  "reply_count": 2,
+  "reply_users": [
+   "U01",
+   "U02"
+  ]
+ },
+ {
+  "type": "message",
+  "user": "U01",
+  "text": "I will",
+  "ts": "1709290200.000100",
+  "thread_ts": "1709290100.000100",
+  "parent_user_id": "U03"
+ },
+ {
+  "type": "message",
+  "user": "U02",
+  "text": "Not without me, <@U01|frodo>",
+  "ts": "1709290300.000100",
+  "thread_ts": "1709290100.000100",
+  "parent_user_id": "U03",
+  "edited": {
+   "user": "U02",
+   "ts": "1709290310.000000"
+  },
+  "reactions": [
+   {
+    "name": "heart::skin-tone-2",
+    "users": [
+     "U01"
+    ],
+    "count": 1
+   }
+  ]
+ },
+ {
+  "type": "message",
+  "user": "U04",
+  "text": "One does not simply walk into <https://mordor.example/map|Mordor> &amp; back",
+  "ts": "1709290400.000100"
+ },
+ {
+  "type": "message",
+  "subtype": "channel_leave",
+  "user": "U04",
+  "text": "<@U04> has left the channel",
+  "ts": "1709290500.000100"
+ }
+]

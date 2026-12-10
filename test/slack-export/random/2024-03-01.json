@@ -1,0 +1,25 @@
+[
+ {
+  "type": "message",
+  "user": "U02",
+  "text": "Po-tay-toes :joy:",
+  "ts": "1709291000.000100",
+  "reactions": [
+   {
+    "name": "joy",
+    "users": [
+     "U01"
+    ],
+    "count": 1
+   },
+   {
+    "name": "tada",
+    "users": [
+     "U01",
+     "U03"
+    ],
+    "count": 2
+   }
+  ]
+ }
+]

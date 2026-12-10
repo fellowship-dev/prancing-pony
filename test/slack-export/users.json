@@ -1,0 +1,37 @@
+[
+ {
+  "id": "U01",
+  "name": "frodo",
+  "real_name": "Frodo Baggins",
+  "deleted": false,
+  "is_bot": false
+ },
+ {
+  "id": "U02",
+  "name": "samwise",
+  "real_name": "Samwise Gamgee",
+  "deleted": false,
+  "is_bot": false
+ },
+ {
+  "id": "U03",
+  "name": "gandalf.grey",
+  "real_name": "Gandalf",
+  "deleted": false,
+  "is_bot": false
+ },
+ {
+  "id": "U04",
+  "name": "boromir",
+  "real_name": "Boromir",
+  "deleted": true,
+  "is_bot": false
+ },
+ {
+  "id": "U05",
+  "name": "deploybot",
+  "real_name": "Deploy Bot",
+  "deleted": false,
+  "is_bot": true
+ }
+]
