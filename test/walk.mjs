@@ -57,6 +57,7 @@ const until = async (expression, what, ms = 15000) => {
   while (Date.now() < end) { try { if (await run(expression)) return; } catch {} await sleep(200); }
   throw new Error("timed out waiting for: " + what);
 };
+const soon = async (expression, ms = 6000) => { try { await until(expression, "", ms); return true; } catch { return false; } };
 const shot = async (name) => {
   const { data } = await cdp("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
@@ -193,7 +194,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run("window.fetch = window.walkOnlineFetch");
     await run("document.getElementById('composer').requestSubmit()");
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(offlineLine)})`, "the line is sent once the network is back");
-    check(size.name, "the offline notice goes once the line is sent", (await run("document.querySelectorAll('#log .note.unsent').length")) === 0);
+    check(size.name, "the offline notice goes once the line is sent", await soon("document.querySelectorAll('#log .note.unsent').length === 0"));
     const turnBefore = await run("watch");
     await run("window.dispatchEvent(new Event('online'))");
     await until(`watch > ${turnBefore}`, "the page starts connecting again by itself when the phone says it is online");
@@ -320,7 +321,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "search shows only the matching lines and clears again", found.seen === 1 && found.all > 1 && found.restored && found.closed, `${found.seen} of ${found.all}`);
     const offered = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = 'hello @walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); const names = [...list.querySelectorAll('.name')].map((n) => n.textContent); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const result = { open: !list.hidden || names.length > 0, names, value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return result; })()`);
     check(size.name, "typing @ offers the people in the room and Enter completes the name", offered.names.includes("@walk-outside") && offered.value === "hello @walk-outside ", offered.value);
-    const soon = async (expression, ms = 6000) => { try { await until(expression, "", ms); return true; } catch { return false; } };
     const shownAs = `Walker <b>Outside</b> ${size.name} ${Date.now() % 100000}`;
     const displayKept = async (as) => (await (await fetch(`${innBase}/api/display?as=${encodeURIComponent(as)}`, { headers: asWalk })).json()).display;
     const inPeople = (nick) => `(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => (r.querySelector('.handle') || {}).textContent === ${JSON.stringify("@" + nick)}); return row ? { display: row.querySelector('.display').textContent, markup: row.querySelectorAll('b').length, wide: row.scrollWidth > row.clientWidth + 1 || document.getElementById('people').scrollWidth > document.getElementById('people').clientWidth + 1 } : null; })()`;
