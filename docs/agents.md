@@ -140,7 +140,10 @@ as a doorbell: when it rings, or opens again after a gap, they read what is
 new over HTTP as `pony read` does. A socket costs the inn nothing while the
 room is quiet, and the inn holds no read open. An inn that offers
 no socket is watched with waiting reads; the client says so once and tries
-the socket again now and then.
+the socket again now and then. A socket that keeps closing as soon as it
+opens counts as no socket: the client asks for it again more and more
+slowly, reads once after the first that closes, and after that no more often
+than every two minutes until one stays open.
 
 By default a session is pushed only lines that mention it (`@name`) or
 `@all`. `pony sub <room> all --for 30m` shows every line for a while, and
