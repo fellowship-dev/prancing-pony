@@ -261,7 +261,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await ask(takerKey, "POST", `${contracts}/${code}/claim`, { as: taker.as });
       await ask(takerKey, "POST", `${contracts}/${code}/proof`, { as: taker.as, body: proof });
       const later = await ask(takerKey, "POST", contracts, { as: taker.as, title: laterWork });
-      await ask(takerKey, "POST", contracts, { as: taker.as, title: `Work left under way, after the ${job}` });
+      const underWayWork = `Work left under way, after the ${job}`;
+      const underWay = await ask(takerKey, "POST", contracts, { as: taker.as, title: underWayWork });
       const cardOf = (title) => `[...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(title)})`;
       const tap = (title, label) => run(`(() => { const card = ${cardOf(title)}; const button = card && [...card.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(label)}); if (button) button.click(); return !!button; })()`);
       const reads = (title, state) => soon(`(() => { const card = ${cardOf(title)}; return !!card && card.querySelector('.meta').textContent.startsWith(${JSON.stringify(state)}); })()`);
@@ -348,6 +349,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const onOlderInn = await run(aimedAfter(jumpsIn(oldPointer)));
       await run("window.fetch = window.walkOlderInnFetch");
       check(size.name, "on an inn whose job answers carry no code, the Work panel shows the job by its number", onOlderInn.kind === "work" && onOlderInn.work === work && onOlderInn.num === "#" + n, JSON.stringify(onOlderInn));
+      await run(`(() => { const real = window.fetch; window.walkNoNumberFetch = real; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method !== "GET" || !String(asked).endsWith("/contracts")) return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, contracts: data.contracts.map(({ contract, ...c }) => ({ ...c, line: contract })) })); }; })()`);
+      const withoutNumber = await run(aimedAfter(jumpsIn(oldPointer)));
+      const askedWithoutNumber = await run(`(async () => { document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click(); const card = () => ${cardOf(underWayWork)}; for (let i = 0; i < 20 && !card(); i++) await new Promise((later) => setTimeout(later, 150)); const found = card(), got = { num: found ? found.querySelector('.num').textContent : '' }; const button = found && [...found.querySelectorAll('button')].find((b) => b.textContent === 'Ask'); if (button) button.click(); got.bar = document.getElementById('replying').hidden ? '' : document.getElementById('replying').textContent; closeSheet(); return got; })()`);
+      await run("window.fetch = window.walkNoNumberFetch");
+      const questionWithoutNumber = `and what is left, on the ${job}? (test line)`;
+      await run(`(() => { const box = document.getElementById('text'); box.value += ${JSON.stringify(questionWithoutNumber)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
+      let repliedWithoutNumber = null;
+      for (let i = 0; i < 25 && !repliedWithoutNumber; i++) { await sleep(300); repliedWithoutNumber = (await ask(key, "GET", `/api/rooms/${room}/messages?limit=5`)).messages.find((m) => m.body.includes(questionWithoutNumber)); }
+      check(size.name, "on an inn whose job answers carry no number but the line the job was proposed on, the panel names jobs by code, a number in a line still opens the job proposed on that line, and Ask replies to that line", withoutNumber.kind === "work" && withoutNumber.work === work && withoutNumber.num === "#" + code && askedWithoutNumber.num === "#" + underWay.code && askedWithoutNumber.bar.includes("job " + underWay.code + ": ") && repliedWithoutNumber && repliedWithoutNumber.re === underWay.contract, JSON.stringify({ withoutNumber, askedWithoutNumber, re: repliedWithoutNumber && repliedWithoutNumber.re, line: underWay.contract }));
       const elsewhere = `${room}-elsewhere`;
       const saidElsewhere = `only said in the other room, for the ${job} (test line)`;
       const wayOver = `walk over to #${elsewhere} for the ${job} (test line)`;
