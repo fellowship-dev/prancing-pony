@@ -68,7 +68,7 @@ test("pony work release lets work go, and each line of the list ends with how lo
 
 test("pony work lists work from an inn that sends neither times nor where", async (t) => {
   const asAnInnNotYetRedeployed = (path, answer) => {
-    const { contracts } = path.endsWith("/contracts") ? JSON.parse(answer) : {};
+    const { contracts } = new URL(path, "http://inn").pathname.endsWith("/contracts") ? JSON.parse(answer) : {};
     return contracts ? Buffer.from(JSON.stringify({ contracts: contracts.map(({ times, where, ...contract }) => contract) })) : answer;
   };
   const inn = await openInn(t, {}, { shaped: asAnInnNotYetRedeployed });
@@ -102,7 +102,7 @@ test("pony work --mine lists only what you took, and --state only work in that s
   assert.deepEqual(await listed("--state", "proposed"), [numbers[2]]);
   assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--mine", "--state", "claimed", "--json"])).out).map((c) => String(c.contract)), [numbers[0]], "the two flags narrow together, and --json hands on what is left");
   assert.equal((await pony(["work", "common-room", "--mine", "--state", "proposed"])).out, "no work like that", "a narrowed list with nothing in it does not say the room has no work");
-  assert.ok(inn.asked.some((request) => request.endsWith("/api/rooms/common-room/contracts?state=claimed")), "--state is asked of the inn, as GET contracts?state=");
+  assert.ok(inn.asked.some((request) => request.includes("/api/rooms/common-room/contracts?state=claimed&")), "--state is asked of the inn, as GET contracts?state=");
   const noSuchState = await pony(["work", "common-room", "--state", "mislaid"]);
   assert.deepEqual([noSuchState.code, noSuchState.err], [2, `pony: ${inn.url} said 400: state is one of proposed, open, claimed, proven, accepted or cancelled`], "a word that is no state is refused by the inn, and the client passes on its refusal");
 });

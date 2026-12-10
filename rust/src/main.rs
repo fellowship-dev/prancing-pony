@@ -118,6 +118,7 @@ struct Inn {
     inn_id: String,
     key: String,
     open: bool,
+    as_token: String,
 }
 
 struct Me {
@@ -258,7 +259,11 @@ fn call(url: &str, key: &str, method: &str, path: &str, body: Option<&Value>) ->
 }
 
 fn ask(inn: &Inn, method: &str, path: &str, body: Option<&Value>) -> Outcome<Value> {
-    call(&inn.url, &inn.key, method, path, body)
+    let names_itself = path.contains("?as=") || path.contains("&as=");
+    if method != "GET" || names_itself || inn.as_token.is_empty() {
+        return call(&inn.url, &inn.key, method, path, body);
+    }
+    call(&inn.url, &inn.key, method, &format!("{path}{}as={}", if path.contains('?') { '&' } else { '?' }, uri_component(&inn.as_token)), body)
 }
 
 fn base64url(text: &str) -> Vec<u8> {

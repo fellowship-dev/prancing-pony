@@ -31,8 +31,8 @@ pub(crate) fn open_db_shared_with_other_pony_processes(home: &PathBuf) -> Outcom
 }
 
 pub(crate) fn inns_where(db: &Connection, seat: &str, condition: &str) -> Outcome<Vec<Inn>> {
-    let mut statement = db.prepare(&format!("SELECT inns.name, inns.url, inns.inn_id, COALESCE(seats.key, inns.key), inns.open FROM inns LEFT JOIN seats ON seats.inn = inns.name AND seats.seat = ? {condition} ORDER BY inns.name"))?;
-    let rows = statement.query_map(params![seat], |row| Ok(Inn { name: row.get(0)?, url: row.get(1)?, inn_id: row.get(2)?, key: row.get(3)?, open: row.get::<_, i64>(4)? != 0 }))?;
+    let mut statement = db.prepare(&format!("SELECT inns.name, inns.url, inns.inn_id, COALESCE(seats.key, inns.key), inns.open, COALESCE(seats.as_token, '') FROM inns LEFT JOIN seats ON seats.inn = inns.name AND seats.seat = ? {condition} ORDER BY inns.name"))?;
+    let rows = statement.query_map(params![seat], |row| Ok(Inn { name: row.get(0)?, url: row.get(1)?, inn_id: row.get(2)?, key: row.get(3)?, open: row.get::<_, i64>(4)? != 0, as_token: row.get(5)? }))?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
@@ -141,8 +141,8 @@ pub(crate) fn unread(ctx: &Ctx, inn: &Inn, room: &str, me: &Me, reading: Reading
         Some(last) if !reading.all => format!("after={last}&limit={size}"),
         _ => format!("limit={size}"),
     };
-    let seen = if reading.without_being_seen { String::new() } else { format!("&as={}", uri_component(&me.as_token)) };
-    let data = ask(inn, "GET", &format!("/api/rooms/{}/messages?{query}{seen}", uri_component(room)), None)?;
+    let path = format!("/api/rooms/{}/messages?{query}", uri_component(room));
+    let data = if reading.without_being_seen { call(&inn.url, &inn.key, "GET", &path, None)? } else { ask(inn, "GET", &format!("{path}&as={}", uri_component(&me.as_token)), None)? };
     ctx.db.execute("INSERT INTO cursors (inn, room, seat, last) VALUES (?, ?, ?, ?) ON CONFLICT(inn, room, seat) DO UPDATE SET last = excluded.last", params![inn.name, room, position, int_of(&data, "last")])?;
     if position == ctx.seat {
         ctx.db.execute("INSERT INTO cursors (inn, room, seat, last) VALUES (?, ?, ?, ?) ON CONFLICT(inn, room, seat) DO UPDATE SET last = MAX(last, excluded.last)", params![inn.name, room, pushed_position(ctx), int_of(&data, "last")])?;

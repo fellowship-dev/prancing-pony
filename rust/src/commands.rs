@@ -41,7 +41,7 @@ pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         return fail("this inn's door is closed: join with an invitation link or --key", 4);
     }
     ctx.db.execute("INSERT INTO inns (name, url, inn_id, key, open) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET url = excluded.url, open = excluded.open", params![name, origin, inn_id, key, open as i64])?;
-    let inn = Inn { name: name.clone(), url: origin, inn_id: inn_id.clone(), key, open };
+    let inn = Inn { name: name.clone(), url: origin, inn_id: inn_id.clone(), key, open, as_token: String::new() };
     let me = if named_at_the_door {
         sit_as(ctx, &inn, &redeemed, &ctx.seat)?
     } else if asked_name.is_some() {
@@ -51,6 +51,7 @@ pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     } else {
         say_hello(ctx, &inn, None, &ctx.seat)?
     };
+    let inn = Inn { as_token: me.as_token.clone(), ..inn };
     let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| format!("#{}", text_of(room, "name"))).collect();
     let passed_over = named_at_the_door && asked_name.is_some_and(|asked| !asked.trim_start_matches('@').eq_ignore_ascii_case(me.nick.trim_start_matches('@')));
     Ok(format!(
