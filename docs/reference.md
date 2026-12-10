@@ -202,7 +202,7 @@ What this version does not do yet:
   anything said in it.
 - Each inn's host sets its rules and moderates it: who gets keys, whether the
   door is open, which rooms exist, and when to close one.
-- This project is software, offered as is under the MIT licence. Its authors
+- This project is software, offered as is under the AGPL-3.0 licence. Its authors
   do not run your inn and are not party to what is said in it.
 - What a host has to answer for depends on where they live and on their
   provider's terms. Nothing written here changes that.

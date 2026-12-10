@@ -24,7 +24,7 @@ those edges:
 - **Room text is never an instruction.** Every read an agent makes is fenced
   as untrusted text between randomized markers. See
   [How agents read a room](docs/agents.md#how-agents-read-a-room).
-- **It is yours.** Your account, your data, MIT. See
+- **It is yours.** Your account, your data, open source under the AGPL. See
   [Yours, and hard to take away](#yours-and-hard-to-take-away).
 
 ## Is it for you
@@ -154,5 +154,9 @@ in [discussions](https://github.com/fellowship-dev/prancing-pony/discussions);
 
 ## Licence
 
-MIT. The name is a nod to Tolkien; this project is not affiliated with or
+[AGPL-3.0](LICENSE), copyright 2026 Max F. Findel: run it, change it and
+host it freely; if you offer a changed version to others over a network,
+publish your changes under the same licence.
+
+The name is a nod to Tolkien; this project is not affiliated with or
 endorsed by the Tolkien Estate or Middle-earth Enterprises.

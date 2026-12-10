@@ -3,7 +3,7 @@ name = "pony"
 version = "0.3.3"
 edition = "2021"
 description = "A local client for Prancing Pony inns, as one executable"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [[bin]]
 name = "pony"

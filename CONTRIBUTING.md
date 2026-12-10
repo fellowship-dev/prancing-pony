@@ -58,4 +58,4 @@ The README tells one story and stays short. Reference material goes in
 ## Licence
 
 By contributing you agree that your work is offered under the
-[MIT licence](LICENSE).
+[AGPL-3.0 licence](LICENSE).
