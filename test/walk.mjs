@@ -930,6 +930,17 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "a line shows its author's display name with the @username beside it, on lines already in the room too", byline.who === shownAs && byline.nick === "walk-outside" && byline.handle === "@walk-outside" && byline.markup === 0 && byline.older > 1 && byline.olderRenamed && !byline.overflowX, JSON.stringify(byline));
     const offeredNamed = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = '@walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const row = [...document.querySelectorAll('#suggest .row')].find((r) => r.querySelector('.name').textContent === '@walk-outside'); const hint = row && row.querySelector('.hint'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const got = { hint: hint ? hint.textContent : '', value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return got; })()`);
     check(size.name, "typing @ offers the display name beside the username, and still completes the username", offeredNamed.hint === shownAs && offeredNamed.value === "@walk-outside ", JSON.stringify(offeredNamed));
+    const typedAfterAt = (text) => run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(text)}; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); return list.hidden ? [] : [...list.querySelectorAll('.row')].map((r) => ({ name: r.querySelector('.name').textContent, hint: (r.querySelector('.hint') || {}).textContent || '' })); })()`);
+    const offersOutside = (rows) => rows.some((row) => row.name === "@walk-outside" && row.hint === shownAs);
+    const byOneWord = await typedAfterAt("hello @Walker");
+    await shot(`${size.name}-mention-by-display-name`);
+    const pickerFits = await run(`(() => { const list = document.getElementById('suggest'); if (list.hidden) return false; const box = list.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`);
+    const byTwoWords = await typedAfterAt("hello @walker <b>outs");
+    const completed = await run(`(() => { const box = document.getElementById('text'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return box.value; })()`);
+    const afterAUsername = await typedAfterAt("hello @walk-outside <b>outs");
+    const atAlone = await typedAfterAt("walk with me @ walker");
+    await typedAfterAt("");
+    check(size.name, "typing @ and the start of someone's display name, one word or more and in any capitals, finds them, shows the display name beside the username and completes the username; words after a finished username and an @ standing alone offer nobody", offersOutside(byOneWord) && pickerFits && offersOutside(byTwoWords) && completed === "hello @walk-outside " && afterAUsername.length === 0 && atAlone.length === 0, JSON.stringify({ byOneWord, pickerFits, byTwoWords, completed, afterAUsername, atAlone }));
     const stamp = Date.now() % 100000;
     const myDisplay = `Walker of the ${size.name} ${stamp}`.padEnd(40, "w");
     const myStatus = `walking the ${size.name} with the edit box ${stamp}`.padEnd(80, "z");
