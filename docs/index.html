@@ -1618,12 +1618,12 @@ function suggest() {
   const box = $("text"), list = $("suggest");
   const hit = box.value.slice(0, box.selectionStart).match(MENTION_BEING_TYPED);
   if (!hit) { list.hidden = true; return; }
-  const typed = (hit[2] || "").toLowerCase(), oneWord = !/\s/.test(typed);
+  const typed = (hit[2] || "").toLowerCase(), oneWord = !/\s/.test(typed), written = oneWord ? "" : typed.split(/\s/)[0];
   const mine = me.nick.replace("@", "");
   const everyone = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"].filter((name) => name !== mine);
   const shownAs = (name) => String(displayOf[name] || displayOf["@" + name] || "").toLowerCase();
   const byDisplayName = (name) => !!typed && (shownAs(name).startsWith(typed) || shownAs(name).includes(" " + typed));
-  const place = (name) => (name.toLowerCase() === typed ? 0 : oneWord && name.toLowerCase().startsWith(typed) ? 1 : byDisplayName(name) ? 2 : 3);
+  const place = (name) => (name.toLowerCase() === typed ? 0 : name.toLowerCase() === written ? 3 : oneWord && name.toLowerCase().startsWith(typed) ? 1 : byDisplayName(name) ? 2 : 3);
   const names = EVERYBODY_HERE.includes(typed) ? [typed] : everyone.filter((name) => place(name) < 3).sort((one, other) => place(one) - place(other)).slice(0, 8);
   if (!names.length) { list.hidden = true; return; }
   choice = Math.min(choice, names.length - 1);
