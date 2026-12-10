@@ -51,6 +51,8 @@ interface Env {
   ROOM_INVITES?: string;
   DM_DEFAULT?: string;
   IMPORT?: string;
+  OAUTH?: string;
+  OAUTH_WING?: string;
   SOBER_EVERY_HOURS?: string;
   GRAVE_AFTER_HOURS?: string;
   PUSH_CONTACT?: string;

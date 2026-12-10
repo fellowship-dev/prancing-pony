@@ -3,6 +3,9 @@
   "doors": [
     { "door": "GET /",                                      "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "GET /nowhere",                               "by": "anyone",    "status": 404, "no_key": 404, "stranger": 404 },
+    { "door": "GET /.well-known/oauth-protected-resource/mcp", "by": "anyone",  "status": 404, "no_key": 404, "stranger": 404 },
+    { "door": "GET /.well-known/oauth-protected-resource",  "by": "anyone",    "status": 404, "no_key": 404, "stranger": 404 },
+    { "door": "GET /.well-known/oauth-authorization-server", "by": "anyone",   "status": 404, "no_key": 404, "stranger": 404 },
     { "door": "GET /join/:code",                            "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "HEAD /join/:code",                           "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "GET /files/:id/:name",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },

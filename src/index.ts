@@ -4,6 +4,7 @@ import * as files from "./files.ts";
 import { PAUSED_INN, doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
+import { discoveryDocument, isADiscoveryPath, signInIsOn } from "./oauth.ts";
 import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.ts";
@@ -18,16 +19,18 @@ const CORS = {
   "access-control-allow-methods": "GET, POST, OPTIONS",
   "access-control-max-age": "86400",
 };
+const LETS_A_PAGE_READ_THE_SIGN_IN_HEADER = { "access-control-expose-headers": "www-authenticate" };
 
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp";
-    if (shared && request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp" || (signInIsOn(env) && isADiscoveryPath(path));
+    const cors: Record<string, string> = signInIsOn(env) ? { ...CORS, ...LETS_A_PAGE_READ_THE_SIGN_IN_HEADER } : CORS;
+    if (shared && request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const response = await route(request, env);
     if (!shared || response.status === 101) return response;
     const copy = new Response(response.body, response);
-    for (const [name, value] of Object.entries(CORS)) copy.headers.set(name, value);
+    for (const [name, value] of Object.entries(cors)) copy.headers.set(name, value);
     return copy;
   },
 };
@@ -98,6 +101,8 @@ async function route(request, env) {
   if ((path === "/" && method === "GET") || invitation) {
     return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
+  const discovered = method === "GET" && signInIsOn(env) ? discoveryDocument(env, url.origin, path) : null;
+  if (discovered) return Response.json(discovered);
   if (path === "/irc" && env.IRC && offersSockets(env)) return chat.isPaused(env) ? Response.json({ error: PAUSED_INN }, { status: 402 }) : env.IRC.get(env.IRC.newUniqueId()).fetch(request);
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);

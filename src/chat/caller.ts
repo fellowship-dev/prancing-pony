@@ -19,11 +19,13 @@ export const whyALineIsTooLong = (env: Env, body: string): { status: number; err
 const encoder = new TextEncoder();
 export const hex = (buffer: ArrayBuffer | Uint8Array): string => [...new Uint8Array(buffer as ArrayBuffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+export const innName = (env: Env): string => env.INN_NAME || "The Prancing Pony";
+
 export async function info(env: Env) {
   const { id } = await innKey(env);
   const manifest = JSON.stringify({
     inn: id,
-    name: env.INN_NAME || "The Prancing Pony",
+    name: innName(env),
     open: doorIsOpen(env),
     ...(isPaused(env) ? { paused: true } : {}),
     line_length: lineLength(env),
