@@ -591,11 +591,9 @@ export class Room extends DurableObject {
     this.sql.exec("UPDATE contracts SET validated = 0, claimed_by = '[]', work_is_at = '{}', proof = '', accepted_by = '', split = '{}', cancelled_by = '', step_times = ? WHERE id = ?", JSON.stringify({ [PROPOSE]: proposal.ts }), contract);
     if (!worthStaysAsSetHere) this.sql.exec("UPDATE contracts SET pints = 0, valued_by = '' WHERE id = ?", contract);
     const steps = this.stepsOf(contract);
-    const wasAccepted: boolean = steps.some((step) => step.kind === ACCEPT);
-    for (const step of steps) {
-      if (wasAccepted && step.kind === CANCEL) continue;
-      this.applyContractStep(step, step.seq, step.id, worthStaysAsSetHere);
-    }
+    const firstAccept: number = steps.findIndex((step) => step.kind === ACCEPT);
+    const standing = firstAccept < 0 ? steps : steps.slice(0, firstAccept + 1).filter((step) => step.kind !== CANCEL);
+    for (const step of standing) this.applyContractStep(step, step.seq, step.id, worthStaysAsSetHere);
   }
 
   stepsOf(contract: string) {
