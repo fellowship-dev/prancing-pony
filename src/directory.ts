@@ -152,8 +152,9 @@ export class Directory extends DurableObject {
 
   removeFromTheInn({ holder, by }) {
     const stands = this.removalOf(holder);
-    if (stands) return { ...stands, names: [] };
-    const removal = { by, at: Date.now(), names: this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC", holder).toArray().map((row) => row.nick) };
+    const names = this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC", holder).toArray().map((row) => row.nick);
+    if (stands) return { ...stands, names };
+    const removal = { by, at: Date.now(), names };
     this.sql.exec("INSERT INTO removed (holder, removed_by, removed_at) VALUES (?, ?, ?)", holder, removal.by, removal.at);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", holder);
     if (!A_REMOVED_NAME_STAYS_HELD) this.sql.exec("DELETE FROM nicks WHERE holder = ?", holder);

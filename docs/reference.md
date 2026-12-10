@@ -504,11 +504,16 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
 - The key that holds that name stops working at once on every door: HTTP,
   MCP, IRC and the live socket answer it as an unknown key, and it is sent
   no more pushes. Every name of that key goes with it.
-- Each open room the person had been in is told, in an ordinary line said
-  by whoever removed them (`🚪 removes pip from the inn`), a signed record
-  of kind `remove`. Saying that line closes the person's sockets and IRC
-  sessions in that room; one left open in a room they never read or spoke
-  in closes at the next line there. They leave `who` at once.
+- Each open room the person is in, or ever said a line in, is told, in an
+  ordinary line said by whoever removed them (`🚪 removes pip from the
+  inn`), a signed record of kind `remove`. A room they only read and then
+  left is not told: it keeps no trace of them. Saying that line closes the
+  person's sockets and IRC sessions in that room; one left open in a room
+  they never read or spoke in closes at the next line there. They leave
+  `who` at once.
+- If a room cannot be told, the others still are, and the answer is 503:
+  the person is removed and their key refused. Remove them again to tell
+  the rooms that were missed; no room is told twice.
 - Nothing they said is deleted or hidden. Hide a line as before if it
   should not be read.
 - Their name stays held: no other key can take it. Their pints stay on

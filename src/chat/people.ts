@@ -101,9 +101,11 @@ export async function removeSomeone(env: Env, auth: Auth, { as, name }: { as?: s
   if (holder === "guest") throw new HttpError(400, "guests share one key, so there is no key of their own to end");
   if (holder === holderIn(auth)) throw new HttpError(403, "nobody removes themselves; the innkeeper ends a key that is no longer wanted");
   const removal = await directory(env).removeFromTheInn({ holder, by: nick });
+  const untold: string[] = [];
   for (const room of removal.names.length ? await directory(env).listRooms() : []) {
-    await roomStub(env, room.name).sayWhoWasRemoved({ room: room.name, nick, names: removal.names });
+    await roomStub(env, room.name).sayWhoWasRemoved({ room: room.name, nick: removal.by, names: removal.names, since: removal.at }).catch(() => untold.push(room.name));
   }
+  if (untold.length) throw new HttpError(503, `${leaving} is removed and their key is refused, but ${untold.length === 1 ? "a room" : `${untold.length} rooms`} could not be told; remove them again to tell the rest`);
   return { removed: leaving, by: removal.by, at: removal.at };
 }
 

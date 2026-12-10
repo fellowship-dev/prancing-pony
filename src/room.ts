@@ -405,9 +405,11 @@ export class Room extends DurableObject {
     return message.error ? message : { [kind === HIDE ? "hidden" : "shown"]: to, by: message.nick, at: message.ts };
   }
 
-  async sayWhoWasRemoved({ room, nick, names }) {
+  async sayWhoWasRemoved({ room, nick, names, since = 0 }) {
     const wasSeenHere = (name) => this.sql.exec("SELECT 1 FROM seen WHERE nick = ?", name).toArray().length > 0;
-    const knownHereAs = names.filter(wasSeenHere);
+    const hasSpokenHere = (name) => this.sql.exec("SELECT 1 FROM messages WHERE nick = ? AND kind != ? LIMIT 1", name, REMOVE).toArray().length > 0;
+    const toldHereAlready = new Set(this.sql.exec("SELECT ref FROM messages WHERE kind = ? AND ts >= ?", REMOVE, since).toArray().flatMap((row) => JSON.parse(row.ref).names));
+    const knownHereAs = names.filter((name) => !toldHereAlready.has(name) && (wasSeenHere(name) || hasSpokenHere(name)));
     if (!knownHereAs.length) return;
     const theRemoverWasHere = wasSeenHere(nick);
     await this.writeLine({ room, nick, body: `🚪 removes ${knownHereAs.join(", ")} from the inn`, kind: REMOVE, ref: JSON.stringify({ names: knownHereAs }), limiter: "", keyLimiter: "" });
