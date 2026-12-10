@@ -28,6 +28,7 @@ const HELD_BY_NOBODY_NOW = "";
 const DMS_OPEN = "open";
 const DMS_CLOSED = "closed";
 export const DM_ROOM_PREFIX = "dm-";
+export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
 export const isOneOfTheTwo = (holder: string, room: RoomRow): boolean => !!room.dm && room.dm.holders.includes(holder);
 const inOrder = (one: string, other: string): [string, string] => (one < other ? [one, other] : [other, one]);
 
@@ -308,7 +309,11 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM invite_makers WHERE holder = ?", holder);
   }
 
-  redeemInvite({ hash, password }) {
+  isRefusedToANewKeyThatWouldBeLabelledWithIt(name: string): boolean {
+    return this.labelWasEverGiven(name) || this.isKeptFrom(name, name) || readsAsTheInnkeeper(name);
+  }
+
+  redeemInvite({ hash, password, name = "" }: { hash: string; password: string | null; name?: string }) {
     const row = this.sql.exec("SELECT label, rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
     if (!row || row.uses_left < 1 || row.expires_at < Date.now()) return { error: "this invitation is not valid any more" };
     const made = this.sql.exec("SELECT holder FROM invite_makers WHERE hash = ?", hash).toArray()[0];
@@ -317,9 +322,12 @@ export class Directory extends DurableObject {
     const cameWith = this.sql.exec("SELECT room FROM room_invites WHERE hash = ?", hash).toArray()[0];
     if (cameWith && this.roomIsOver(cameWith.room)) return { error: "this invitation is not valid any more" };
     if (cameWith && "archived" in this.archivalOf(cameWith.room)) return { error: "this invitation is not valid any more", archived: cameWith.room };
-    this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
     const numbered = this.sql.exec("SELECT stem FROM invite_stems WHERE hash = ?", hash).toArray()[0];
-    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : null, ...(cameWith ? { only: cameWith.room } : {}) };
+    const chosen: string = numbered ? "" : name;
+    if (chosen && this.isRefusedToANewKeyThatWouldBeLabelledWithIt(chosen)) return { error: NAME_IS_TAKEN, status: 409 };
+    this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
+    if (chosen) this.claimNick(chosen, chosen);
+    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : chosen || null, ...(cameWith ? { only: cameWith.room } : {}) };
   }
 
   inviteWasNotUsed(hash: string): void {

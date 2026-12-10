@@ -1,5 +1,5 @@
 import { HttpError, sha256 } from "../records.ts";
-import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER } from "../directory.ts";
+import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER, NAME_IS_TAKEN } from "../directory.ts";
 import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName, readsAsTheInnkeeper } from "../display-names.ts";
 import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
@@ -138,22 +138,48 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, label, m
   return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(cameWith ? { only: cameWith.name } : {}) };
 }
 
-export async function redeemInvite(env: Env, body: { code?: unknown; password?: string } = {}) {
-  const code = String(body.code || "");
-  const { password } = body;
+const NAME_ASKED_FOR = /^[a-z0-9_-]{1,24}$/;
+
+type Redemption = { code?: unknown; password?: string; name?: unknown };
+type Redeemed = { error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string };
+type Admitted = { label: string; rooms: string[]; name: string; only?: string };
+
+function nameAskedFor(asked: unknown): string {
+  const wanted: string = String(asked ?? "").trim().toLowerCase();
+  if (!wanted) return "";
+  if (!NAME_ASKED_FOR.test(wanted)) throw new HttpError(400, "a name is letters, digits, - and _, up to 24 characters");
+  if (ACCOUNTS_OF_THE_INN.includes(wanted)) throw new HttpError(409, NAME_IS_TAKEN);
+  return wanted;
+}
+
+export async function admitByInvitation(env: Env, { code: given, password, name }: Redemption, keyHash: string): Promise<Admitted> {
+  const code: string = String(given || "");
   if (!/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, "that is not an invitation code");
-  const result = await directory(env).redeemInvite({ hash: await sha256(code), password: password ? await sha256(code + ":" + password) : null });
+  const wanted: string = nameAskedFor(name);
+  const invitation: string = await sha256(code);
+  const result: Redeemed = await directory(env).redeemInvite({ hash: invitation, password: password ? await sha256(code + ":" + password) : null, name: wanted });
   if (result.archived) await mustNotBeArchived(env, result.archived);
-  if (result.error) throw new HttpError(result.needsPassword ? 401 : 410, result.error);
-  const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
-  const labelsToTry: string[] = result.name ? [result.name] : Array.from({ length: 5 }, (): string => `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`);
+  if (result.error) throw new HttpError(result.status ?? (result.needsPassword ? 401 : 410), result.error);
+  const stillToClaimUnderADirectoryFromBeforeNamesWereAsked: string = result.name ? "" : wanted;
+  const named: string = result.name || wanted;
+  const labelsToTry: string[] = named ? [named] : Array.from({ length: 5 }, (): string => `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`);
   let label: string = "";
-  for (const tried of labelsToTry) if (!label && (await directory(env).createKey({ hash: await sha256(key), label: tried, rooms: result.rooms, only: result.only }))) label = tried;
-  if (!label) {
-    await directory(env).inviteWasNotUsed(await sha256(code));
-    throw new HttpError(503, "could not find a free label for the key; try again");
+  for (const tried of labelsToTry) if (!label && (await directory(env).createKey({ hash: keyHash, label: tried, rooms: result.rooms, only: result.only }))) label = tried;
+  if (label && stillToClaimUnderADirectoryFromBeforeNamesWereAsked && !(await directory(env).claimNick(named, label))) {
+    await directory(env).revokeKey(label);
+    label = "";
   }
-  return { key, label, rooms: result.rooms, ...(result.name ? { nick: result.name, as: await asToken(env, result.name) } : {}), ...(result.only ? { only: result.only } : {}) };
+  if (!label) {
+    await directory(env).inviteWasNotUsed(invitation);
+    throw stillToClaimUnderADirectoryFromBeforeNamesWereAsked ? new HttpError(409, NAME_IS_TAKEN) : new HttpError(503, "could not find a free label for the key; try again");
+  }
+  return { label, rooms: result.rooms, name: named, ...(result.only ? { only: result.only } : {}) };
+}
+
+export async function redeemInvite(env: Env, body: Redemption = {}) {
+  const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
+  const { label, rooms, name, only } = await admitByInvitation(env, body, await sha256(key));
+  return { key, label, rooms, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}) };
 }
 
 export async function listKeys(env: Env, auth: Auth) {
