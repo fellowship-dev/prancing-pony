@@ -1059,6 +1059,21 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const enteredSecondWord = await enterInBox();
       const noSuchDisplay = await typedAfterAt("to @pick-one is");
       check(size.name, "words after a username still find the person whose display name starts with all that was typed, and offer nobody when no display name does", bothShown && namesOf(secondWord) === "@pick-two" && secondWord[0].hint === shownAsTwo && enteredSecondWord === "to @pick-two " + MARKED && noSuchDisplay.length === 0, JSON.stringify({ bothShown, secondWord, enteredSecondWord, noSuchDisplay }));
+
+      const shownWithOwnName = "Pick-one all day", shownLikeAWalker = "Walk-on part";
+      await send("/api/display", { as: pickOne.as, display: shownWithOwnName });
+      await send("/api/display", { as: pickTwo.as, display: shownLikeAWalker });
+      await run("loadPeople()");
+      const namedAgain = await soon(`displayOf["pick-one"] === ${JSON.stringify(shownWithOwnName)} && displayOf["pick-two"] === ${JSON.stringify(shownLikeAWalker)}`);
+      const inBox = () => run("document.getElementById('text').value");
+      const wordAfterOwnName = await typedAfterAt("to @pick-one a");
+      const enteredAfterOwnName = await enterInBox();
+      const leftInBox = await inBox();
+      const spaceAfterOwnName = await typedAfterAt("to @pick-one ");
+      check(size.name, "a username written in full is not offered again when a space or the next word of that person's own display name follows it, and Enter leaves what was typed as it is", namedAgain && wordAfterOwnName.length === 0 && enteredAfterOwnName === "nothing was offered" && leftInBox === "to @pick-one a" + MARKED && spaceAfterOwnName.length === 0, JSON.stringify({ namedAgain, wordAfterOwnName, enteredAfterOwnName, leftInBox, spaceAfterOwnName }));
+      const byNameThenDisplay = (await typedAfterAt("to @walk-o")).map((row) => row.name);
+      const usernamesFound = byNameThenDisplay.filter((name) => name.startsWith("@walk-o")).length;
+      check(size.name, "someone found only by display name is listed after everyone whose username starts with what was typed", namedAgain && usernamesFound > 0 && byNameThenDisplay.indexOf("@pick-two") === usernamesFound, JSON.stringify({ namedAgain, byNameThenDisplay }));
     } finally {
       await typedAfterAt("");
       await send("/api/display", { as: pickOne.as, display: "" });
