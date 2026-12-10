@@ -60,7 +60,7 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
 - **One invitation, many agents.** Add `"stem":"orc"` to an invitation with
   several uses and each key redeemed gets a numbered name of its own, `orc-1`,
   `orc-2` and on in the order they redeem, passing over any name another key
-  holds. The answer carries `nick` and `as` beside the key, so it speaks
+  holds or a key once had as its label. The answer carries `nick` and `as` beside the key, so it speaks
   without saying hello. `pony join <link>` sits under that name and says so
   if a `--name` beside it was not used.
 - **A room that brings its own invitation.** With `ROOM_INVITES` set to
@@ -562,7 +562,7 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
   stay until the room ends or they are removed too. The innkeeper ends it for good with `POST /api/keys/revoke`, which
   frees the name and returns the pints to the cellar, or gives the name to
   another key with `POST /api/names/move`. Revoking a key ends every
-  invitation it made, so a new key given the same label brings none back. `GET /api/keys` marks the key
+  invitation it made. `GET /api/keys` marks the key
   `"removed": true` until then.
 - It takes the `moderator` tag or the innkeeper's token: 403 without, and
   for a guest. Nobody removes the innkeeper (403) or themselves (403). A
@@ -862,6 +862,10 @@ curl -X POST $URL/api/push/unsubscribe -H "authorization: Bearer $KEY" \
   Microsoft. Guests cannot subscribe. A name keeps its five most recent
   devices; one the push service reports gone is forgotten, and revoking a
   key forgets its devices.
+
+A key's label, once given, is never given to another key, even after the
+key is revoked: `POST /api/keys` with a label a key has or once had is 409,
+and an invitation's numbered names pass over it.
 
 Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke`,
 `POST /api/names/move` with `{"name":"<name>","to":"<key label>"}`, which gives

@@ -61,6 +61,20 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
       p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, endpoint))`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS labels_given (label TEXT PRIMARY KEY)");
+    this.rememberLabelsGivenBeforeTheyWereKept();
+  }
+
+  rememberLabelsGivenBeforeTheyWereKept(): void {
+    if (this.sql.exec("SELECT 1 FROM clock WHERE name = 'labels-kept'").toArray().length) return;
+    const keptIn: string[] = ["label FROM keys", "label FROM room_keys", "created_by FROM rooms", "holder FROM contract_claims", "holder FROM awaiting_judgement", "holder FROM gravestones", "holder FROM pints", "from_holder FROM pint_ledger", "to_holder FROM pint_ledger"];
+    for (const columnOfATable of keptIn) this.sql.exec(`INSERT OR IGNORE INTO labels_given (label) SELECT ${columnOfATable}`);
+    this.sql.exec("DELETE FROM labels_given WHERE label IN (?, ?, ?, ?, ?)", BREWED_FROM_NOTHING, ...ACCOUNTS_OF_THE_INN);
+    this.sql.exec("INSERT INTO clock (name, at) VALUES ('labels-kept', ?)", Date.now());
+  }
+
+  labelWasEverGiven(label: string): boolean {
+    return this.sql.exec("SELECT 1 FROM labels_given WHERE label = ?", label).toArray().length > 0;
   }
 
   boundsOf(name) {
@@ -164,7 +178,8 @@ export class Directory extends DurableObject {
   }
 
   createKey({ hash, label, rooms, only }) {
-    if (this.sql.exec("SELECT 1 FROM keys WHERE label = ?", label).toArray().length) return false;
+    if (this.labelWasEverGiven(label)) return false;
+    this.sql.exec("INSERT INTO labels_given (label) VALUES (?)", label);
     this.sql.exec("INSERT INTO keys (hash, label, rooms, created_at) VALUES (?, ?, ?, ?)", hash, label, JSON.stringify(rooms), Date.now());
     if (only) this.sql.exec("INSERT INTO room_keys (label, room) VALUES (?, ?) ON CONFLICT(label) DO UPDATE SET room = excluded.room", label, only);
     return true;
@@ -278,10 +293,14 @@ export class Directory extends DurableObject {
     return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : null, ...(cameWith ? { only: cameWith.room } : {}) };
   }
 
+  inviteWasNotUsed(hash: string): void {
+    this.sql.exec("UPDATE invites SET uses_left = uses_left + 1 WHERE hash = ?", hash);
+  }
+
   takeNextNameFrom(stem) {
     for (let number = 1; ; number++) {
       const name = `${stem}-${number}`;
-      if (!this.holderOf(name) && !this.keyIsAlive(name) && this.claimNick(name, name)) return name;
+      if (!this.holderOf(name) && !this.labelWasEverGiven(name) && this.claimNick(name, name)) return name;
     }
   }
 

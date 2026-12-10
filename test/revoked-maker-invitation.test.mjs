@@ -27,33 +27,33 @@ async function anInn() {
   const orc = await redeem();
   assert.deepEqual([orc.status, orc.data.nick], [201, "orc-1"], "the invitation lets someone in while its maker's key stands");
   const opensTheHunt = async (key) => (await call("GET", "/api/rooms/hunt/messages", key)).status;
-  return { call, max, sam, seat, redeem, revoke, refusedTo, orc: orc.data, opensTheHunt };
+  const labelIsRefusedToANewKey = async (label) => assert.equal((await call("POST", "/api/keys", OWNER, { label })).status, 409, `a revoked key's label is given to no other key: ${label}`);
+  return { call, max, sam, labelIsRefusedToANewKey, redeem, revoke, refusedTo, orc: orc.data, opensTheHunt };
 }
 
-test("an invitation whose maker's key was revoked lets nobody in, and a new key given the same label does not bring it back", async () => {
-  const { call, seat, redeem, revoke, refusedTo, orc, opensTheHunt } = await anInn();
+test("an invitation whose maker's key was revoked lets nobody in, and its label is refused to a new key, so none brings it back", async () => {
+  const { call, labelIsRefusedToANewKey, redeem, revoke, refusedTo, orc, opensTheHunt } = await anInn();
   const ofTheInnkeeper = (await call("POST", "/api/invites", OWNER, { rooms: ["lobby"], uses: 2 })).data.code;
 
   await revoke("sam");
   await refusedTo("the invitation of a key that is no more let in");
-  const another = await seat("sam", "hamfast");
-  assert.equal((await call("GET", "/api/rooms", another.key)).status, 200, "a new key takes the label the revoked one had");
-  await refusedTo("the revoked maker's invitation worked again once a new key had the label, and let in");
+  await labelIsRefusedToANewKey("sam");
+  await refusedTo("the revoked maker's invitation worked again once a new key was asked for under its label, and let in");
   await refusedTo("and asked a second time it let in");
 
   assert.equal(await opensTheHunt(orc.key), 200, "a key the invitation handed out before stays until the room ends");
   assert.equal((await redeem(ofTheInnkeeper)).status, 201, "and an invitation the innkeeper made is none of the revoked key's: it still lets someone in");
 });
 
-test("someone removed and then revoked does not walk back in through an invitation they made when their label is given to a new key", async () => {
-  const { call, max, sam, seat, revoke, refusedTo } = await anInn();
+test("someone removed and then revoked does not walk back in through an invitation they made when a new key is asked for under their label", async () => {
+  const { call, max, sam, labelIsRefusedToANewKey, revoke, refusedTo } = await anInn();
   const removal = await call("POST", "/api/people/remove", OWNER, { as: max.as, name: "samwise" });
   await settle();
   assert.equal(removal.status, 200, JSON.stringify(removal.data));
   await refusedTo("the removed maker's invitation let in");
   await revoke("sam");
   await refusedTo("removed and revoked, their invitation let in");
-  await seat("sam", "hamfast");
+  await labelIsRefusedToANewKey("sam");
   assert.equal((await call("GET", "/api/rooms", sam.key)).status, 401, "the key that was removed and revoked stays refused");
-  await refusedTo("with the label on a new key, the removed maker's invitation let in");
+  await refusedTo("with a new key asked for under the label, the removed maker's invitation let in");
 });

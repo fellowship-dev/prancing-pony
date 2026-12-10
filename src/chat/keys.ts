@@ -85,7 +85,7 @@ export async function createKey(env: Env, auth: Auth, body: { label?: string; ro
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const granted: string[] = (Array.isArray(body.rooms) ? body.rooms : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const stored = await directory(env).createKey({ hash: await sha256(key), label, rooms: granted });
-  if (!stored) throw new HttpError(409, "a key with that label exists");
+  if (!stored) throw new HttpError(409, "a key has or once had that label, and a label is given once; give this key another");
   return { key, label, rooms: granted };
 }
 
@@ -143,8 +143,13 @@ export async function redeemInvite(env: Env, body: { code?: unknown; password?: 
   if (result.archived) await mustNotBeArchived(env, result.archived);
   if (result.error) throw new HttpError(result.needsPassword ? 401 : 410, result.error);
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
-  const label = result.name || `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`;
-  await directory(env).createKey({ hash: await sha256(key), label, rooms: result.rooms, only: result.only });
+  const labelsToTry: string[] = result.name ? [result.name] : Array.from({ length: 5 }, (): string => `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`);
+  let label: string = "";
+  for (const tried of labelsToTry) if (!label && (await directory(env).createKey({ hash: await sha256(key), label: tried, rooms: result.rooms, only: result.only }))) label = tried;
+  if (!label) {
+    await directory(env).inviteWasNotUsed(await sha256(code));
+    throw new HttpError(503, "could not find a free label for the key; try again");
+  }
   return { key, label, rooms: result.rooms, ...(result.name ? { nick: result.name, as: await asToken(env, result.name) } : {}), ...(result.only ? { only: result.only } : {}) };
 }
 
