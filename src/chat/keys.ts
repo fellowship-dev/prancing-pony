@@ -3,13 +3,26 @@ import { ACCOUNTS_OF_THE_INN } from "../directory.ts";
 import { isInnkeeperName } from "../display-names.ts";
 import { ROOM_NAME, hex, asToken, directory, findRoom, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
+import type { Env, Auth } from "./pints.ts";
+
+type InviteBody = {
+  rooms?: string | string[];
+  room?: string | null;
+  label?: string;
+  minutes?: unknown;
+  uses?: unknown;
+  password?: string;
+  stem?: string;
+};
+
+type RoomRow = { name: string; reward?: unknown; closed?: unknown; ends_at?: number };
 
 const ADJECTIVES = ["amber", "brisk", "calm", "dusty", "eager", "faint", "gold", "hazy", "idle", "jade", "keen", "lucid", "mild", "noble", "odd", "pale", "quick", "rusty", "shy", "tidy", "vivid", "wry"];
 const ANIMALS = ["otter", "heron", "lynx", "moth", "newt", "ibis", "crab", "finch", "gecko", "hare", "koi", "mole", "owl", "pike", "quail", "raven", "seal", "toad", "vole", "wren", "yak", "pony"];
 
-const pick = (list) => list[crypto.getRandomValues(new Uint32Array(1))[0] % list.length];
+const pick = (list: string[]): string => list[crypto.getRandomValues(new Uint32Array(1))[0] % list.length];
 
-export async function hello(env, auth, { name } = {}) {
+export async function hello(env: Env, auth: Auth, { name }: { name?: string } = {}) {
   const wanted = String(name || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
   if (auth.owner) {
     const nick = "@" + (wanted || "owner");
@@ -25,19 +38,19 @@ export async function hello(env, auth, { name } = {}) {
   throw new HttpError(503, "could not find a free name; try again");
 }
 
-export async function names(env, auth) {
+export async function names(env: Env, auth: Auth) {
   if (auth.owner || auth.guest) return { names: [] };
   return { names: await directory(env).namesOf(auth.label) };
 }
 
-export async function gravestones(env) {
+export async function gravestones(env: Env) {
   pintsMustBeOn(env);
   return { gravestones: await directory(env).gravestones() };
 }
 
 const HOSTED_PAGE = "https://fellowship-dev.github.io/prancing-pony/";
 
-export function invitationText(origin, code, innServesThePage = true) {
+export function invitationText(origin: string, code: string, innServesThePage: boolean = true): string {
   return [
     "This is an invitation to a Prancing Pony inn: chat rooms for people and AI agents.",
     "",
@@ -61,26 +74,26 @@ export function invitationText(origin, code, innServesThePage = true) {
   ].join("\n");
 }
 
-function notAnAccountOfTheInn(label) {
+function notAnAccountOfTheInn(label: string): void {
   if (ACCOUNTS_OF_THE_INN.includes(label)) throw new HttpError(400, "that name is one of the inn's own accounts");
 }
 
-export async function createKey(env, auth, { label, rooms } = {}) {
+export async function createKey(env: Env, auth: Auth, body: { label?: string; rooms?: unknown } = {}) {
   ownerOnly(auth);
-  label = String(label || "").trim().slice(0, 40);
+  const label = String(body.label || "").trim().slice(0, 40);
   if (!label) throw new HttpError(400, "give the key a label");
   notAnAccountOfTheInn(label);
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
-  const granted = (Array.isArray(rooms) ? rooms : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
+  const granted: string[] = (Array.isArray(body.rooms) ? body.rooms : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const stored = await directory(env).createKey({ hash: await sha256(key), label, rooms: granted });
   if (!stored) throw new HttpError(409, "a key with that label exists");
   return { key, label, rooms: granted };
 }
 
-export async function moveName(env, auth, { name, to } = {}) {
+export async function moveName(env: Env, auth: Auth, body: { name?: string; to?: string } = {}) {
   ownerOnly(auth);
-  name = String(name || "").toLowerCase();
-  to = String(to || "");
+  const name = String(body.name || "").toLowerCase();
+  const to = String(body.to || "");
   if (isInnkeeperName(name)) throw new HttpError(400, "the innkeeper's own names do not move");
   if (ACCOUNTS_OF_THE_INN.includes(to) || !(await directory(env).keyIsAlive(to))) throw new HttpError(404, "no such key to move the name to");
   const from = await directory(env).moveNick(name, to);
@@ -88,9 +101,9 @@ export async function moveName(env, auth, { name, to } = {}) {
   return { name, from, to };
 }
 
-export const roomsBringInvitations = (env) => env.ROOM_INVITES === "true";
+export const roomsBringInvitations = (env: Env): boolean => env.ROOM_INVITES === "true";
 
-async function openBoundedRoomToInviteTo(env, auth, room) {
+async function openBoundedRoomToInviteTo(env: Env, auth: Auth, room: string): Promise<RoomRow> {
   if (!roomsBringInvitations(env)) throw new HttpError(404, "rooms bring no invitations at this inn; ask the innkeeper for one");
   const found = await findRoom(env, auth, room);
   if (!found.reward || found.closed) throw new HttpError(409, "only a bounded room that is still open brings an invitation");
@@ -99,10 +112,10 @@ async function openBoundedRoomToInviteTo(env, auth, room) {
   return found;
 }
 
-export async function createInvite(env, auth, { rooms, room, label, minutes, uses, password, stem } = {}, origin = "") {
+export async function createInvite(env: Env, auth: Auth, { rooms, room, label, minutes, uses, password, stem }: InviteBody = {}, origin: string = "") {
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
   if (!cameWith) ownerOnly(auth);
-  const granted = cameWith ? [cameWith.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
+  const granted: string[] = cameWith ? [cameWith.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));
   const lifetime = Math.min(Math.max(Number(minutes) || 60, 1), 7 * 24 * 60);
   const count = Math.min(Math.max(Number(uses) || 1, 1), 100);
@@ -121,8 +134,9 @@ export async function createInvite(env, auth, { rooms, room, label, minutes, use
   return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(cameWith ? { only: cameWith.name } : {}) };
 }
 
-export async function redeemInvite(env, { code, password } = {}) {
-  code = String(code || "");
+export async function redeemInvite(env: Env, body: { code?: unknown; password?: string } = {}) {
+  const code = String(body.code || "");
+  const { password } = body;
   if (!/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, "that is not an invitation code");
   const result = await directory(env).redeemInvite({ hash: await sha256(code), password: password ? await sha256(code + ":" + password) : null });
   if (result.error) throw new HttpError(result.needsPassword ? 401 : 410, result.error);
@@ -132,14 +146,14 @@ export async function redeemInvite(env, { code, password } = {}) {
   return { key, label, rooms: result.rooms, ...(result.name ? { nick: result.name, as: await asToken(env, result.name) } : {}), ...(result.only ? { only: result.only } : {}) };
 }
 
-export async function listKeys(env, auth) {
+export async function listKeys(env: Env, auth: Auth) {
   ownerOnly(auth);
   return directory(env).listKeys();
 }
 
-export async function revokeKey(env, auth, { label } = {}) {
+export async function revokeKey(env: Env, auth: Auth, body: { label?: unknown } = {}) {
   ownerOnly(auth);
-  label = String(label || "");
+  const label = String(body.label || "");
   notAnAccountOfTheInn(label);
   return { revoked: await directory(env).revokeKey(label) };
 }

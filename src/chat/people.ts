@@ -2,24 +2,29 @@ import { HttpError } from "../records.ts";
 import { checkSubscription, applicationServerKey } from "../push.ts";
 import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
+import type { Env, Auth } from "./pints.ts";
 
-export async function who(env, auth, { room } = {}) {
+type Granted = { [nick: string]: string[] };
+type Here = { nick: string; [field: string]: unknown };
+type TagBody = { name?: string; tag?: string };
+
+export async function who(env: Env, auth: Auth, { room }: { room?: string } = {}) {
   const found = await findRoom(env, auth, room);
   const { here } = await roomStub(env, found.name).who();
   const granted = await directory(env).tagsByNick();
   const statuses = await directory(env).statusesByNick();
   const displayNames = await directory(env).displayNamesByNick();
-  return { here: here.map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(displayNames[person.nick] ? { display: displayNames[person.nick] } : {}), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
+  return { here: (here as Here[]).map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(displayNames[person.nick] ? { display: displayNames[person.nick] } : {}), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
 }
 
 const MAX_STATUS = 80;
 
-export async function myStatus(env, auth, { as } = {}) {
+export async function myStatus(env: Env, auth: Auth, { as }: { as?: string } = {}) {
   const nick = await nickFrom(env, auth, as);
   return { name: nick, status: (await directory(env).statusesByNick())[nick] || "" };
 }
 
-export async function setStatus(env, auth, { as, status } = {}) {
+export async function setStatus(env: Env, auth: Auth, { as, status }: { as?: string; status?: unknown } = {}) {
   if (auth.guest) throw new HttpError(403, "guests share one key and keep no status; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
   const words = String(status ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
@@ -30,12 +35,12 @@ export async function setStatus(env, auth, { as, status } = {}) {
 
 const MAX_DISPLAY_NAME = 40;
 
-export async function myDisplayName(env, auth, { as } = {}) {
+export async function myDisplayName(env: Env, auth: Auth, { as }: { as?: string } = {}) {
   const nick = await nickFrom(env, auth, as);
   return { name: nick, display: (await directory(env).displayNamesByNick())[nick] || "" };
 }
 
-export async function setDisplayName(env, auth, { as, display, name } = {}) {
+export async function setDisplayName(env: Env, auth: Auth, { as, display, name }: { as?: string; display?: unknown; name?: string } = {}) {
   if (auth.guest) throw new HttpError(403, "guests share one key and keep no display name; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
   const words = displayNameWithNothingHiddenInIt(display);
@@ -47,7 +52,7 @@ export async function setDisplayName(env, auth, { as, display, name } = {}) {
   return { name: nick, display: words };
 }
 
-async function clearDisplayNameOfAnother(env, auth, name, words) {
+async function clearDisplayNameOfAnother(env: Env, auth: Auth, name: string, words: string) {
   if (words) throw new HttpError(403, "a display name is set only under its own name; a moderator or the innkeeper may clear another's, never set it");
   await mustBeItsKeyOrModerator(env, auth, name, "clearing another key's display name");
   if (!(await directory(env).clearDisplayName(name))) throw new HttpError(404, "that name has no display name");
@@ -56,15 +61,15 @@ async function clearDisplayNameOfAnother(env, auth, name, words) {
 
 const INNKEEPER = "innkeeper";
 const TAG_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
-const tagsOf = (nick, granted) => (isInnkeeperName(nick) ? [INNKEEPER] : granted[nick] || []);
+const tagsOf = (nick: string, granted: Granted): string[] => (isInnkeeperName(nick) ? [INNKEEPER] : granted[nick] || []);
 
-export async function listTags(env) {
+export async function listTags(env: Env) {
   return { tags: await directory(env).tagsByNick() };
 }
 
-async function taggableHolder(env, { name, tag }) {
-  const nick = String(name || "");
-  tag = String(tag || "").toLowerCase();
+async function taggableHolder(env: Env, body: TagBody) {
+  const nick = String(body.name || "");
+  const tag = String(body.tag || "").toLowerCase();
   if (!TAG_NAME.test(tag) || tag === INNKEEPER) throw new HttpError(400, "a tag is 1-24 characters: a-z, 0-9 and -; innkeeper is not one you can grant");
   if (isInnkeeperName(nick)) throw new HttpError(400, "the innkeeper holds every tag already");
   const holder = await directory(env).holderOf(nick);
@@ -74,20 +79,20 @@ async function taggableHolder(env, { name, tag }) {
   return { holder, tag, nick };
 }
 
-export async function grantTag(env, auth, body = {}) {
+export async function grantTag(env: Env, auth: Auth, body: TagBody = {}) {
   ownerOnly(auth);
   const { holder, tag, nick } = await taggableHolder(env, body);
   await directory(env).grantTag({ holder, tag, by: auth.label });
   return { name: nick, tag, granted: true };
 }
 
-export async function revokeTag(env, auth, body = {}) {
+export async function revokeTag(env: Env, auth: Auth, body: TagBody = {}) {
   ownerOnly(auth);
   const { holder, tag, nick } = await taggableHolder(env, body);
   return { name: nick, tag, revoked: await directory(env).revokeTag({ holder, tag }) };
 }
 
-export async function removeSomeone(env, auth, { as, name }) {
+export async function removeSomeone(env: Env, auth: Auth, { as, name }: { as?: string; name?: string }) {
   await mustHold(env, auth, [MODERATOR], "removing someone from the inn");
   const nick = await nickFrom(env, auth, as);
   const leaving = String(name || "").toLowerCase();
@@ -103,15 +108,15 @@ export async function removeSomeone(env, auth, { as, name }) {
   return { removed: leaving, by: removal.by, at: removal.at };
 }
 
-export const pushKey = async (env) => ({ key: await applicationServerKey(env) });
+export const pushKey = async (env: Env) => ({ key: await applicationServerKey(env) });
 
-export async function subscribePush(env, auth, { as, subscription } = {}) {
+export async function subscribePush(env: Env, auth: Auth, { as, subscription }: { as?: string; subscription?: unknown } = {}) {
   if (auth.guest) throw new HttpError(403, "guests cannot subscribe; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
   await directory(env).addPush({ ...checkSubscription(subscription), nick, holder: auth.label });
   return { subscribed: nick };
 }
 
-export async function unsubscribePush(env, auth, { as, endpoint } = {}) {
+export async function unsubscribePush(env: Env, auth: Auth, { as, endpoint }: { as?: string; endpoint?: unknown } = {}) {
   return { unsubscribed: await directory(env).dropPush(await nickFrom(env, auth, as), String(endpoint || "")) };
 }
