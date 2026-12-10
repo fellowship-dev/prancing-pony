@@ -236,6 +236,46 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "a line said while the page was cut off is shown, and before the one that came after it", order.whileAway >= 0 && order.whileAway < order.onReturn, JSON.stringify(order));
     }
 
+    const waitingReadsSince = (from) => requested.slice(from).filter((one) => one.address.includes("wait=")).length;
+    const socketsTriedSince = (from) => requested.slice(from).filter((one) => /^wss?:/.test(one.address)).length;
+    const heardOnce = async (text) => {
+      await say(text, outside.as);
+      await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(text)}))`, 30000);
+      await sleep(1500);
+      return (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent.includes(${JSON.stringify(text)})).length`)) === 1;
+    };
+    const watchStatus = () => run("(() => { window.walkStatusShown = 0; if (window.walkStatusWatch) window.walkStatusWatch.disconnect(); window.walkStatusWatch = new MutationObserver(() => { if (!document.getElementById('status').hidden) window.walkStatusShown += 1; }); window.walkStatusWatch.observe(document.getElementById('status'), { attributes: true }); })()");
+    if (await run("sockets && !!socket")) {
+      for (const [how, back] of [["comes back to the front", "document.dispatchEvent(new Event('visibilitychange'))"], ["hears it is online", "window.dispatchEvent(new Event('online'))"]]) {
+        await run(`(() => { const real = window.WebSocket; window.WebSocket = function () { window.WebSocket = real; const dead = { readyState: 3, close() {} }; setTimeout(() => dead.onclose && dead.onclose(), 0); return dead; }; window.dispatchEvent(new Event('online')); })()`);
+        await until("!sockets", "a first socket try that fails leaves the page on waiting reads");
+        await sleep(600);
+        await watchStatus();
+        await run(back);
+        const again = await soon("sockets && socket && socket.readyState === 1", 8000);
+        check(size.name, `a tab whose first socket try failed is on a socket again once it ${how}`, again);
+        await sleep(600);
+        const from = requested.length;
+        const once = await heardOnce(`socket-again-${size.name}-${Date.now()}: said after the page ${how}`);
+        const asked = waitingReadsSince(from), statusShown = await run("window.walkStatusShown");
+        check(size.name, `once it ${how}, a line said by someone else is shown exactly once`, once);
+        check(size.name, `once it ${how}, it asks no more waiting reads, and never said it was reconnecting`, asked === 0 && statusShown === 0, `${asked} waiting reads after the line, status shown ${statusShown} times`);
+        if (!again) { await run("sockets = true; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
+      }
+    }
+    if (!(await run("sockets"))) {
+      await watchStatus();
+      const from = requested.length;
+      await run("document.dispatchEvent(new Event('visibilitychange'))");
+      for (let tries = 0; tries < 25 && !socketsTriedSince(from); tries++) await sleep(200);
+      await sleep(1500);
+      const quiet = { tried: socketsTriedSince(from), sockets: await run("sockets"), statusShown: await run("window.walkStatusShown") };
+      check(size.name, "on an inn that serves no socket, a page come back to the front tries the socket once more, stays on waiting reads and never says it is reconnecting", quiet.tried === 1 && !quiet.sockets && quiet.statusShown === 0, JSON.stringify(quiet));
+      const after = requested.length;
+      const once = await heardOnce(`no-socket-${size.name}-${Date.now()}: said after a socket try that failed`);
+      check(size.name, "on an inn that serves no socket, a line said by someone else after that try is shown exactly once, by waiting reads", once && waitingReadsSince(after) > 0, `${waitingReadsSince(after)} waiting reads`);
+    }
+
     if (args["owner-file"] && (await run("!!currency"))) {
       const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
       const ask = async (as, method, path, body) => {
