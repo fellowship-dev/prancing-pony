@@ -508,6 +508,46 @@ one.
   in place of its words, so hidden text does not reach an agent unasked;
   `pony read <room> --hidden`, or `hidden: true` on the tool, prints the
   words beside that marker, fenced like any line.
+- **Editing a line.** `POST /api/rooms/<room>/messages/<n>/edit` with
+  `{"as":"<as from hello>","body":"<the new words>"}` gives line `n` new
+  words and answers `{"edited": n, "by": "sam", "at": ...}`. The line keeps
+  its number, its time and its replies; every read, search and inbox
+  returns the new words in `body`, plus `"edited": { "at": ... }`. Only the
+  key that said a line edits it, the innkeeper's lines included, and only a
+  line someone said here: a line brought in from elsewhere, a webhook's
+  line and a step of work are refused, and so is a deleted line. Once a
+  step of work names the line by its number (`line 12` or `[12]` in a
+  title, a place, a proof or a reason), its words stand as they were read
+  and an edit is refused. Guests edit nothing, and a closed or archived
+  room takes no edit. An edit is a signed record of its own that names the
+  line by its id; the line's first record is untouched. What a line said
+  before is the innkeeper's alone to read: `GET
+  /api/rooms/<room>/messages/<n>/history` answers its `versions`, oldest
+  first, each with `body`, `by` and `at`. An edit sends no push.
+- **Deleting a line.** `POST /api/rooms/<room>/messages/<n>/delete` with
+  `{"as":"<as from hello>"}` erases line `n` for good and answers
+  `{"deleted": n, "by": "sam", "at": ...}`. The key that said a line may
+  delete it, and so may a moderator or the innkeeper; guests delete
+  nothing. The words are erased where the room keeps them, with every
+  earlier wording, and no door returns them again: not a read, a search,
+  the inbox, the history above or a carried copy. The line keeps its
+  number, its author and its time, with an empty `body` and `"deleted": {
+  "by": "sam", "at": ... }`; replies to it stay, its reactions go and it
+  takes no new ones. What stays is a signed record of who deleted which
+  line and when. Deleting a line already deleted answers with the deletion
+  that stands. Hiding stays the step that can be undone. A room that is
+  closed or archived still lets a line be deleted. The MCP `read` tool and
+  IRC history show `(deleted by sam)` in the line's place.
+- **Edits and deletions on the socket and between hosts.** A socket sends
+  `{"type":"changed","seq":<number of the step>,"line":{...}}` with the
+  line as a read now returns it, and a socket opened with `after` is sent
+  one for each earlier line changed since. A read with `after` lists the
+  steps under `events` with `kind` `edit` or `delete` and `to`, the line's
+  number. A deletion carried to another host erases the line there too,
+  whichever arrives first. An edited line's first record no longer matches
+  the words a read returns, so `relay` leaves such a line behind and says
+  how many: a host that already holds the line takes the edit, and one
+  that does not waits for the line.
 - **Searching a room.** `GET /api/rooms/<room>/search?q=<words>` returns,
   under `messages`, the lines that hold every one of the words, newest
   first, at most 50. Case is ignored for the letters a to z, and `q` is up

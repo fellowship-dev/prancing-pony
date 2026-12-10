@@ -1,11 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { OWNER, makeServer, serverOn } from "./inn.mjs";
-import { openInn } from "./client-helpers.mjs";
+import { openInn, relayOnce } from "./client-helpers.mjs";
 
-const RELAY = fileURLToPath(new URL("../bin/relay.mjs", import.meta.url));
 const ROOM = "common-room";
 const MOST_RECORDS_AN_IMPORT_TAKES = 500;
 const MOST_EVENTS_A_PAGE_HOLDS = 500;
@@ -33,14 +30,6 @@ async function oneLineAndWhoeverReactsToIt(t, call) {
 const linesHeld = async (call) =>
   (await call("GET", `/api/rooms/${ROOM}/messages`, OWNER)).data.messages.map(({ id, body, reactions = {} }) => ({ id, body, reactions }));
 
-const relayOnce = (from, to) => new Promise((done) => {
-  const child = spawn(process.execPath, [RELAY, from.url, to.url, "--once"], { env: { PATH: process.env.PATH, RELAY_KEY_A: OWNER, RELAY_KEY_B: OWNER } });
-  let out = "", err = "";
-  child.stdout.on("data", (chunk) => { out += chunk; });
-  child.stderr.on("data", (chunk) => { err += chunk; });
-  const stuck = setTimeout(() => child.kill(), 30000);
-  child.on("close", (code, signal) => { clearTimeout(stuck); done({ code: signal ? "did not exit by itself" : code, out: out.trim(), err: err.trim() }); });
-});
 
 test("the relay carries a room whose one page holds more records than one import takes", async (t) => {
   const first = await openInn(t);

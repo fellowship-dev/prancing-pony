@@ -22,12 +22,12 @@ function fenceUntrusted(room, lines) {
   ];
 }
 
-const foldedIfHidden = (m, unfolded, words) => (!m.hidden ? words : `(hidden by ${m.hidden.by})${unfolded ? " " + words : ""}`);
+const foldedIfHidden = (m, unfolded, words) => (m.deleted ? `(deleted by ${m.deleted.by})` : !m.hidden ? words : `(hidden by ${m.hidden.by})${unfolded ? " " + words : ""}`);
 
 function linesOf(result, unfolded) {
   const reactionsOn = (m) => Object.entries(m.reactions || {}).map(([emoji, nicks]) => ` (${emoji} ${nicks.join(", ")})`).join("");
   const choicesOn = (m) => (m.choices ? ` (choices: ${m.choices.map(flattenSoItCannotForgeALine).join(" | ")})` : "");
-  return result.messages.map((m) => `${m.room ? `#${m.room} ` : ""}[${m.seq}] ${m.re ? `re [${m.re}] ` : ""}${new Date(m.ts).toISOString()} ${m.kind === "hook" ? "hook " : ""}<${m.nick}> ${foldedIfHidden(m, unfolded, flattenSoItCannotForgeALine(m.body) + choicesOn(m))}${reactionsOn(m)}`);
+  return result.messages.map((m) => `${m.room ? `#${m.room} ` : ""}[${m.seq}] ${m.re ? `re [${m.re}] ` : ""}${new Date(m.ts).toISOString()} ${m.kind === "hook" ? "hook " : ""}${m.edited ? "edited " : ""}<${m.nick}> ${foldedIfHidden(m, unfolded, flattenSoItCannotForgeALine(m.body) + choicesOn(m))}${reactionsOn(m)}`);
 }
 
 function fenceUntrustedChat(room, result, unfolded) {

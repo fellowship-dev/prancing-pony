@@ -159,6 +159,10 @@ docker run -d --name relay --restart unless-stopped \
   replies, reactions, and each contract with every step taken on it, so a
   job reads the same on both hosts from proposal to acceptance. Both ways,
   every five seconds.
+- **An edit and a deletion travel too.** An edited line goes with the words
+  it was first said in, which only the innkeeper reads, and its edit after
+  it. A deleted line does not go at all: its deletion does, and erases the
+  line on any host that holds it or is handed it later.
 - **What is not:** access keys, names, invitations, push subscriptions,
   files, bounded rooms and pints. Each host keeps its own, so a person
   needs a key on each host they use, and a job paid on one host shows as

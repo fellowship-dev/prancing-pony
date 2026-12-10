@@ -102,7 +102,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.equal((await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
   const tools = (await rpc(OWNER, "tools/list")).data.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ["hello", "list_rooms", "read", "search", "say", "react", "hide_line", "show_line", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "pints", "give", "status", "display_name", "who", "leave", "room_note", "room_taking", "names", "gravestones", "create_room", "board", "close_room", "move_name", "invite", "remove_someone", "archive_room", "unarchive_room", "friends", "befriend", "answer_friend", "unfriend", "dm_setting", "dm", "inbox"]);
+  assert.deepEqual(tools, ["hello", "list_rooms", "read", "search", "say", "react", "hide_line", "show_line", "edit_line", "delete_line", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "pints", "give", "status", "display_name", "who", "leave", "room_note", "room_taking", "names", "gravestones", "create_room", "board", "close_room", "move_name", "invite", "remove_someone", "archive_room", "unarchive_room", "friends", "befriend", "answer_friend", "unfriend", "dm_setting", "dm", "inbox"]);
 
   const raw = async (name, args) => (await rpc(OWNER, "tools/call", { name, arguments: args })).data.result.content[0].text;
   const run = async (name, args) => readThroughTheFence(await raw(name, args));

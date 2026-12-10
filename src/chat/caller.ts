@@ -170,6 +170,15 @@ export const orRefuse = <Answer extends Refusable>(result: Answer): Answer => {
   return result;
 };
 
+export async function unlessTheRoomRunsOlderCode<Answer>(asks: () => Answer | Promise<Answer>, notReadyYet: string): Promise<Answer> {
+  try {
+    return await asks();
+  } catch (error) {
+    if (!RUNS_CODE_FROM_BEFORE_THE_METHOD.test(String(error?.message))) throw error;
+    throw new HttpError(503, notReadyYet);
+  }
+}
+
 export async function mustNotBeArchived(env: Env, room: string): Promise<void> {
   orRefuse((await roomStub(env, room).whyItIsPutAway()) || {});
 }

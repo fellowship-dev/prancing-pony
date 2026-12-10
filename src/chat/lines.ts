@@ -1,5 +1,5 @@
 import { HttpError, logOldWait } from "../records.ts";
-import { whyALineIsTooLong, directory, roomStub, holderIn, nickFrom, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, rateLimitFor } from "./caller.ts";
+import { whyALineIsTooLong, directory, roomStub, holderIn, holderFor, nickFrom, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, ownerOnly, rateLimitFor, unlessTheRoomRunsOlderCode } from "./caller.ts";
 import { pintsAreOn, pintName, whoGetsThePint } from "./pints.ts";
 
 const MAX_MARK = 64;
@@ -62,13 +62,18 @@ export async function read(env: Env, auth: Auth, { room, as, after, wait, limit,
   return answer;
 }
 
+const LINE_WAS_DELETED = "that line was deleted";
+const NOT_READY_IN_THIS_ROOM = "this room is not ready to edit or delete a line yet; ask again shortly";
+const isSaid = (said: { kind?: string }): boolean => !said.kind || said.kind === "ask" || said.kind === "hook";
+
 async function hideOrShow(env: Env, auth: Auth, { room, as, line }: HidingAsked = {}, kind: "hide" | "show") {
   const found = await findRoom(env, auth, room, as);
   if (auth.guest) throw new HttpError(403, "guests share one key and neither hide a line nor show one again; ask the innkeeper for a key");
   const nick = await nickIn(env, auth, found, as);
   const stub = roomStub(env, found.name);
   const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
-  if (said.kind && said.kind !== "ask" && said.kind !== "hook") throw new HttpError(409, "only a line someone said is hidden or shown again");
+  if (!isSaid(said)) throw new HttpError(409, "only a line someone said is hidden or shown again");
+  if (said.deleted) throw new HttpError(409, LINE_WAS_DELETED);
   if (kind === "hide" && said.hidden) return { hidden: said.seq, ...said.hidden };
   if (kind === "hide") await mustBeItsKeyOrModerator(env, auth, said.nick, "hiding a line another key said");
   if (kind === "show" && !said.hidden) throw new HttpError(409, "that line is not hidden");
@@ -78,6 +83,38 @@ async function hideOrShow(env: Env, auth: Auth, { room, as, line }: HidingAsked 
 
 export const hide = (env: Env, auth: Auth, where?: HidingAsked) => hideOrShow(env, auth, where, "hide");
 export const show = (env: Env, auth: Auth, where?: HidingAsked) => hideOrShow(env, auth, where, "show");
+
+export async function edit(env: Env, auth: Auth, { room, as, line, body }: HidingAsked & { body?: unknown } = {}) {
+  const found = await findRoom(env, auth, room);
+  if (auth.guest) throw new HttpError(403, "guests share one key and edit no line; ask the innkeeper for a key");
+  const nick = await speakerIn(env, auth, found, as);
+  const words = String(body || "").replaceAll("\u0000", "").trim();
+  if (!words) throw new HttpError(400, "an edit gives the line its new words in `body`; to take a line away, delete it");
+  orRefuse(whyALineIsTooLong(env, words) || {});
+  const stub = roomStub(env, found.name);
+  const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
+  if (said.kind && said.kind !== "ask") throw new HttpError(409, "only a line someone said is edited");
+  if (said.imported) throw new HttpError(409, "a line brought in from elsewhere keeps the words it came with");
+  if ((await holderFor(env, said.nick)) !== holderIn(auth)) throw new HttpError(403, "a line is edited only by the key that said it");
+  return orRefuse(await unlessTheRoomRunsOlderCode(() => stub.editLine({ room: found.name, nick, id: said.id, body: words, ...rateLimitFor(auth, nick) }), NOT_READY_IN_THIS_ROOM));
+}
+
+export async function deleteLine(env: Env, auth: Auth, { room, as, line }: HidingAsked = {}) {
+  const found = await findRoom(env, auth, room);
+  if (auth.guest) throw new HttpError(403, "guests share one key and delete no line; ask the innkeeper for a key");
+  const nick = await nickIn(env, auth, found, as);
+  const stub = roomStub(env, found.name);
+  const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
+  if (!isSaid(said)) throw new HttpError(409, "only a line someone said is deleted");
+  await mustBeItsKeyOrModerator(env, auth, said.nick, "deleting a line another key said");
+  return orRefuse(await unlessTheRoomRunsOlderCode(() => stub.deleteLine({ room: found.name, nick, id: said.id }), NOT_READY_IN_THIS_ROOM));
+}
+
+export async function lineHistory(env: Env, auth: Auth, { room, line }: HidingAsked = {}) {
+  ownerOnly(auth);
+  const found = await findRoom(env, auth, room);
+  return orRefuse(await unlessTheRoomRunsOlderCode(() => roomStub(env, found.name).lineHistory(Number(line)), NOT_READY_IN_THIS_ROOM));
+}
 
 const MAX_SEARCH = 100;
 

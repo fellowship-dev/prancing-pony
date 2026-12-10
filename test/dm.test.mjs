@@ -1,13 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { OWNER, makeEnv, serverOn, socketInto, ircClient, settle, worker } from "./inn.mjs";
-import { openInn } from "./client-helpers.mjs";
+import { openInn, relayOnce } from "./client-helpers.mjs";
 import { sha256 } from "../src/chat.ts";
 import { Directory } from "../src/index.ts";
 
-const RELAY = fileURLToPath(new URL("../bin/relay.mjs", import.meta.url));
 const A_DM_ROOM = /^dm-[0-9a-f]{24}$/;
 const WALL = [403, 404];
 const SECRET = "SECRET-BETWEEN-TWO the cellar key is under the third barrel";
@@ -447,13 +444,6 @@ test("the MCP door opens direct messages with the same answer, and its room is r
   assert.deepEqual([refused.isError, refused.content[0].text], [true, "pippin takes direct messages from friends only; ask to be friends first"]);
 });
 
-const relayOnce = (from, to) => new Promise((done) => {
-  const child = spawn(process.execPath, [RELAY, from.url, to.url, "--once"], { env: { PATH: process.env.PATH, RELAY_KEY_A: OWNER, RELAY_KEY_B: OWNER } });
-  let err = "";
-  child.stderr.on("data", (chunk) => { err += chunk; });
-  const stuck = setTimeout(() => child.kill(), 30000);
-  child.on("close", (code, signal) => { clearTimeout(stuck); done({ code: signal ? "did not exit by itself" : code, err: err.trim() }); });
-});
 
 test("the relay carries the rooms of an inn and leaves its direct messages where they were said", async (t) => {
   const first = await openInn(t);

@@ -5,8 +5,20 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { worker, OWNER, makeEnv, socketInto } from "./inn.mjs";
+
+const RELAY = fileURLToPath(new URL("../bin/relay.mjs", import.meta.url));
+
+export const relayOnce = (from, to) => new Promise((done) => {
+  const child = spawn(process.execPath, [RELAY, from.url, to.url, "--once"], { env: { PATH: process.env.PATH, RELAY_KEY_A: OWNER, RELAY_KEY_B: OWNER } });
+  let out = "", err = "";
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  child.stderr.on("data", (chunk) => { err += chunk; });
+  const stuck = setTimeout(() => child.kill(), 30000);
+  child.on("close", (code, signal) => { clearTimeout(stuck); done({ code: signal ? "did not exit by itself" : code, out: out.trim(), err: err.trim() }); });
+});
 
 export const TEN_MINUTES_MS = 10 * 60 * 1000;
 

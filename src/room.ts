@@ -15,16 +15,24 @@ const MOST_LINES_A_SOCKET_CATCHES_UP_ON = 200;
 export const CATCHES_UP = "x-pony-catches-up";
 const LINES_BEHIND_A_FIRST_INBOX = 1000;
 const MOST_LINES_AN_INBOX_LOOKS_THROUGH = 500;
-const MAY_NAME_SOMEONE = "(instr(body, '@') > 0 OR (kind = 'say' AND ref != ''))";
 const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
-const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
+const EDIT = "edit";
+const DELETE = "delete";
+const IS_A_LINE = "kind NOT IN ('react', 'unreact', 'edit', 'delete')";
+const IS_SAID = "kind IN ('say', 'ask', 'hook')";
+const LATEST_EDIT = "FROM messages step WHERE step.kind = 'edit' AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1";
+const WORDS = `COALESCE((SELECT step.body ${LATEST_EDIT}), messages.body)`;
+const EDITED = `(SELECT json_object('at', step.ts) ${LATEST_EDIT})`;
+const DELETED = "(SELECT json_object('by', step.nick, 'at', step.ts) FROM messages step WHERE step.kind = 'delete' AND step.ref = messages.id ORDER BY step.ts, step.id LIMIT 1)";
+const IS_NO_EDIT_A_LATER_ONE_REPLACED = "NOT (kind = 'edit' AND EXISTS (SELECT 1 FROM messages later WHERE later.kind = 'edit' AND later.ref = messages.ref AND (later.ts > messages.ts OR (later.ts = messages.ts AND later.id > messages.id))))";
 const IS_A_REACTION = "kind IN ('react', 'unreact')";
 const SAID_HERE = "NOT EXISTS (SELECT 1 FROM imported carried WHERE carried.id = messages.id)";
 const SAID_BY = "(? IS NULL OR nick = ?)";
 const HIDDEN = "(SELECT CASE step.kind WHEN 'hide' THEN json_object('by', step.nick, 'at', step.ts) END FROM messages step WHERE step.kind IN ('hide', 'show') AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1)";
-const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden, (SELECT carried.source FROM imported carried WHERE carried.id = messages.id LIMIT 1) AS imported`;
+const MAY_NAME_SOMEONE = `(instr(${WORDS}, '@') > 0 OR (kind = 'say' AND ref != ''))`;
+const LINE_COLUMNS = `seq, id, ts, nick, ${WORDS} AS body, sig, kind, ref, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden, ${EDITED} AS edited, ${DELETED} AS deleted, (SELECT carried.source FROM imported carried WHERE carried.id = messages.id LIMIT 1) AS imported`;
 const NOTE = "note";
 const ASK = "ask";
 const THE_BOARD = "#board";
@@ -39,6 +47,9 @@ const A_CODE = new RegExp(`^[0-9a-f]{${SHORTEST_CODE},64}$`);
 const AFTER_EVERY_HEX_DIGIT = "g";
 type Refusal = { error: string; status: number };
 const NO_SUCH_CONTRACT: Refusal = { error: "no such contract", status: 404 };
+const NO_SUCH_LINE: Refusal = { error: "no such line", status: 404 };
+const LINE_WAS_DELETED: Refusal = { error: "that line was deleted", status: 409 };
+const A_JOB_STEP_NAMES_IT: Refusal = { error: "a step of work names this line, so its words stand as they were read; say the correction in a new line", status: 409 };
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 type Said = { nick: string; body: string; re_nick?: string | null };
 const lineNames = (line: Said, name: string, everyone: boolean, thoseOfADm: string[] = []): boolean => line.nick !== name && (thoseOfADm.includes(name) || line.re_nick === name || mentions(line.body, name, { everyone }));
@@ -49,7 +60,10 @@ type ReactionRecord = { id: string; ts: number; nick: string; body: string; kind
 const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", seq, ...reaction });
 const reactionIn = (to: number, record: ReactionRecord): Reaction => ({ to, emoji: record.body, nick: record.nick, on: record.kind === REACT });
 type OldLine = { key: string; ts: number; nick: string; body: string; re: string; bot: boolean; reactions: [string, string[]][] };
-const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind === HOOK_LINE ? { ...line, kind } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(imported && { imported }) });
+type Change = { seq: number; to: number };
+const changedFrame = (seq: number, line: object) => ({ type: "changed", seq, line });
+const namesTheLine = (words: string, seq: number): boolean => new RegExp(`(\\blines?\\s+#?${seq}\\b|\\[${seq}\\])`, "i").test(words);
+const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, edited = null, deleted = null, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind === HOOK_LINE ? { ...line, kind } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(edited && { edited: JSON.parse(edited) }), ...(deleted && { deleted: JSON.parse(deleted) }), ...(imported && { imported }) });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -68,6 +82,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("messages", "kind TEXT NOT NULL DEFAULT 'say'");
     this.addColumnToRoomsMadeBeforeIt("messages", "ref TEXT NOT NULL DEFAULT ''");
     this.sql.exec("CREATE INDEX IF NOT EXISTS hidden_or_shown ON messages (ref) WHERE kind IN ('hide', 'show')");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS edited_or_deleted ON messages (ref) WHERE kind IN ('edit', 'delete')");
     this.sql.exec(`CREATE INDEX IF NOT EXISTS reacted_to ON messages (ref) WHERE ${IS_A_REACTION}`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS said_once (nick TEXT NOT NULL, mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (nick, mark))");
@@ -269,6 +284,15 @@ export class Room extends DurableObject {
     socket.send(JSON.stringify({ type: "catching_up", after, last, ...(tooMany ? { read_first: true } : {}) }));
     if (tooMany) return;
     for (const message of this.withReactions(missed)) socket.send(JSON.stringify({ type: "message", message }));
+    for (const change of this.changesAfter(after)) socket.send(JSON.stringify(this.frameOf(change)));
+  }
+
+  changesAfter(after: number): Change[] {
+    return this.sql.exec("SELECT MAX(step.seq) AS seq, line.seq AS \"to\" FROM messages step JOIN messages line ON line.id = step.ref WHERE step.kind IN ('edit', 'delete') AND step.seq > ? AND line.seq <= ? GROUP BY line.seq ORDER BY 1 LIMIT ?", after, after, MOST_LINES_A_SOCKET_CATCHES_UP_ON).toArray();
+  }
+
+  frameOf({ seq, to }: Change) {
+    return changedFrame(seq, this.withReactions(this.linesAfter(to - 1, 1))[0]);
   }
 
   async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0, lastWord = false }, afterStoring = () => {}) {
@@ -520,7 +544,7 @@ export class Room extends DurableObject {
   hideOrShow({ to, id, kind, hiddenBy, ...line }) {
     return this.inItsTurn(async () => {
       const [stillThere] = this.sql.exec(`SELECT ${HIDDEN} AS hidden FROM messages WHERE id = ?`, id).toArray();
-      if (!stillThere) return { error: "no such line", status: 404 };
+      if (!stillThere) return NO_SUCH_LINE;
       const hidden = JSON.parse(stillThere.hidden);
       if (kind === HIDE && hidden) return { hidden: to, ...hidden };
       if (kind !== HIDE && !hidden) return { error: "that line is not hidden", status: 409 };
@@ -532,6 +556,62 @@ export class Room extends DurableObject {
   async hideOrShowInItsTurn({ to, id, kind, ...line }) {
     const message = await this.writeLine({ ...line, body: kind === HIDE ? `🙈 hides line ${to}` : `👀 shows line ${to} again`, kind, ref: id });
     return message.error ? message : { [kind === HIDE ? "hidden" : "shown"]: to, by: message.nick, at: message.ts };
+  }
+
+  aJobStepNames(seq: number): boolean {
+    return this.sql.exec(`SELECT ref FROM messages WHERE seq > ? AND kind IN (${STEPS.map(() => "?").join(", ")})`, seq, ...STEPS).toArray().some((step: { ref: string }): boolean => namesTheLine(step.ref, seq));
+  }
+
+  saidLineWithId(id: string): { seq: number; body: string; deleted: string | null } | undefined {
+    return this.sql.exec(`SELECT seq, ${WORDS} AS body, ${DELETED} AS deleted FROM messages WHERE id = ? AND ${IS_SAID}`, id).toArray()[0];
+  }
+
+  editLine({ room, nick, id, body, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }: { room: string; nick: string; id: string; body: string; limiter?: string; perMinute?: number; keyLimiter?: string; keyPerMinute?: number }) {
+    return this.inItsTurn(async () => {
+      const shut = await this.whyItTakesNoNewLines();
+      if (shut) return shut;
+      const said = this.saidLineWithId(id);
+      if (!said) return NO_SUCH_LINE;
+      if (said.deleted) return LINE_WAS_DELETED;
+      if (said.body === body) return { error: "those are its words already", status: 409 };
+      if (this.aJobStepNames(said.seq)) return A_JOB_STEP_NAMES_IT;
+      const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
+      if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
+      const { record, seq } = await this.storedOfItsOwn(room, nick, body, EDIT, id, true);
+      this.touch(nick);
+      await this.tellEveryoneHere(this.frameOf({ seq, to: said.seq }));
+      return { edited: said.seq, by: nick, at: record.ts };
+    });
+  }
+
+  deleteLine({ room, nick, id }: { room: string; nick: string; id: string }) {
+    return this.inItsTurn(async () => {
+      const said = this.saidLineWithId(id);
+      if (!said) return NO_SUCH_LINE;
+      if (said.deleted) return { deleted: said.seq, ...JSON.parse(said.deleted) };
+      const { record, seq } = await this.storedOfItsOwn(room, nick, "", DELETE, id, true);
+      this.erase(id);
+      await this.tellEveryoneHere(this.frameOf({ seq, to: said.seq }));
+      return { deleted: said.seq, by: nick, at: record.ts };
+    });
+  }
+
+  erase(id: string): void {
+    this.sql.exec("DELETE FROM reactions WHERE target IN (SELECT seq FROM messages WHERE id = ?)", id);
+    this.sql.exec(`UPDATE messages SET body = '', ref = CASE kind WHEN 'ask' THEN '{"choices":[]}' ELSE ref END WHERE id = ? AND ${IS_SAID}`, id);
+    this.sql.exec("DELETE FROM messages WHERE ref = ? AND kind IN ('react', 'unreact', 'edit')", id);
+  }
+
+  isDeleted(id: string): boolean {
+    return this.sql.exec("SELECT 1 FROM messages WHERE kind = 'delete' AND ref = ? LIMIT 1", id).toArray().length > 0;
+  }
+
+  lineHistory(seq: number) {
+    const [said] = this.sql.exec(`SELECT seq, id, ts, nick, body, ${DELETED} AS deleted FROM messages WHERE seq = ? AND ${IS_A_LINE}`, seq).toArray();
+    if (!said) return NO_SUCH_LINE;
+    if (said.deleted) return { line: said.seq, nick: said.nick, versions: [], deleted: JSON.parse(said.deleted) };
+    const edits: { body: string; by: string; at: number }[] = this.sql.exec("SELECT body, nick AS by, ts AS at FROM messages WHERE kind = 'edit' AND ref = ? ORDER BY ts, id", said.id).toArray();
+    return { line: said.seq, nick: said.nick, versions: [{ body: said.body, by: said.nick, at: said.ts }, ...edits] };
   }
 
   async sayWhoWasRemoved({ room, nick, names, since = 0 }) {
@@ -552,7 +632,7 @@ export class Room extends DurableObject {
 
   applyReaction({ kind, ref, body, nick }) {
     const line = this.sql.exec(`SELECT seq FROM messages WHERE id = ? AND ${IS_A_LINE}`, ref).toArray()[0];
-    if (!line) return null;
+    if (!line || this.isDeleted(ref)) return null;
     if (kind === REACT) this.sql.exec("INSERT OR IGNORE INTO reactions (target, emoji, nick) VALUES (?, ?, ?)", line.seq, body, nick);
     else this.sql.exec("DELETE FROM reactions WHERE target = ? AND emoji = ? AND nick = ?", line.seq, body, nick);
     return line.seq;
@@ -571,7 +651,8 @@ export class Room extends DurableObject {
     const shut = await this.whyItTakesNoNewLines();
     if (shut) return shut;
     const line = this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, to).toArray()[0];
-    if (!line) return { error: "no such line", status: 404 };
+    if (!line) return NO_SUCH_LINE;
+    if (this.isDeleted(line.id)) return LINE_WAS_DELETED;
     const reaction = { to, emoji, nick, on };
     if (this.hasReacted(to, emoji, nick) === on) return reaction;
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
@@ -603,7 +684,7 @@ export class Room extends DurableObject {
     const newest: number = this.newestSeq();
     const held: { seq: number } | undefined = this.sql.exec("SELECT seq FROM inbox_marks WHERE nick = ?", nick).toArray()[0];
     const after: number = held ? held.seq : Math.max(0, newest - LINES_BEHIND_A_FIRST_INBOX);
-    const lookedThrough = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND ${SAID_HERE} AND seq > ? AND seq <= ? AND ${mayNameThem} ORDER BY seq LIMIT ${MOST_LINES_AN_INBOX_LOOKS_THROUGH}`, after, newest).toArray();
+    const lookedThrough = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND ${SAID_HERE} AND seq > ? AND seq <= ? AND ${mayNameThem} AND ${DELETED} IS NULL ORDER BY seq LIMIT ${MOST_LINES_AN_INBOX_LOOKS_THROUGH}`, after, newest).toArray();
     const callsEveryone = new Map<string, boolean>();
     const naming = [];
     for (const line of lookedThrough) {
@@ -644,7 +725,7 @@ export class Room extends DurableObject {
   }
 
   async importVerifiedRecordsInItsTurn(records, room: string) {
-    const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
+    const carriedIn: { seq: number; reaction: Reaction | null; changed?: number }[] = [];
     let added = 0;
     let pintsFreed = 0;
     const judgedElsewhere: { id: string; contract: number; line: number }[] = [];
@@ -653,6 +734,7 @@ export class Room extends DurableObject {
     const asItWasHere = new Map<string, ReturnType<Room["contractWithId"]>>();
     const judgedByACarriedStep = new Set<string>();
     for (const r of records) {
+      if ([REACT, UNREACT, EDIT].includes(r.kind) && this.isDeleted(r.ref)) continue;
       const stored = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").toArray()[0];
       if (!stored) continue;
       added += 1;
@@ -662,6 +744,13 @@ export class Room extends DurableObject {
         if (to != null) carriedIn.push({ seq: stored.seq, reaction: reactionIn(to, r) });
         continue;
       }
+      if (r.kind === EDIT || r.kind === DELETE) {
+        if (r.kind === DELETE) this.erase(r.ref);
+        const changed = this.saidLineWithId(r.ref);
+        if (changed) carriedIn.push({ seq: stored.seq, reaction: null, changed: changed.seq });
+        continue;
+      }
+      if (this.isDeleted(r.id)) this.erase(r.id);
       carriedIn.push({ seq: stored.seq, reaction: null });
       for (const early of this.reactionsHeldTo(r.id)) carriedIn.push({ seq: early.seq, reaction: reactionIn(this.applyReaction(early), early) });
       if (!STEPS.includes(r.kind)) continue;
@@ -676,8 +765,8 @@ export class Room extends DurableObject {
       if (judgedByACarriedStep.has(contract)) judgedElsewhere.push({ id: contract, contract: was.contract, line: was.contract });
       if (isFinished(this.contractRow(was.contract))) pintsFreed += was.pints;
     }
-    if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
-    if (added) this.ctx.waitUntil(this.tellIrcSessionsEachInTurn(room, carriedIn.filter(({ reaction }) => !reaction).map(({ seq }): object => this.linesAfter(seq - 1, 1)[0])));
+    if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction, changed }) => (changed != null ? this.frameOf({ seq, to: changed }) : reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
+    if (added) this.ctx.waitUntil(this.tellIrcSessionsEachInTurn(room, carriedIn.filter(({ reaction, changed }) => !reaction && changed == null).map(({ seq }): object => this.linesAfter(seq - 1, 1)[0])));
     return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
   }
 
@@ -756,19 +845,20 @@ export class Room extends DurableObject {
 
   lineAndItsReplies(seq, limit) {
     const messages = this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND (seq = ? OR (kind = 'say' AND ref = (SELECT answered.id FROM messages answered WHERE answered.seq = ?))) ORDER BY seq = ? DESC, seq LIMIT ?`, seq, seq, seq, limit).toArray().map(withoutKindOnPlainLines);
-    if (!messages.length) return { error: "no such line", status: 404 };
+    if (!messages.length) return NO_SUCH_LINE;
     return { messages: this.withReactions(messages), last: Math.max(...messages.map((line) => line.seq)) };
   }
 
   search(words, hiddenToo) {
-    const holdsEveryWord = words.map(() => "instr(lower(body), lower(?)) > 0").join(" AND ");
+    const holdsEveryWord = words.map(() => `instr(lower(${WORDS}), lower(?)) > 0`).join(" AND ");
     return { messages: this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND (? OR ${HIDDEN} IS NULL) AND ${holdsEveryWord} ORDER BY seq DESC LIMIT ${SEARCH_FINDS}`, hiddenToo ? 1 : 0, ...words).toArray().map(withoutKindOnPlainLines) };
   }
 
   eventsBetween(after, upTo) {
-    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE NOT (${IS_A_LINE}) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ${MOST_EVENTS_A_READ_RETURNS}`, after, upTo).toArray().map((record) => {
+    return this.sql.exec(`SELECT ${RECORD_COLUMNS} FROM messages WHERE NOT (${IS_A_LINE}) AND ${IS_NO_EDIT_A_LATER_ONE_REPLACED} AND seq > ? AND seq <= ? ORDER BY seq LIMIT ${MOST_EVENTS_A_READ_RETURNS}`, after, upTo).toArray().map((record) => {
       const line = this.sql.exec("SELECT seq FROM messages WHERE id = ?", record.ref).toArray()[0];
-      return { ...record, to: line ? line.seq : null, emoji: record.body, on: record.kind === REACT };
+      const to: number | null = line ? line.seq : null;
+      return record.kind === EDIT || record.kind === DELETE ? { ...record, to } : { ...record, to, emoji: record.body, on: record.kind === REACT };
     });
   }
 

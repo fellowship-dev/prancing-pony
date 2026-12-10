@@ -46,6 +46,15 @@ async function hand(to, room, records) {
   return added;
 }
 
+async function asItWasSigned(from, room, line) {
+  if (line.deleted) return null;
+  if (!line.edited) return line;
+  const kept = await ask(from, "GET", `/api/rooms/${room.name}/messages/${line.seq}/history`);
+  if (kept.status !== 200) throw new Error(`${from.address} would not give the first words of line ${line.seq} in ${room.name}: ${kept.status} ${JSON.stringify(kept.data)}`);
+  const [first] = kept.data.versions;
+  return first ? { ...line, body: first.body } : null;
+}
+
 async function carryRoom(from, to, room) {
   let carried = 0;
   for (;;) {
@@ -53,9 +62,10 @@ async function carryRoom(from, to, room) {
     const page = await ask(from, "GET", `/api/rooms/${room.name}/messages?after=${after}&limit=200`);
     if (page.status !== 200) throw new Error(`${from.address} would not be read in ${room.name}: ${page.status} ${JSON.stringify(page.data)}`);
     const signed = (record) => record.id && record.sig;
-    const lines = page.data.messages.filter(signed);
+    const signedLines = page.data.messages.filter(signed);
+    const lines = (await Promise.all(signedLines.map((line) => asItWasSigned(from, room, line)))).filter(Boolean);
     const events = (page.data.events || []).filter(signed);
-    if (!lines.length && !events.length) return carried;
+    if (!signedLines.length && !events.length) return carried;
     carried += await hand(to, room, lines);
     carried += await hand(to, room, events);
     const eventsWereCutShort = (page.data.events || []).length >= MOST_EVENTS_A_READ_RETURNS;

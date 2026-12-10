@@ -10,6 +10,7 @@ const DOORS_THAT_ONLY_READ = [
   "GET /api/rooms",
   "GET /api/rooms/:room/messages",
   "GET /api/rooms/:room/search",
+  "GET /api/rooms/:room/messages/:line/history",
   "GET /api/rooms/:room/contracts",
   "GET /api/pints",
   "GET /api/rooms/:room/who",
