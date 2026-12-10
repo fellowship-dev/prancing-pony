@@ -108,9 +108,9 @@ const outside = await (await fetch(innBase + "/api/hello", { method: "POST", hea
 
 const leaver = await (await fetch(innBase + "/api/hello", { method: "POST", headers: asWalk, body: JSON.stringify({ name: "walk-gone" }) })).json();
 const ownerKey = args["owner-file"] ? readFileSync(args["owner-file"], "utf8").trim() : "";
-const innNamed = JSON.parse((await (await fetch(innBase + "/api/info", { headers: { "user-agent": "prancing-pony-walk/0.1" } })).json()).manifest).name;
+const { name: innNamed, open: innIsOpen } = JSON.parse((await (await fetch(innBase + "/api/info", { headers: { "user-agent": "prancing-pony-walk/0.1" } })).json()).manifest);
 const SPLASH_SHOWN = "!document.getElementById('gate').hidden && !!document.getElementById('splash') && !document.getElementById('splash').hidden && document.getElementById('splashInn').textContent.length > 0";
-const SPLASH_SEEN = "(() => { const s = document.getElementById('splash'), b = document.getElementById('comeIn'), r = b.getBoundingClientRect(); return { shown: !s.hidden, inn: document.getElementById('splashInn').textContent, nameField: !!document.getElementById('splashName').offsetParent, typed: document.getElementById('splashName').value, error: document.getElementById('splashError').textContent, busy: b.disabled, buttonBottom: r.bottom, h: innerHeight, w: innerWidth, wide: document.documentElement.scrollWidth, inside: !document.getElementById('splashInside').hidden, card: !document.getElementById('gateCard').hidden, hash: location.hash }; })()";
+const SPLASH_SEEN = "(() => { const s = document.getElementById('splash'), b = document.getElementById('comeIn'), r = b.getBoundingClientRect(); return { shown: !s.hidden, inn: document.getElementById('splashInn').textContent, nameField: !!document.getElementById('splashName').offsetParent, typed: document.getElementById('splashName').value, error: document.getElementById('splashError').textContent, busy: b.disabled, buttonBottom: r.bottom, h: innerHeight, w: innerWidth, wide: document.documentElement.scrollWidth, inside: !document.getElementById('splashInside').hidden, count: document.getElementById('splashHere').textContent, card: !document.getElementById('gateCard').hidden, hash: location.hash }; })()";
 const comeInAs = (name) => run(`(() => { document.getElementById('splashError').textContent = ''; document.getElementById('splashName').value = ${JSON.stringify(name)}; document.getElementById('comeIn').click(); })()`);
 const knock = async (as, path, body) => { const answered = await fetch(innBase + path, { method: body ? "POST" : "GET", headers: { ...asWalk, authorization: "Bearer " + as }, body: body ? JSON.stringify(body) : undefined }); return { status: answered.status, data: await answered.json().catch(() => ({})) }; };
 const jobAnswersAre = (reshaped) => run(`(() => { const real = window.walkJobsFetch || window.fetch; window.walkJobsFetch = real; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method !== "GET" || !String(asked).endsWith("/contracts")) return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, contracts: data.contracts.map(${reshaped}) })); }; })()`);
@@ -143,11 +143,21 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(300);
     await shot(`${size.name}-1a-splash`);
     const splash = await run(SPLASH_SEEN);
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
+    await sleep(300);
+    const narrow = await run("(() => { const r = document.getElementById('splash').getBoundingClientRect(), b = document.getElementById('comeIn').getBoundingClientRect(); return { w: innerWidth, wide: document.documentElement.scrollWidth, left: r.left, right: r.right, button: b.right }; })()");
+    await shot(`${size.name}-1a-splash-320`);
+    await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: size.mobile });
+    await sleep(300);
+    check(size.name, "at 320 wide the splash and its button fit with no sideways scroll", narrow.w === 320 && narrow.wide <= 320 && narrow.left >= 0 && narrow.right <= 320 && narrow.button <= 320, JSON.stringify(narrow));
     const askedBySplash = requested.slice(splashFrom);
     const redeemedEarly = askedBySplash.filter((one) => one.address.endsWith("/api/invites/redeem")).length;
     check(size.name, "an invitation link opens a splash that names the inn and asks for a name, and nothing is redeemed by opening it", splash.inn === innNamed && splash.nameField && splash.buttonBottom <= splash.h && splash.wide <= splash.w && !splash.card && splash.hash === "" && redeemedEarly === 0, JSON.stringify({ ...splash, redeemedEarly }));
     const readRooms = askedBySplash.filter((one) => one.address.startsWith(innBase + "/api/rooms")).length;
-    check(size.name, "at an inn with a closed door the splash says nothing of who is inside and reads no room", !splash.inside && readRooms === 0, JSON.stringify({ inside: splash.inside, readRooms }));
+    if (innIsOpen) {
+      const counted = await soon("!document.getElementById('splashInside').hidden && /public room/.test(document.getElementById('splashHere').textContent)", 6000);
+      check(size.name, "at an inn with an open door the splash counts its public rooms and who is here now", counted, await run("document.getElementById('splashHere').textContent"));
+    } else check(size.name, "at an inn with a closed door the splash says nothing of who is inside and reads no room", !splash.inside && readRooms === 0, JSON.stringify({ inside: splash.inside, readRooms }));
 
     await comeInAs("Not a name!");
     await until("document.getElementById('splashError').textContent.length > 0", "the inn's answer to a badly written name");
@@ -159,6 +169,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const refused = await run("({ text: document.getElementById('gateError').textContent, gate: !document.getElementById('gate').hidden, card: !document.getElementById('gateCard').hidden, splash: !document.getElementById('splash').hidden, hash: location.hash })");
     check(size.name, "a used invitation link says so plainly", refused.gate && refused.card && !refused.splash && /already used or has expired/.test(refused.text) && refused.hash === "", refused.text);
     await shot(`${size.name}-1b-used-invitation`);
+
+    const cutFrom = requested.length;
+    await cdp("Page.navigate", { url: page + "#" + innBase + "/join/not-a-code" });
+    const cut = await soon("/not complete/.test(document.getElementById('gateError').textContent) && document.getElementById('splash').hidden && !document.getElementById('gateCard').hidden", 8000);
+    const cutWords = await run("document.getElementById('gateError').textContent");
+    const cutAsked = requested.slice(cutFrom).filter((one) => one.address.startsWith(innBase)).length;
+    check(size.name, "a link whose code is cut short goes back to the entry with a plain sentence, shows no splash and asks the inn nothing", cut && cutAsked === 0, JSON.stringify({ text: cutWords, cutAsked }));
 
     if (ownerKey) {
       const made = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: "splash" });
@@ -174,6 +191,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "a taken name is refused on the splash without spending the invitation, and the same link then lets the person in under the name they chose", made.status === 201 && taken.shown && /taken/.test(taken.error) && inside && named.shown === chosen && named.kept, JSON.stringify({ made: made.status, taken: taken.error, inside, ...named }));
       try { await run(`fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
       await run("localStorage.clear()");
+      const walkedIn = await knock(ownerKey, "/api/keys/revoke", { label: chosen });
+      if (walkedIn.status !== 200) console.log(`note ${size.name}: the key that came in as ${chosen} was not revoked: ${walkedIn.status}`);
     } else console.log(`note ${size.name}: no owner key was given, so coming in through the splash with a fresh invitation was not walked`);
 
     await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, ${JSON.stringify("walk-" + size.name)});`);
@@ -1483,6 +1502,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(1500);
     const kept = await run("({ inside: !document.getElementById('app').hidden, lines: document.querySelectorAll('#log .msg').length, key: localStorage.getItem('pony.key') !== null })");
     check(size.name, "a used invitation does not lock out someone already inside", kept.inside && kept.lines > 0 && kept.key, `${kept.lines} lines`);
+    const stayFrom = requested.length;
+    const stayingAs = await run("me.nick.replace('@', '')");
+    await run(`location.hash = ${JSON.stringify(innBase + "/join/" + "2".repeat(32))}`);
+    const offered = await soon(`${SPLASH_SHOWN} && !!document.getElementById('stayBtn') && !document.getElementById('stayBtn').hidden`, 10000);
+    const stayWords = offered ? await run("document.getElementById('stayBtn').textContent") : "";
+    if (offered) { await shot(`${size.name}-1c-splash-stay`); await run("document.getElementById('stayBtn').click()"); }
+    const stayed = offered && (await soon(`!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0 && localStorage.getItem('pony.key') === ${JSON.stringify(key)} && me.nick.replace('@', '') === ${JSON.stringify(stayingAs)}`, 15000));
+    const redeemedOnStay = requested.slice(stayFrom).filter((one) => one.address.endsWith("/api/invites/redeem")).length;
+    check(size.name, "someone inside who opens an invitation can stay as they are from the splash: nothing is redeemed and they are back in their room with their key", offered && stayWords === "Stay as " + stayingAs && stayed && redeemedOnStay === 0, JSON.stringify({ offered, stayWords, stayed, redeemedOnStay }));
     asked.length = 0; sayNoOnce = true;
     await cdp("Page.navigate", { url: "about:blank" });
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "1".repeat(32) });
