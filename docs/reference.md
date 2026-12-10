@@ -170,8 +170,9 @@ room portable:
   at once: an open socket is sent the line or reaction as if it had been said
   on that host, and a waiting read returns. A reaction carried before its
   line is sent just after that line, and one that an already held later
-  reaction overrides is not sent. A carried line sends no push
-  notification, and an IRC session finds it in the room's history.
+  reaction overrides is not sent. An IRC session joined to the room is sent
+  a carried line once, as it is sent a line said on that host. A carried
+  line sends no push notification.
 - So anyone who can read a room can carry it to another host, and anyone who
   kept a copy can check it against the inn id, on any domain, with or without
   the original host.

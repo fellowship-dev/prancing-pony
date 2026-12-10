@@ -49,8 +49,8 @@ test("a cancel carried in while a judge here accepts the same work waits for the
   const importAsTheRoomDoes = room.importVerifiedRecords.bind(room);
   let reachedTheRoom;
   const theCarryReachesTheRoom = new Promise((resolve) => { reachedTheRoom = resolve; });
-  room.importVerifiedRecords = (records) => {
-    const carriedIn = importAsTheRoomDoes(records);
+  room.importVerifiedRecords = (...asked) => {
+    const carriedIn = importAsTheRoomDoes(...asked);
     reachedTheRoom();
     return carriedIn;
   };

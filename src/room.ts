@@ -573,11 +573,15 @@ export class Room extends DurableObject {
     }));
   }
 
-  importVerifiedRecords(records) {
-    return this.inItsTurn(() => this.importVerifiedRecordsInItsTurn(records));
+  importVerifiedRecords(records, room: string) {
+    return this.inItsTurn(() => this.importVerifiedRecordsInItsTurn(records, room));
   }
 
-  async importVerifiedRecordsInItsTurn(records) {
+  async tellIrcSessionsEachInTurn(room: string, lines: object[]): Promise<void> {
+    for (const line of lines) await this.tellIrcSessions(room, line);
+  }
+
+  async importVerifiedRecordsInItsTurn(records, room: string) {
     const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
     let added = 0;
     let pintsFreed = 0;
@@ -611,6 +615,7 @@ export class Room extends DurableObject {
       if (isFinished(this.contractRow(was.contract))) pintsFreed += was.pints;
     }
     if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
+    if (added) this.ctx.waitUntil(this.tellIrcSessionsEachInTurn(room, carriedIn.filter(({ reaction }) => !reaction).map(({ seq }): object => this.linesAfter(seq - 1, 1)[0])));
     return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
   }
 
