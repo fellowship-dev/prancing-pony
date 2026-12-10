@@ -30,11 +30,11 @@ test("pony taking shows how work is taken in a room, and a moderator turns one t
   const second = await pony(["work", "forge", "claim", pieces.forge]);
   assert.notEqual(second.code, 0);
   assert.match(second.err, /has taken it; here one piece of work has one taker/, "a second claim is refused in the room that has one taker");
-  assert.equal((await pony(["work", "kitchen", "claim", pieces.kitchen])).out, `contract ${pieces.kitchen} is now claimed`, "and only there");
+  assert.equal((await pony(["work", "kitchen", "claim", pieces.kitchen])).out.replace(/ \(code [0-9a-f]{8}\)/, ""), `contract ${pieces.kitchen} is now claimed`, "and only there");
 
   assert.equal((await pony(["taking", "forge", "one"])).out, "#forge: one taker a piece of work; a claim stands until let go");
   assert.equal((await pony(["taking", "forge", "shared"])).out, "#forge: several may take one piece of work and share it");
-  assert.equal((await pony(["work", "forge", "claim", pieces.forge])).out, `contract ${pieces.forge} is now claimed`, "shared again, the piece takes a second taker");
+  assert.equal((await pony(["work", "forge", "claim", pieces.forge])).out.replace(/ \(code [0-9a-f]{8}\)/, ""), `contract ${pieces.forge} is now claimed`, "shared again, the piece takes a second taker");
 
   for (const unclear of [["taking"], ["taking", "forge", "sometimes"], ["taking", "forge", "one", "--minutes", "soon"], ["taking", "forge", "one", "--minutes", "1.5"], ["taking", "forge", "one", "--minutes", ""]]) {
     const unknown = await pony(unclear);

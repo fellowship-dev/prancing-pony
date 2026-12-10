@@ -28,7 +28,7 @@ test("pony work propose --dry-run prints what it would propose and posts nothing
   assert.deepEqual([dry.code, dry.out, dry.err], [0, 'would propose in #common-room of "shire" as frodo:\nMend the stable door', ""]);
   assert.deepEqual(await held(), before, "the inn holds the work and the lines it held before, and no more");
 
-  assert.match((await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out, /^proposed as contract \d+$/, "without the flag the work is proposed, as before");
+  assert.match((await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out, /^proposed as contract \d+ \(code [0-9a-f]{8}\)$/, "without the flag the work is proposed, as before");
   assert.equal((await held()).work.length, before.work.length + 1);
 });
 

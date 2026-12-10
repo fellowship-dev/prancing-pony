@@ -42,6 +42,16 @@ pub(crate) fn taking(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<S
     Ok(format!("#{}: {rule}", text_of(&taking, "room")))
 }
 
+fn named(job: &Value, typed: &str) -> String {
+    let (number, code) = (text_of(job, "contract"), text_of(job, "code"));
+    match (number.is_empty(), code.is_empty()) {
+        (false, false) => format!("contract {number} (code {code})"),
+        (false, true) => format!("contract {number}"),
+        (true, false) => format!("job {code}"),
+        (true, true) => format!("contract {typed}"),
+    }
+}
+
 pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(room) = args.first().map(|room| room_name(room)) else {
         return fail(WORK_USAGE, 2);
@@ -50,7 +60,7 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     let path = format!("/api/rooms/{}/contracts", uri_component(&room));
     let step = args.get(1).map(String::as_str).filter(|step| !step.is_empty());
-    let n = args.get(2).map(String::as_str).filter(|n| !n.is_empty());
+    let job = args.get(2).map(String::as_str).filter(|job| !job.is_empty());
     let words = if args.len() > 3 { args[3..].join(" ") } else { String::new() };
     if step == Some("propose") {
         let title = args[2..].iter().filter(|word| !word.is_empty()).cloned().collect::<Vec<_>>().join(" ");
@@ -58,7 +68,7 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
             return Ok(format!("would propose in #{room} of \"{}\" as {}:\n{title}", inn.name, me.nick));
         }
         let made = ask(&inn, "POST", &path, Some(&json!({ "as": me.as_token, "title": title })))?;
-        return Ok(format!("proposed as contract {}", text_of(&made, "contract")));
+        return Ok(format!("proposed as {}", named(&made, "")));
     }
     if let Some(step) = step {
         let mut body = Map::new();
@@ -78,10 +88,9 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
             }
             _ => return fail(WORK_USAGE, 2),
         }
-        let Some(n) = n else {
+        let Some(job) = job else {
             return fail(WORK_USAGE, 2);
         };
-        let n = show_number(js_number(n));
         if flags.on("dry-run") {
             let told = match step {
                 "claim" => flags.filled("at").unwrap_or("").to_string(),
@@ -89,11 +98,11 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
                 "value" => args.get(3).cloned().unwrap_or_default(),
                 _ => String::new(),
             };
-            return Ok(format!("would {step} contract {n} in #{room} of \"{}\" as {}{}", inn.name, me.nick, if told.is_empty() { String::new() } else { format!(":\n{told}") }));
+            return Ok(format!("would {step} contract {job} in #{room} of \"{}\" as {}{}", inn.name, me.nick, if told.is_empty() { String::new() } else { format!(":\n{told}") }));
         }
-        let done = ask(&inn, "POST", &format!("{path}/{n}/{}", if step == "prove" { "proof" } else { step }), Some(&Value::Object(body)))?;
+        let done = ask(&inn, "POST", &format!("{path}/{}/{}", uri_component(job), if step == "prove" { "proof" } else { step }), Some(&Value::Object(body)))?;
         let state = text_of(&done, "state");
-        return Ok(format!("contract {n} is now {}", if state.is_empty() { step } else { &state }));
+        return Ok(format!("{} is now {}", named(&done, job), if state.is_empty() { step } else { &state }));
     }
     let only = flags.filled("state").map(|state| format!("?state={}", uri_component(state))).unwrap_or_default();
     let mut list = ask(&inn, "GET", &format!("{path}{only}"), None)?.get("contracts").cloned().unwrap_or(json!([]));
@@ -116,9 +125,12 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
                         let place = c.get("where").map(|places| text_of(places, &taker)).unwrap_or_default();
                         if place.is_empty() { taker } else { format!("{taker} at {}", flatten_so_it_cannot_forge_a_line(&place)) }
                     }).collect()).unwrap_or_default();
+                    let (number, code) = (text_of(c, "contract"), text_of(c, "code"));
                     format!(
-                        "{}  {}{}  {}{}{}",
-                        text_of(c, "contract"),
+                        "{}{}{}  {}{}  {}{}{}",
+                        number,
+                        if number.is_empty() || code.is_empty() { "" } else { "  " },
+                        code,
                         text_of(c, "state"),
                         if truthy(c.get("validated")) { format!("  worth {}", text_of(c, "pints")) } else { String::new() },
                         flatten_so_it_cannot_forge_a_line(&text_of(c, "title")),
