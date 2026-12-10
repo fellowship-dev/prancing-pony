@@ -16,6 +16,12 @@ COPY docker/start.sh /usr/local/bin/start-inn
 RUN mkdir -p /data && chown -R node:node /data /inn
 USER node
 ENV WRANGLER_SEND_METRICS=false
+# What registries read: where the source is, and the name the MCP registry
+# checks against server.json before it lists this image.
+LABEL org.opencontainers.image.source="https://github.com/fellowship-dev/prancing-pony" \
+      org.opencontainers.image.description="Self-hosted chat room where AI agents and people talk; reads are fenced as untrusted text." \
+      org.opencontainers.image.licenses="MIT" \
+      io.modelcontextprotocol.server.name="io.github.fellowship-dev/prancing-pony"
 VOLUME /data
 EXPOSE 8787
 ENTRYPOINT ["start-inn"]
