@@ -12,7 +12,8 @@ export const USAGE = [
   "  pause <slug> [--dry-run]",
   "  resume <slug> [--dry-run]",
   "  upgrade <slug>|--all [--commit <sha>] [--dry-run]",
-  "  usage [--month YYYY-MM]",
+  "  usage [--month YYYY-MM] [--dry-run]",
+  "wrangler runs at one exact version: PONY_WRANGLER_VERSION, or the one package-lock.json resolved, or the one this script names.",
   "upgrade and open learn a workspace's Durable Object namespaces, and usage reads Cloudflare's analytics, with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.",
 ].join("\n");
 
@@ -23,6 +24,8 @@ export const DURATION_QUERY = `query ($account: string!, $from: Time!, $to: Time
 export const NAMESPACES_ON_A_PAGE = 100;
 export const namespacesAddress = (account, page) => `https://api.cloudflare.com/client/v4/accounts/${account}/workers/durable_objects/namespaces?per_page=${NAMESPACES_ON_A_PAGE}&page=${page}`;
 
+export const WRANGLER_VERSION_WITHOUT_A_LOCKFILE = "4.151.1";
+const AN_EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const SLUG = /^[a-z0-9-]{3,32}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const FAILED_AT = "failed at ";
@@ -111,8 +114,8 @@ export function readRegister(dir) {
   return existsSync(registerPathOf(dir)) ? JSON.parse(readFileSync(registerPathOf(dir), "utf8")) : [];
 }
 
-function record(dir, { slug, worker, name, address, inn, namespaces = [], commit, plan, opened, state }) {
-  const entry = { slug, worker, name, address, inn, namespaces, commit, plan, opened, state };
+function record(dir, { slug, worker, name, address, inn, namespaces = [], commit, plan, opened, state, usage }) {
+  const entry = { slug, worker, name, address, inn, namespaces, commit, plan, opened, state, usage };
   const others = readRegister(dir);
   const at = others.findIndex((held) => held.slug === slug);
   if (at < 0) others.push(entry);
@@ -136,7 +139,31 @@ export const settingsOf = ({ name, state }) => [
 export const deployArgs = (entry) => ["wrangler", "deploy", "--name", entry.worker, ...settingsOf(entry).flatMap((pair) => ["--var", pair])];
 export const secretArgs = (entry, secretName) => ["wrangler", "secret", "put", secretName, "--name", entry.worker];
 
-async function wrangler(world, args, stdin) {
+function lockedWranglerVersion(world) {
+  try {
+    return JSON.parse(world.lockfile()).packages["node_modules/wrangler"].version;
+  } catch {
+    return undefined;
+  }
+}
+
+export function wranglerVersion(world) {
+  const named = world.env.PONY_WRANGLER_VERSION;
+  const locked = named ? undefined : lockedWranglerVersion(world);
+  const version = named || locked || WRANGLER_VERSION_WITHOUT_A_LOCKFILE;
+  if (!AN_EXACT_VERSION.test(version)) throw new Refusal(`wrangler runs at one exact version, three numbers with dots between, and ${named ? "PONY_WRANGLER_VERSION" : "package-lock.json"} names ${version}.`);
+  return { version, from: named ? "PONY_WRANGLER_VERSION" : locked ? "package-lock.json" : "this script's own pin, there being no package-lock.json that names one" };
+}
+
+const pinned = (world, args) => ["wrangler@" + wranglerVersion(world).version, ...args.slice(1)];
+
+function sayWranglerVersion(world, voice) {
+  const { version, from } = wranglerVersion(world);
+  voice.say(`wrangler ${version} (from ${from})`);
+}
+
+async function wrangler(world, unpinned, stdin) {
+  const args = pinned(world, unpinned);
   const result = await world.run("npx", args, { stdin });
   if (result.status !== 0) throw new Error(`npx ${args.slice(0, 3).join(" ")} left with ${result.status}: ${lastLines(result.stderr)}`);
   return String(result.stdout || "");
@@ -200,11 +227,11 @@ async function namespacesLearned(world, voice, entry) {
 
 const sayNamespaces = (world, voice) => voice.say(`GET ${namespacesAddress(world.env.CLOUDFLARE_ACCOUNT_ID || "<CLOUDFLARE_ACCOUNT_ID>", 1)}   (authorization: Bearer ${HIDDEN})`);
 
-const shown = (args) => "npx " + args.map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ");
+const shown = (world, unpinned) => "npx " + pinned(world, unpinned).map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ");
 
-function sayDeployAndSecrets(voice, entry) {
-  voice.say(shown(deployArgs(entry)));
-  for (const secretName of SECRET_NAMES) voice.say(`${shown(secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
+function sayDeployAndSecrets(world, voice, entry) {
+  voice.say(shown(world, deployArgs(entry)));
+  for (const secretName of SECRET_NAMES) voice.say(`${shown(world, secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
 }
 
 async function deployAndSecrets(world, entry, keys, onStep = () => {}) {
@@ -237,14 +264,17 @@ export async function open(world, { slug, name, plan, commit, address, dryRun = 
     plan: plan || (before && before.plan) || "",
     opened: "",
     state: "open",
+    usage: before && before.usage,
   };
   const keysPath = keysPathOf(dir, slug);
   const stepsLeft = OPEN_STEPS.slice(Math.max(OPEN_STEPS.indexOf(failedAt), 0));
 
+  if (dryRun) sayWranglerVersion(world, voice);
+  else wranglerVersion(world);
   if (dryRun) {
     voice.say(existsSync(keysPath) ? `use the keys already in ${keysPath}` : `write ${keysPath} (mode 600): INN_KEY ${HIDDEN}, OWNER_TOKEN ${HIDDEN}`);
-    if (stepsLeft.includes("deploy")) voice.say(shown(deployArgs(entry)));
-    for (const secretName of SECRET_NAMES) if (stepsLeft.includes("secret " + secretName)) voice.say(`${shown(secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
+    if (stepsLeft.includes("deploy")) voice.say(shown(world, deployArgs(entry)));
+    for (const secretName of SECRET_NAMES) if (stepsLeft.includes("secret " + secretName)) voice.say(`${shown(world, secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
     const where = entry.address || "<the address wrangler prints>";
     voice.say(`GET ${where}/api/info`);
     voice.say(`POST ${where}/api/invites   (authorization: Bearer ${HIDDEN})`);
@@ -317,8 +347,10 @@ export async function setPaused(world, { slug, paused, dryRun = false }) {
   const voice = voiceOf(world);
   const dir = workspacesDir(world.env, { dryRun });
   const entry = { ...heldWorkspace(dir, slug), state: paused ? "paused" : "open" };
+  if (dryRun) sayWranglerVersion(world, voice);
+  else wranglerVersion(world);
   if (dryRun) {
-    sayDeployAndSecrets(voice, entry);
+    sayDeployAndSecrets(world, voice, entry);
     voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, ${entry.state}`);
     return 0;
   }
@@ -344,9 +376,11 @@ export async function upgrade(world, { slug, all = false, commit, dryRun = false
   const dir = workspacesDir(world.env, { dryRun });
   const held = existsSync(dir) ? readRegister(dir) : [];
   const chosen = all ? held.filter((entry) => !entry.state.startsWith(FAILED_AT)) : [heldWorkspace(dir, slug)];
+  if (dryRun) sayWranglerVersion(world, voice);
+  else wranglerVersion(world);
   if (dryRun) {
     for (const entry of chosen) {
-      sayDeployAndSecrets(voice, entry);
+      sayDeployAndSecrets(world, voice, entry);
       voice.say(`GET ${entry.address}/api/info`);
       sayNamespaces(world, voice);
       voice.say(`write ${registerPathOf(dir)} (mode 600): ${entry.slug}, commit ${commit || "<the checkout's commit>"}`);
@@ -409,12 +443,18 @@ async function awakeByNamespace(world, voice, { account, namespaces, from, until
   return sums;
 }
 
-export async function usage(world, { month }) {
+function recordUsage(dir, month, figuresBySlug) {
+  const entries = readRegister(dir).map((entry) => (figuresBySlug.has(entry.slug) ? { ...entry, usage: { ...entry.usage, [month]: figuresBySlug.get(entry.slug) } } : entry));
+  writeForTheOwnerOnly(registerPathOf(dir), JSON.stringify(entries, null, 2) + "\n");
+}
+
+export async function usage(world, { month, dryRun = false }) {
   const voice = voiceOf(world);
   const of = month || world.now().toISOString().slice(0, 7);
   if (!MONTH.test(of)) throw new Refusal("--month is written YYYY-MM.");
   if (!world.env.CLOUDFLARE_API_TOKEN || !world.env.CLOUDFLARE_ACCOUNT_ID) throw new Refusal("usage needs CLOUDFLARE_API_TOKEN (Account Analytics: Read) and CLOUDFLARE_ACCOUNT_ID in the environment.");
-  const entries = readRegister(workspacesDir(world.env));
+  const dir = workspacesDir(world.env);
+  const entries = readRegister(dir);
   const [year, monthNumber] = of.split("-").map(Number);
   const account = world.env.CLOUDFLARE_ACCOUNT_ID;
   const from = Date.UTC(year, monthNumber - 1, 1);
@@ -434,6 +474,7 @@ export async function usage(world, { month }) {
     voice.complain(`usage could not read Durable Object duration: ${trouble.message}`);
   }
   voice.say(`usage in ${of}`);
+  const figuresBySlug = new Map();
   for (const { slug, worker, namespaces: its = [] } of entries) {
     const summed = { duration: 0, activeTime: 0 };
     for (const id of awake ? its : []) {
@@ -442,7 +483,10 @@ export async function usage(world, { month }) {
     }
     const held = !its.length ? "duration: namespaces not known" : !awake ? "duration: not read" : `duration ${summed.duration}\tactiveTime ${summed.activeTime}`;
     voice.say([slug, `requests ${requests.get(worker) || 0}`, held].join("\t"));
+    figuresBySlug.set(slug, { requests: requests.get(worker) || 0, ...(its.length && awake ? summed : {}), read: world.now().toISOString() });
   }
+  if (dryRun) voice.say(`write ${registerPathOf(dir)} (mode 600): usage in ${of} for ${entries.length} workspaces`);
+  else if (entries.length) recordUsage(dir, of, figuresBySlug);
   return 0;
 }
 
@@ -454,7 +498,7 @@ export async function main(argv, world) {
     if (verb === "list") return list(world);
     if (verb === "pause" || verb === "resume") return await setPaused(world, { slug, paused: verb === "pause", dryRun });
     if (verb === "upgrade") return await upgrade(world, { slug, all: !!flags.all, commit: flags.commit, dryRun });
-    if (verb === "usage") return await usage(world, { month: flags.month });
+    if (verb === "usage") return await usage(world, { month: flags.month, dryRun });
     throw new Refusal(USAGE);
   } catch (trouble) {
     if (!(trouble instanceof Refusal)) throw trouble;
@@ -470,6 +514,7 @@ const theRealWorld = () => ({
     return { status, stdout, stderr };
   },
   fetch: (address, options) => fetch(address, options),
+  lockfile: () => readFileSync(join(REPOSITORY, "package-lock.json"), "utf8"),
   now: () => new Date(),
   randomBytes,
   sleep: (ms) => new Promise((resume) => setTimeout(resume, ms)),

@@ -22,6 +22,16 @@ it.
   Workers scripts and Account Analytics. Wrangler uses the same variable
   when it is set, so that token must then also be allowed to deploy.
 
+Every wrangler call runs one exact version, as `npx wrangler@<version>`,
+so a workspace is never deployed by whatever version `^4` happens to
+resolve to that day. The version is, in this order: `PONY_WRANGLER_VERSION`
+if it is set; the version `package-lock.json` resolved for wrangler, if the
+checkout has that file; the one pin written in `bin/workspace.mjs`. This
+repository keeps no lockfile, so without the variable it is the script's
+pin. Anything that is not three numbers with dots between is refused before
+a command runs. A dry run prints the version and where it came from on its
+first line.
+
 ```bash
 export PONY_WORKSPACES_DIR=~/pony-workspaces
 node bin/workspace.mjs open acme --name "Acme Inn" --dry-run
@@ -37,7 +47,7 @@ asks and writes nothing.
 | File in `PONY_WORKSPACES_DIR` | Holds |
 |---|---|
 | `<slug>.keys.json` | The workspace's `INN_KEY` and `OWNER_TOKEN`. Written before the first deploy and never written again |
-| `register.json` | One entry for each workspace: slug, Worker name, inn name, address, inn id, Durable Object namespace ids, commit, plan word, when it opened, state. No secret |
+| `register.json` | One entry for each workspace: slug, Worker name, inn name, address, inn id, Durable Object namespace ids, commit, plan word, when it opened, state, and the usage read for each month. No secret |
 
 Back the folder up. An inn key that is lost cannot be made again: the
 workspace's identity goes with it.
@@ -97,7 +107,11 @@ finished opening are skipped by `--all`.
 
 Reads Cloudflare's GraphQL analytics for the month, the current one if none
 is named, and prints one row for each workspace: requests, `duration` and
-`activeTime`. It changes nothing.
+`activeTime`. It then records those figures in the register under that
+month, with when they were read, over whatever it recorded for the month
+before; a sum it could not read is left out. With `--dry-run` it still asks
+Cloudflare and prints the rows, and writes nothing. `list` does not show
+them: read `register.json`.
 
 ## What every deploy sends
 

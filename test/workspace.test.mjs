@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DURATION_QUERY, GRAPHQL_ADDRESS, REQUESTS_QUERY, ROWS_ONE_QUERY_RETURNS, main, namespacesAddress } from "../bin/workspace.mjs";
+import { DURATION_QUERY, GRAPHQL_ADDRESS, REQUESTS_QUERY, ROWS_ONE_QUERY_RETURNS, WRANGLER_VERSION_WITHOUT_A_LOCKFILE, main, namespacesAddress } from "../bin/workspace.mjs";
 
 const HEAD = "1111111111111111111111111111111111111111";
 const LATER_HEAD = "2222222222222222222222222222222222222222";
@@ -24,14 +24,15 @@ const NAMESPACES_CLOUDFLARE_LISTS = [
   { id: NAMESPACES[2], name: "pony-acme_IrcSession", script: "pony-acme", class: "IrcSession" },
 ];
 
-const DEPLOY = ["wrangler", "deploy", "--name", "pony-acme", "--var", "INN_NAME:Acme Inn", "--var", "OPEN_DOOR:false", "--var", "ROOM_INVITES:true", "--var", "PINTS:false"];
+const WRANGLER = "wrangler@" + WRANGLER_VERSION_WITHOUT_A_LOCKFILE;
+const DEPLOY = [WRANGLER, "deploy", "--name", "pony-acme", "--var", "INN_NAME:Acme Inn", "--var", "OPEN_DOOR:false", "--var", "ROOM_INVITES:true", "--var", "PINTS:false"];
 const DEPLOY_PAUSED = [...DEPLOY, "--var", "PAUSED:true"];
-const PUT_INN_KEY = ["wrangler", "secret", "put", "INN_KEY", "--name", "pony-acme"];
-const PUT_OWNER_TOKEN = ["wrangler", "secret", "put", "OWNER_TOKEN", "--name", "pony-acme"];
+const PUT_INN_KEY = [WRANGLER, "secret", "put", "INN_KEY", "--name", "pony-acme"];
+const PUT_OWNER_TOKEN = [WRANGLER, "secret", "put", "OWNER_TOKEN", "--name", "pony-acme"];
 
 const answering = (status, data) => ({ status, json: async () => data });
 
-function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answering(200, { data: null }), extraEnv = {} } = {}) {
+function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answering(200, { data: null }), extraEnv = {}, lockfile = () => { throw new Error("no such file"); } } = {}) {
   const world = {
     dir,
     ran: [],
@@ -56,6 +57,7 @@ function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answ
       if (address.endsWith("/api/invites")) return answering(201, { link: INVITATION });
       return answering(404, {});
     },
+    lockfile,
     now: () => NOON,
     randomBytes: (length) => Buffer.alloc(length, ++world.randomCalls),
     sleep: async () => {},
@@ -271,9 +273,10 @@ test("--dry-run runs nothing, asks nothing, writes nothing and shows no secret",
   assert.deepEqual(opening.asked, []);
   assert.equal(opening.randomCalls, 0);
   assert.ok(!existsSync(empty));
-  assert.ok(opening.printed.includes('npx wrangler deploy --name pony-acme --var "INN_NAME:Acme Inn" --var OPEN_DOOR:false --var ROOM_INVITES:true --var PINTS:false'));
-  assert.ok(opening.printed.includes("npx wrangler secret put INN_KEY --name pony-acme   (value on stdin: <hidden>)"));
-  assert.ok(opening.printed.includes("npx wrangler secret put OWNER_TOKEN --name pony-acme   (value on stdin: <hidden>)"));
+  assert.equal(opening.printed[0], `wrangler ${WRANGLER_VERSION_WITHOUT_A_LOCKFILE} (from this script's own pin, there being no package-lock.json that names one)`);
+  assert.ok(opening.printed.includes('npx ' + WRANGLER + ' deploy --name pony-acme --var "INN_NAME:Acme Inn" --var OPEN_DOOR:false --var ROOM_INVITES:true --var PINTS:false'));
+  assert.ok(opening.printed.includes("npx " + WRANGLER + " secret put INN_KEY --name pony-acme   (value on stdin: <hidden>)"));
+  assert.ok(opening.printed.includes("npx " + WRANGLER + " secret put OWNER_TOKEN --name pony-acme   (value on stdin: <hidden>)"));
 
   const dir = aFolder();
   assert.equal(await openAcme(worldIn(dir)), 0);
@@ -283,7 +286,7 @@ test("--dry-run runs nothing, asks nothing, writes nothing and shows no secret",
     assert.equal(await main([...words, "--dry-run"], world), 0, words.join(" "));
     assert.deepEqual(world.ran, []);
     assert.deepEqual(world.asked, []);
-    assert.ok(world.printed.some((line) => line.startsWith("npx wrangler deploy --name pony-acme ")));
+    assert.ok(world.printed.some((line) => line.startsWith("npx " + WRANGLER + " deploy --name pony-acme ")));
     const { INN_KEY, OWNER_TOKEN } = keysIn(dir);
     assert.ok(!world.printed.join("\n").includes(INN_KEY) && !world.printed.join("\n").includes(OWNER_TOKEN));
   }
@@ -376,4 +379,105 @@ test("usage asks for requests by Worker and for awake time by the namespaces in 
   const noToken = worldIn(dir, { extraEnv: NO_CLOUDFLARE });
   assert.equal(await main(["usage"], noToken), 2);
   assert.deepEqual(noToken.asked, []);
+});
+
+test("every wrangler call runs one exact version: the one named in the environment, else the one the lockfile resolved, else the script's own", async () => {
+  const lockfile = () => JSON.stringify({ packages: { "": { devDependencies: { wrangler: "^4" } }, "node_modules/wrangler": { version: "4.100.2" } } });
+  const everyCallAt = (world, version) => {
+    assert.ok(wranglerRuns(world).length >= 3);
+    assert.ok(world.ran.every(({ command }) => command === "git" || command === "npx"));
+    assert.deepEqual([...new Set(wranglerRuns(world).map(([tool]) => tool))], ["wrangler@" + version]);
+  };
+
+  const unlocked = worldIn(aFolder());
+  assert.equal(await openAcme(unlocked), 0);
+  everyCallAt(unlocked, WRANGLER_VERSION_WITHOUT_A_LOCKFILE);
+  assert.match(WRANGLER_VERSION_WITHOUT_A_LOCKFILE, /^\d+\.\d+\.\d+$/);
+
+  for (const lockfileWithoutOne of [() => "not json", () => JSON.stringify({ packages: {} })]) {
+    const world = worldIn(aFolder(), { lockfile: lockfileWithoutOne });
+    assert.equal(await openAcme(world), 0);
+    everyCallAt(world, WRANGLER_VERSION_WITHOUT_A_LOCKFILE);
+  }
+
+  const dir = aFolder();
+  const locked = worldIn(dir, { lockfile });
+  assert.equal(await openAcme(locked), 0);
+  everyCallAt(locked, "4.100.2");
+
+  const named = { lockfile, extraEnv: { PONY_WRANGLER_VERSION: "4.151.1" } };
+  for (const words of [["pause", "acme"], ["resume", "acme"], ["upgrade", "acme"]]) {
+    const world = worldIn(dir, named);
+    assert.equal(await main(words, world), 0, words.join(" "));
+    everyCallAt(world, "4.151.1");
+  }
+
+  const dryLocked = worldIn(dir, { lockfile });
+  assert.equal(await main(["pause", "acme", "--dry-run"], dryLocked), 0);
+  assert.equal(dryLocked.printed[0], "wrangler 4.100.2 (from package-lock.json)");
+  assert.ok(dryLocked.printed.some((line) => line.startsWith("npx wrangler@4.100.2 deploy ")));
+  const dryNamed = worldIn(dir, named);
+  assert.equal(await main(["upgrade", "--all", "--dry-run"], dryNamed), 0);
+  assert.equal(dryNamed.printed[0], "wrangler 4.151.1 (from PONY_WRANGLER_VERSION)");
+  assert.ok(dryNamed.printed.some((line) => line.startsWith("npx wrangler@4.151.1 secret put INN_KEY ")));
+
+  for (const loose of ["^4", "4", "latest", "4.151.1 --yes", "4.151"]) {
+    const fresh = aFolder();
+    for (const words of [["open", "acme", "--name", "Acme Inn"], ["open", "acme", "--name", "Acme Inn", "--dry-run"]]) {
+      const world = worldIn(fresh, { extraEnv: { PONY_WRANGLER_VERSION: loose } });
+      assert.equal(await main(words, world), 2, loose);
+      assert.deepEqual(world.ran, []);
+      assert.deepEqual(readdirSync(fresh), []);
+      assert.match(world.printed.join("\n"), /one exact version/);
+    }
+    const world = worldIn(dir, { extraEnv: { PONY_WRANGLER_VERSION: loose } });
+    assert.equal(await main(["pause", "acme"], world), 2, loose);
+    assert.deepEqual(world.ran, []);
+  }
+  const looseLock = worldIn(dir, { lockfile: () => JSON.stringify({ packages: { "node_modules/wrangler": { version: "^4" } } }) });
+  assert.equal(await main(["upgrade", "acme"], looseLock), 2);
+  assert.deepEqual(looseLock.ran, []);
+});
+
+test("usage records the month's figures in the register under that month, over what it recorded before, and not on --dry-run", async () => {
+  const dir = aFolder();
+  assert.equal(await openAcme(worldIn(dir)), 0);
+  const cloudflareSaying = (requests, duration, activeTime) => (body) => body.query === REQUESTS_QUERY
+    ? answering(200, { data: { viewer: { accounts: [{ durableObjectsInvocationsAdaptiveGroups: [{ sum: { requests }, dimensions: { scriptName: "pony-acme" } }] }] } } })
+    : answering(200, { data: { viewer: { accounts: [{ durableObjectsPeriodicGroups: body.variables.from.endsWith("-01T00:00:00Z") ? [{ sum: { duration, activeTime }, dimensions: { namespaceId: NAMESPACES[1], objectId: "one", datetimeHour: "an hour" } }] : [] }] } } });
+  const before = readFileSync(join(dir, "register.json"), "utf8");
+
+  const dry = worldIn(dir, { graphql: cloudflareSaying(7, 1.5, 30) });
+  assert.equal(await main(["usage", "--month", "2026-11", "--dry-run"], dry), 0);
+  assert.deepEqual(dry.printed, ["usage in 2026-11", "acme\trequests 7\tduration 1.5\tactiveTime 30", `write ${join(dir, "register.json")} (mode 600): usage in 2026-11 for 1 workspaces`]);
+  assert.equal(readFileSync(join(dir, "register.json"), "utf8"), before);
+
+  assert.equal(await main(["usage", "--month", "2026-11"], worldIn(dir, { graphql: cloudflareSaying(7, 1.5, 30) })), 0);
+  assert.deepEqual(registerIn(dir)[0].usage, { "2026-11": { requests: 7, duration: 1.5, activeTime: 30, read: NOON.toISOString() } });
+  assert.equal(statSync(join(dir, "register.json")).mode & 0o777, 0o600);
+  assert.deepEqual({ ...registerIn(dir)[0], usage: undefined }, { ...JSON.parse(before)[0], usage: undefined });
+
+  assert.equal(await main(["usage"], worldIn(dir, { graphql: cloudflareSaying(3, 0.5, 4) })), 0);
+  assert.equal(await main(["usage", "--month", "2026-11"], worldIn(dir, { graphql: cloudflareSaying(9, 2, 40) })), 0);
+  assert.deepEqual(registerIn(dir)[0].usage, {
+    "2026-11": { requests: 9, duration: 2, activeTime: 40, read: NOON.toISOString() },
+    "2026-12": { requests: 3, duration: 0.5, activeTime: 4, read: NOON.toISOString() },
+  });
+
+  const durationRefused = worldIn(dir, { graphql: (body) => body.query === REQUESTS_QUERY ? cloudflareSaying(11)(body) : answering(200, { data: null, errors: [{ message: "refused" }] }) });
+  assert.equal(await main(["usage", "--month", "2026-11"], durationRefused), 0);
+  assert.deepEqual(registerIn(dir)[0].usage["2026-11"], { requests: 11, read: NOON.toISOString() });
+
+  const requestsRefused = worldIn(dir, { graphql: () => answering(403, { data: null, errors: [{ message: "not allowed" }] }) });
+  const held = readFileSync(join(dir, "register.json"), "utf8");
+  assert.equal(await main(["usage", "--month", "2026-11"], requestsRefused), 1);
+  assert.equal(readFileSync(join(dir, "register.json"), "utf8"), held);
+
+  assert.equal(await main(["pause", "acme"], worldIn(dir)), 0);
+  assert.equal(await main(["upgrade", "acme"], worldIn(dir)), 0);
+  assert.deepEqual(Object.keys(registerIn(dir)[0].usage), ["2026-11", "2026-12"]);
+
+  const listing = worldIn(dir);
+  assert.equal(await main(["list"], listing), 0);
+  assert.deepEqual(listing.printed, [["acme", "pony-acme", "paused", HEAD, NOON.toISOString(), ADDRESS, "small"].join("\t")]);
 });
