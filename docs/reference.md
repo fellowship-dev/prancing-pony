@@ -753,8 +753,13 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
   pints on that host: pints are set aside for it there only when someone
   values it there, before its proof is in, from that host's own cellar. A
   taker carried from another host has no key on record, so work worth pints
-  is paid only after they take it again on that host. In a bounded room,
-  where the worth is a score and no pints move, the worth is carried too.
+  is paid only after they take it again on that host. A worth carried in
+  for work already valued on that host changes neither its pints nor who is
+  named as having set them, so whoever set the worth there still does not
+  take it. Records may arrive in any order: a step carried before the
+  proposal it belongs to takes effect when the proposal arrives. In a
+  bounded room, where the worth is a score and no pints move, the worth is
+  carried too.
   Work finished on one host and carried to another ends there too, and any
   pints set aside for it return to the cellar.
 

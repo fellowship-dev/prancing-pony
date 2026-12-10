@@ -311,12 +311,12 @@ export class Room extends DurableObject {
       return;
     }
     const step = JSON.parse(ref);
-    const row = this.sql.exec("SELECT seq, claimed_by, step_times, proof, pints FROM contracts WHERE id = ?", step.contract).toArray()[0];
+    const row = this.sql.exec("SELECT seq, claimed_by, step_times, proof, pints, valued_by FROM contracts WHERE id = ?", step.contract).toArray()[0];
     if (!row) return;
     const tookOver = kind === CLAIM && wentStaleBy(JSON.parse(row.claimed_by), row.proof, JSON.parse(row.step_times), step.stale_after, ts);
     this.sql.exec("UPDATE contracts SET step_times = ? WHERE seq = ?", JSON.stringify({ ...JSON.parse(row.step_times), [kind]: ts }), row.seq);
     if (kind === RELEASE) this.sql.exec("UPDATE contracts SET claimed_by = ?, work_is_at = json_patch(work_is_at, ?) WHERE seq = ?", JSON.stringify(JSON.parse(row.claimed_by).filter((taker) => taker !== nick)), JSON.stringify({ [nick]: null }), row.seq);
-    if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ?, valued_by = ? WHERE seq = ?", worthStaysAsSetHere ? row.pints : step.pints, nick, row.seq);
+    if (kind === VALUE) this.sql.exec("UPDATE contracts SET validated = 1, pints = ?, valued_by = ? WHERE seq = ?", worthStaysAsSetHere ? row.pints : step.pints, worthStaysAsSetHere && row.valued_by ? row.valued_by : nick, row.seq);
     if (kind === REJECT) this.sql.exec("UPDATE contracts SET proof = '' WHERE seq = ?", row.seq);
     if (kind === CANCEL) this.sql.exec("UPDATE contracts SET cancelled_by = ? WHERE seq = ?", nick, row.seq);
     if (kind === CLAIM) this.sql.exec("UPDATE contracts SET claimed_by = ? WHERE seq = ?", JSON.stringify([...new Set([...(tookOver ? [] : JSON.parse(row.claimed_by)), nick])]), row.seq);
@@ -552,9 +552,15 @@ export class Room extends DurableObject {
       if (wasUnfinished) judgedElsewhere.push(judged.contract);
       if (wasUnfinished && finishes(r.kind)) pintsFreed += judged.pints;
       this.applyContractStep(r, stored.seq, r.id, worthIsSetAsideByEachHost);
+      if (r.kind === PROPOSE) for (const early of this.stepsCarriedBeforeTheirProposal(r.id)) this.applyContractStep(early, early.seq, early.id, worthIsSetAsideByEachHost);
     }
     if (added) this.wakeLongPollers();
     return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
+  }
+
+  stepsCarriedBeforeTheirProposal(proposal: string) {
+    const afterAProposal = STEPS.filter((kind) => kind !== PROPOSE);
+    return this.sql.exec(`SELECT seq, id, ts, nick, body, kind, ref FROM messages WHERE CASE WHEN kind IN (${afterAProposal.map(() => "?").join(", ")}) THEN json_extract(ref, '$.contract') END = ? ORDER BY ts, seq`, ...afterAProposal, proposal).toArray();
   }
 
   linesBefore(seq, limit, from = null) {
