@@ -1,0 +1,57 @@
+name: registry
+
+# Checks server.json with the MCP registry's own tool, and lists the inn
+# there only when a person starts this by hand and says so. Nothing here
+# runs on a push: a listing is published once per version and on purpose.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish server.json to the MCP registry (leave off to only check it)"
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write # how the registry knows this is fellowship-dev's repository
+  contents: read
+
+env:
+  MCP_PUBLISHER_VERSION: v1.8.1
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+      - name: The image server.json names exists for both kinds of machine
+        run: |
+          image="$(node -e 'process.stdout.write(require("./server.json").packages[0].identifier)')"
+          docker buildx imagetools inspect "$image" | tee image
+          grep -q "linux/amd64" image
+          grep -q "linux/arm64" image
+      - name: Check server.json
+        run: ./mcp-publisher validate
+      - name: Sign in to the registry as this repository
+        if: inputs.publish
+        run: ./mcp-publisher login github-oidc
+      - name: Publish server.json
+        if: inputs.publish
+        run: ./mcp-publisher publish
