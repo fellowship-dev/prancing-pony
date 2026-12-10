@@ -10,7 +10,9 @@ export type UnsignedRecord = {
 
 export type PonyRecord = UnsignedRecord & { id: string; sig: string };
 
-type InnKeys = { signer: CryptoKey; verifier: CryptoKey; id: string };
+export type Bytes = Uint8Array<ArrayBuffer>;
+
+type InnKeys ={ signer: CryptoKey; verifier: CryptoKey; id: string };
 
 export class HttpError extends Error {
   status: number;
@@ -22,9 +24,9 @@ export class HttpError extends Error {
 
 const encoder = new TextEncoder();
 const hex = (buffer: ArrayBuffer): string => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
-const fromHex = (text: string): Uint8Array => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
+const fromHex = (text: string): Bytes => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
 export const base64url = (buffer: ArrayBuffer | Uint8Array): string => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-export const fromBase64url = (text: string): Uint8Array => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+export const fromBase64url = (text: string): Bytes => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
 export async function sha256(text: string): Promise<string> {
   return hex(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
