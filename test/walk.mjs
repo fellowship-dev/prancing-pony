@@ -556,6 +556,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(listsTheWork + ` && [...document.querySelectorAll('#sheet .work button')].some((b) => b.textContent === 'Accept')`, "the Work panel lists the work for a person");
       const shownFirst = await panel();
       await shot(`${size.name}-work-panel`);
+      const foldedBefore = await run("(() => { const groups = [...document.querySelectorAll('#sheet details.group')], was = groups.map((g) => g.open); groups.forEach((g) => { g.open = true; }); return was; })()");
+      await shot(`${size.name}-work-unfolded`);
+      const actionRows = await run(`(() => { const cards = [...document.querySelectorAll('#sheet .work')].filter((card) => card.querySelector('.acts')).map((card) => { const edge = card.getBoundingClientRect(), buttons = [...card.querySelector('.acts').children], rows = {}; for (const b of buttons) { const top = Math.round(b.getBoundingClientRect().top); rows[top] = (rows[top] || 0) + 1; } return { buttons: buttons.map((b) => b.textContent), rows: Object.values(rows), inside: buttons.every((b) => { const r = b.getBoundingClientRect(); return r.left >= edge.left && r.right <= edge.right; }) }; }); const was = ${JSON.stringify(foldedBefore)}; [...document.querySelectorAll('#sheet details.group')].forEach((g, at) => { g.open = was[at]; }); return cards; })()`);
+      check(size.name, "in the Work panel no row of a job's actions holds one button alone when the job offers more than one, and every action is inside its card", actionRows.some((card) => card.buttons.length > 3) && actionRows.every((card) => card.inside && (card.buttons.length < 2 || card.rows.every((n) => n !== 1))), JSON.stringify(actionRows.map((card) => card.buttons.join(", ") + " in rows of " + card.rows.join("+") + (card.inside ? "" : ", past the card's edge"))));
       check(size.name, "work that waits for a judge comes first in the Work panel, above newer work", shownFirst.first === work, shownFirst.first);
       check(size.name, "it shows its proof, who took it and what it is worth", shownFirst.proof === proof && shownFirst.meta.includes("proof posted") && shownFirst.meta.includes("2 pints") && shownFirst.meta.includes("taken by " + taker.nick), `${shownFirst.meta} | ${shownFirst.proof}`);
       check(size.name, "a person is offered Accept and Send back", shownFirst.buttons.includes("Accept") && shownFirst.buttons.includes("Send back"), shownFirst.buttons.join(", "));
@@ -770,7 +774,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const behind = (node) => chain(node).reduce((under, at) => over(read(getComputedStyle(at).backgroundColor), under), { r: 255, g: 255, b: 255, a: 1 });
         const strength = (node) => chain(node).reduce((all, at) => all * Number(getComputedStyle(at).opacity), 1);
         const light = (colour) => { const [r, g, b] = [colour.r, colour.g, colour.b].map((part) => { const s = part / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-        const contrast = (node) => { const under = behind(node), text = read(getComputedStyle(node).color), seen = over({ ...text, a: text.a * strength(node) }, under); const [more, less] = [light(seen), light(under)].sort((a, b) => b - a); return Math.round(((more + 0.05) / (less + 0.05)) * 100) / 100; };
+        const ratio = (seen, under) => { const [more, less] = [light(seen), light(under)].sort((a, b) => b - a); return Math.round(((more + 0.05) / (less + 0.05)) * 100) / 100; };
+        const contrast = (node) => { const under = behind(node), text = read(getComputedStyle(node).color); return ratio(over({ ...text, a: text.a * strength(node) }, under), under); };
+        const dotContrast = (node) => { const under = behind(node.parentElement), dot = read(getComputedStyle(node).backgroundColor); return ratio(over({ ...dot, a: dot.a * strength(node) }, under), under); };
         const list = document.getElementById('peopleList');
         const pick = (selector, keep = () => true) => [...list.querySelectorAll(selector)].filter(keep);
         const kinds = [
@@ -784,10 +790,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           { what: "the removed tag", least: 3, needed: true, nodes: pick('.pill', (node) => node.textContent === 'removed') },
           { what: "Remove", least: 3, needed: true, nodes: pick('button.remove') },
         ].map((kind) => { const each = kind.nodes.map(contrast); return { what: kind.what, least: kind.least, n: each.length, lowest: each.length ? Math.min(...each) : null, readable: (each.length > 0 || !kind.needed) && each.every((one) => one >= kind.least) }; });
-        return { dark: matchMedia('(prefers-color-scheme: dark)').matches, behindTheList: Math.round(light(behind(list)) * 1000) / 1000, shown: document.getElementById('people').getBoundingClientRect().right <= innerWidth + 1, kinds };
+        return { dark: matchMedia('(prefers-color-scheme: dark)').matches, behindTheList: Math.round(light(behind(list)) * 1000) / 1000, shown: document.getElementById('people').getBoundingClientRect().right <= innerWidth + 1, kinds, dots: { here: pick('.row:not(.away) .dot:not(.live)').map(dotContrast), away: pick('.row.away .dot').map(dotContrast) } };
       })()`);
       await cdp("Emulation.setEmulatedMedia", { features: [] });
+      const inLight = await run(`(() => { const list = document.getElementById('peopleList'), of = (selector, what) => [...new Set([...list.querySelectorAll(selector)].map((node) => getComputedStyle(node)[what]))].join('|'); return { dark: matchMedia('(prefers-color-scheme: dark)').matches, away: of('.row.away', 'opacity'), dots: of('.dot:not(.live)', 'backgroundColor') }; })()`);
       check(size.name, "in the dark theme the people list is dark and its words stand out from it: names of those here at 4.5 to 1 or more; Not here now and the names under it, role tags, the removed tag and Remove at 3 to 1 or more", inDark.dark && inDark.behindTheList < 0.1 && inDark.shown && inDark.kinds.every((kind) => kind.readable), `behind the list ${inDark.behindTheList}; ` + inDark.kinds.map((kind) => `${kind.what} ${kind.n ? kind.lowest : "none"} (needs ${kind.least})`).join("; "));
+      const dimmedNames = inDark.kinds.find((kind) => kind.what === "names of those not here now").lowest, dimmedDots = Math.min(...inDark.dots.here, ...inDark.dots.away);
+      check(size.name, "in the dark theme the names of those not here now stand out from the list at 5.5 to 1 or more, and the dots of those not live, here or not, at 4 to 1 or more", inDark.dark && dimmedNames >= 5.5 && inDark.dots.here.length > 0 && inDark.dots.away.length > 0 && dimmedDots >= 4, `names of those not here now ${dimmedNames}; dots of those here and not live ${Math.min(...inDark.dots.here)}; dots of those not here now ${Math.min(...inDark.dots.away)}`);
+      check(size.name, "in the light theme those not here now are still dimmed to six tenths and the dots of those not live still have the colour of the lines", !inLight.dark && inLight.away === "0.6" && inLight.dots === "rgb(228, 228, 231)", JSON.stringify(inLight));
 
       await tapRemove(absent.nick);
       const confirmedAbsent = await tapGo();
