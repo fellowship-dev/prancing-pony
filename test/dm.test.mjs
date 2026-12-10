@@ -210,7 +210,8 @@ test("the innkeeper's token reads a direct message room by name, does not have i
   await setDms(sam, "open");
   const own = (await open(max, "samwise")).data;
   assert.deepEqual([own.with, own.may_say], ["samwise", true], "the innkeeper is a person here: it opens its own with a name that is open");
-  assert.ok((await listed(OWNER)).includes(own.room), "and its own are in its list");
+  assert.ok(!(await listed(OWNER)).includes(own.room), "a key of several names that says none has no direct messages in its list");
+  assert.ok((await listed(OWNER, "?as=" + encodeURIComponent(max.as))).includes(own.room), "and its own are in its list when it says it is max");
   assert.equal((await says(max, own.room, "good evening")).status, 201);
   assert.equal((await says(sam, own.room, "good evening")).status, 403, "and its own setting is friends until it sets it, like anyone's");
 });
@@ -469,7 +470,8 @@ test("the relay carries the rooms of an inn and leaves its direct messages where
   assert.equal((await says(max, ofThree, SECRET)).status, 201);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   assert.equal((await says(max, "lobby", "a round for the house")).status, 201);
-  assert.ok((await call("GET", "/api/rooms", OWNER)).data.rooms.some((listed) => listed.name === room), "the innkeeper's own direct messages are in the list the relay reads");
+  assert.ok(!(await call("GET", "/api/rooms", OWNER)).data.rooms.some((listed) => listed.name === room), "the list the relay reads, saying no name, has no direct messages");
+  assert.ok((await call("GET", "/api/rooms?as=" + encodeURIComponent(max.as), OWNER)).data.rooms.some((listed) => listed.name === room), "though the innkeeper's own are in its list as max");
 
   const relayed = await relayOnce(first, second);
   assert.equal(relayed.code, 0, `the relay gave up: ${relayed.err}`);
