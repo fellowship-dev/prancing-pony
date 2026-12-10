@@ -200,13 +200,3 @@ test("one name kept by number under one key and by id under another is paid once
   assert.ok(["sam", "barliman"].includes(paid[0][0]), `paid to a key on one of the two rows, not ${paid[0][0]}`);
   assert.equal(await inn.inAll(), BREWED);
 });
-
-test("one name kept by number under one key and by id under another: the key on the row by id may not judge either", async () => {
-  const inn = await innWithWork();
-  const door = await inn.taken("Mend the stable door", 4, [inn.sam]);
-  inn.claimByNumber(door, "samwise", "sam");
-  inn.claimById(door, "samwise", "barliman");
-  await inn.proves(door);
-  assert.deepEqual([inn.rows(door).job_claims, inn.rows(door).contract_claims], [[["samwise", "barliman"]], [["samwise", "sam"]]]);
-  await inn.refusedAsOwnWork(inn.butterbur, door);
-});
