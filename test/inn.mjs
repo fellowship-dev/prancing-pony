@@ -27,20 +27,26 @@ function makeCtx() {
 }
 
 function namespace(Class, env) {
+  const kept = new Map();
   const objects = new Map();
   return {
     idFromName: (name) => name,
     get(id) {
-      if (!objects.has(id)) objects.set(id, new Class(makeCtx(), env));
+      if (!kept.has(id)) kept.set(id, makeCtx());
+      if (!objects.has(id)) objects.set(id, new Class(kept.get(id), env));
       return objects.get(id);
+    },
+    wakesAs(Another) {
+      Class = Another;
+      objects.clear();
     },
   };
 }
 
-export function makeEnv(extra = {}) {
+export function makeEnv(extra = {}, classes = {}) {
   const env = { OWNER_TOKEN: OWNER, INN_KEY: "11".repeat(32), ...extra };
-  env.DIRECTORY = namespace(Directory, env);
-  env.ROOMS = namespace(Room, env);
+  env.DIRECTORY = namespace(classes.Directory || Directory, env);
+  env.ROOMS = namespace(classes.Room || Room, env);
   const ircSessions = new Map();
   env.IRC = { idFromString: (id) => id, get: (id) => ircSessions.get(id), sessions: ircSessions };
   return env;
@@ -93,9 +99,9 @@ export function makeServer(extra = {}) {
   return serverOn(makeEnv(extra));
 }
 
-export function serverOn(env) {
+export function serverOn(env, doors = worker) {
   return async (method, path, key, body, ip = "203.0.113.1") => {
-    const response = await worker.fetch(new Request("https://pony.test" + path, {
+    const response = await doors.fetch(new Request("https://pony.test" + path, {
       method,
       headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...(key ? { authorization: "Bearer " + key } : {}) },
       body: body ? JSON.stringify(body) : undefined,

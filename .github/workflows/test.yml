@@ -32,6 +32,50 @@ jobs:
       # not among these: the rust-client job runs them, against the executable.
       - run: npm test
 
+  skew:
+    # For some minutes after a deploy a busy room, and the directory, still
+    # run the code from before it while the doors already run the new code.
+    # This runs this commit's doors against the Room and Directory of an
+    # older commit, checked out beside this one, and then wakes an inn of the
+    # older commit as this one over what it stored. The older commit is the
+    # one main was at before this push, or the one a branch left main at. A
+    # repository variable PONY_OLDER_REF names another: the commit the live
+    # inn runs, once something records it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PONY_OLDER_REF: ${{ vars.PONY_OLDER_REF }}
+      PUSHED_OVER: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the older commit out beside this one
+        run: |
+          if [ -n "$PONY_OLDER_REF" ]; then
+            older="$PONY_OLDER_REF"
+          elif [ "$GITHUB_REF" != refs/heads/main ]; then
+            older="$(git merge-base origin/main HEAD)"
+          elif git cat-file -e "$PUSHED_OVER^{commit}" 2> /dev/null; then
+            older="$PUSHED_OVER"
+          else
+            older="HEAD~1"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/older" "$older"
+          echo "The older commit is $(git -C "$RUNNER_TEMP/older" log -1 --format='%h %s' | cut -c1-120)"
+          echo "PONY_OLDER=$RUNNER_TEMP/older" >> "$GITHUB_ENV"
+      - name: This commit's doors over the older commit's rooms and directory
+        run: |
+          set -o pipefail
+          node --import ./test/register.mjs --test test/skew.eval.test.mjs | tee skew.txt
+          if grep -F "NOT RUN" skew.txt; then
+            echo "::error::The skew eval skipped a test here, where it is meant to run."
+            exit 1
+          fi
+
   types:
     runs-on: ubuntu-latest
     timeout-minutes: 5
