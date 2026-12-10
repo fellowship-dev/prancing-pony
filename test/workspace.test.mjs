@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DURATION_QUERY, GRAPHQL_ADDRESS, REQUESTS_QUERY, ROWS_ONE_QUERY_RETURNS, WAITS_FOR_A_NEW_INN_MS, WRANGLER_VERSION_WITHOUT_A_LOCKFILE, main, namespacesAddress } from "../bin/workspace.mjs";
+import { DURATION_QUERY, GRAPHQL_ADDRESS, KEEPER_TAGS, REQUESTS_QUERY, ROWS_ONE_QUERY_RETURNS, SETTINGS_OF_A_NEW_WORKSPACE, WAITS_FOR_A_NEW_INN_MS, WRANGLER_VERSION_WITHOUT_A_LOCKFILE, bucketAddress, main, namespacesAddress } from "../bin/workspace.mjs";
 
 const HEAD = "1111111111111111111111111111111111111111";
 const LATER_HEAD = "2222222222222222222222222222222222222222";
@@ -25,14 +25,19 @@ const NAMESPACES_CLOUDFLARE_LISTS = [
 ];
 
 const WRANGLER = "wrangler@" + WRANGLER_VERSION_WITHOUT_A_LOCKFILE;
-const DEPLOY = [WRANGLER, "deploy", "--name", "pony-acme", "--var", "INN_NAME:Acme Inn", "--var", "OPEN_DOOR:false", "--var", "ROOM_INVITES:true", "--var", "PINTS:false"];
+const SETTINGS_BEFORE_NEW_WORKSPACES_HAD_THEIR_OWN = ["--var", "INN_NAME:Acme Inn", "--var", "OPEN_DOOR:false", "--var", "ROOM_INVITES:true", "--var", "PINTS:false"];
+const SETTINGS = ["--var", "INN_NAME:Acme Inn", "--var", "OPEN_DOOR:false", "--var", "ROOM_INVITES:true", "--var", "PINTS:true", "--var", "DM_DEFAULT:open"];
+const DEPLOY = [WRANGLER, "deploy", "--name", "pony-acme", ...SETTINGS];
+const BUCKET = "acme-files";
+const REPOSITORY = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
+const WRANGLER_JSONC = readFileSync(join(REPOSITORY, "wrangler.jsonc"), "utf8");
 const DEPLOY_PAUSED = [...DEPLOY, "--var", "PAUSED:true"];
 const PUT_INN_KEY = [WRANGLER, "secret", "put", "INN_KEY", "--name", "pony-acme"];
 const PUT_OWNER_TOKEN = [WRANGLER, "secret", "put", "OWNER_TOKEN", "--name", "pony-acme"];
 
 const answering = (status, data) => ({ status, json: async () => data });
 
-function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answering(200, { data: null }), inn = () => undefined, extraEnv = {}, lockfile = () => { throw new Error("no such file"); } } = {}) {
+function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answering(200, { data: null }), inn = () => undefined, bucket = () => answering(200, { success: true }), config = () => WRANGLER_JSONC, extraEnv = {}, lockfile = () => { throw new Error("no such file"); } } = {}) {
   const world = {
     dir,
     ran: [],
@@ -53,14 +58,16 @@ function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answ
     fetch: async (address, options = {}) => {
       world.asked.push({ address, options });
       if (address === GRAPHQL_ADDRESS) return graphql(JSON.parse(options.body));
+      if (address.startsWith(bucketAddress(ACCOUNT, ""))) return bucket(address);
       if (address === namespacesAddress(ACCOUNT, 1)) return answering(200, { success: true, result: NAMESPACES_CLOUDFLARE_LISTS });
       const made = await inn(address, options);
       if (made) return made;
       if (address.endsWith("/api/info")) return answering(200, { manifest: JSON.stringify({ inn: INN_ID }) });
-      if (address.endsWith("/api/invites")) return answering(201, { link: INVITATION });
+      if (address.endsWith("/api/invites")) return answering(201, { link: INVITATION, tags: JSON.parse(options.body).tags });
       return answering(404, {});
     },
     lockfile,
+    config,
     now: () => NOON,
     randomBytes: (length) => Buffer.alloc(length, ++world.randomCalls),
     sleep: async (ms) => { world.slept.push(ms); },
@@ -74,6 +81,7 @@ const aFolder = () => mkdtempSync(join(tmpdir(), "pony-workspaces-"));
 const wranglerRuns = (world) => world.ran.filter(({ command }) => command === "npx").map(({ args }) => args);
 const keysIn = (dir) => JSON.parse(readFileSync(join(dir, "acme.keys.json"), "utf8"));
 const registerIn = (dir) => JSON.parse(readFileSync(join(dir, "register.json"), "utf8"));
+const openedSays = (dir) => ["keeper's invitation: " + INVITATION, "address: " + ADDRESS, `The keeper's invitation works once, within seven days. Whoever redeems it holds the moderator and human tags and keeps the inn day to day; the innkeeper's token stays in ${join(dir, "acme.keys.json")}.`];
 const openAcme = (world, ...more) => main(["open", "acme", "--name", "Acme Inn", "--plan", "small", ...more], world);
 
 function secretsAreNowhereBut(world, dir) {
@@ -106,14 +114,14 @@ test("open writes the keys for the owner only before wrangler runs, deploys, set
   const invited = world.asked.find(({ address }) => address === ADDRESS + "/api/invites");
   assert.equal(invited.options.method, "POST");
   assert.equal(invited.options.headers.authorization, "Bearer " + OWNER_TOKEN);
-  assert.deepEqual(JSON.parse(invited.options.body), { label: "first", minutes: 10080, uses: 1 });
+  assert.deepEqual(JSON.parse(invited.options.body), { label: "first", minutes: 10080, uses: 1, tags: ["moderator", "human"] });
 
   const learned = world.asked.find(({ address }) => address === namespacesAddress(ACCOUNT, 1));
   assert.equal(learned.options.headers.authorization, "Bearer " + FAKE_CLOUDFLARE_TOKEN);
 
-  assert.deepEqual(registerIn(dir), [{ slug: "acme", worker: "pony-acme", name: "Acme Inn", address: ADDRESS, inn: INN_ID, namespaces: NAMESPACES, commit: HEAD, plan: "small", opened: NOON.toISOString(), state: "open" }]);
+  assert.deepEqual(registerIn(dir), [{ slug: "acme", worker: "pony-acme", name: "Acme Inn", address: ADDRESS, inn: INN_ID, namespaces: NAMESPACES, commit: HEAD, plan: "small", opened: NOON.toISOString(), state: "open", settings: { PINTS: "true", DM_DEFAULT: "open" } }]);
   assert.equal(statSync(join(dir, "register.json")).mode & 0o777, 0o600);
-  assert.deepEqual(world.printed, ["address: " + ADDRESS, "invitation: " + INVITATION]);
+  assert.deepEqual(world.printed, openedSays(dir));
 });
 
 test("a slug that is malformed or taken is refused before any command runs", async () => {
@@ -249,7 +257,7 @@ test("an invitation refused with 500 twice, the secret not yet at the Worker, is
   const { OWNER_TOKEN } = secretsAreNowhereBut(world, dir);
   assert.ok(world.asked.filter(({ address }) => address === ADDRESS + "/api/invites").every(({ options }) => options.headers.authorization === "Bearer " + OWNER_TOKEN));
   assert.equal(registerIn(dir)[0].state, "open");
-  assert.deepEqual(world.printed, ["address: " + ADDRESS, "invitation: " + INVITATION]);
+  assert.deepEqual(world.printed, openedSays(dir));
 
   const unreachedThen503 = worldIn(aFolder(), { inn: answeringAtFirst("/api/info", [new Error("connection refused"), 503]) });
   assert.equal(await openAcme(unreachedThen503), 0);
@@ -296,7 +304,7 @@ test("an invitation refused with 500 every time gives up after the bounded tries
   assert.deepEqual(second.asked.map(({ address }) => address), [ADDRESS + "/api/invites", namespacesAddress(ACCOUNT, 1)]);
   assert.equal(second.asked[0].options.headers.authorization, "Bearer " + kept.OWNER_TOKEN);
   assert.equal(registerIn(dir)[0].state, "open");
-  assert.deepEqual(second.printed, ["address: " + ADDRESS, "invitation: " + INVITATION]);
+  assert.deepEqual(second.printed, openedSays(dir));
 
   const unreached = worldIn(aFolder(), { inn: (address) => { if (address.endsWith("/api/info")) throw new Error("connection refused"); } });
   assert.equal(await openAcme(unreached), 1);
@@ -385,7 +393,8 @@ test("--dry-run runs nothing, asks nothing, writes nothing and shows no secret",
   assert.equal(opening.randomCalls, 0);
   assert.ok(!existsSync(empty));
   assert.equal(opening.printed[0], `wrangler ${WRANGLER_VERSION_WITHOUT_A_LOCKFILE} (from this script's own pin, there being no package-lock.json that names one)`);
-  assert.ok(opening.printed.includes('npx ' + WRANGLER + ' deploy --name pony-acme --var "INN_NAME:Acme Inn" --var OPEN_DOOR:false --var ROOM_INVITES:true --var PINTS:false'));
+  assert.ok(opening.printed.includes('npx ' + WRANGLER + ' deploy --name pony-acme --var "INN_NAME:Acme Inn" --var OPEN_DOOR:false --var ROOM_INVITES:true --var PINTS:true --var DM_DEFAULT:open'));
+  assert.ok(opening.printed.includes("POST <the address wrangler prints>/api/invites   (authorization: Bearer <hidden>)   the keeper's invitation: one use, seven days, tags moderator and human"));
   assert.ok(opening.printed.includes("npx " + WRANGLER + " secret put INN_KEY --name pony-acme   (value on stdin: <hidden>)"));
   assert.ok(opening.printed.includes("npx " + WRANGLER + " secret put OWNER_TOKEN --name pony-acme   (value on stdin: <hidden>)"));
 
@@ -591,4 +600,192 @@ test("usage records the month's figures in the register under that month, over w
   const listing = worldIn(dir);
   assert.equal(await main(["list"], listing), 0);
   assert.deepEqual(listing.printed, [["acme", "pony-acme", "paused", HEAD, NOON.toISOString(), ADDRESS, "small"].join("\t")]);
+});
+
+test("the first link open prints is the keeper's invitation, asked for with the moderator and human tags for one use", async () => {
+  const dir = aFolder();
+  const world = worldIn(dir);
+  assert.equal(await openAcme(world), 0);
+  assert.deepEqual(KEEPER_TAGS, ["moderator", "human"]);
+  const firstWithALink = world.printed.find((line) => line.includes("https://"));
+  assert.equal(firstWithALink, "keeper's invitation: " + INVITATION);
+  const invited = world.asked.filter(({ address }) => address === ADDRESS + "/api/invites");
+  assert.equal(invited.length, 1, "one invitation is made, and it is the keeper's");
+  assert.deepEqual([JSON.parse(invited[0].options.body).tags, JSON.parse(invited[0].options.body).uses], [["moderator", "human"], 1]);
+});
+
+test("an inn that makes the invitation without the keeper's tags fails the open at that step and its link is never printed", async () => {
+  for (const answered of [{ link: INVITATION }, { link: INVITATION, tags: ["human"] }, { link: INVITATION, tags: "moderator human" }]) {
+    const dir = aFolder();
+    const first = worldIn(dir, { inn: (address) => (address.endsWith("/api/invites") ? answering(201, answered) : undefined) });
+    assert.equal(await openAcme(first), 1, JSON.stringify(answered));
+    assert.equal(registerIn(dir)[0].state, "failed at invitation");
+    assert.ok(!first.printed.join("\n").includes(INVITATION), "a link that gives an ordinary key is not printed as the keeper's");
+    assert.match(first.printed.join("\n"), /does not carry the moderator and human tags/);
+    assert.deepEqual(first.slept, []);
+
+    const second = worldIn(dir);
+    assert.equal(await main(["open", "acme"], second), 0);
+    assert.deepEqual(wranglerRuns(second), []);
+    assert.deepEqual(second.printed, openedSays(dir));
+  }
+});
+
+test("a new workspace has pints on and direct messages open, records that, and keeps both through pause, resume and upgrade", async () => {
+  const dir = aFolder();
+  assert.equal(await openAcme(worldIn(dir)), 0);
+  assert.deepEqual(SETTINGS_OF_A_NEW_WORKSPACE, { PINTS: "true", DM_DEFAULT: "open" });
+  assert.deepEqual(registerIn(dir)[0].settings, { PINTS: "true", DM_DEFAULT: "open" });
+  for (const [words, deployed] of [[["pause", "acme"], DEPLOY_PAUSED], [["resume", "acme"], DEPLOY], [["upgrade", "acme"], DEPLOY], [["upgrade", "--all"], DEPLOY]]) {
+    const world = worldIn(dir);
+    assert.equal(await main(words, world), 0, words.join(" "));
+    assert.deepEqual(wranglerRuns(world)[0], deployed, words.join(" "));
+    assert.deepEqual(registerIn(dir)[0].settings, { PINTS: "true", DM_DEFAULT: "open" });
+  }
+});
+
+function aWorkspaceOpenedBeforeNewOnesHadTheirOwnSettings() {
+  const dir = aFolder();
+  chmodSync(dir, 0o700);
+  const entry = { slug: "acme", worker: "pony-acme", name: "Acme Inn", address: ADDRESS, inn: INN_ID, namespaces: NAMESPACES, commit: HEAD, plan: "small", opened: "2026-12-01T12:00:00.000Z", state: "open" };
+  writeFileSync(join(dir, "register.json"), JSON.stringify([entry], null, 2) + "\n", { mode: 0o600 });
+  writeFileSync(join(dir, "acme.keys.json"), JSON.stringify({ slug: "acme", INN_KEY: "aa".repeat(32), OWNER_TOKEN: "bb".repeat(32) }, null, 2) + "\n", { mode: 0o600 });
+  return { dir, entry };
+}
+
+test("a workspace opened before this, with no settings in the register, is deployed by every verb with the settings it had: pints off, no DM_DEFAULT, no files bucket", async () => {
+  const { dir, entry } = aWorkspaceOpenedBeforeNewOnesHadTheirOwnSettings();
+  const asItWas = [WRANGLER, "deploy", "--name", "pony-acme", ...SETTINGS_BEFORE_NEW_WORKSPACES_HAD_THEIR_OWN];
+  for (const [words, deployed, state] of [[["upgrade", "acme"], asItWas, "open"], [["upgrade", "--all"], asItWas, "open"], [["pause", "acme"], [...asItWas, "--var", "PAUSED:true"], "paused"], [["upgrade", "acme"], [...asItWas, "--var", "PAUSED:true"], "paused"], [["resume", "acme"], asItWas, "open"]]) {
+    const dry = worldIn(dir);
+    assert.equal(await main([...words, "--dry-run"], dry), 0, words.join(" "));
+    assert.ok(dry.printed.includes("npx " + deployed.map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ")), `${words.join(" ")} --dry-run shows the settings it had: ${dry.printed.join(" | ")}`);
+    assert.ok(!dry.printed.join("\n").includes("DM_DEFAULT") && !dry.printed.join("\n").includes("PINTS:true") && !dry.printed.join("\n").includes("--config"));
+
+    const world = worldIn(dir);
+    assert.equal(await main(words, world), 0, words.join(" "));
+    assert.deepEqual(wranglerRuns(world), [deployed, PUT_INN_KEY, PUT_OWNER_TOKEN], words.join(" "));
+    assert.ok(!world.asked.some(({ address }) => address.includes("/r2/")), "no bucket is asked after");
+    assert.deepEqual(registerIn(dir), [{ ...entry, state }], "the register gains no setting it did not have");
+  }
+  assert.deepEqual(readdirSync(dir).sort(), ["acme.keys.json", "register.json"]);
+});
+
+test("an open that failed before this and is run again goes on with the settings it began with", async () => {
+  const { dir, entry } = aWorkspaceOpenedBeforeNewOnesHadTheirOwnSettings();
+  writeFileSync(join(dir, "register.json"), JSON.stringify([{ ...entry, opened: "", state: "failed at deploy" }], null, 2) + "\n", { mode: 0o600 });
+  const world = worldIn(dir);
+  assert.equal(await main(["open", "acme"], world), 0);
+  assert.deepEqual(wranglerRuns(world)[0], [WRANGLER, "deploy", "--name", "pony-acme", ...SETTINGS_BEFORE_NEW_WORKSPACES_HAD_THEIR_OWN]);
+  assert.equal("settings" in registerIn(dir)[0], false);
+
+  const withABucket = worldIn(dir);
+  writeFileSync(join(dir, "register.json"), JSON.stringify([{ ...entry, opened: "", state: "failed at invitation" }], null, 2) + "\n", { mode: 0o600 });
+  assert.equal(await main(["open", "acme", "--files", BUCKET], withABucket), 2);
+  assert.match(withABucket.printed.join("\n"), /began opening with no files bucket/);
+  assert.deepEqual(withABucket.ran, []);
+  assert.deepEqual(withABucket.asked, []);
+});
+
+const CONFIG_PATH = (dir) => join(dir, "acme.wrangler.jsonc");
+const deployWithFiles = (dir, ...more) => [WRANGLER, "deploy", "--config", CONFIG_PATH(dir), "--name", "pony-acme", ...SETTINGS, ...more];
+const neverMadeABucket = (world) => assert.ok(!world.ran.some(({ args }) => args.includes("r2")) && world.asked.every(({ options = {} }) => !String(options.method || "GET").match(/PUT|DELETE/)) && world.asked.filter(({ address }) => address.includes("/r2/")).every(({ options = {} }) => (options.method || "GET") === "GET"), "no command or request makes or changes a bucket");
+
+test("--files asks Cloudflare whether the bucket is there before anything is written or run, then deploys a copy of wrangler.jsonc that binds it as FILES", async () => {
+  const dir = aFolder();
+  const world = worldIn(dir);
+  assert.equal(await openAcme(world, "--files", BUCKET), 0);
+
+  assert.equal(world.asked[0].address, `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/r2/buckets/${BUCKET}`);
+  assert.equal(world.asked[0].options.headers.authorization, "Bearer " + FAKE_CLOUDFLARE_TOKEN);
+  assert.equal(world.asked[0].options.method, undefined, "it is a GET");
+  assert.deepEqual(wranglerRuns(world), [deployWithFiles(dir), PUT_INN_KEY, PUT_OWNER_TOKEN]);
+  neverMadeABucket(world);
+
+  const written = readFileSync(CONFIG_PATH(dir), "utf8");
+  assert.equal(statSync(CONFIG_PATH(dir)).mode & 0o777, 0o600);
+  assert.equal(written, WRANGLER_JSONC.replace('  "main": "src/index.ts",', `  "main": ${JSON.stringify(join(REPOSITORY, "src", "index.ts"))},\n  "r2_buckets": [{ "binding": "FILES", "bucket_name": "${BUCKET}" }],`));
+  assert.notEqual(written, WRANGLER_JSONC);
+  assert.ok(written.includes('"class_name": "Directory"') && written.includes('"migrations"'), "the copy keeps the Durable Objects and their migrations");
+  assert.equal(registerIn(dir)[0].files, BUCKET);
+  assert.deepEqual(world.printed, openedSays(dir));
+  secretsAreNowhereBut(world, dir);
+
+  for (const [words, deployed] of [[["pause", "acme"], deployWithFiles(dir, "--var", "PAUSED:true")], [["resume", "acme"], deployWithFiles(dir)], [["upgrade", "acme"], deployWithFiles(dir)], [["upgrade", "--all"], deployWithFiles(dir)]]) {
+    const later = worldIn(dir);
+    assert.equal(await main(words, later), 0, words.join(" "));
+    assert.equal(later.asked[0].address, bucketAddress(ACCOUNT, BUCKET), `${words.join(" ")} asks after the bucket first`);
+    assert.deepEqual(wranglerRuns(later), [deployed, PUT_INN_KEY, PUT_OWNER_TOKEN], words.join(" "));
+    assert.equal(registerIn(dir)[0].files, BUCKET);
+    neverMadeABucket(later);
+  }
+
+  const gone = worldIn(dir, { bucket: () => answering(404, { success: false }) });
+  assert.equal(await main(["upgrade", "acme"], gone), 2);
+  assert.deepEqual(gone.ran.filter(({ command }) => command === "npx"), [], "a bucket that has gone stops the upgrade before wrangler could make one");
+  assert.match(gone.printed.join("\n"), /There is no R2 bucket named acme-files on this account\. This script binds a bucket that is already there and never makes one\./);
+});
+
+test("--files with a bucket that is not there, or that cannot be checked, is refused in a plain sentence with nothing written and nothing run", async () => {
+  const refusals = [
+    ["a bucket that is not there", { bucket: () => answering(404, { success: false }) }, /^There is no R2 bucket named acme-files on this account\. This script binds a bucket that is already there and never makes one\. Make the bucket yourself, or name one that exists\.$/],
+    ["a token that may not read buckets", { bucket: () => answering(403, { success: false }) }, /^Whether the R2 bucket acme-files exists could not be checked: Cloudflare answered 403\. This script binds a bucket that is already there and never makes one\.$/],
+    ["Cloudflare failing", { bucket: () => answering(500, {}) }, /could not be checked: Cloudflare answered 500\./],
+    ["Cloudflare out of reach", { bucket: () => { throw new Error("connection refused with " + FAKE_CLOUDFLARE_TOKEN); } }, /^Whether the R2 bucket acme-files exists could not be checked: Cloudflare could not be reached\. This script binds a bucket that is already there and never makes one\.$/],
+    ["no token and no account", { extraEnv: NO_CLOUDFLARE }, /could not be checked: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not both set\./],
+    ["a wrangler.jsonc without the line the copy is made from", { config: () => WRANGLER_JSONC.replace('"main": "src/index.ts"', '"main": "src/elsewhere.ts"') }, /wrangler\.jsonc has no line that reads/],
+  ];
+  for (const [what, options, said] of refusals) {
+    const dir = aFolder();
+    const world = worldIn(dir, options);
+    assert.equal(await openAcme(world, "--files", BUCKET), 2, what);
+    assert.match(world.printed.join("\n"), said, what);
+    assert.deepEqual(world.ran.filter(({ command }) => command === "npx"), [], what);
+    assert.deepEqual(readdirSync(dir), [], `${what}: no keys, no register and no copy of wrangler.jsonc are written`);
+    assert.ok(!world.printed.join("\n").includes(FAKE_CLOUDFLARE_TOKEN), what);
+    neverMadeABucket(world);
+  }
+});
+
+test("--files with a name no bucket can have, or with no name after it, is refused before anything is asked", async () => {
+  for (const named of ["ab", "Acme-Files", "acme_files", "-acme", "acme-", "acme/files", 'acme" }], "x": [{ "y": "z', "a".repeat(64)]) {
+    for (const more of [[], ["--dry-run"]]) {
+      const dir = aFolder();
+      const world = worldIn(dir);
+      assert.equal(await openAcme(world, "--files", named, ...more), 2, named);
+      assert.match(world.printed.join("\n"), /--files names an R2 bucket/, named);
+      assert.deepEqual([world.ran, world.asked, readdirSync(dir)], [[], [], []], named);
+    }
+  }
+  const dir = aFolder();
+  const unnamed = worldIn(dir);
+  assert.equal(await openAcme(unnamed, "--files"), 2);
+  assert.match(unnamed.printed.join("\n"), /^--files needs a value after it\./);
+  assert.deepEqual([unnamed.ran, unnamed.asked, readdirSync(dir)], [[], [], []]);
+});
+
+test("--dry-run with --files shows the question about the bucket, the copy of wrangler.jsonc and the deploy that reads it, and asks and writes nothing", async () => {
+  const empty = join(aFolder(), "not-made-yet");
+  const opening = worldIn(empty);
+  assert.equal(await openAcme(opening, "--files", BUCKET, "--dry-run"), 0);
+  assert.deepEqual([opening.ran, opening.asked], [[], []]);
+  assert.ok(!existsSync(empty));
+  const config = join(empty, "acme.wrangler.jsonc");
+  const at = (line) => opening.printed.indexOf(line);
+  const asks = `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/r2/buckets/${BUCKET}   (authorization: Bearer <hidden>)   the bucket must be there already: none is made`;
+  const writes = `write ${config} (mode 600): wrangler.jsonc with FILES bound to the bucket ${BUCKET}`;
+  const deploys = `npx ${WRANGLER} deploy --config ${config} --name pony-acme --var "INN_NAME:Acme Inn" --var OPEN_DOOR:false --var ROOM_INVITES:true --var PINTS:true --var DM_DEFAULT:open`;
+  assert.ok(at(asks) > 0 && at(writes) === at(asks) + 1 && at(deploys) === at(writes) + 1, opening.printed.join(" | "));
+
+  const dir = aFolder();
+  assert.equal(await openAcme(worldIn(dir), "--files", BUCKET), 0);
+  const before = readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), "utf8")]);
+  for (const words of [["pause", "acme"], ["resume", "acme"], ["upgrade", "acme"], ["upgrade", "--all"]]) {
+    const world = worldIn(dir);
+    assert.equal(await main([...words, "--dry-run"], world), 0, words.join(" "));
+    assert.deepEqual([world.ran, world.asked], [[], []]);
+    assert.ok(world.printed.includes(`GET ${bucketAddress(ACCOUNT, BUCKET)}   (authorization: Bearer <hidden>)   the bucket must be there already: none is made`), words.join(" "));
+    assert.ok(world.printed.some((line) => line.startsWith(`npx ${WRANGLER} deploy --config ${CONFIG_PATH(dir)} --name pony-acme `)), words.join(" "));
+  }
+  assert.deepEqual(readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), "utf8")]), before);
 });

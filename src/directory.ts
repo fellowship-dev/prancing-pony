@@ -67,6 +67,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_names (hash TEXT PRIMARY KEY, name TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_invites (hash TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_makers (hash TEXT PRIMARY KEY, holder TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS invite_tags (hash TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (hash, tag))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_keys (label TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
@@ -282,11 +283,12 @@ export class Directory extends DurableObject {
     for (const agent of agents) this.revokeKey(agent.label);
   }
 
-  createKey({ hash, label, rooms, only }) {
+  createKey({ hash, label, rooms, only, tags = [] }: { hash: string; label: string; rooms: string[]; only?: string; tags?: string[] }): boolean {
     if (this.labelWasEverGiven(label)) return false;
     this.sql.exec("INSERT INTO labels_given (label) VALUES (?)", label);
     this.sql.exec("INSERT INTO keys (hash, label, rooms, created_at) VALUES (?, ?, ?, ?)", hash, label, JSON.stringify(rooms), Date.now());
     if (only) this.sql.exec("INSERT INTO room_keys (label, room) VALUES (?, ?) ON CONFLICT(label) DO UPDATE SET room = excluded.room", label, only);
+    for (const tag of tags) this.grantTag({ holder: label, tag, by: INNKEEPER_HOLDER });
     return true;
   }
 
@@ -372,17 +374,21 @@ export class Directory extends DurableObject {
     return (!heldBy || heldBy === name) && !this.labelWasEverGiven(name) && !readsAsTheInnkeeper(name);
   }
 
-  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "", name = "" }) {
+  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "", name = "", tags = [] }: { hash: string; label: string; rooms: string[]; password: string | null; uses: number; expiresAt: number; stem: string; only: string | null; by?: string; name?: string; tags?: string[] }): { tags: string[] } {
     this.sql.exec("DELETE FROM invites WHERE expires_at < ? OR uses_left < 1", Date.now());
     this.sql.exec("DELETE FROM invite_stems WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM invite_names WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM room_invites WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM invite_makers WHERE hash NOT IN (SELECT hash FROM invites)");
+    this.sql.exec("DELETE FROM invite_tags WHERE hash NOT IN (SELECT hash FROM invites)");
+    const carried: string[] = uses === 1 && !only && by === INNKEEPER_HOLDER ? tags : [];
     if (only) this.sql.exec("INSERT INTO room_invites (hash, room) VALUES (?, ?)", hash, only);
     this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
     if (stem) this.sql.exec("INSERT INTO invite_stems (hash, stem) VALUES (?, ?)", hash, stem);
     if (name) this.sql.exec("INSERT INTO invite_names (hash, name) VALUES (?, ?)", hash, name);
     if (by) this.sql.exec("INSERT INTO invite_makers (hash, holder) VALUES (?, ?)", hash, by);
+    for (const tag of carried) this.sql.exec("INSERT OR IGNORE INTO invite_tags (hash, tag) VALUES (?, ?)", hash, tag);
+    return { tags: carried };
   }
 
   endInvitationsMadeBy(holder: string) {
@@ -390,6 +396,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM invite_stems WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM invite_names WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM room_invites WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
+    this.sql.exec("DELETE FROM invite_tags WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM invite_makers WHERE holder = ?", holder);
   }
 
@@ -407,13 +414,14 @@ export class Directory extends DurableObject {
     if (cameWith && this.roomIsOver(cameWith.room)) return { error: "this invitation is not valid any more" };
     if (cameWith && "archived" in this.archivalOf(cameWith.room)) return { error: "this invitation is not valid any more", archived: cameWith.room };
     const numbered = this.sql.exec("SELECT stem FROM invite_stems WHERE hash = ?", hash).toArray()[0];
+    const tags: string[] = this.sql.exec("SELECT tag FROM invite_tags WHERE hash = ? ORDER BY rowid", hash).toArray().map((carried: { tag: string }): string => carried.tag);
     const handed = this.sql.exec("SELECT name FROM invite_names WHERE hash = ?", hash).toArray()[0];
     if (handed && name && name !== handed.name) return { error: `this invitation hands over the name ${handed.name}; redeem it without a name or with that one`, status: 409 };
     const chosen: string = numbered ? "" : handed ? handed.name : name;
     if (chosen && (handed ? !this.nameWaitsForItsPerson(chosen) : this.isRefusedToANewKeyThatWouldBeLabelledWithIt(chosen))) return { error: NAME_IS_TAKEN, status: 409 };
     this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
     if (chosen) this.claimNick(chosen, chosen, !!handed);
-    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : chosen || null, ...(cameWith ? { only: cameWith.room } : {}) };
+    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : chosen || null, ...(cameWith ? { only: cameWith.room } : {}), ...(tags.length ? { tags } : {}) };
   }
 
   inviteWasNotUsed(hash: string): void {

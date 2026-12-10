@@ -7,13 +7,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const USAGE = [
   "usage: PONY_WORKSPACES_DIR=<folder outside the repository> workspace <verb>",
-  "  open <slug> --name \"<Inn name>\" [--plan <word>] [--commit <sha>] [--address <https://...>] [--dry-run]",
+  "  open <slug> --name \"<Inn name>\" [--plan <word>] [--commit <sha>] [--address <https://...>] [--files <bucket>] [--dry-run]",
   "  list",
   "  pause <slug> [--dry-run]",
   "  resume <slug> [--dry-run]",
   "  upgrade <slug>|--all [--commit <sha>] [--dry-run]",
   "  usage [--month YYYY-MM] [--dry-run]",
   "wrangler runs at one exact version: PONY_WRANGLER_VERSION, or the one package-lock.json resolved, or the one this script names.",
+  "open prints the keeper's invitation first: whoever redeems it holds the moderator and human tags. A workspace it opens has pints on and direct messages open; one opened before keeps the settings in the register.",
+  "--files binds an R2 bucket that is already there, checked with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and never makes one.",
   "upgrade and open learn a workspace's Durable Object namespaces, and usage reads Cloudflare's analytics, with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.",
 ].join("\n");
 
@@ -22,6 +24,7 @@ export const ROWS_ONE_QUERY_RETURNS = 10000;
 export const REQUESTS_QUERY = `query ($account: string!, $from: Time!, $to: Time!, $scripts: [string!]) { viewer { accounts(filter: { accountTag: $account }) { durableObjectsInvocationsAdaptiveGroups(limit: ${ROWS_ONE_QUERY_RETURNS}, filter: { datetime_geq: $from, datetime_leq: $to, scriptName_in: $scripts }) { sum { requests } dimensions { scriptName } } } } }`;
 export const DURATION_QUERY = `query ($account: string!, $from: Time!, $to: Time!, $namespaces: [string!]) { viewer { accounts(filter: { accountTag: $account }) { durableObjectsPeriodicGroups(limit: ${ROWS_ONE_QUERY_RETURNS}, filter: { datetime_geq: $from, datetime_leq: $to, namespaceId_in: $namespaces }) { sum { duration activeTime } dimensions { namespaceId objectId datetimeHour } } } } }`;
 export const NAMESPACES_ON_A_PAGE = 100;
+export const bucketAddress = (account, bucket) => `https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${bucket}`;
 export const namespacesAddress = (account, page) => `https://api.cloudflare.com/client/v4/accounts/${account}/workers/durable_objects/namespaces?per_page=${NAMESPACES_ON_A_PAGE}&page=${page}`;
 
 export const WAITS_FOR_A_NEW_INN_MS = [1000, 2000, 4000, 8000, 15000];
@@ -33,7 +36,12 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const FAILED_AT = "failed at ";
 const OPEN_STEPS = ["deploy", "secret INN_KEY", "secret OWNER_TOKEN", "info", "invitation"];
 const SECRET_NAMES = ["INN_KEY", "OWNER_TOKEN"];
-const FLAGS_WITH_A_VALUE = new Set(["name", "plan", "commit", "address", "month"]);
+const FLAGS_WITH_A_VALUE = new Set(["name", "plan", "commit", "address", "month", "files"]);
+export const KEEPER_TAGS = ["moderator", "human"];
+export const SETTINGS_OF_A_NEW_WORKSPACE = { PINTS: "true", DM_DEFAULT: "open" };
+const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+const MAIN_LINE = /^  "main": "src\/index\.ts",$/m;
+const NEVER_MAKES_A_BUCKET = "This script binds a bucket that is already there and never makes one.";
 const FLAGS_WITHOUT = new Set(["dry-run", "all"]);
 const HIDDEN = "<hidden>";
 const NOT_READY_YET = [500, 503];
@@ -49,6 +57,7 @@ class Refusal extends Error {}
 
 const workerOf = (slug) => "pony-" + slug;
 const keysPathOf = (dir, slug) => join(dir, slug + ".keys.json");
+const configPathOf = (dir, slug) => join(dir, slug + ".wrangler.jsonc");
 const registerPathOf = (dir) => join(dir, "register.json");
 const lastLines = (text) => String(text || "").trim().split("\n").slice(-3).join(" | ");
 
@@ -68,6 +77,7 @@ function parse(argv) {
   for (let at = 0; at < argv.length; at++) {
     const word = argv[at];
     if (!word.startsWith("--")) words.push(word);
+    else if (FLAGS_WITH_A_VALUE.has(word.slice(2)) && argv[at + 1] === undefined) throw new Refusal(`${word} needs a value after it.\n${USAGE}`);
     else if (FLAGS_WITH_A_VALUE.has(word.slice(2))) flags[word.slice(2)] = argv[++at];
     else if (FLAGS_WITHOUT.has(word.slice(2))) flags[word.slice(2)] = true;
     else throw new Refusal(`${word} is not a flag this script knows.\n${USAGE}`);
@@ -115,8 +125,8 @@ export function readRegister(dir) {
   return existsSync(registerPathOf(dir)) ? JSON.parse(readFileSync(registerPathOf(dir), "utf8")) : [];
 }
 
-function record(dir, { slug, worker, name, address, inn, namespaces = [], commit, plan, opened, state, usage }) {
-  const entry = { slug, worker, name, address, inn, namespaces, commit, plan, opened, state, usage };
+function record(dir, { slug, worker, name, address, inn, namespaces = [], commit, plan, opened, state, usage, settings, files }) {
+  const entry = { slug, worker, name, address, inn, namespaces, commit, plan, opened, state, usage, settings, files };
   const others = readRegister(dir);
   const at = others.findIndex((held) => held.slug === slug);
   if (at < 0) others.push(entry);
@@ -129,16 +139,42 @@ function keysOf(dir, slug) {
   return { INN_KEY, OWNER_TOKEN };
 }
 
-export const settingsOf = ({ name, state }) => [
+export const settingsOf = ({ name, state, settings = {} }) => [
   "INN_NAME:" + name,
   "OPEN_DOOR:false",
   "ROOM_INVITES:true",
-  "PINTS:false",
+  "PINTS:" + (settings.PINTS || "false"),
+  ...(settings.DM_DEFAULT ? ["DM_DEFAULT:" + settings.DM_DEFAULT] : []),
   ...(state === "paused" ? ["PAUSED:true"] : []),
 ];
 
-export const deployArgs = (entry) => ["wrangler", "deploy", "--name", entry.worker, ...settingsOf(entry).flatMap((pair) => ["--var", pair])];
+export const deployArgs = (entry, dir) => ["wrangler", "deploy", ...(entry.files ? ["--config", configPathOf(dir, entry.slug)] : []), "--name", entry.worker, ...settingsOf(entry).flatMap((pair) => ["--var", pair])];
 export const secretArgs = (entry, secretName) => ["wrangler", "secret", "put", secretName, "--name", entry.worker];
+
+export function configWithFiles(config, bucket) {
+  if (!MAIN_LINE.test(config)) throw new Refusal(`wrangler.jsonc has no line that reads   "main": "src/index.ts",   so this script cannot write the copy of it that binds the bucket ${bucket}.`);
+  return config.replace(MAIN_LINE, () => `  "main": ${JSON.stringify(join(REPOSITORY, "src", "index.ts"))},\n  "r2_buckets": [{ "binding": "FILES", "bucket_name": "${bucket}" }],`);
+}
+
+function bucketNamed(files) {
+  if (files !== undefined && !BUCKET.test(String(files))) throw new Refusal("--files names an R2 bucket: 3 to 63 lowercase letters, digits and hyphens, beginning and ending with a letter or a digit.");
+  return files;
+}
+
+async function filesCanBeBound(world, { files }) {
+  if (!files) return;
+  configWithFiles(world.config(), files);
+  const cannotCheck = `Whether the R2 bucket ${files} exists could not be checked`;
+  if (!world.env.CLOUDFLARE_API_TOKEN || !world.env.CLOUDFLARE_ACCOUNT_ID) throw new Refusal(`${cannotCheck}: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not both set. ${NEVER_MAKES_A_BUCKET}`);
+  let status;
+  try {
+    status = (await world.fetch(bucketAddress(world.env.CLOUDFLARE_ACCOUNT_ID, files), { headers: { authorization: "Bearer " + world.env.CLOUDFLARE_API_TOKEN } })).status;
+  } catch {
+    throw new Refusal(`${cannotCheck}: Cloudflare could not be reached. ${NEVER_MAKES_A_BUCKET}`);
+  }
+  if (status === 404) throw new Refusal(`There is no R2 bucket named ${files} on this account. ${NEVER_MAKES_A_BUCKET} Make the bucket yourself, or name one that exists.`);
+  if (status !== 200) throw new Refusal(`${cannotCheck}: Cloudflare answered ${status}. ${NEVER_MAKES_A_BUCKET}`);
+}
 
 function lockedWranglerVersion(world) {
   try {
@@ -201,14 +237,16 @@ async function innAnswering(world, address, { anyAnswerWillDo = false } = {}) {
   throw new Error(`${address}/api/info answered ${answer.status}`);
 }
 
-async function invitationFrom(world, address, ownerToken) {
+async function keepersInvitationFrom(world, address, ownerToken) {
   const answer = await askedOfTheNewInn(world, address + "/api/invites", {
     method: "POST",
     headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json" },
-    body: JSON.stringify({ label: "first", minutes: INVITATION_MINUTES, uses: 1 }),
+    body: JSON.stringify({ label: "first", minutes: INVITATION_MINUTES, uses: 1, tags: KEEPER_TAGS }),
   });
   const data = await answer.json().catch(() => ({}));
   if (answer.status !== 201 || !data.link) throw new Error(`${address}/api/invites answered ${answer.status}`);
+  const carried = Array.isArray(data.tags) ? data.tags : [];
+  if (!KEEPER_TAGS.every((tag) => carried.includes(tag))) throw new Error(`${address}/api/invites made an invitation that does not carry the ${KEEPER_TAGS.join(" and ")} tags, so the inn there runs code from before invitations carried tags. That link was not printed: it would give an ordinary key.`);
   return data.link;
 }
 
@@ -239,14 +277,27 @@ const sayNamespaces = (world, voice) => voice.say(`GET ${namespacesAddress(world
 
 const shown = (world, unpinned) => "npx " + pinned(world, unpinned).map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ");
 
-function sayDeployAndSecrets(world, voice, entry) {
-  voice.say(shown(world, deployArgs(entry)));
+function sayDeploy(world, voice, dir, entry) {
+  if (entry.files) {
+    voice.say(`GET ${bucketAddress(world.env.CLOUDFLARE_ACCOUNT_ID || "<CLOUDFLARE_ACCOUNT_ID>", entry.files)}   (authorization: Bearer ${HIDDEN})   the bucket must be there already: none is made`);
+    voice.say(`write ${configPathOf(dir, entry.slug)} (mode 600): wrangler.jsonc with FILES bound to the bucket ${entry.files}`);
+  }
+  voice.say(shown(world, deployArgs(entry, dir)));
+}
+
+function deploy(world, dir, entry) {
+  if (entry.files) writeForTheOwnerOnly(configPathOf(dir, entry.slug), configWithFiles(world.config(), entry.files));
+  return wrangler(world, deployArgs(entry, dir));
+}
+
+function sayDeployAndSecrets(world, voice, dir, entry) {
+  sayDeploy(world, voice, dir, entry);
   for (const secretName of SECRET_NAMES) voice.say(`${shown(world, secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
 }
 
-async function deployAndSecrets(world, entry, keys, onStep = () => {}) {
+async function deployAndSecrets(world, dir, entry, keys, onStep = () => {}) {
   onStep("deploy");
-  const said = await wrangler(world, deployArgs(entry));
+  const said = await deploy(world, dir, entry);
   for (const secretName of SECRET_NAMES) {
     onStep("secret " + secretName);
     await wrangler(world, secretArgs(entry, secretName), keys[secretName]);
@@ -254,7 +305,7 @@ async function deployAndSecrets(world, entry, keys, onStep = () => {}) {
   return said;
 }
 
-export async function open(world, { slug, name, plan, commit, address, dryRun = false }) {
+export async function open(world, { slug, name, plan, commit, address, files, dryRun = false }) {
   const voice = voiceOf(world);
   if (!SLUG.test(String(slug || ""))) throw new Refusal("a slug is 3 to 32 lowercase letters, digits and hyphens.");
   const dir = workspacesDir(world.env, { dryRun });
@@ -263,6 +314,8 @@ export async function open(world, { slug, name, plan, commit, address, dryRun = 
   if (before && !failedAt) throw new Refusal(`${slug} is already in the register, ${before.state}.`);
   const innName = name || (before && before.name);
   if (!innName) throw new Refusal("open needs --name \"<Inn name>\".");
+  bucketNamed(files);
+  if (before && files && files !== before.files) throw new Refusal(`${slug} began opening ${before.files ? "with the files bucket " + before.files : "with no files bucket"}, and opening it again goes on with what it began with: leave --files out.`);
   const entry = {
     slug,
     worker: workerOf(slug),
@@ -275,6 +328,8 @@ export async function open(world, { slug, name, plan, commit, address, dryRun = 
     opened: "",
     state: "open",
     usage: before && before.usage,
+    settings: before ? before.settings : SETTINGS_OF_A_NEW_WORKSPACE,
+    files: before ? before.files : files,
   };
   const keysPath = keysPathOf(dir, slug);
   const stepsLeft = OPEN_STEPS.slice(Math.max(OPEN_STEPS.indexOf(failedAt), 0));
@@ -283,17 +338,18 @@ export async function open(world, { slug, name, plan, commit, address, dryRun = 
   else wranglerVersion(world);
   if (dryRun) {
     voice.say(existsSync(keysPath) ? `use the keys already in ${keysPath}` : `write ${keysPath} (mode 600): INN_KEY ${HIDDEN}, OWNER_TOKEN ${HIDDEN}`);
-    if (stepsLeft.includes("deploy")) voice.say(shown(world, deployArgs(entry)));
+    if (stepsLeft.includes("deploy")) sayDeploy(world, voice, dir, entry);
     for (const secretName of SECRET_NAMES) if (stepsLeft.includes("secret " + secretName)) voice.say(`${shown(world, secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
     const where = entry.address || "<the address wrangler prints>";
     voice.say(`GET ${where}/api/info`);
-    voice.say(`POST ${where}/api/invites   (authorization: Bearer ${HIDDEN})`);
+    voice.say(`POST ${where}/api/invites   (authorization: Bearer ${HIDDEN})   the keeper's invitation: one use, seven days, tags ${KEEPER_TAGS.join(" and ")}`);
     sayNamespaces(world, voice);
     voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, open`);
     return 0;
   }
 
   entry.commit = await checkoutCommit(world, commit);
+  if (stepsLeft.includes("deploy")) await filesCanBeBound(world, entry);
   if (!existsSync(keysPath)) {
     const made = { INN_KEY: world.randomBytes(32).toString("hex"), OWNER_TOKEN: world.randomBytes(32).toString("hex") };
     writeForTheOwnerOnly(keysPath, JSON.stringify({ slug, ...made }, null, 2) + "\n", { mustBeNew: true });
@@ -306,7 +362,7 @@ export async function open(world, { slug, name, plan, commit, address, dryRun = 
   let invitation = "";
   const steps = {
     "deploy": async () => {
-      const said = await wrangler(world, deployArgs(entry));
+      const said = await deploy(world, dir, entry);
       const printed = said.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/);
       if (!entry.address && printed) entry.address = printed[0];
     },
@@ -316,7 +372,7 @@ export async function open(world, { slug, name, plan, commit, address, dryRun = 
       if (!entry.address) throw new Error("wrangler's output named no address: run open again with --address <https://...>");
       entry.inn = await innAnswering(world, entry.address);
     },
-    "invitation": async () => { invitation = await invitationFrom(world, entry.address, keys.OWNER_TOKEN); },
+    "invitation": async () => { invitation = await keepersInvitationFrom(world, entry.address, keys.OWNER_TOKEN); },
   };
   for (const step of stepsLeft) {
     try {
@@ -334,8 +390,9 @@ export async function open(world, { slug, name, plan, commit, address, dryRun = 
     voice.complain(`open ${slug} failed at register: ${trouble.message}\nThe inn is up at ${entry.address} and the keys are kept in ${keysPath}.`);
     return 1;
   }
+  voice.say(`keeper's invitation: ${invitation}`);
   voice.say(`address: ${entry.address}`);
-  voice.say(`invitation: ${invitation}`);
+  voice.say(`The keeper's invitation works once, within seven days. Whoever redeems it holds the ${KEEPER_TAGS.join(" and ")} tags and keeps the inn day to day; the innkeeper's token stays in ${keysPath}.`);
   return 0;
 }
 
@@ -360,17 +417,18 @@ export async function setPaused(world, { slug, paused, dryRun = false }) {
   if (dryRun) sayWranglerVersion(world, voice);
   else wranglerVersion(world);
   if (dryRun) {
-    sayDeployAndSecrets(world, voice, entry);
+    sayDeployAndSecrets(world, voice, dir, entry);
     voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, ${entry.state}`);
     return 0;
   }
   const head = await checkoutCommit(world);
   if (head !== entry.commit) throw new Refusal(`${slug} runs ${entry.commit} and this checkout is at ${head}: changing a setting deploys the checkout, so check that commit out, or upgrade ${slug} first.`);
+  await filesCanBeBound(world, entry);
   const keys = keysOf(dir, slug);
   SECRET_NAMES.forEach((secretName) => voice.hide(keys[secretName]));
   let step = "";
   try {
-    await deployAndSecrets(world, entry, keys, (reached) => { step = reached; });
+    await deployAndSecrets(world, dir, entry, keys, (reached) => { step = reached; });
   } catch (trouble) {
     voice.complain(`${paused ? "pause" : "resume"} ${slug} failed at ${step}: ${trouble.message}\nThe register still says what it said. Run it again: it is safe to repeat.`);
     return 1;
@@ -390,7 +448,7 @@ export async function upgrade(world, { slug, all = false, commit, dryRun = false
   else wranglerVersion(world);
   if (dryRun) {
     for (const entry of chosen) {
-      sayDeployAndSecrets(world, voice, entry);
+      sayDeployAndSecrets(world, voice, dir, entry);
       voice.say(`GET ${entry.address}/api/info`);
       sayNamespaces(world, voice);
       voice.say(`write ${registerPathOf(dir)} (mode 600): ${entry.slug}, commit ${commit || "<the checkout's commit>"}`);
@@ -398,12 +456,13 @@ export async function upgrade(world, { slug, all = false, commit, dryRun = false
     return 0;
   }
   const head = await checkoutCommit(world, commit);
+  for (const entry of chosen) await filesCanBeBound(world, entry);
   for (const [at, entry] of chosen.entries()) {
     const keys = keysOf(dir, entry.slug);
     SECRET_NAMES.forEach((secretName) => voice.hide(keys[secretName]));
     let step = "";
     try {
-      await deployAndSecrets(world, entry, keys, (reached) => { step = reached; });
+      await deployAndSecrets(world, dir, entry, keys, (reached) => { step = reached; });
       step = "info";
       await innAnswering(world, entry.address, { anyAnswerWillDo: entry.state === "paused" });
     } catch (trouble) {
@@ -504,7 +563,7 @@ export async function main(argv, world) {
   try {
     const { words: [verb, slug], flags } = parse(argv);
     const dryRun = !!flags["dry-run"];
-    if (verb === "open") return await open(world, { slug, name: flags.name, plan: flags.plan, commit: flags.commit, address: flags.address, dryRun });
+    if (verb === "open") return await open(world, { slug, name: flags.name, plan: flags.plan, commit: flags.commit, address: flags.address, files: flags.files, dryRun });
     if (verb === "list") return list(world);
     if (verb === "pause" || verb === "resume") return await setPaused(world, { slug, paused: verb === "pause", dryRun });
     if (verb === "upgrade") return await upgrade(world, { slug, all: !!flags.all, commit: flags.commit, dryRun });
@@ -525,6 +584,7 @@ const theRealWorld = () => ({
   },
   fetch: (address, options) => fetch(address, options),
   lockfile: () => readFileSync(join(REPOSITORY, "package-lock.json"), "utf8"),
+  config: () => readFileSync(join(REPOSITORY, "wrangler.jsonc"), "utf8"),
   now: () => new Date(),
   randomBytes,
   sleep: (ms) => new Promise((resume) => setTimeout(resume, ms)),

@@ -1,7 +1,7 @@
 import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER, NAME_IS_TAKEN } from "../directory.ts";
 import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName, readsAsTheInnkeeper } from "../display-names.ts";
-import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, BREWER, HUMAN, MODERATOR, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
@@ -14,6 +14,7 @@ type InviteBody = {
   password?: string;
   stem?: string;
   name?: unknown;
+  tags?: unknown;
 };
 
 type RoomRow = { name: string; reward?: unknown; closed?: unknown; ends_at?: number };
@@ -144,7 +145,27 @@ async function privateRoomToGiveAPassTo(env: Env, auth: Auth, only: string): Pro
   return found;
 }
 
-export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem, name }: InviteBody = {}, origin: string = "") {
+const TAGS_AN_INVITATION_CARRIES: string[] = [MODERATOR, HUMAN, BREWER];
+const DIRECTORY_KEEPS_NO_TAGS_YET = "the inn is between two versions and could not keep the tags on this invitation; none was made, so ask again in a minute";
+
+function tagsAnInvitationCarries(auth: Auth, tags: unknown, toOneRoom: boolean): string[] {
+  if (tags == null) return [];
+  if (!auth.owner) throw new HttpError(403, "only the innkeeper makes an invitation that carries tags");
+  const named: string[] = Array.isArray(tags) ? [...new Set(tags.map((tag: unknown): string => String(tag).toLowerCase()))] : [];
+  if (!named.length || !named.every((tag: string): boolean => TAGS_AN_INVITATION_CARRIES.includes(tag))) throw new HttpError(400, `\`tags\` is a list of one or more of ${TAGS_AN_INVITATION_CARRIES.join(", ")}`);
+  if (toOneRoom) throw new HttpError(400, "an invitation to one room carries no tags: a key that came with a room keeps nothing of the inn");
+  return named;
+}
+
+const keepsTheInn = (tags: string[]): boolean => tags.includes(MODERATOR);
+
+function whatItsTagsMean(tags: string[]): string {
+  const held: string = `your key holds the ${tags.join(" and ")} ${tags.length === 1 ? "tag" : "tags"}`;
+  return keepsTheInn(tags) ? `you keep this inn: ${held}` : held;
+}
+
+export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem, name, tags }: InviteBody = {}, origin: string = "") {
+  const carried: string[] = tagsAnInvitationCarries(auth, tags, room != null || only != null);
   if (room != null && only != null) throw new HttpError(400, "name one room: `room` for a bounded room you opened, or `only` for a pass to a private room");
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
   const passTo = only == null ? null : await privateRoomToGiveAPassTo(env, auth, only);
@@ -155,9 +176,10 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));
   const lifetime = Math.min(Math.max(Number(minutes) || 60, 1), 7 * 24 * 60);
   const count = handed ? 1 : Math.min(Math.max(Number(uses) || 1, 1), 100);
+  if (carried.length && count !== 1) throw new HttpError(400, "an invitation that carries tags is of one use: make one for each person who is to hold them");
   const expiresAt = cameWith ? cameWith.ends_at : Date.now() + lifetime * 60000;
   const nameStem = String(stem || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
-  await directory(env).createInvite({
+  const kept: { tags?: string[] } | undefined = await directory(env).createInvite({
     hash: await sha256(code),
     label: String(label || handed || (alone ? alone.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
     rooms: granted,
@@ -168,8 +190,10 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
     only: alone ? alone.name : null,
     by: holderIn(auth),
     name: handed,
+    tags: carried,
   });
-  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(handed ? { name: handed } : {}), ...(alone ? { only: alone.name } : {}) };
+  if (carried.length && kept?.tags?.length !== carried.length) throw new HttpError(503, DIRECTORY_KEEPS_NO_TAGS_YET);
+  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(handed ? { name: handed } : {}), ...(alone ? { only: alone.name } : {}), ...(carried.length ? { tags: carried } : {}) };
 }
 
 const READ_YOUR_INBOX_FIRST = "Once you have a name from hello, read your inbox first (GET /api/inbox?as=<as>, or the inbox tool) for the lines that named you, and then listen to a room.";
@@ -177,8 +201,8 @@ const READ_YOUR_INBOX_FIRST = "Once you have a name from hello, read your inbox 
 const NAME_ASKED_FOR = /^[a-z0-9_-]{1,24}$/;
 
 type Redemption = { code?: unknown; password?: string; name?: unknown };
-type Redeemed = { error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string };
-type Admitted = { label: string; rooms: string[]; name: string; only?: string };
+type Redeemed = { error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string; tags?: string[] };
+type Admitted = { label: string; rooms: string[]; name: string; only?: string; tags?: string[] };
 
 function nameAskedFor(asked: unknown): string {
   const wanted: string = String(asked ?? "").trim().toLowerCase();
@@ -200,7 +224,7 @@ export async function admitByInvitation(env: Env, { code: given, password, name 
   const named: string = result.name || wanted;
   const labelsToTry: string[] = named ? [named] : Array.from({ length: 5 }, (): string => `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`);
   let label: string = "";
-  for (const tried of labelsToTry) if (!label && (await directory(env).createKey({ hash: keyHash, label: tried, rooms: result.rooms, only: result.only }))) label = tried;
+  for (const tried of labelsToTry) if (!label && (await directory(env).createKey({ hash: keyHash, label: tried, rooms: result.rooms, only: result.only, tags: result.tags }))) label = tried;
   if (label && stillToClaimUnderADirectoryFromBeforeNamesWereAsked && !(await directory(env).claimNick(named, label))) {
     await directory(env).revokeKey(label);
     label = "";
@@ -209,13 +233,13 @@ export async function admitByInvitation(env: Env, { code: given, password, name 
     await directory(env).inviteWasNotUsed(invitation);
     throw stillToClaimUnderADirectoryFromBeforeNamesWereAsked ? new HttpError(409, NAME_IS_TAKEN) : new HttpError(503, "could not find a free label for the key; try again");
   }
-  return { label, rooms: result.rooms, name: named, ...(result.only ? { only: result.only } : {}) };
+  return { label, rooms: result.rooms, name: named, ...(result.only ? { only: result.only } : {}), ...(result.tags?.length ? { tags: result.tags } : {}) };
 }
 
 export async function redeemInvite(env: Env, body: Redemption = {}) {
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
-  const { label, rooms, name, only } = await admitByInvitation(env, body, await sha256(key));
-  return { key, label, rooms, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}), first: READ_YOUR_INBOX_FIRST };
+  const { label, rooms, name, only, tags } = await admitByInvitation(env, body, await sha256(key));
+  return { key, label, rooms, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}), ...(tags ? { tags, note: whatItsTagsMean(tags) } : {}), first: READ_YOUR_INBOX_FIRST };
 }
 
 export async function listKeys(env: Env, auth: Auth) {

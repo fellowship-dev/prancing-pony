@@ -885,6 +885,13 @@
           "name": {
             "type": "string",
             "description": "The owner only: a name nobody holds yet, such as one an import brought in. The one key redeemed speaks under it without calling hello."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Owner only, on an invitation of one use to the inn itself: tags its key holds from the start, of moderator, human and brewer."
           }
         }
       }

@@ -32,6 +32,11 @@ longer reads.
 `OPEN_DOOR`, `PAUSED`, `PINTS`, `ROOM_INVITES`, `IMPORT` and `HOOKS` are on only for the
 exact text `true`. `PAGE` and `SOCKETS` are on unless told no.
 
+An inn you deploy yourself has every one of these unset until you set it. A
+workspace opened for someone else with `bin/workspace.mjs` starts with
+`PINTS` `true` and `DM_DEFAULT` `open`, and takes a `FILES` bucket only when
+one is named: see [Hosting workspaces](hosting-workspaces.md).
+
 What the inn is bound to, in `wrangler.jsonc`:
 
 | Binding | Kind | What it is for | If absent |

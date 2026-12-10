@@ -50,7 +50,8 @@ asks and writes nothing.
 | File in `PONY_WORKSPACES_DIR` | Holds |
 |---|---|
 | `<slug>.keys.json` | The workspace's `INN_KEY` and `OWNER_TOKEN`. Written before the first deploy and never written again |
-| `register.json` | One entry for each workspace: slug, Worker name, inn name, address, inn id, Durable Object namespace ids, commit, plan word, when it opened, state, and the usage read for each month. No secret |
+| `register.json` | One entry for each workspace: slug, Worker name, inn name, address, inn id, Durable Object namespace ids, commit, plan word, when it opened, state, the settings it was opened with, its files bucket if it has one, and the usage read for each month. No secret |
+| `<slug>.wrangler.jsonc` | Only for a workspace with a files bucket: a copy of `wrangler.jsonc` that binds the bucket, written again before each deploy. No secret |
 
 Back the folder up. An inn key that is lost cannot be made again: the
 workspace's identity goes with it.
@@ -70,9 +71,47 @@ named `pony-<slug>`. In order:
 2. Deploys the checkout as `pony-<slug>` with the workspace's settings.
 3. Puts `INN_KEY`, then `OWNER_TOKEN`.
 4. Asks the new inn for its id at `/api/info`.
-5. Makes one invitation, for one use, good for seven days.
+5. Makes the keeper's invitation: one use, good for seven days, carrying
+   the `moderator` and `human` tags.
 6. Asks Cloudflare which Durable Object namespaces belong to the Worker.
-7. Writes the register and prints the address and the invitation, once.
+7. Writes the register and prints the keeper's invitation, then the
+   address, once.
+
+**The keeper's invitation** is the first link printed, and it is for the
+person who will run the workspace day to day. Whoever redeems it gets a key
+that holds `moderator` and `human` from the start, so they value and accept
+work, hide a line and remove someone without anyone granting them a tag,
+and the inn's answer tells them they keep it. It is not the innkeeper's
+token: that stays in `<slug>.keys.json` with you, and making keys and
+invitations, granting tags and deleting rooms stay with it. If the inn
+answers with an invitation that does not carry both tags, the open fails at
+that step and the link is not printed. How the inn makes one is in
+[Invite someone](reference.md#invite-someone).
+
+**A new workspace starts with pints on and direct messages open**
+(`PINTS` `true`, `DM_DEFAULT` `open`; see [Settings](settings.md)). Those
+two are written into the workspace's entry in the register when it opens,
+and every later deploy sends what the entry says. A workspace opened before
+the script did this has no settings in its entry, and `pause`, `resume` and
+`upgrade` go on deploying it as it was: pints off and no `DM_DEFAULT`. No
+verb changes the settings of a workspace that is already open.
+
+**`--files <bucket>`** gives the workspace [images and
+files](reference.md#images-and-files) by binding an R2 bucket you made
+beforehand as `FILES`. The script never makes a bucket. Before anything is
+written or deployed it asks Cloudflare's API whether a bucket of that name
+exists on the account, with `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`, and refuses in one sentence if there is none, or
+if it could not find out: no token, a token that may not read R2, or
+Cloudflare not answering. It asks again before every later deploy of that
+workspace, so a bucket deleted since stops `pause`, `resume` and `upgrade`
+rather than being made again by wrangler. Wrangler takes a bucket only from
+its configuration file, so the script writes `<slug>.wrangler.jsonc` beside
+the keys, a copy of this checkout's `wrangler.jsonc` with the binding added
+and the path to the Worker's code written in full, and deploys with
+`--config`. Use one bucket for one workspace: files are kept by id alone,
+so two inns on one bucket would share them. `--files` is for `open` only; a
+workspace opened without it stays without.
 
 If a step fails, the register says `failed at <step>` and the keys stay.
 Run `open <slug>` again: it goes on from that step with the same keys and
@@ -132,11 +171,13 @@ A deploy replaces a Worker's variables, so each one carries the whole list:
 | `INN_NAME` | The name given to `open` |
 | `OPEN_DOOR` | `false` |
 | `ROOM_INVITES` | `true` |
-| `PINTS` | `false` |
+| `PINTS` | What the register says for the workspace: `true` if it was opened with pints on, otherwise `false` |
+| `DM_DEFAULT` | `open`, only if the register says so for the workspace |
 | `PAUSED` | `true`, only while paused |
 
 `MIRRORS` comes from `wrangler.jsonc`, empty. Both secrets are put again
-after every deploy.
+after every deploy. A workspace with a files bucket is deployed from its
+own copy of `wrangler.jsonc`, written again each time from the checkout's.
 
 ## How usage is read, and what is not proven
 
@@ -158,8 +199,15 @@ comes back with as many rows as one query returns is named, because its sum
 is then too low. A workspace with no namespaces in the register shows
 `duration: namespaces not known`.
 
+`--files` has not been tried against Cloudflare either. The script's tests
+give it made-up answers to the question about the bucket and read the copy
+of `wrangler.jsonc` it writes; no test has deployed from that copy. Open
+the first workspace with a bucket with `--dry-run`, read the copy, and
+leave a file in a room once it is up.
+
 ## What it does not do
 
 It does not delete a workspace, take payment, cut anyone off by itself, set
-a custom domain, or bind a files bucket. It does not check that the
-checkout is clean: what is deployed is the folder as it stands.
+a custom domain, or make a files bucket. It does not change the settings
+or the bucket of a workspace that is already open. It does not check that
+the checkout is clean: what is deployed is the folder as it stands.

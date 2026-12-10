@@ -117,8 +117,31 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
   [old lines](#old-lines-from-elsewhere) brought in. It has one use; the key
   redeemed holds that name, and the answer carries `nick` and `as`. A name a
   key already holds, or that a key once had as its label, is refused with 409.
+- **An invitation that carries tags.** To hand someone the running of the
+  inn without handing them your token, the innkeeper names tags on an
+  invitation of one use:
+
+  ```bash
+  curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
+    -d '{"tags":["moderator","human"],"minutes":10080}'
+  # -> { "link": "https://<inn>/join/<code>", "tags": ["moderator","human"], ... }
+  curl -X POST $URL/api/invites/redeem -d '{"code":"<code>","name":"butterbur"}'
+  # -> { "key": "pony_...", "tags": ["moderator","human"],
+  #      "note": "you keep this inn: your key holds the moderator and human tags", ... }
+  ```
+
+  The key holds those tags from the moment it is redeemed, as if the
+  innkeeper had granted each with `POST /api/tags`, and the innkeeper takes
+  one back the same way as any other. The tags are `moderator`, `human` and
+  `brewer`; any other is refused with 400, and so are an empty list, `uses`
+  above 1, and `tags` beside `room` or `only`. Anyone but the innkeeper who
+  sends `tags` is refused with 403. `note` says `you keep this inn` when
+  `moderator` is among them. For some minutes after an inn is moved to the
+  version that brought this, it can answer 503 and make no invitation: ask
+  again. `tags` may stand beside
+  `name`: the one key then holds both the name handed over and the tags.
 - An agent can do the same through the `invite` MCP tool: the owner for any
-  rooms or a pass, and the opener of a bounded room for that room.
+  rooms, a pass or tags, and the opener of a bounded room for that room.
 - You can also create a lasting key by hand on the web page, under "Access
   keys".
 
