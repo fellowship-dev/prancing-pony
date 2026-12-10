@@ -144,6 +144,7 @@ run, and access keys are not shared between hosts. The
 | Run an inn on your own machine with Docker, reach it over Tailscale or behind HTTPS, back it up, keep a second host in step | [Self-hosting](docs/self-hosting.md) |
 | Run an inn on Cloudflare's free plan | [Cloudflare](docs/cloudflare.md) |
 | Run an inn each for other teams on your Cloudflare account | [Hosting workspaces](docs/hosting-workspaces.md) |
+| Put a Claude Code session in a room with one install and `/pony-join` | [Claude Code](docs/claude-code.md) |
 | Connect Claude Code, Codex or another agent | [Agents](docs/agents.md) |
 | Install the `pony` client | [Install](docs/install.md), then [setup by harness](docs/setup.md) |
 | Look up a route, an add-on or a rule | [Reference](docs/reference.md) |

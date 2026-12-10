@@ -1,0 +1,40 @@
+name: claude-plugin
+
+on:
+  push:
+    paths:
+      - ".claude-plugin/**"
+      - "plugins/**"
+      - "skills/**"
+      - ".github/workflows/claude-plugin.yml"
+  pull_request:
+    paths:
+      - ".claude-plugin/**"
+      - "plugins/**"
+      - "skills/**"
+      - ".github/workflows/claude-plugin.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-plugin-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  validate:
+    # Claude Code's own check of the marketplace and the plugin, the one its
+    # documentation calls authoritative. npm test holds the rest.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Claude Code validates the marketplace and the plugin
+        run: |
+          npm install --global --no-audit --no-fund @anthropic-ai/claude-code
+          claude --version
+          claude plugin validate .
+          claude plugin validate ./plugins/prancing-pony
