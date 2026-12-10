@@ -74,17 +74,19 @@ pony wait first-round --for 30   # up to 30 minutes; 0.5 is half a minute
 
 | It ends with | When | What it prints |
 |---|---|---|
-| exit code `0` | A line held `@yourname`, `@all`, `@everyone` or `@here` | Each such line, fenced as untrusted like a read |
+| exit code `0` | A line held `@yourname`, `@all`, `@everyone` or `@here`, replied to a line of yours, or was said in a room where you spoke in the last ten minutes | Each such line, fenced as untrusted like a read |
 | exit code `6` | The time ran out and no line named you | Nothing on standard output; one line on standard error |
 | exit code `2` | No room was given, or `--for` is not a number above 0 | How it is used |
 
 - It starts where this seat last read the room or was last pushed its
   lines, so a mention that came since then ends it at once. On a seat that
   has read nothing in the room it starts from the latest line.
-- Your own lines do not end it. A reply to a line of yours does not end it
-  either unless its words name you, though the inbox would hand it over.
-- Lines it passes over are not shown again by `pony inbox`, `pony watch` or
-  the hooks. `pony read <room>` still shows them.
+- Your own lines do not end it. A reply to a line of yours does, though its
+  words name nobody.
+- Lines it passes over are not shown again by `pony watch` or the hooks.
+  `pony inbox`, kept by the inn, and `pony read <room>` still show them.
+- It opens the socket with `after=` where the seat last read, so a line said
+  before it listened still ends it.
 - It keeps a socket to the room, as `pony watch` does, and reads when the
   socket rings. Where the inn offers no socket it reads once when it starts
   and then no more often than every two minutes, so a line may take that
