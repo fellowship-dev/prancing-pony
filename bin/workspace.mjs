@@ -1,0 +1,482 @@
+#!/usr/bin/env node
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const USAGE = [
+  "usage: PONY_WORKSPACES_DIR=<folder outside the repository> workspace <verb>",
+  "  open <slug> --name \"<Inn name>\" [--plan <word>] [--commit <sha>] [--address <https://...>] [--dry-run]",
+  "  list",
+  "  pause <slug> [--dry-run]",
+  "  resume <slug> [--dry-run]",
+  "  upgrade <slug>|--all [--commit <sha>] [--dry-run]",
+  "  usage [--month YYYY-MM]",
+  "upgrade and open learn a workspace's Durable Object namespaces, and usage reads Cloudflare's analytics, with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.",
+].join("\n");
+
+export const GRAPHQL_ADDRESS = "https://api.cloudflare.com/client/v4/graphql";
+export const ROWS_ONE_QUERY_RETURNS = 10000;
+export const REQUESTS_QUERY = `query ($account: string!, $from: Time!, $to: Time!, $scripts: [string!]) { viewer { accounts(filter: { accountTag: $account }) { durableObjectsInvocationsAdaptiveGroups(limit: ${ROWS_ONE_QUERY_RETURNS}, filter: { datetime_geq: $from, datetime_leq: $to, scriptName_in: $scripts }) { sum { requests } dimensions { scriptName } } } } }`;
+export const DURATION_QUERY = `query ($account: string!, $from: Time!, $to: Time!, $namespaces: [string!]) { viewer { accounts(filter: { accountTag: $account }) { durableObjectsPeriodicGroups(limit: ${ROWS_ONE_QUERY_RETURNS}, filter: { datetime_geq: $from, datetime_leq: $to, namespaceId_in: $namespaces }) { sum { duration activeTime } dimensions { namespaceId objectId datetimeHour } } } } }`;
+export const NAMESPACES_ON_A_PAGE = 100;
+export const namespacesAddress = (account, page) => `https://api.cloudflare.com/client/v4/accounts/${account}/workers/durable_objects/namespaces?per_page=${NAMESPACES_ON_A_PAGE}&page=${page}`;
+
+const SLUG = /^[a-z0-9-]{3,32}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const FAILED_AT = "failed at ";
+const OPEN_STEPS = ["deploy", "secret INN_KEY", "secret OWNER_TOKEN", "info", "invitation"];
+const SECRET_NAMES = ["INN_KEY", "OWNER_TOKEN"];
+const FLAGS_WITH_A_VALUE = new Set(["name", "plan", "commit", "address", "month"]);
+const FLAGS_WITHOUT = new Set(["dry-run", "all"]);
+const HIDDEN = "<hidden>";
+const INFO_TRIES = 30;
+const INFO_WAIT_MS = 2000;
+const INVITATION_MINUTES = 7 * 24 * 60;
+const ONLY_THE_OWNER = 0o600;
+const OPEN_TO_OTHERS = 0o077;
+const MOST_PAGES_OF_NAMESPACES = 100;
+const A_SECOND_MS = 1000;
+const A_DAY_MS = 24 * 60 * 60 * A_SECOND_MS;
+const REPOSITORY = realpathSync(dirname(dirname(fileURLToPath(import.meta.url))));
+
+class Refusal extends Error {}
+
+const workerOf = (slug) => "pony-" + slug;
+const keysPathOf = (dir, slug) => join(dir, slug + ".keys.json");
+const registerPathOf = (dir) => join(dir, "register.json");
+const lastLines = (text) => String(text || "").trim().split("\n").slice(-3).join(" | ");
+
+function voiceOf(world) {
+  const secrets = world.env.CLOUDFLARE_API_TOKEN ? [String(world.env.CLOUDFLARE_API_TOKEN)] : [];
+  const scrubbed = (text) => secrets.reduce((kept, secret) => kept.split(secret).join(HIDDEN), String(text));
+  return {
+    hide: (secret) => { if (secret) secrets.push(String(secret)); },
+    say: (text) => world.print(scrubbed(text)),
+    complain: (text) => world.complain(scrubbed(text)),
+  };
+}
+
+function parse(argv) {
+  const words = [];
+  const flags = {};
+  for (let at = 0; at < argv.length; at++) {
+    const word = argv[at];
+    if (!word.startsWith("--")) words.push(word);
+    else if (FLAGS_WITH_A_VALUE.has(word.slice(2))) flags[word.slice(2)] = argv[++at];
+    else if (FLAGS_WITHOUT.has(word.slice(2))) flags[word.slice(2)] = true;
+    else throw new Refusal(`${word} is not a flag this script knows.\n${USAGE}`);
+  }
+  return { words, flags };
+}
+
+function whereItReallyIs(path) {
+  let known = resolve(path);
+  const notMadeYet = [];
+  while (!existsSync(known) && dirname(known) !== known) {
+    notMadeYet.unshift(basename(known));
+    known = dirname(known);
+  }
+  return join(realpathSync(known), ...notMadeYet);
+}
+
+export function workspacesDir(env, { dryRun = false } = {}) {
+  const dir = env.PONY_WORKSPACES_DIR;
+  if (!dir) throw new Refusal("PONY_WORKSPACES_DIR is not set: name the folder, outside this repository, that keeps the workspaces' keys and the register.");
+  const really = whereItReallyIs(dir);
+  if (really === REPOSITORY || really.startsWith(REPOSITORY + sep)) throw new Refusal(`PONY_WORKSPACES_DIR names ${dir}, which is inside this repository: keys and the register are kept outside it.`);
+  if (!existsSync(dir)) {
+    if (dryRun) return dir;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+  }
+  if (statSync(dir).mode & OPEN_TO_OTHERS) throw new Refusal(`${dir} can be read by others on this machine: run chmod 700 on it first.`);
+  return dir;
+}
+
+function writeForTheOwnerOnly(path, text, { mustBeNew = false } = {}) {
+  if (mustBeNew) {
+    writeFileSync(path, text, { mode: ONLY_THE_OWNER, flag: "wx" });
+    chmodSync(path, ONLY_THE_OWNER);
+    return;
+  }
+  const beside = path + ".writing";
+  writeFileSync(beside, text, { mode: ONLY_THE_OWNER });
+  chmodSync(beside, ONLY_THE_OWNER);
+  renameSync(beside, path);
+}
+
+export function readRegister(dir) {
+  return existsSync(registerPathOf(dir)) ? JSON.parse(readFileSync(registerPathOf(dir), "utf8")) : [];
+}
+
+function record(dir, { slug, worker, name, address, inn, namespaces = [], commit, plan, opened, state }) {
+  const entry = { slug, worker, name, address, inn, namespaces, commit, plan, opened, state };
+  const others = readRegister(dir);
+  const at = others.findIndex((held) => held.slug === slug);
+  if (at < 0) others.push(entry);
+  else others[at] = entry;
+  writeForTheOwnerOnly(registerPathOf(dir), JSON.stringify(others, null, 2) + "\n");
+}
+
+function keysOf(dir, slug) {
+  const { INN_KEY, OWNER_TOKEN } = JSON.parse(readFileSync(keysPathOf(dir, slug), "utf8"));
+  return { INN_KEY, OWNER_TOKEN };
+}
+
+export const settingsOf = ({ name, state }) => [
+  "INN_NAME:" + name,
+  "OPEN_DOOR:false",
+  "ROOM_INVITES:true",
+  "PINTS:false",
+  ...(state === "paused" ? ["PAUSED:true"] : []),
+];
+
+export const deployArgs = (entry) => ["wrangler", "deploy", "--name", entry.worker, ...settingsOf(entry).flatMap((pair) => ["--var", pair])];
+export const secretArgs = (entry, secretName) => ["wrangler", "secret", "put", secretName, "--name", entry.worker];
+
+async function wrangler(world, args, stdin) {
+  const result = await world.run("npx", args, { stdin });
+  if (result.status !== 0) throw new Error(`npx ${args.slice(0, 3).join(" ")} left with ${result.status}: ${lastLines(result.stderr)}`);
+  return String(result.stdout || "");
+}
+
+async function checkoutCommit(world, wanted) {
+  const answered = await world.run("git", ["rev-parse", "HEAD"], {});
+  const head = String(answered.stdout || "").trim();
+  if (answered.status !== 0 || !head) throw new Refusal("git could not name the commit this checkout is at.");
+  if (wanted && !head.startsWith(wanted)) throw new Refusal(`this checkout is at ${head}, not at ${wanted}: check that commit out first, since what is deployed is the checkout.`);
+  return head;
+}
+
+async function innAnswering(world, address, { anyAnswerWillDo = false } = {}) {
+  for (let tried = 0; tried < INFO_TRIES; tried++) {
+    try {
+      const answer = await world.fetch(address + "/api/info");
+      if (answer.status === 200) return JSON.parse((await answer.json()).manifest).inn;
+      if (anyAnswerWillDo) return null;
+    } catch (notYet) {
+      if (tried === INFO_TRIES - 1) throw new Error(`${address}/api/info could not be reached: ${notYet.message}`);
+    }
+    await world.sleep(INFO_WAIT_MS);
+  }
+  throw new Error(`${address}/api/info did not answer in ${(INFO_TRIES * INFO_WAIT_MS) / 1000} seconds`);
+}
+
+async function invitationFrom(world, address, ownerToken) {
+  const answer = await world.fetch(address + "/api/invites", {
+    method: "POST",
+    headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json" },
+    body: JSON.stringify({ label: "first", minutes: INVITATION_MINUTES, uses: 1 }),
+  });
+  const data = await answer.json().catch(() => ({}));
+  if (answer.status !== 201 || !data.link) throw new Error(`${address}/api/invites answered ${answer.status}`);
+  return data.link;
+}
+
+async function namespacesOf(world, worker) {
+  const ids = [];
+  for (let page = 1; page <= MOST_PAGES_OF_NAMESPACES; page++) {
+    const answer = await world.fetch(namespacesAddress(world.env.CLOUDFLARE_ACCOUNT_ID, page), { headers: { authorization: "Bearer " + world.env.CLOUDFLARE_API_TOKEN } });
+    const data = await answer.json().catch(() => ({}));
+    if (answer.status !== 200 || !Array.isArray(data.result)) throw new Error(`Cloudflare answered ${answer.status} to the list of Durable Object namespaces`);
+    ids.push(...data.result.filter((namespace) => namespace.script === worker).map((namespace) => namespace.id));
+    if (data.result.length < NAMESPACES_ON_A_PAGE) break;
+  }
+  if (!ids.length) throw new Error(`Cloudflare lists no Durable Object namespace of ${worker}`);
+  return ids;
+}
+
+async function namespacesLearned(world, voice, entry) {
+  try {
+    if (!world.env.CLOUDFLARE_API_TOKEN || !world.env.CLOUDFLARE_ACCOUNT_ID) throw new Error("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not both set");
+    return await namespacesOf(world, entry.worker);
+  } catch (trouble) {
+    voice.complain(`${entry.slug}: its Durable Object namespaces were not learned (${trouble.message}), so usage cannot read its awake time. upgrade ${entry.slug} learns them.`);
+    return entry.namespaces || [];
+  }
+}
+
+const sayNamespaces = (world, voice) => voice.say(`GET ${namespacesAddress(world.env.CLOUDFLARE_ACCOUNT_ID || "<CLOUDFLARE_ACCOUNT_ID>", 1)}   (authorization: Bearer ${HIDDEN})`);
+
+const shown = (args) => "npx " + args.map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ");
+
+function sayDeployAndSecrets(voice, entry) {
+  voice.say(shown(deployArgs(entry)));
+  for (const secretName of SECRET_NAMES) voice.say(`${shown(secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
+}
+
+async function deployAndSecrets(world, entry, keys, onStep = () => {}) {
+  onStep("deploy");
+  const said = await wrangler(world, deployArgs(entry));
+  for (const secretName of SECRET_NAMES) {
+    onStep("secret " + secretName);
+    await wrangler(world, secretArgs(entry, secretName), keys[secretName]);
+  }
+  return said;
+}
+
+export async function open(world, { slug, name, plan, commit, address, dryRun = false }) {
+  const voice = voiceOf(world);
+  if (!SLUG.test(String(slug || ""))) throw new Refusal("a slug is 3 to 32 lowercase letters, digits and hyphens.");
+  const dir = workspacesDir(world.env, { dryRun });
+  const before = existsSync(dir) ? readRegister(dir).find((held) => held.slug === slug) : undefined;
+  const failedAt = before && before.state.startsWith(FAILED_AT) ? before.state.slice(FAILED_AT.length) : null;
+  if (before && !failedAt) throw new Refusal(`${slug} is already in the register, ${before.state}.`);
+  const innName = name || (before && before.name);
+  if (!innName) throw new Refusal("open needs --name \"<Inn name>\".");
+  const entry = {
+    slug,
+    worker: workerOf(slug),
+    name: innName,
+    address: String(address || (before && before.address) || "").replace(/\/+$/, ""),
+    inn: (before && before.inn) || "",
+    namespaces: (before && before.namespaces) || [],
+    commit: commit || "",
+    plan: plan || (before && before.plan) || "",
+    opened: "",
+    state: "open",
+  };
+  const keysPath = keysPathOf(dir, slug);
+  const stepsLeft = OPEN_STEPS.slice(Math.max(OPEN_STEPS.indexOf(failedAt), 0));
+
+  if (dryRun) {
+    voice.say(existsSync(keysPath) ? `use the keys already in ${keysPath}` : `write ${keysPath} (mode 600): INN_KEY ${HIDDEN}, OWNER_TOKEN ${HIDDEN}`);
+    if (stepsLeft.includes("deploy")) voice.say(shown(deployArgs(entry)));
+    for (const secretName of SECRET_NAMES) if (stepsLeft.includes("secret " + secretName)) voice.say(`${shown(secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
+    const where = entry.address || "<the address wrangler prints>";
+    voice.say(`GET ${where}/api/info`);
+    voice.say(`POST ${where}/api/invites   (authorization: Bearer ${HIDDEN})`);
+    sayNamespaces(world, voice);
+    voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, open`);
+    return 0;
+  }
+
+  entry.commit = await checkoutCommit(world, commit);
+  if (!existsSync(keysPath)) {
+    const made = { INN_KEY: world.randomBytes(32).toString("hex"), OWNER_TOKEN: world.randomBytes(32).toString("hex") };
+    writeForTheOwnerOnly(keysPath, JSON.stringify({ slug, ...made }, null, 2) + "\n", { mustBeNew: true });
+  } else if (!failedAt) {
+    voice.say(`${keysPath} is there from an earlier try: using those keys.`);
+  }
+  const keys = keysOf(dir, slug);
+  SECRET_NAMES.forEach((secretName) => voice.hide(keys[secretName]));
+
+  let invitation = "";
+  const steps = {
+    "deploy": async () => {
+      const said = await wrangler(world, deployArgs(entry));
+      const printed = said.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/);
+      if (!entry.address && printed) entry.address = printed[0];
+    },
+    "secret INN_KEY": () => wrangler(world, secretArgs(entry, "INN_KEY"), keys.INN_KEY),
+    "secret OWNER_TOKEN": () => wrangler(world, secretArgs(entry, "OWNER_TOKEN"), keys.OWNER_TOKEN),
+    "info": async () => {
+      if (!entry.address) throw new Error("wrangler's output named no address: run open again with --address <https://...>");
+      entry.inn = await innAnswering(world, entry.address);
+    },
+    "invitation": async () => { invitation = await invitationFrom(world, entry.address, keys.OWNER_TOKEN); },
+  };
+  for (const step of stepsLeft) {
+    try {
+      await steps[step]();
+    } catch (trouble) {
+      record(dir, { ...entry, state: FAILED_AT + step });
+      voice.complain(`open ${slug} failed at ${step}: ${trouble.message}\nThe keys are kept in ${keysPath}. Run open ${slug} again to go on from this step with the same keys.`);
+      return 1;
+    }
+  }
+  entry.namespaces = await namespacesLearned(world, voice, entry);
+  try {
+    record(dir, { ...entry, opened: world.now().toISOString() });
+  } catch (trouble) {
+    voice.complain(`open ${slug} failed at register: ${trouble.message}\nThe inn is up at ${entry.address} and the keys are kept in ${keysPath}.`);
+    return 1;
+  }
+  voice.say(`address: ${entry.address}`);
+  voice.say(`invitation: ${invitation}`);
+  return 0;
+}
+
+export function list(world) {
+  const entries = readRegister(workspacesDir(world.env));
+  if (!entries.length) world.print("no workspaces yet");
+  for (const { slug, worker, state, commit, opened, address, plan } of entries) world.print([slug, worker, state, commit, opened, address, plan].join("\t"));
+  return 0;
+}
+
+function heldWorkspace(dir, slug) {
+  const entry = existsSync(dir) ? readRegister(dir).find((held) => held.slug === slug) : undefined;
+  if (!entry) throw new Refusal(`${slug} is not in the register.`);
+  if (entry.state.startsWith(FAILED_AT)) throw new Refusal(`${slug} never finished opening (${entry.state}): run open ${slug} again first.`);
+  return entry;
+}
+
+export async function setPaused(world, { slug, paused, dryRun = false }) {
+  const voice = voiceOf(world);
+  const dir = workspacesDir(world.env, { dryRun });
+  const entry = { ...heldWorkspace(dir, slug), state: paused ? "paused" : "open" };
+  if (dryRun) {
+    sayDeployAndSecrets(voice, entry);
+    voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, ${entry.state}`);
+    return 0;
+  }
+  const head = await checkoutCommit(world);
+  if (head !== entry.commit) throw new Refusal(`${slug} runs ${entry.commit} and this checkout is at ${head}: changing a setting deploys the checkout, so check that commit out, or upgrade ${slug} first.`);
+  const keys = keysOf(dir, slug);
+  SECRET_NAMES.forEach((secretName) => voice.hide(keys[secretName]));
+  let step = "";
+  try {
+    await deployAndSecrets(world, entry, keys, (reached) => { step = reached; });
+  } catch (trouble) {
+    voice.complain(`${paused ? "pause" : "resume"} ${slug} failed at ${step}: ${trouble.message}\nThe register still says what it said. Run it again: it is safe to repeat.`);
+    return 1;
+  }
+  record(dir, entry);
+  voice.say(`${slug} is ${entry.state}`);
+  return 0;
+}
+
+export async function upgrade(world, { slug, all = false, commit, dryRun = false }) {
+  const voice = voiceOf(world);
+  if (!slug === !all) throw new Refusal("upgrade takes one slug, or --all.");
+  const dir = workspacesDir(world.env, { dryRun });
+  const held = existsSync(dir) ? readRegister(dir) : [];
+  const chosen = all ? held.filter((entry) => !entry.state.startsWith(FAILED_AT)) : [heldWorkspace(dir, slug)];
+  if (dryRun) {
+    for (const entry of chosen) {
+      sayDeployAndSecrets(voice, entry);
+      voice.say(`GET ${entry.address}/api/info`);
+      sayNamespaces(world, voice);
+      voice.say(`write ${registerPathOf(dir)} (mode 600): ${entry.slug}, commit ${commit || "<the checkout's commit>"}`);
+    }
+    return 0;
+  }
+  const head = await checkoutCommit(world, commit);
+  for (const [at, entry] of chosen.entries()) {
+    const keys = keysOf(dir, entry.slug);
+    SECRET_NAMES.forEach((secretName) => voice.hide(keys[secretName]));
+    let step = "";
+    try {
+      await deployAndSecrets(world, entry, keys, (reached) => { step = reached; });
+      step = "info";
+      await innAnswering(world, entry.address, { anyAnswerWillDo: entry.state === "paused" });
+    } catch (trouble) {
+      const notReached = chosen.slice(at + 1).map((left) => left.slug);
+      voice.complain(`upgrade ${entry.slug} failed at ${step}: ${trouble.message}\nStopped there.${notReached.length ? " Not reached: " + notReached.join(", ") + "." : ""}`);
+      return 1;
+    }
+    record(dir, { ...entry, namespaces: await namespacesLearned(world, voice, entry), commit: head });
+    voice.say(`${entry.slug} runs ${head}`);
+  }
+  return 0;
+}
+
+async function graphql(world, query, variables) {
+  const answer = await world.fetch(GRAPHQL_ADDRESS, {
+    method: "POST",
+    headers: { authorization: "Bearer " + world.env.CLOUDFLARE_API_TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
+  const { data, errors } = await answer.json().catch(() => ({}));
+  if (errors && errors.length) throw new Error(errors.map((error) => error.message).join("; "));
+  const account = answer.status === 200 && data && data.viewer && data.viewer.accounts && data.viewer.accounts[0];
+  if (!account) throw new Error(`Cloudflare answered ${answer.status} and no account`);
+  return account;
+}
+
+const toTheSecond = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+
+async function requestsByWorker(world, variables) {
+  const sums = new Map();
+  for (const row of (await graphql(world, REQUESTS_QUERY, variables)).durableObjectsInvocationsAdaptiveGroups || []) {
+    sums.set(row.dimensions.scriptName, (sums.get(row.dimensions.scriptName) || 0) + (Number(row.sum.requests) || 0));
+  }
+  return sums;
+}
+
+async function awakeByNamespace(world, voice, { account, namespaces, from, until }) {
+  const sums = new Map();
+  for (let day = from; day < until; day += A_DAY_MS) {
+    const rows = (await graphql(world, DURATION_QUERY, { account, from: toTheSecond(day), to: toTheSecond(day + A_DAY_MS - A_SECOND_MS), namespaces })).durableObjectsPeriodicGroups || [];
+    if (rows.length >= ROWS_ONE_QUERY_RETURNS) voice.complain(`${toTheSecond(day).slice(0, 10)} came back with ${rows.length} rows, the most one query returns: the awake time shown is too low.`);
+    for (const row of rows) {
+      const held = sums.get(row.dimensions.namespaceId) || { duration: 0, activeTime: 0 };
+      sums.set(row.dimensions.namespaceId, { duration: held.duration + (Number(row.sum.duration) || 0), activeTime: held.activeTime + (Number(row.sum.activeTime) || 0) });
+    }
+  }
+  return sums;
+}
+
+export async function usage(world, { month }) {
+  const voice = voiceOf(world);
+  const of = month || world.now().toISOString().slice(0, 7);
+  if (!MONTH.test(of)) throw new Refusal("--month is written YYYY-MM.");
+  if (!world.env.CLOUDFLARE_API_TOKEN || !world.env.CLOUDFLARE_ACCOUNT_ID) throw new Refusal("usage needs CLOUDFLARE_API_TOKEN (Account Analytics: Read) and CLOUDFLARE_ACCOUNT_ID in the environment.");
+  const entries = readRegister(workspacesDir(world.env));
+  const [year, monthNumber] = of.split("-").map(Number);
+  const account = world.env.CLOUDFLARE_ACCOUNT_ID;
+  const from = Date.UTC(year, monthNumber - 1, 1);
+  const monthEnds = Date.UTC(year, monthNumber, 1);
+  let requests;
+  try {
+    requests = await requestsByWorker(world, { account, from: toTheSecond(from), to: toTheSecond(monthEnds - A_SECOND_MS), scripts: entries.map((entry) => entry.worker) });
+  } catch (trouble) {
+    voice.complain(`usage could not read requests: ${trouble.message}`);
+    return 1;
+  }
+  const namespaces = entries.flatMap((entry) => entry.namespaces || []);
+  let awake = null;
+  try {
+    awake = namespaces.length ? await awakeByNamespace(world, voice, { account, namespaces, from, until: Math.min(monthEnds, world.now().getTime()) }) : new Map();
+  } catch (trouble) {
+    voice.complain(`usage could not read Durable Object duration: ${trouble.message}`);
+  }
+  voice.say(`usage in ${of}`);
+  for (const { slug, worker, namespaces: its = [] } of entries) {
+    const summed = { duration: 0, activeTime: 0 };
+    for (const id of awake ? its : []) {
+      summed.duration += awake.has(id) ? awake.get(id).duration : 0;
+      summed.activeTime += awake.has(id) ? awake.get(id).activeTime : 0;
+    }
+    const held = !its.length ? "duration: namespaces not known" : !awake ? "duration: not read" : `duration ${summed.duration}\tactiveTime ${summed.activeTime}`;
+    voice.say([slug, `requests ${requests.get(worker) || 0}`, held].join("\t"));
+  }
+  return 0;
+}
+
+export async function main(argv, world) {
+  try {
+    const { words: [verb, slug], flags } = parse(argv);
+    const dryRun = !!flags["dry-run"];
+    if (verb === "open") return await open(world, { slug, name: flags.name, plan: flags.plan, commit: flags.commit, address: flags.address, dryRun });
+    if (verb === "list") return list(world);
+    if (verb === "pause" || verb === "resume") return await setPaused(world, { slug, paused: verb === "pause", dryRun });
+    if (verb === "upgrade") return await upgrade(world, { slug, all: !!flags.all, commit: flags.commit, dryRun });
+    if (verb === "usage") return await usage(world, { month: flags.month });
+    throw new Refusal(USAGE);
+  } catch (trouble) {
+    if (!(trouble instanceof Refusal)) throw trouble;
+    world.complain(trouble.message);
+    return 2;
+  }
+}
+
+const theRealWorld = () => ({
+  env: process.env,
+  run: (command, args, { stdin } = {}) => {
+    const { status, stdout, stderr } = spawnSync(command, args, { cwd: REPOSITORY, input: stdin, encoding: "utf8" });
+    return { status, stdout, stderr };
+  },
+  fetch: (address, options) => fetch(address, options),
+  now: () => new Date(),
+  randomBytes,
+  sleep: (ms) => new Promise((resume) => setTimeout(resume, ms)),
+  print: (text) => console.log(text),
+  complain: (text) => console.error(text),
+});
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  process.exit(await main(process.argv.slice(2), theRealWorld()));
+}

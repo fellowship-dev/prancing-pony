@@ -1,0 +1,141 @@
+# Hosting workspaces for others
+
+A hosted workspace is one inn run for someone else: its own Worker on your
+Cloudflare account, with its own inn key, innkeeper token, Directory and
+rooms. `bin/workspace.mjs` opens one, lists them, pauses and resumes one,
+moves them to a newer commit, and reads what each used. You run it by hand,
+from a checkout of this repository, where you would run
+[`wrangler deploy`](cloudflare.md). For one inn of your own you do not need
+it.
+
+## Before the first one
+
+- Node 22 or later, `npm install`, and `npx wrangler login` (or a
+  `CLOUDFLARE_API_TOKEN` that may edit Workers).
+- A folder outside this repository for the keys and the register, named in
+  `PONY_WORKSPACES_DIR`. The script refuses to run without it, refuses a
+  folder inside the repository, and refuses one that others on the machine
+  can read. It makes the folder with mode 700 and every file in it with
+  mode 600.
+- To learn each workspace's Durable Object namespaces and to read usage:
+  `CLOUDFLARE_ACCOUNT_ID`, and a `CLOUDFLARE_API_TOKEN` that may read
+  Workers scripts and Account Analytics. Wrangler uses the same variable
+  when it is set, so that token must then also be allowed to deploy.
+
+```bash
+export PONY_WORKSPACES_DIR=~/pony-workspaces
+node bin/workspace.mjs open acme --name "Acme Inn" --dry-run
+node bin/workspace.mjs open acme --name "Acme Inn"
+```
+
+Every verb that changes something takes `--dry-run`: it prints the commands
+and requests it would make, with `<hidden>` where a secret goes, and runs,
+asks and writes nothing.
+
+## What is kept, and where
+
+| File in `PONY_WORKSPACES_DIR` | Holds |
+|---|---|
+| `<slug>.keys.json` | The workspace's `INN_KEY` and `OWNER_TOKEN`. Written before the first deploy and never written again |
+| `register.json` | One entry for each workspace: slug, Worker name, inn name, address, inn id, Durable Object namespace ids, commit, plan word, when it opened, state. No secret |
+
+Back the folder up. An inn key that is lost cannot be made again: the
+workspace's identity goes with it.
+
+The secrets reach wrangler on its standard input only. They are never in a
+command line, and anything the script prints, wrangler's own error text
+included, has them replaced by `<hidden>`.
+
+## The verbs
+
+### `open <slug> --name "<Inn name>"`
+
+The slug is 3 to 32 lowercase letters, digits and hyphens; the Worker is
+named `pony-<slug>`. In order:
+
+1. Makes the two secrets and writes `<slug>.keys.json`.
+2. Deploys the checkout as `pony-<slug>` with the workspace's settings.
+3. Puts `INN_KEY`, then `OWNER_TOKEN`.
+4. Asks the new inn for its id at `/api/info`.
+5. Makes one invitation, for one use, good for seven days.
+6. Asks Cloudflare which Durable Object namespaces belong to the Worker.
+7. Writes the register and prints the address and the invitation, once.
+
+If a step fails, the register says `failed at <step>` and the keys stay.
+Run `open <slug>` again: it goes on from that step with the same keys and
+never makes new ones. If wrangler's output names no address, give it with
+`--address https://...`. `--commit <sha>` refuses unless the checkout is at
+that commit; `--plan <word>` is a word of your own kept in the register.
+
+Step 6 does not stop an open. Without the token, or if Cloudflare refuses,
+the script says the namespaces were not learned; `upgrade <slug>` learns
+them later.
+
+### `list`
+
+One row for each workspace: slug, Worker name, state, commit, when it
+opened, address, plan word. Never a secret.
+
+### `pause <slug>` and `resume <slug>`
+
+Deploys again with `PAUSED:true`, or without it, puts both secrets back and
+records the state. The checkout must be at the commit the workspace runs,
+so that changing a setting never changes the code as well; otherwise
+`upgrade` it first. What a paused inn does is the inn's own setting
+`PAUSED`, listed in [Settings](settings.md) once the inn reads it; until
+then the variable is set and nothing reads it.
+
+### `upgrade <slug>` or `upgrade --all`
+
+Deploys the checkout to one workspace, or to each in turn, with its
+recorded settings, puts both secrets back, asks `/api/info`, learns the
+namespaces again and records the commit. It stops at the first workspace
+that fails and names the ones it did not reach. Workspaces that never
+finished opening are skipped by `--all`.
+
+### `usage [--month YYYY-MM]`
+
+Reads Cloudflare's GraphQL analytics for the month, the current one if none
+is named, and prints one row for each workspace: requests, `duration` and
+`activeTime`. It changes nothing.
+
+## What every deploy sends
+
+A deploy replaces a Worker's variables, so each one carries the whole list:
+
+| Setting | Value |
+|---|---|
+| `INN_NAME` | The name given to `open` |
+| `OPEN_DOOR` | `false` |
+| `ROOM_INVITES` | `true` |
+| `PINTS` | `false` |
+| `PAUSED` | `true`, only while paused |
+
+`MIRRORS` comes from `wrangler.jsonc`, empty. Both secrets are put again
+after every deploy.
+
+## How usage is read, and what is not proven
+
+- Requests: `durableObjectsInvocationsAdaptiveGroups`, summed by
+  `scriptName`, for the workspaces' Worker names. These are requests that
+  reached the Worker's Durable Objects.
+- Awake time: `durableObjectsPeriodicGroups`, `sum { duration activeTime }`
+  with the dimensions `namespaceId`, `objectId` and `datetimeHour`, one
+  query for each day, summed over the namespace ids in the register. The
+  inn binds three Durable Object classes, so a workspace has three
+  namespaces.
+
+The shape of the awake-time query is as reported from a colleague's working
+query. Filtering it by `namespaceId_in`, the units of the two sums, and the
+paging of the namespace list have not been tried against Cloudflare by this
+script's tests, which give it made-up answers. Check the first real month
+against the account's own dashboard before relying on a figure. A day that
+comes back with as many rows as one query returns is named, because its sum
+is then too low. A workspace with no namespaces in the register shows
+`duration: namespaces not known`.
+
+## What it does not do
+
+It does not delete a workspace, take payment, cut anyone off by itself, set
+a custom domain, or bind a files bucket. It does not check that the
+checkout is clean: what is deployed is the folder as it stands.
