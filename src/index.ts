@@ -3,6 +3,7 @@ import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
 import { PAUSED_INN, doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
+import { CATCHES_UP } from "./room.ts";
 import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.ts";
@@ -43,12 +44,30 @@ function keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request) {
   return { key: carried ? carried.slice(KEY_AS_PROTOCOL.length) : "", answers: offered.includes(SOCKET_PROTOCOL) ? SOCKET_PROTOCOL : "" };
 }
 
-async function openSocket(request, env, ip, door, room, as) {
+const RETRY_AFTER_SECONDS = "30";
+
+function lineNumberToCatchUpFrom(after: string | undefined): string | null {
+  if (after == null || after === "") return null;
+  if (!/^[0-9]{1,15}$/.test(after)) throw new chat.HttpError(400, "after is the number of the last line you have read in this room");
+  return String(Number(after));
+}
+
+function refuseASocketThatWouldMissLines(opened: Response): Response {
+  if (opened.status !== 101 || opened.headers.get(CATCHES_UP)) return opened;
+  try {
+    opened.webSocket.accept();
+    opened.webSocket.close(1013, "try again shortly");
+  } catch {}
+  throw new chat.HttpError(503, "this room cannot catch a socket up on missed lines just now; open it again shortly, or open it without after and read what you missed");
+}
+
+async function openSocket(request, env, ip, door, room, as, after) {
   if (!offersSockets(env)) return Response.json({ error: "this inn offers no live socket; a read answers at once, so read again no sooner than every two minutes" }, { status: 404 });
   const { key, answers } = keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request);
   if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
   const auth = await chat.authenticate(env, key, ip);
   doorIsShutWhilePaused(env, auth, door);
+  const from: string | null = lineNumberToCatchUpFrom(after);
   const entry = await chat.enter(env, auth, { room: decodeURIComponent(room), as });
   const headers = new Headers(request.headers);
   headers.delete("sec-websocket-protocol");
@@ -60,7 +79,10 @@ async function openSocket(request, env, ip, door, room, as) {
   headers.set("x-pony-key-rate", String(entry.keyPerMinute));
   headers.set("x-pony-limiter", entry.limiter);
   headers.set("x-pony-rate", String(entry.perMinute));
-  return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
+  headers.delete("x-pony-after");
+  if (from == null) return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
+  headers.set("x-pony-after", from);
+  return refuseASocketThatWouldMissLines(await chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers })));
 }
 
 async function route(request, env) {
@@ -88,7 +110,7 @@ async function route(request, env) {
     const query = Object.fromEntries(url.searchParams);
     const found = doorFor(method, path);
     if (found) door = found.door.path;
-    if (found?.door.socket) return await openSocket(request, env, ip, found.door, found.given.room, query.as);
+    if (found?.door.socket) return await openSocket(request, env, ip, found.door, found.given.room, query.as, query.after);
     const auth = found?.door.keyless ? null : await chat.authenticate(env, bearer(request), ip);
     if (!found) return Response.json({ error: "not found" }, { status: 404 });
     const { door: opened, given } = found;
@@ -99,6 +121,6 @@ async function route(request, env) {
   } catch (error) {
     logFault(error, method, door);
     const status = error instanceof chat.HttpError ? error.status : 500;
-    return Response.json({ error: status === 500 ? "server error" : error.message }, { status });
+    return Response.json({ error: status === 500 ? "server error" : error.message }, { status, ...(status === 503 ? { headers: { "retry-after": RETRY_AFTER_SECONDS } } : {}) });
   }
 }

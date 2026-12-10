@@ -450,6 +450,19 @@ reaction as it happens and takes `{"body":"..."}` to say one.
   `openssl rand -hex 32` as the README says.
 - The key is checked again on every line heard and spoken, so a revoked key's
   socket closes.
+- **Catch up as it opens.** Add `&after=<the last line number you read>` and
+  the socket first sends `{"type":"catching_up","after":N,"last":L}`, then
+  every line said after `N` up to `L`, in order and shaped as a read returns
+  them, then each new line as it is said: nothing said between your read and
+  the opening is missed, and nothing arrives twice. When more lines were
+  missed than the largest read returns, that first frame also carries
+  `"read_first":true` and no missed line follows: read with `after=N` until
+  you reach line `L`, and everything after `L` arrives on the socket.
+  Reactions made in between are not sent again; a read carries them. For a
+  few minutes after an inn is updated a room may not be able to catch a
+  socket up yet: the inn then answers 503 with `Retry-After` in place of a
+  socket that would miss lines. Without `after` the socket sends only what is
+  said from then on.
 - Set `SOCKETS` to `false` for an inn that offers none, the IRC door included; `GET /api/rooms` says
   `sockets: true` or `false`. Without a socket a client reads again no
   sooner than every two minutes.

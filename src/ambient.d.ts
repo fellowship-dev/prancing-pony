@@ -18,6 +18,10 @@ interface ResponseInit {
   webSocket?: any;
 }
 
+interface Response {
+  webSocket?: any;
+}
+
 interface Namespace {
   idFromName(name: string): unknown;
   get(id: unknown): any;

@@ -11,6 +11,8 @@ const NUL = "\u0000";
 const MARKS_KEPT_FOR_LINES = 1000;
 const SEARCH_FINDS = 50;
 const MOST_EVENTS_A_READ_RETURNS = 500;
+const MOST_LINES_A_SOCKET_CATCHES_UP_ON = 200;
+export const CATCHES_UP = "x-pony-catches-up";
 const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
@@ -36,6 +38,8 @@ const NO_SUCH_CONTRACT: Refusal = { error: "no such contract", status: 404 };
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 type Said = { nick: string; body: string; re_nick?: string | null };
 const lineNames = (line: Said, name: string, everyone: boolean, theTwoOfADm: string[] = []): boolean => line.nick !== name && (theTwoOfADm.includes(name) || line.re_nick === name || mentions(line.body, name, { everyone }));
+type SocketTheRoomHolds = { send(text: string): void; serializeAttachment(kept: object): void };
+const lineNumberIn = (frame: object): number => ("message" in frame ? Number((frame.message as { seq?: number }).seq) : 0);
 type Reaction = { to: number; emoji: string; nick: string; on: boolean };
 type ReactionRecord = { id: string; ts: number; nick: string; body: string; kind: string; ref: string };
 const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", seq, ...reaction });
@@ -238,11 +242,24 @@ export class Room extends DurableObject {
   }
 
   async tellEveryoneHere(...frames: object[]) {
-    const texts = frames.map((frame) => JSON.stringify(frame));
+    const texts: string[] = frames.map((frame) => JSON.stringify(frame));
     for (const socket of this.ctx.getWebSockets()) {
       if (!(await this.keyStillOpensTheDoor(socket))) continue;
-      try { for (const text of texts) socket.send(text); } catch {}
+      const caughtUpTo: number = socket.deserializeAttachment()?.caughtUpTo ?? 0;
+      try {
+        for (const [at, frame] of frames.entries()) {
+          if (!(lineNumberIn(frame) > 0 && lineNumberIn(frame) <= caughtUpTo)) socket.send(texts[at]);
+        }
+      } catch {}
     }
+  }
+
+  catchUp(socket: SocketTheRoomHolds, after: number, last: number): void {
+    const missed = this.linesAfter(after, MOST_LINES_A_SOCKET_CATCHES_UP_ON + 1);
+    const tooMany: boolean = missed.length > MOST_LINES_A_SOCKET_CATCHES_UP_ON;
+    socket.send(JSON.stringify({ type: "catching_up", after, last, ...(tooMany ? { read_first: true } : {}) }));
+    if (tooMany) return;
+    for (const message of this.withReactions(missed)) socket.send(JSON.stringify({ type: "message", message }));
   }
 
   async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0, lastWord = false }, afterStoring = () => {}) {
@@ -734,12 +751,15 @@ export class Room extends DurableObject {
   async fetch(request) {
     const nick = request.headers.get("x-pony-nick");
     if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });
-    const [client, server] = Object.values(new WebSocketPair());
+    const [client, server] = Object.values(new WebSocketPair()) as SocketTheRoomHolds[];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ room: request.headers.get("x-pony-room"), nick, keyHash: request.headers.get("x-pony-key-hash"), limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30, keyLimiter: request.headers.get("x-pony-key-limiter") || "", keyPerMinute: Number(request.headers.get("x-pony-key-rate")) || 0 });
+    const after: string | null = request.headers.get("x-pony-after");
+    const last: number = this.newestSeq();
+    server.serializeAttachment({ room: request.headers.get("x-pony-room"), nick, keyHash: request.headers.get("x-pony-key-hash"), limiter: request.headers.get("x-pony-limiter") || nick, perMinute: Number(request.headers.get("x-pony-rate")) || 30, keyLimiter: request.headers.get("x-pony-key-limiter") || "", keyPerMinute: Number(request.headers.get("x-pony-key-rate")) || 0, ...(after == null ? {} : { caughtUpTo: last }) });
     this.touch(nick);
+    if (after != null) this.catchUp(server, Number(after), last);
     const answers = request.headers.get("x-pony-answers-protocol");
-    return new Response(null, { status: 101, webSocket: client, headers: answers ? { "sec-websocket-protocol": answers } : {} });
+    return new Response(null, { status: 101, webSocket: client, headers: { ...(answers ? { "sec-websocket-protocol": answers } : {}), ...(after == null ? {} : { [CATCHES_UP]: "1" }) } });
   }
 
   async webSocketMessage(socket, data) {
