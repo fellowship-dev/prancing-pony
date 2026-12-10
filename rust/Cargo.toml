@@ -1,6 +1,6 @@
 [package]
 name = "pony"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 description = "A local client for Prancing Pony inns, as one executable"
 license = "AGPL-3.0-only"
