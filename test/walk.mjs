@@ -1735,12 +1735,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const stayed = stayOffered && (await soon(`!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0 && localStorage.getItem('pony.key') === ${JSON.stringify(key)} && me.nick.replace('@', '') === ${JSON.stringify(stayingAs)}`, 15000));
     const redeemedOnStay = requested.slice(stayFrom).filter((one) => one.address.endsWith("/api/invites/redeem")).length;
     check(size.name, "someone inside who opens an invitation can stay as they are from the splash: nothing is redeemed and they are back in their room with their key", stayOffered && stayWords === "Stay as " + stayingAs && stayed && redeemedOnStay === 0, JSON.stringify({ stayOffered, stayWords, stayed, redeemedOnStay }));
-    asked.length = 0; sayNoOnce = true;
+    asked.length = 0;
     await cdp("Page.navigate", { url: "about:blank" });
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "1".repeat(32) });
-    await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "still inside after saying no to an invitation");
+    const coldSplash = await soon(`${SPLASH_SHOWN} && !document.getElementById('stayBtn').hidden`, 10000);
+    if (coldSplash) await run("document.getElementById('stayBtn').click()");
+    await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "still inside after staying");
     const refusedLink = await run(`({ key: localStorage.getItem('pony.key') === ${JSON.stringify(key)}, error: document.getElementById('gateError').textContent })`);
-    check(size.name, "opening the page by an invitation asks before replacing the key, and no keeps it", asked.length === 1 && asked[0].includes(new URL(innBase).host) && refusedLink.key && !refusedLink.error, asked[0] || "nothing was asked");
+    check(size.name, "opening the page by an invitation while holding a key asks no question first: the splash offers Stay, and Stay keeps the key", coldSplash && asked.length === 0 && refusedLink.key && !refusedLink.error, JSON.stringify({ coldSplash, asked, ...refusedLink }));
 
     if (size.mobile) {
       await run("document.getElementById('roomsBtn').click()");
@@ -1962,6 +1964,51 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const forgotten = await run(innsNow);
       const forgetAsked = asked.slice(askedBefore);
       check(size.name, "removing an inn from the rail asks first; no keeps it, yes forgets it on this device only and leaves the page in the inn it was in", forgetAsked.length === 2 && !forgetAsked.some((one) => one.includes(key) || one.includes(secondKey)) && kept.kept.length === 3 && forgotten.kept.map((one) => one.holds).join() === "first,second" && forgotten.kept.every((one) => one.id !== secondId) && forgotten.badges.length === 2 && forgotten.at === innBase && forgotten.holds === "first" && forgotten.room === room, JSON.stringify({ asked: forgetAsked, kept: kept.kept.length, after: forgotten.kept }));
+      const invitation = async () => { const made = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: "walk-rail" }); return made.status === 201 ? innBase + "/join/" + made.data.code : ""; };
+      const cameInAs = [];
+      const comeInOnTheSplash = async (name) => { cameInAs.push(name); await comeInAs(name); return soon(`!document.getElementById('app').hidden && !!me && me.nick.replace('@', '') === ${JSON.stringify(name)} && current !== null`, 15000); };
+      const viaAdd = await invitation();
+      const beforeInvited = await run(innsNow);
+      const addFrom = requested.length, askedBeforeAdd = asked.length;
+      await showInns(true);
+      await run("document.querySelector('#inns .inn.add').click()");
+      await until("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet input.field').length === 2", "the box to add an inn");
+      await run(`(() => { document.querySelector('#sheet input.field').value = ${JSON.stringify(viaAdd)}; document.querySelector('#sheet .acts .go').click(); })()`);
+      const addSplash = await soon(`${SPLASH_SHOWN} && !document.getElementById('stayBtn').hidden`, 10000);
+      if (addSplash) await run("document.getElementById('stayBtn').click()");
+      const stayedFromAdd = addSplash && (await soon(inside(innBase, "first"), 15000));
+      const afterStay = await run(innsNow);
+      const redeemedByStay = requested.slice(addFrom).filter((one) => one.address.endsWith("/api/invites/redeem")).length;
+      check(size.name, "an invitation link pasted in the add box opens the splash and asks nothing else; Stay redeems nothing and leaves the page in the inn it was in with the rail as it was", !!viaAdd && addSplash && stayedFromAdd && redeemedByStay === 0 && asked.length === askedBeforeAdd && afterStay.kept.map((one) => one.holds).join() === beforeInvited.kept.map((one) => one.holds).join() && afterStay.badges[0].on, JSON.stringify({ viaAdd: !!viaAdd, addSplash, stayedFromAdd, redeemedByStay, asked: asked.slice(askedBeforeAdd), kept: afterStay.kept.length }));
+
+      await showInns(true);
+      await run("document.querySelector('#inns .inn.add').click()");
+      await until("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet input.field').length === 2", "the box to add an inn");
+      await run(`(() => { document.querySelector('#sheet input.field').value = ${JSON.stringify(viaAdd)}; document.querySelector('#sheet .acts .go').click(); })()`);
+      const againSplash = await soon(SPLASH_SHOWN, 10000);
+      const addedName = "walk-rail-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
+      const cameFromAdd = againSplash && (await comeInOnTheSplash(addedName));
+      await sleep(800);
+      await showInns(true);
+      const addedByInvitation = await run(innsNow);
+      check(size.name, "Come in on that splash redeems the invitation into a new inn on the rail and opens it, and the inns already there keep their keys", againSplash && cameFromAdd && addedByInvitation.kept.length === beforeInvited.kept.length + 1 && addedByInvitation.kept.slice(0, -1).map((one) => one.holds).join() === beforeInvited.kept.map((one) => one.holds).join() && addedByInvitation.kept[addedByInvitation.kept.length - 1].holds === "other" && addedByInvitation.badges[addedByInvitation.badges.length - 1].on && addedByInvitation.storedHolds === "other", JSON.stringify({ againSplash, cameFromAdd, kept: addedByInvitation.kept, nick: addedByInvitation.nick }));
+
+      await run(`${badge(0)}.click()`);
+      await until(inside(innBase, "first"), "back in the first inn after coming in elsewhere", 20000);
+      const viaHash = await invitation();
+      const hashFrom = asked.length;
+      await run(`location.hash = ${JSON.stringify(viaHash)}`);
+      const hashSplash = await soon(SPLASH_SHOWN, 10000);
+      const hashName = "walk-hash-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
+      const cameByHash = hashSplash && (await comeInOnTheSplash(hashName));
+      await sleep(800);
+      const addedByHash = await run(innsNow);
+      check(size.name, "an invitation opened from inside by its link shows the splash with no question first, and Come in adds one more inn to the rail beside the others", !!viaHash && hashSplash && cameByHash && asked.length === hashFrom && addedByHash.kept.length === addedByInvitation.kept.length + 1 && addedByHash.kept[0].holds === "first" && addedByHash.badges[addedByHash.badges.length - 1].on, JSON.stringify({ hashSplash, cameByHash, asked: asked.slice(hashFrom), kept: addedByHash.kept.length }));
+
+      await showInns(true);
+      await run(`${badge(0)}.click()`);
+      await until(inside(innBase, "first"), "back in the first inn after the invitations", 20000);
+      for (const name of cameInAs.filter(Boolean)) { const gone = await knock(ownerKey, "/api/keys/revoke", { label: name }); if (gone.status !== 200) console.log(`note ${size.name}: the key that came in as ${name} was not revoked: ${gone.status}`); }
       await showInns(false);
     } else console.log(`note ${size.name}: the inn is not at 127.0.0.1 or localhost, or no owner key was given, so a second address and a second key were not walked`);
     const waitingReads = requested.slice(sizeFrom).filter((one) => one.address.includes("wait="));
