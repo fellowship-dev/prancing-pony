@@ -1,11 +1,44 @@
 import { HttpError, verifyRecord } from "../records.ts";
 import { ROOM_NAME, directory, roomStub, nickFrom, canSee, findRoom, MODERATOR, mustHold, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
 
-export async function listRooms(env, auth, { closed } = {}) {
-  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1" })).filter((room) => canSee(auth, room));
+interface RoomAsked {
+  room?: unknown;
 }
 
-export async function roomOfYourKey(env, auth) {
+interface RoomAndNickAsked extends RoomAsked {
+  as?: unknown;
+}
+
+interface RoomOpening extends RoomAsked {
+  name?: string;
+  topic?: string;
+  visibility?: string;
+  goal?: unknown;
+  minutes?: unknown;
+  reward?: unknown;
+}
+
+interface Bounds {
+  goal: string;
+  reward: string;
+  endsAt: number;
+}
+
+interface InnSignedLine {
+  id: string;
+  ts: number;
+  nick: string;
+  body: string;
+  sig: string;
+  kind?: string;
+  ref?: string;
+}
+
+export async function listRooms(env: Env, auth: Auth, { closed }: { closed?: unknown } = {}): Promise<RoomRow[]> {
+  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1" })).filter((room: RoomRow) => canSee(auth, room));
+}
+
+export async function roomOfYourKey(env: Env, auth: Auth) {
   if (!auth.only) return null;
   const room = await directory(env).getRoom(auth.only);
   if (!room || !room.ends_at) return null;
@@ -15,7 +48,7 @@ export async function roomOfYourKey(env, auth) {
 const MAX_GOAL = 300;
 const WEEK_OF_MINUTES = 7 * 24 * 60;
 const REWARD_NAME = /^[A-Za-z]{1,20}$/;
-function boundsAskedFor({ goal, minutes, reward }) {
+function boundsAskedFor({ goal, minutes, reward }: { goal?: unknown; minutes?: unknown; reward?: unknown }): Bounds | null {
   if (goal == null && minutes == null && reward == null) return null;
   const aim = String(goal ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
   const limit = Number(minutes);
@@ -25,7 +58,7 @@ function boundsAskedFor({ goal, minutes, reward }) {
   return { goal: aim, reward: String(reward), endsAt: Date.now() + limit * 60000 };
 }
 
-export async function createRoom(env, auth, { name, topic, visibility, goal, minutes, reward } = {}) {
+export async function createRoom(env: Env, auth: Auth, { name, topic, visibility, goal, minutes, reward }: RoomOpening = {}) {
   name = String(name || "").replace(/^#/, "");
   visibility = visibility === "private" ? "private" : "public";
   if (!ROOM_NAME.test(name)) throw new HttpError(400, "room names are 1-32 characters: a-z, 0-9 and -");
@@ -39,26 +72,26 @@ export async function createRoom(env, auth, { name, topic, visibility, goal, min
   return created;
 }
 
-export async function roomBoard(env, auth, { room } = {}) {
+export async function roomBoard(env: Env, auth: Auth, { room }: RoomAsked = {}) {
   const found = await findRoom(env, auth, room);
   const board = found.reward ? await roomStub(env, found.name).board() : null;
   if (!board) throw new HttpError(404, "this room keeps no board: it was not opened with a goal");
   return board;
 }
 
-async function mustHaveOpenedItOrModerate(env, auth, found, what) {
+async function mustHaveOpenedItOrModerate(env: Env, auth: Auth, found: RoomRow, what: string): Promise<void> {
   const openedIt = found.reward && (await directory(env).roomOpenedBy(found.name)) === auth.label;
   if (!openedIt) await mustHold(env, auth, [MODERATOR], what);
 }
 
 const MAX_NOTE = 1000;
 
-export async function roomNote(env, auth, { room } = {}) {
+export async function roomNote(env: Env, auth: Auth, { room }: RoomAsked = {}) {
   const found = await findRoom(env, auth, room);
   return roomStub(env, found.name).note();
 }
 
-export async function setRoomNote(env, auth, { room, as, body } = {}) {
+export async function setRoomNote(env: Env, auth: Auth, { room, as, body }: RoomAndNickAsked & { body?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   if (auth.guest) throw new HttpError(403, "guests cannot set a room's note; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
@@ -68,12 +101,12 @@ export async function setRoomNote(env, auth, { room, as, body } = {}) {
   return orRefuse(await roomStub(env, found.name).setNote({ room: found.name, nick, note, ...rateLimitFor(auth, nick) }));
 }
 
-export async function roomTaking(env, auth, { room }) {
+export async function roomTaking(env: Env, auth: Auth, { room }: RoomAsked) {
   const found = await findRoom(env, auth, room);
   return { room: found.name, one_taker: !!found.one_taker, claim_minutes: found.claim_minutes || 0 };
 }
 
-export async function setRoomTaking(env, auth, { room, one_taker, claim_minutes }) {
+export async function setRoomTaking(env: Env, auth: Auth, { room, one_taker, claim_minutes }: RoomAsked & { one_taker?: unknown; claim_minutes?: unknown }) {
   const found = await findRoom(env, auth, room);
   await mustHaveOpenedItOrModerate(env, auth, found, "changing how a room's work is taken");
   if (typeof one_taker !== "boolean") throw new HttpError(400, "say one_taker as true or false");
@@ -85,21 +118,21 @@ export async function setRoomTaking(env, auth, { room, one_taker, claim_minutes 
   return { room: found.name, one_taker, claim_minutes: minutes };
 }
 
-export async function leave(env, auth, { room, as } = {}) {
+export async function leave(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
   const found = await findRoom(env, auth, room);
   return roomStub(env, found.name).leave(await nickFrom(env, auth, as));
 }
 
-export async function enter(env, auth, { room, as }) {
+export async function enter(env: Env, auth: Auth, { room, as }: RoomAndNickAsked) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
   return { room: found.name, nick, ...rateLimitFor(auth, nick) };
 }
 
-export async function importRecords(env, auth, { room, records } = {}) {
+export async function importRecords(env: Env, auth: Auth, { room, records }: RoomAsked & { records?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   if (!Array.isArray(records) || records.length > 500) throw new HttpError(400, "send up to 500 records at a time");
-  const innSigned = [];
+  const innSigned: InnSignedLine[] = [];
   for (const record of records) {
     if (await verifyRecord(env, found.name, record)) innSigned.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig, kind: record.kind, ref: record.ref });
   }
@@ -109,7 +142,7 @@ export async function importRecords(env, auth, { room, records } = {}) {
   return { added, rejected: records.length - innSigned.length };
 }
 
-export async function deleteRoom(env, auth, { room } = {}) {
+export async function deleteRoom(env: Env, auth: Auth, { room }: RoomAsked = {}) {
   ownerOnly(auth);
   const found = await findRoom(env, auth, room);
   const { owed } = await roomStub(env, found.name).wipe();
@@ -119,7 +152,7 @@ export async function deleteRoom(env, auth, { room } = {}) {
   return { deleted: found.name };
 }
 
-export async function closeRoom(env, auth, { room } = {}) {
+export async function closeRoom(env: Env, auth: Auth, { room }: RoomAsked = {}) {
   const found = await findRoom(env, auth, room);
   if (!found.reward) throw new HttpError(409, "only a bounded room can be closed early; the innkeeper deletes an ordinary one");
   const openedIt = auth.owner || (!auth.guest && !auth.only && (await directory(env).roomOpenedBy(found.name)) === auth.label);

@@ -4,9 +4,18 @@ import { pintsAreOn, pintName, whoGetsThePint } from "./pints.ts";
 
 const MAX_MARK = 64;
 
+interface LineAsked {
+  room?: unknown;
+  as?: unknown;
+}
+
+interface HidingAsked extends LineAsked {
+  line?: unknown;
+}
+
 const MAX_CHOICES = 4;
 const MAX_CHOICE = 60;
-function choicesOffered(choices) {
+function choicesOffered(choices: unknown): string[] | undefined {
   if (choices == null) return undefined;
   const offered = Array.isArray(choices) ? [...new Set(choices.map((choice) => String(choice).replaceAll("\u0000", "").replace(/\s+/g, " ").trim()))] : [];
   if (!offered.length || offered.length > MAX_CHOICES || offered.some((choice) => !choice || choice.length > MAX_CHOICE)) {
@@ -15,13 +24,13 @@ function choicesOffered(choices) {
   return offered;
 }
 
-const lineNumberOrNone = (re) => {
+const lineNumberOrNone = (re: unknown): number | null => {
   if (re == null || re === "") return null;
   if (!Number.isInteger(Number(re))) throw new HttpError(400, "re is the number of a line in this room");
   return Number(re);
 };
 
-export async function say(env, auth, { room, as, body, once, choices, re } = {}) {
+export async function say(env: Env, auth: Auth, { room, as, body, once, choices, re }: LineAsked & { body?: string; once?: unknown; choices?: unknown; re?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
   body = String(body || "").trim();
@@ -33,7 +42,7 @@ export async function say(env, auth, { room, as, body, once, choices, re } = {})
   return result;
 }
 
-export async function read(env, auth, { room, as, after, wait, limit, before, re, from } = {}) {
+export async function read(env: Env, auth: Auth, { room, as, after, wait, limit, before, re, from }: LineAsked & { after?: unknown; wait?: unknown; limit?: unknown; before?: unknown; re?: unknown; from?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = as ? await nickFrom(env, auth, as) : null;
   return orRefuse(await roomStub(env, found.name).read({
@@ -47,7 +56,7 @@ export async function read(env, auth, { room, as, after, wait, limit, before, re
   }));
 }
 
-async function hideOrShow(env, auth, { room, as, line } = {}, kind) {
+async function hideOrShow(env: Env, auth: Auth, { room, as, line }: HidingAsked = {}, kind: "hide" | "show") {
   const found = await findRoom(env, auth, room);
   if (auth.guest) throw new HttpError(403, "guests share one key and neither hide a line nor show one again; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
@@ -61,12 +70,12 @@ async function hideOrShow(env, auth, { room, as, line } = {}, kind) {
   return orRefuse(await stub.hideOrShow({ room: found.name, nick, to: said.seq, id: said.id, kind, hiddenBy: said.hidden?.by, ...rateLimitFor(auth, nick) }));
 }
 
-export const hide = (env, auth, where) => hideOrShow(env, auth, where, "hide");
-export const show = (env, auth, where) => hideOrShow(env, auth, where, "show");
+export const hide = (env: Env, auth: Auth, where?: HidingAsked) => hideOrShow(env, auth, where, "hide");
+export const show = (env: Env, auth: Auth, where?: HidingAsked) => hideOrShow(env, auth, where, "show");
 
 const MAX_SEARCH = 100;
 
-export async function search(env, auth, { room, q, hidden } = {}) {
+export async function search(env: Env, auth: Auth, { room, q, hidden }: { room?: unknown; q?: unknown; hidden?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   const words = String(q || "").split(/\s+/).filter(Boolean);
   if (!words.length) throw new HttpError(400, "nothing to search for");
@@ -77,12 +86,12 @@ export async function search(env, auth, { room, q, hidden } = {}) {
 const DEFAULT_REACTIONS = "👍,❤️,😂,🎉,👀,🍺";
 const MAX_REACTIONS = 40;
 const MAX_REACTION_LENGTH = 32;
-export const reactionPalette = (env) =>
+export const reactionPalette = (env: Env): string[] =>
   [...new Set(String(env.REACTIONS || DEFAULT_REACTIONS).split(",").map((emoji) => emoji.trim()).filter((emoji) => emoji && emoji.length <= MAX_REACTION_LENGTH))].slice(0, MAX_REACTIONS);
 
-export const pintReaction = (env) => (pintsAreOn(env) && reactionPalette(env).includes(env.PINT_REACTION) ? env.PINT_REACTION : "");
+export const pintReaction = (env: Env): string => (pintsAreOn(env) && reactionPalette(env).includes(env.PINT_REACTION) ? env.PINT_REACTION : "");
 
-export async function react(env, auth, { room, as, to, emoji, on } = {}) {
+export async function react(env: Env, auth: Auth, { room, as, to, emoji, on }: LineAsked & { to?: unknown; emoji?: string; on?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
   if (!reactionPalette(env).includes(emoji)) throw new HttpError(400, "this inn's reactions are: " + reactionPalette(env).join(" "));

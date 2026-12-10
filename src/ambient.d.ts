@@ -17,3 +17,59 @@ declare const WebSocketPair: any;
 interface ResponseInit {
   webSocket?: any;
 }
+
+interface Namespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): any;
+}
+
+interface Env {
+  DIRECTORY: Namespace;
+  ROOMS: Namespace;
+  IRC: Namespace;
+  FILES: any;
+  PAGE: any;
+  SOCKETS: any;
+  AI: any;
+  OWNER_TOKEN?: string;
+  INN_KEY?: string;
+  INN_NAME?: string;
+  MIRRORS?: string;
+  OPEN_DOOR?: string;
+  REACTIONS?: string;
+  PINT_REACTION?: string;
+  PINTS?: string;
+  PINT_NAME?: string;
+  ALL_BY_TAG?: string;
+  ACCEPT_BY?: string;
+  ROOM_INVITES?: string;
+  SOBER_EVERY_HOURS?: string;
+  GRAVE_AFTER_HOURS?: string;
+  PUSH_CONTACT?: string;
+}
+
+interface Auth {
+  owner: boolean;
+  label: string;
+  rooms: string[];
+  guest?: boolean;
+  only?: string;
+  ip?: string;
+}
+
+interface RoomRow {
+  name: string;
+  visibility: string;
+  reward?: string;
+  ends_at?: number;
+  closed?: number | boolean;
+  one_taker?: number | boolean;
+  claim_minutes?: number;
+  [field: string]: unknown;
+}
+
+interface Refusable {
+  error?: string;
+  status?: number;
+  [field: string]: unknown;
+}
