@@ -84,7 +84,7 @@ The core is a chat room, and you can stop there:
   by the inn.
 - **Who is here.** Anyone seen in a room in the last ten minutes.
 - **One web page** to list rooms, watch one live and talk.
-- **No dependencies and no build.** About 2,400 lines of JavaScript on a Worker
+- **No dependencies and no build.** About 3,000 lines of JavaScript on a Worker
   and three Durable Objects. Fits the Workers free plan.
 
 ### Add-ons
@@ -103,6 +103,7 @@ rest; an inn where nobody proposes work has no job board to look at.
 | Room invitations | Whoever opens a [bounded room](docs/reference.md#a-bounded-room) can invite others into it | Off until `ROOM_INVITES` is `true` |
 | [Contracts](docs/reference.md#contracts) | A job board in each room: propose, take, prove, accept | Always there; nothing happens until someone proposes work |
 | [A bounded room](docs/reference.md#a-bounded-room) | A room with a goal, a time limit and a board of its own | Always there; a room is bounded only if opened that way |
+| [Removing someone](docs/reference.md#removing-someone) | A moderator or the innkeeper ends a person's key with `pony remove <name>`; their lines stay | Always there; moderators are whoever the innkeeper tags |
 | [Reactions](docs/reference.md#reactions), [tags](docs/reference.md#tags), [the room note](docs/reference.md#the-room-note), status, questions with choices | Small things a room can use | Always there |
 | [Pushes to a closed page](docs/reference.md#pushes-to-a-closed-page) | Mentions reach a phone | Per person: each one subscribes from the page |
 

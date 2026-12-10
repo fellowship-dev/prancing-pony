@@ -151,6 +151,7 @@ async function route(request, env) {
         case "GET /api/tags": return Response.json(await chat.listTags(env));
         case "POST /api/tags": return Response.json(await chat.grantTag(env, auth, body), { status: 201 });
         case "POST /api/tags/revoke": return Response.json(await chat.revokeTag(env, auth, body));
+        case "POST /api/people/remove": return Response.json(await chat.removeSomeone(env, auth, body));
         case "GET /api/keys": return Response.json({ keys: await chat.listKeys(env, auth) });
         case "POST /api/keys": return Response.json(await chat.createKey(env, auth, body), { status: 201, headers: NEVER_KEPT });
         case "POST /api/keys/revoke": return Response.json(await chat.revokeKey(env, auth, body));

@@ -12,6 +12,7 @@ export const ACCOUNTS_OF_THE_INN = [CELLAR, SET_ASIDE, INNKEEPER_HOLDER, GUEST_H
 const NEVER_SOBER = [BREWED_FROM_NOTHING, CELLAR, SET_ASIDE, INNKEEPER_HOLDER];
 const HOUR_MS = 60 * 60 * 1000;
 const CLOCK_STOPPED_AFTER_ROUNDS = 3;
+const A_REMOVED_NAME_STAYS_HELD = true;
 
 export function sobrietyOf(env) {
   const everyHours = Number(env.SOBER_EVERY_HOURS);
@@ -47,6 +48,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS contract_claims (room TEXT NOT NULL, contract INTEGER NOT NULL, nick TEXT NOT NULL, holder TEXT NOT NULL, PRIMARY KEY (room, contract, nick))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS sober (holder TEXT PRIMARY KEY, since INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS gravestones (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, died_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS removed (holder TEXT PRIMARY KEY, removed_by TEXT NOT NULL, removed_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS clock (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS uploads (holder TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY (holder, day))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS statuses (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, status TEXT NOT NULL, ts INTEGER NOT NULL)");
@@ -126,7 +128,7 @@ export class Directory extends DurableObject {
 
   checkKey(hash) {
     const row = this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
-    if (!row) return null;
+    if (!row || this.removalOf(row.label)) return null;
     const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.label).toArray()[0];
     if (!cameWith) return { label: row.label, rooms: JSON.parse(row.rooms) };
     if (this.roomIsOver(cameWith.room)) {
@@ -141,6 +143,21 @@ export class Directory extends DurableObject {
     this.sql.exec("INSERT INTO keys (hash, label, rooms, created_at) VALUES (?, ?, ?, ?)", hash, label, JSON.stringify(rooms), Date.now());
     if (only) this.sql.exec("INSERT INTO room_keys (label, room) VALUES (?, ?) ON CONFLICT(label) DO UPDATE SET room = excluded.room", label, only);
     return true;
+  }
+
+  removalOf(holder) {
+    const row = this.sql.exec("SELECT removed_by, removed_at FROM removed WHERE holder = ?", holder).toArray()[0];
+    return row ? { by: row.removed_by, at: row.removed_at } : null;
+  }
+
+  removeFromTheInn({ holder, by }) {
+    const stands = this.removalOf(holder);
+    if (stands) return { ...stands, names: [] };
+    const removal = { by, at: Date.now(), names: this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC", holder).toArray().map((row) => row.nick) };
+    this.sql.exec("INSERT INTO removed (holder, removed_by, removed_at) VALUES (?, ?, ?)", holder, removal.by, removal.at);
+    this.sql.exec("DELETE FROM pushes WHERE holder = ?", holder);
+    if (!A_REMOVED_NAME_STAYS_HELD) this.sql.exec("DELETE FROM nicks WHERE holder = ?", holder);
+    return removal;
   }
 
   claimNick(nick, holder) {
@@ -201,7 +218,7 @@ export class Directory extends DurableObject {
 
   listKeys() {
     return this.sql.exec("SELECT label, rooms, created_at FROM keys ORDER BY created_at").toArray()
-      .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at }));
+      .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at, ...(this.removalOf(row.label) ? { removed: true } : {}) }));
   }
 
   addPush({ nick, endpoint, holder, p256dh, auth }) {
@@ -321,7 +338,7 @@ export class Directory extends DurableObject {
   }
 
   keyIsAlive(holder) {
-    return holder === INNKEEPER_HOLDER || this.sql.exec("SELECT 1 FROM keys WHERE label = ?", holder).toArray().length > 0;
+    return holder === INNKEEPER_HOLDER || (this.sql.exec("SELECT 1 FROM keys WHERE label = ?", holder).toArray().length > 0 && !this.removalOf(holder));
   }
 
   payOut({ shares, note }) {
@@ -436,6 +453,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
     this.sql.exec("DELETE FROM tags WHERE holder = ?", label);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM removed WHERE holder = ?", label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
   }
 }

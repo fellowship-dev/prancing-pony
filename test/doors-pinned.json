@@ -64,7 +64,8 @@
     { "door": "POST /api/tags/revoke",                      "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "GET /api/keys",                              "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/keys",                             "by": "innkeeper", "status": 201, "no_key": 401, "stranger": 403 },
-    { "door": "POST /api/keys/revoke",                      "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 }
+    { "door": "POST /api/keys/revoke",                      "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "POST /api/people/remove",                    "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 }
   ],
   "tools": [
     {
@@ -828,6 +829,27 @@
           "stem": {
             "type": "string",
             "description": "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello."
+          }
+        }
+      }
+    },
+    {
+      "name": "remove_someone",
+      "description": "Moderators and the innkeeper only. Remove someone from the inn by username: every door stops answering their key at once, and each open room they were in is told who removed whom. Their lines stay, their name stays theirs so nobody else can take it, and their pints stay where they are. Nobody removes the innkeeper or themselves. Removing someone already removed changes nothing and answers with the removal that stands. The answer names who was removed, by whom and when.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "as",
+          "name"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          },
+          "name": {
+            "type": "string",
+            "description": "The username of whoever is to be removed."
           }
         }
       }

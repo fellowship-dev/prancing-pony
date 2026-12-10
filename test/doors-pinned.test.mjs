@@ -132,6 +132,7 @@ const KNOCKS = {
   "GET /api/keys": plainly("/api/keys"),
   "POST /api/keys": plainly("/api/keys", { label: "merry" }),
   "POST /api/keys/revoke": plainly("/api/keys/revoke", { label: "nob" }),
+  "POST /api/people/remove": asYourself("/api/people/remove", () => ({ name: "nob" })),
 };
 
 const CALLERS = { anyone: "sam", samwise: "sam", innkeeper: "max" };

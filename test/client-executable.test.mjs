@@ -50,6 +50,7 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["show", "common-room", "1"], ["show", "common-room", "4"], ["show", "common-room", "4"], ["show", "common-room"], ["read", "common-room", "--all"],
     ["search", "common-room", "LINE"], ["search", "#common-room", "evening", "all"], ["search", "common-room", "second breakfast"], ["search", "common-room", ""], ["search", "common-room", "x".repeat(101)], ["search", "common-room"], ["search"],
     ["open"], ["open", "hunt"], ["open", "hunt", "--goal", "Feed the camp"], ["invite"],
+    ["remove"], ["remove", ""], ["remove", "@max"], ["remove", "nobody-here"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];
   for (const step of steps) {

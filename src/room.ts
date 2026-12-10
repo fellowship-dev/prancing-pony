@@ -34,6 +34,7 @@ const takersChanged = (contract, takers) => String(contract.claimed_by) !== Stri
 const proofReworded = (contract, proofRead) => contract.proof !== proofRead;
 const wentStaleBy = (claimedBy, proof, times, staleMs, now) => staleMs > 0 && claimedBy.length > 0 && !proof && now - Math.max(times[CLAIM] || 0, times[REJECT] || 0) > staleMs;
 const HIDE = "hide";
+const REMOVE = "remove";
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
 export class Room extends DurableObject {
@@ -402,6 +403,16 @@ export class Room extends DurableObject {
   async hideOrShowInItsTurn({ to, id, kind, ...line }) {
     const message = await this.writeLine({ ...line, body: kind === HIDE ? `🙈 hides line ${to}` : `👀 shows line ${to} again`, kind, ref: id });
     return message.error ? message : { [kind === HIDE ? "hidden" : "shown"]: to, by: message.nick, at: message.ts };
+  }
+
+  async sayWhoWasRemoved({ room, nick, names }) {
+    const wasSeenHere = (name) => this.sql.exec("SELECT 1 FROM seen WHERE nick = ?", name).toArray().length > 0;
+    const knownHereAs = names.filter(wasSeenHere);
+    if (!knownHereAs.length) return;
+    const theRemoverWasHere = wasSeenHere(nick);
+    await this.writeLine({ room, nick, body: `🚪 removes ${knownHereAs.join(", ")} from the inn`, kind: REMOVE, ref: JSON.stringify({ names: knownHereAs }), limiter: "", keyLimiter: "" });
+    for (const name of knownHereAs) this.leave(name);
+    if (!theRemoverWasHere) this.leave(nick);
   }
 
   hasReacted(target, emoji, nick) {

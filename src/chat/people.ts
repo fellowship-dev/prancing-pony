@@ -1,7 +1,7 @@
 import { HttpError } from "../records.ts";
 import { checkSubscription, applicationServerKey } from "../push.ts";
 import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
-import { directory, roomStub, holderIn, nickFrom, findRoom, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
+import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
 
 export async function who(env, auth, { room } = {}) {
   const found = await findRoom(env, auth, room);
@@ -85,6 +85,22 @@ export async function revokeTag(env, auth, body = {}) {
   ownerOnly(auth);
   const { holder, tag, nick } = await taggableHolder(env, body);
   return { name: nick, tag, revoked: await directory(env).revokeTag({ holder, tag }) };
+}
+
+export async function removeSomeone(env, auth, { as, name }) {
+  await mustHold(env, auth, [MODERATOR], "removing someone from the inn");
+  const nick = await nickFrom(env, auth, as);
+  const leaving = String(name || "").toLowerCase();
+  const holder = isInnkeeperName(leaving) ? "owner" : await directory(env).holderOf(leaving);
+  if (!holder) throw new HttpError(404, "nobody holds that name");
+  if (holder === "owner") throw new HttpError(403, "nobody removes the innkeeper");
+  if (holder === "guest") throw new HttpError(400, "guests share one key, so there is no key of their own to end");
+  if (holder === holderIn(auth)) throw new HttpError(403, "nobody removes themselves; the innkeeper ends a key that is no longer wanted");
+  const removal = await directory(env).removeFromTheInn({ holder, by: nick });
+  for (const room of removal.names.length ? await directory(env).listRooms() : []) {
+    await roomStub(env, room.name).sayWhoWasRemoved({ room: room.name, nick, names: removal.names });
+  }
+  return { removed: leaving, by: removal.by, at: removal.at };
 }
 
 export const pushKey = async (env) => ({ key: await applicationServerKey(env) });

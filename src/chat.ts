@@ -3,5 +3,5 @@ export { listRooms, roomOfYourKey, createRoom, roomBoard, roomNote, setRoomNote,
 export { say, read, hide, show, search, reactionPalette, pintReaction, react } from "./chat/lines.ts";
 export { whoMayAccept, listContracts, proposeContract, valueContract, claimContract, releaseContract, proveContract, acceptContract, rejectContract, cancelContract } from "./chat/work.ts";
 export { pintsAreOn, pintName, pintTally, brewPints, givePints } from "./chat/pints.ts";
-export { who, myStatus, setStatus, myDisplayName, setDisplayName, listTags, grantTag, revokeTag, pushKey, subscribePush, unsubscribePush } from "./chat/people.ts";
+export { who, myStatus, setStatus, myDisplayName, setDisplayName, listTags, grantTag, revokeTag, removeSomeone, pushKey, subscribePush, unsubscribePush } from "./chat/people.ts";
 export { hello, names, gravestones, invitationText, createKey, moveName, roomsBringInvitations, createInvite, redeemInvite, listKeys, revokeKey } from "./chat/keys.ts";

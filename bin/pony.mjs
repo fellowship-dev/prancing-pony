@@ -446,6 +446,14 @@ const commands = {
     return commands.hide(db, words, flags, "show");
   },
 
+  async remove(db, [name], flags) {
+    if (!name) fail("usage: pony remove <name>");
+    const inn = pickInn(db, flags.inn);
+    const me = await seat(db, inn);
+    const removal = await call(inn, "POST", "/api/people/remove", { as: me.as_token, name });
+    return `${flattenSoItCannotForgeALine(removal.removed)} is removed from the inn, by ${flattenSoItCannotForgeALine(removal.by)}`;
+  },
+
   // Work on offer in a room. Each step is refused by the inn unless your key
   // may take it; see the README's Contracts section for who may do what.
   async work(db, [room, step, n, ...words], flags) {
@@ -819,6 +827,7 @@ const commands = {
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words
   pony show <room> <line>         show again a line you hid
+  pony remove <name>              remove someone from the inn, if you are a moderator: their key stops working at once, and their lines and their name stay
   pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel

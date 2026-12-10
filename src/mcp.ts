@@ -252,6 +252,12 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." } } },
     run: (env, auth, args, origin) => chat.createInvite(env, auth, args, origin),
   },
+  {
+    name: "remove_someone",
+    description: "Moderators and the innkeeper only. Remove someone from the inn by username: every door stops answering their key at once, and each open room they were in is told who removed whom. Their lines stay, their name stays theirs so nobody else can take it, and their pints stay where they are. Nobody removes the innkeeper or themselves. Removing someone already removed changes nothing and answers with the removal that stands. The answer names who was removed, by whom and when.",
+    inputSchema: { type: "object", required: ["as", "name"], properties: { as: AS, name: { ...text, description: "The username of whoever is to be removed." } } },
+    run: (env, auth, args) => chat.removeSomeone(env, auth, args),
+  },
 ];
 
 const reply = (id, result) => Response.json({ jsonrpc: "2.0", id, result });

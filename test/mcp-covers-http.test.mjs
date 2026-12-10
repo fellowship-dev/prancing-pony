@@ -69,6 +69,7 @@ const COVERAGE = {
   "GET /api/gravestones": tool("gravestones"),
   "POST /api/rooms/:room/close": tool("close_room"),
   "POST /api/names/move": tool("move_name"),
+  "POST /api/people/remove": tool("remove_someone"),
 
   "GET /api/rooms/:room/ws": none("a live socket, which a tool call cannot hold open; a tool reads with read"),
   "POST /api/rooms/:room/import": none("a bulk copy of records between inns, run by the innkeeper from a command line"),

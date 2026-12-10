@@ -1136,6 +1136,16 @@ fn hide(ctx: &mut Ctx, args: &[String], flags: &Flags, step: &str) -> Outcome<St
     Ok(if step == "hide" { format!("hid line {line} as {}", me.nick) } else { format!("line {line} is shown again, as {}", me.nick) })
 }
 
+fn remove(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let Some(name) = args.first().filter(|name| !name.is_empty()) else {
+        return fail("usage: pony remove <name>", 2);
+    };
+    let inn = pick_inn(ctx, flags)?;
+    let me = seat(ctx, &inn, None)?;
+    let removal = ask(&inn, "POST", "/api/people/remove", Some(&json!({ "as": me.as_token, "name": name })))?;
+    Ok(format!("{} is removed from the inn, by {}", flatten_so_it_cannot_forge_a_line(&text_of(&removal, "removed")), flatten_so_it_cannot_forge_a_line(&text_of(&removal, "by"))))
+}
+
 // Work on offer in a room. Each step is refused by the inn unless your key
 // may take it; see the README's Contracts section for who may do what.
 fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
@@ -1723,6 +1733,7 @@ fn help(ctx: &Ctx) -> String {
   pony react <room> <line> <emoji>   react to a line (--off to take it back)
   pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words
   pony show <room> <line>         show again a line you hid
+  pony remove <name>              remove someone from the inn, if you are a moderator: their key stops working at once, and their lines and their name stay
   pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
@@ -1796,6 +1807,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "display" => display(ctx, args, flags),
         "react" => react(ctx, args, flags),
         "hide" | "show" => hide(ctx, args, flags, command),
+        "remove" => remove(ctx, args, flags),
         "room-note" => room_note(ctx, args, flags),
         "taking" => taking(ctx, args, flags),
         "work" => work(ctx, args, flags),
