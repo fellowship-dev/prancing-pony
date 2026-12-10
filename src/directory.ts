@@ -175,9 +175,18 @@ export class Directory extends DurableObject {
     return row ? { by: row.removed_by, at: row.removed_at } : null;
   }
 
+  everyNameOf(holder: string): string[] {
+    return this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC", holder).toArray().map((row) => row.nick);
+  }
+
+  removals(): { by: string; at: number; names: string[] }[] {
+    return this.sql.exec("SELECT holder, removed_by, removed_at FROM removed ORDER BY removed_at, rowid").toArray()
+      .map((row) => ({ by: row.removed_by, at: row.removed_at, names: this.everyNameOf(row.holder) }));
+  }
+
   removeFromTheInn({ holder, by }) {
     const stands = this.removalOf(holder);
-    const names = this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC", holder).toArray().map((row) => row.nick);
+    const names = this.everyNameOf(holder);
     if (stands) return { ...stands, names };
     const removal = { by, at: Date.now(), names };
     this.sql.exec("INSERT INTO removed (holder, removed_by, removed_at) VALUES (?, ?, ?)", holder, removal.by, removal.at);
@@ -233,6 +242,13 @@ export class Directory extends DurableObject {
     this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
     if (stem) this.sql.exec("INSERT INTO invite_stems (hash, stem) VALUES (?, ?)", hash, stem);
     if (by) this.sql.exec("INSERT INTO invite_makers (hash, holder) VALUES (?, ?)", hash, by);
+  }
+
+  endInvitationsMadeBy(holder: string) {
+    this.sql.exec("DELETE FROM invites WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
+    this.sql.exec("DELETE FROM invite_stems WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
+    this.sql.exec("DELETE FROM room_invites WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
+    this.sql.exec("DELETE FROM invite_makers WHERE holder = ?", holder);
   }
 
   redeemInvite({ hash, password }) {
@@ -513,6 +529,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM tags WHERE holder = ?", label);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
     this.sql.exec("DELETE FROM removed WHERE holder = ?", label);
+    this.endInvitationsMadeBy(label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
   }
 }

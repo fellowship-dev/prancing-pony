@@ -90,6 +90,16 @@ export async function revokeTag(env: Env, auth: Auth, body: TagBody = {}) {
   return { name: nick, tag, revoked: await directory(env).revokeTag({ holder, tag }) };
 }
 
+export type Removal = { by: string; at: number; names: string[] };
+
+export async function tellOfRemoval(env: Env, removal: Removal, rooms: string[]): Promise<string[]> {
+  const untold: string[] = [];
+  for (const room of removal.names.length ? rooms : []) {
+    await roomStub(env, room).sayWhoWasRemoved({ room, nick: removal.by, names: removal.names, since: removal.at }).catch(() => untold.push(room));
+  }
+  return untold;
+}
+
 export async function removeSomeone(env: Env, auth: Auth, { as, name }: { as?: string; name?: string }) {
   await mustHold(env, auth, [MODERATOR], "removing someone from the inn");
   const nick = await nickFrom(env, auth, as);
@@ -99,11 +109,9 @@ export async function removeSomeone(env: Env, auth: Auth, { as, name }: { as?: s
   if (holder === "owner") throw new HttpError(403, "nobody removes the innkeeper");
   if (holder === "guest") throw new HttpError(400, "guests share one key, so there is no key of their own to end");
   if (holder === holderIn(auth)) throw new HttpError(403, "nobody removes themselves; the innkeeper ends a key that is no longer wanted");
-  const removal = await directory(env).removeFromTheInn({ holder, by: nick });
-  const untold: string[] = [];
-  for (const room of removal.names.length ? await directory(env).listRooms() : []) {
-    await roomStub(env, room.name).sayWhoWasRemoved({ room: room.name, nick: removal.by, names: removal.names, since: removal.at }).catch(() => untold.push(room.name));
-  }
+  const removal: Removal = await directory(env).removeFromTheInn({ holder, by: nick });
+  const openRooms: RoomRow[] = removal.names.length ? await directory(env).listRooms() : [];
+  const untold = await tellOfRemoval(env, removal, openRooms.map((room) => room.name));
   if (untold.length) throw new HttpError(503, `${leaving} is removed and their key is refused, but ${untold.length === 1 ? "a room" : `${untold.length} rooms`} could not be told; remove them again to tell the rest`);
   return { removed: leaving, by: removal.by, at: removal.at };
 }

@@ -1,5 +1,7 @@
 import { HttpError, verifyRecord } from "../records.ts";
 import { ROOM_NAME, directory, roomStub, nickFrom, canSee, findRoom, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
+import { tellOfRemoval } from "./people.ts";
+import type { Removal } from "./people.ts";
 
 interface RoomAsked {
   room?: unknown;
@@ -176,5 +178,8 @@ export async function archiveRoom(env: Env, auth: Auth, { room, as }: RoomAndNic
 export async function unarchiveRoom(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
   await mustHold(env, auth, [MODERATOR], "bringing a room back from the archive");
   const found = await findRoom(env, auth, room);
-  return orRefuse(await roomStub(env, found.name).unarchive({ room: found.name, nick: await nickFrom(env, auth, as) }));
+  const broughtBack = orRefuse(await roomStub(env, found.name).unarchive({ room: found.name, nick: await nickFrom(env, auth, as) }));
+  const removedMeanwhile: Removal[] = found.closed ? [] : await directory(env).removals();
+  for (const removal of removedMeanwhile) await tellOfRemoval(env, removal, [found.name]);
+  return broughtBack;
 }

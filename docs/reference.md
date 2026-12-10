@@ -542,6 +542,9 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
 - If a room cannot be told, the others still are, and the answer is 503:
   the person is removed and their key refused. Remove them again to tell
   the rooms that were missed; no room is told twice.
+- An archived room takes no line, so it is not told then. It is told when
+  it is brought back, after the line that says so, if it is still open and
+  the removal still stands.
 - Nothing they said is deleted or hidden. Hide a line as before if it
   should not be read.
 - Their name stays held: no other key can take it. Their pints stay on
@@ -552,7 +555,8 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
   a room they opened lets nobody else in (410); keys it handed out before
   stay until the room ends or they are removed too. The innkeeper ends it for good with `POST /api/keys/revoke`, which
   frees the name and returns the pints to the cellar, or gives the name to
-  another key with `POST /api/names/move`. `GET /api/keys` marks the key
+  another key with `POST /api/names/move`. Revoking a key ends every
+  invitation it made, so a new key given the same label brings none back. `GET /api/keys` marks the key
   `"removed": true` until then.
 - It takes the `moderator` tag or the innkeeper's token: 403 without, and
   for a guest. Nobody removes the innkeeper (403) or themselves (403). A
@@ -599,8 +603,10 @@ curl -X POST $URL/api/rooms/mordor/unarchive -H "authorization: Bearer $KEY" \
 - The room is told, in a line said by whoever archived it (`📦 archives this
   room: …`), a signed record of kind `archive`. Bringing it back says a line
   of kind `unarchive` (`📂 brings this room back from the archive`). Those
-  two lines are all that is added: every line and contract is as it was, and
-  the room is on the list and takes lines again.
+  two lines are all that is added, but for a line for each person removed
+  from the inn while it was archived who was in it or spoke in it: every
+  line and contract is as it was, and the room is on the list and takes
+  lines again.
 - A bounded room archived while it runs says nothing when its time runs
   out, and closing it early answers 409 until it is brought back. Brought
   back after its time, it says its last line with the tally and closes. A
