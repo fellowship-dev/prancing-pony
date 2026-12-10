@@ -30,6 +30,14 @@ const DMS_CLOSED = "closed";
 export const DM_ROOM_PREFIX = "dm-";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
 export const isOneOfTheTwo = (holder: string, room: RoomRow): boolean => !!room.dm && room.dm.holders.includes(holder);
+type Grant = { label: string; client_id: string; under: string; resource: string; refresh_hash: string | null; previous_refresh_hash: string | null; access_expires_at: number; refresh_expires_at: number; created_at: number; last_refreshed_at: number };
+type GrantShown = { client: string; client_name: string; under: string; signed_in: boolean; last_refreshed_at: number };
+const UNDER_NOBODY = "";
+const NEVER_EXCHANGED = 0;
+const A_CODE_LASTS_MS = 5 * 60 * 1000;
+const A_CLIENT_WITH_NO_GRANT_IS_KEPT_MS = 7 * 24 * HOUR_MS;
+const hashNobodyHolds = (): string => [...crypto.getRandomValues(new Uint8Array(32))].map((byte: number): string => byte.toString(16).padStart(2, "0")).join("");
+const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).host : address);
 const inOrder = (one: string, other: string): [string, string] => (one < other ? [one, other] : [other, one]);
 
 export function sobrietyOf(env) {
@@ -85,6 +93,13 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS friends (nick_a TEXT NOT NULL, nick_b TEXT NOT NULL, state TEXT NOT NULL, asked_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick_a, nick_b))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS dm_settings (nick TEXT PRIMARY KEY, setting TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS dm_rooms (name TEXT PRIMARY KEY, nick_a TEXT NOT NULL, nick_b TEXT NOT NULL, holder_a TEXT NOT NULL, holder_b TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, fetched_at INTEGER NOT NULL, fresh_until INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_requests (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, state TEXT NOT NULL, code_challenge TEXT NOT NULL, resource TEXT NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_codes (hash TEXT PRIMARY KEY, label TEXT NOT NULL, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, resource TEXT NOT NULL, expires_at INTEGER NOT NULL)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_grants (
+      label TEXT PRIMARY KEY, client_id TEXT NOT NULL, under TEXT NOT NULL, resource TEXT NOT NULL,
+      refresh_hash TEXT UNIQUE, previous_refresh_hash TEXT, access_expires_at INTEGER NOT NULL,
+      refresh_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_refreshed_at INTEGER NOT NULL)`);
     this.rememberLabelsGivenBeforeTheyWereKept();
   }
 
@@ -197,13 +212,70 @@ export class Directory extends DurableObject {
   checkKey(hash) {
     const row = this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
     if (!row || this.removalOf(row.label)) return null;
+    const grant: Grant | null = this.grantOf(row.label);
+    if (grant && !this.grantStillAdmits(grant, Date.now())) return null;
+    const signedIn: { oauth?: { resource: string } } = grant ? { oauth: { resource: grant.resource } } : {};
     const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.label).toArray()[0];
-    if (!cameWith) return { label: row.label, rooms: JSON.parse(row.rooms) };
+    if (!cameWith) return { label: row.label, rooms: JSON.parse(row.rooms), ...signedIn };
     if (this.roomIsOver(cameWith.room)) {
       this.endWhatCameWithTheRoom(cameWith.room);
       return null;
     }
-    return { label: row.label, rooms: [cameWith.room], only: cameWith.room };
+    return { label: row.label, rooms: [cameWith.room], only: cameWith.room, ...signedIn };
+  }
+
+  grantOf(label: string): Grant | null {
+    const row: Grant | undefined = this.sql.exec("SELECT label, client_id, under, resource, refresh_hash, previous_refresh_hash, access_expires_at, refresh_expires_at, created_at, last_refreshed_at FROM oauth_grants WHERE label = ?", label).toArray()[0];
+    return row ?? null;
+  }
+
+  grantStillAdmits(grant: Grant, now: number): boolean {
+    if (grant.access_expires_at <= now) return false;
+    return grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under);
+  }
+
+  openGrant({ label, clientId, under = UNDER_NOBODY, resource, now = Date.now() }: { label: string; clientId: string; under?: string; resource: string; now?: number }): boolean {
+    this.sweepGrants(now);
+    const isAKeyWithNoGrant: boolean = this.sql.exec("SELECT 1 FROM keys WHERE label = ?", label).toArray().length > 0 && !this.grantOf(label);
+    if (!isAKeyWithNoGrant) return false;
+    this.sql.exec("INSERT INTO oauth_grants (label, client_id, under, resource, refresh_hash, previous_refresh_hash, access_expires_at, refresh_expires_at, created_at, last_refreshed_at) VALUES (?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?)", label, clientId, under, resource, now, NEVER_EXCHANGED);
+    this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", hashNobodyHolds(), label);
+    return true;
+  }
+
+  issueGrantTokens({ label, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now = Date.now() }: { label: string; accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number; now?: number }): boolean {
+    if (!this.grantOf(label)) return false;
+    this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", accessHash, label);
+    this.sql.exec("UPDATE oauth_grants SET previous_refresh_hash = refresh_hash, refresh_hash = ?, access_expires_at = ?, refresh_expires_at = ?, last_refreshed_at = ? WHERE label = ?", refreshHash, accessExpiresAt, refreshExpiresAt, now, label);
+    return true;
+  }
+
+  endGrantTokens(label: string): boolean {
+    if (!this.grantOf(label)) return false;
+    this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", hashNobodyHolds(), label);
+    this.sql.exec("UPDATE oauth_grants SET refresh_hash = NULL, previous_refresh_hash = NULL, access_expires_at = 0, refresh_expires_at = 0 WHERE label = ?", label);
+    this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
+    return true;
+  }
+
+  sweepGrants(now: number = Date.now()): void {
+    const neverExchanged: { label: string }[] = this.sql.exec("SELECT label FROM oauth_grants WHERE last_refreshed_at = ? AND created_at < ?", NEVER_EXCHANGED, now - A_CODE_LASTS_MS).toArray();
+    for (const { label } of neverExchanged) this.revokeKey(label);
+    this.sql.exec("DELETE FROM oauth_codes WHERE expires_at < ?", now);
+    this.sql.exec("DELETE FROM oauth_requests WHERE expires_at < ?", now);
+    this.sql.exec("DELETE FROM oauth_clients WHERE fetched_at < ? AND client_id NOT IN (SELECT client_id FROM oauth_grants)", now - A_CLIENT_WITH_NO_GRANT_IS_KEPT_MS);
+  }
+
+  grantAsTheInnkeeperSeesIt(label: string): { oauth?: GrantShown } {
+    const grant: Grant | null = this.grantOf(label);
+    if (!grant) return {};
+    const client: { name: string } | undefined = this.sql.exec("SELECT name FROM oauth_clients WHERE client_id = ?", grant.client_id).toArray()[0];
+    return { oauth: { client: hostOf(grant.client_id), client_name: client ? client.name : "", under: grant.under, signed_in: grant.refresh_hash !== null && grant.refresh_expires_at > Date.now(), last_refreshed_at: grant.last_refreshed_at } };
+  }
+
+  endAgentsUnderTheWingOf(label: string): void {
+    const agents: { label: string }[] = this.sql.exec("SELECT label FROM oauth_grants WHERE under = ? AND label != ?", label, label).toArray();
+    for (const agent of agents) this.revokeKey(agent.label);
   }
 
   createKey({ hash, label, rooms, only }) {
@@ -359,7 +431,7 @@ export class Directory extends DurableObject {
 
   listKeys() {
     return this.sql.exec("SELECT label, rooms, created_at FROM keys ORDER BY created_at").toArray()
-      .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at, ...(this.removalOf(row.label) ? { removed: true } : {}) }));
+      .map((row) => ({ label: row.label, rooms: JSON.parse(row.rooms), created_at: row.created_at, ...(this.removalOf(row.label) ? { removed: true } : {}), ...this.grantAsTheInnkeeperSeesIt(row.label) }));
   }
 
   addPush({ nick, endpoint, holder, p256dh, auth }) {
@@ -728,6 +800,9 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
     this.sql.exec("DELETE FROM removed WHERE holder = ?", label);
     this.endInvitationsMadeBy(label);
+    this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", label);
+    this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
+    this.endAgentsUnderTheWingOf(label);
     this.rememberTheLabelOfAKeyStillHeld(label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
   }

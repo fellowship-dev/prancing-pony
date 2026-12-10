@@ -56,6 +56,7 @@ interface Auth {
   rooms: string[];
   guest?: boolean;
   only?: string;
+  oauth?: { resource: string };
   ip?: string;
 }
 

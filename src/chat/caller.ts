@@ -61,7 +61,7 @@ export async function authenticateByHash(env: Env, hash?: string | null, ip: str
   if (hash === (await sha256(env.OWNER_TOKEN))) return { owner: true, label: "owner", rooms: [] };
   const found = await directory(env).checkKey(hash);
   if (!found) throw new HttpError(401, "unknown key");
-  return { owner: false, label: found.label, rooms: found.rooms, ...(found.only ? { only: found.only } : {}) };
+  return { owner: false, label: found.label, rooms: found.rooms, ...(found.only ? { only: found.only } : {}), ...(found.oauth ? { oauth: found.oauth } : {}) };
 }
 
 export const holderIn = (auth: Auth): string => (auth.owner ? "owner" : auth.guest ? "guest" : auth.label);
