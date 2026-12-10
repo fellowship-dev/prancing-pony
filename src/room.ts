@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { SAY, makeRecord } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash } from "./chat.ts";
+import { holderFor } from "./chat/caller.ts";
+import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
@@ -15,24 +17,11 @@ const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
 const SAID_BY = "(? IS NULL OR nick = ?)";
 const HIDDEN = "(SELECT CASE step.kind WHEN 'hide' THEN json_object('by', step.nick, 'at', step.ts) END FROM messages step WHERE step.kind IN ('hide', 'show') AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1)";
 const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden`;
-const PROPOSE = "propose";
-const VALUE = "value";
-const CLAIM = "claim";
-const PROOF = "proof";
-const ACCEPT = "accept";
-const REJECT = "reject";
-const CANCEL = "cancel";
-const RELEASE = "release";
 const NOTE = "note";
-const CONTRACT_STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
 const ASK = "ask";
-const STATES_LATEST_FIRST = [["cancelled", (row) => row.cancelled_by], ["accepted", (row) => row.accepted_by], ["proven", (row) => row.proof], ["claimed", (row, takers) => takers.length], ["open", (row) => row.validated], ["proposed", () => true]];
 const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
-const isFinished = (contract) => contract.state === "accepted" || contract.state === "cancelled";
-const takersChanged = (contract, takers) => String(contract.claimed_by) !== String(takers);
-const proofReworded = (contract, proofRead) => contract.proof !== proofRead;
-const wentStaleBy = (claimedBy, proof, times, staleMs, now) => staleMs > 0 && claimedBy.length > 0 && !proof && now - Math.max(times[CLAIM] || 0, times[REJECT] || 0) > staleMs;
+const theDirectory = (env) => env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
 const HIDE = "hide";
 const REMOVE = "remove";
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
@@ -128,7 +117,7 @@ export class Room extends DurableObject {
     const waitingToBeAccepted = work.some((c) => c.state === "proven");
     const proofs = waitingToBeAccepted ? `. Proven: ${this.proven().map(({ name, pieces }) => `${name} ${pieces}`).join(", ")}` : "";
     await this.writeLine({ room: bounds.room, nick: THE_BOARD, body: `🏁 ${why} and this room is closed. Final tally: ${scores}${proofs}`, lastWord: true });
-    await this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory")).roomHasClosed(bounds.room);
+    await theDirectory(this.env).roomHasClosed(bounds.room);
     return true;
   }
 
@@ -267,8 +256,7 @@ export class Room extends DurableObject {
   }
 
   contracts(state = null, staleMs = 0) {
-    const states = STATES_LATEST_FIRST.map(([name]) => name).reverse();
-    if (state != null && !states.includes(state)) return { error: `state is one of ${states.slice(0, -1).join(", ")} or ${states.at(-1)}`, status: 400 };
+    if (state != null && !STATES.includes(state)) return { error: `state is one of ${STATES.slice(0, -1).join(", ")} or ${STATES.at(-1)}`, status: 400 };
     const now = Date.now();
     const markStale = (c) => (wentStaleBy(c.claimed_by, c.proof, c.times, staleMs, now) ? { ...c, stale: true } : c);
     return { contracts: this.sql.exec("SELECT seq FROM contracts ORDER BY seq").toArray().map((row) => markStale(this.contractRow(row.seq))).filter((contract) => state == null || contract.state === state) };
@@ -310,42 +298,66 @@ export class Room extends DurableObject {
     return this.inItsTurn(() => this.contractStepInItsTurn(step));
   }
 
-  async contractStepInItsTurn({ contract, kind, step = {}, say, check, answer = (after) => after, ...line }) {
+  async contractStepInItsTurn({ contract, kind, step = {}, say, check, rule = async (found) => null, undo = async (found) => {}, answer = (after) => after, ...line }) {
     if (await this.hasClosed()) return ROOM_HAS_CLOSED;
     const found = this.contractRow(contract);
     if (!found) return { error: "no such contract", status: 404 };
     if (isFinished(found)) return { error: "that contract is finished", status: 409 };
     const refusal = check ? check(found) : null;
     if (refusal) return { error: refusal, status: 409 };
+    const ruledOut = await rule(found);
+    if (ruledOut) return ruledOut;
     const message = await this.writeLine({ ...line, body: say(found), kind, ref: JSON.stringify({ contract: found.id, ...step }) }, (stored) => this.applyContractStep(stored));
-    if (message.error) return message;
+    if (message.error) {
+      await undo(found);
+      return message;
+    }
     await this.hasClosed();
-    return answer(this.contractRow(contract), found);
+    return answer(this.contractRow(contract));
   }
 
-  value({ pints, unit, takers, ...line }) {
+  async takersOf(room, contract) {
+    const directory = theDirectory(this.env);
+    const recorded = await directory.whoTook({ room, contract: contract.contract });
+    const onRecord = contract.claimed_by.map((nick) => recorded[nick] || null);
+    const named = await Promise.all(contract.claimed_by.map((nick) => holderFor(this.env, nick)));
+    return { onRecord, keys: [...onRecord, ...named] };
+  }
+
+  async setAsideFor(room, contract, pints, unit) {
+    if (!pints) return null;
+    const directory = theDirectory(this.env);
+    if (await directory.setAsideForContract({ pints, note: `${room} ${contract.contract}` })) return null;
+    return cellarIsShort((await directory.tally()).cellar, unit);
+  }
+
+  value({ pints, unit, takers, caller, setsAside, ...line }) {
+    const moved = (c) => (setsAside ? pints - c.pints : 0);
     return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}`,
       check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : takersChanged(c, takers) ? "its takers changed as you valued it; value it again" : null),
-      answer: (valued, before) => ({ valued, worthBefore: before.pints }) });
+      rule: async (c) => (tookItThemselves(caller, await this.takersOf(line.room, c)) ? VALUING_WORK_YOU_TOOK : this.setAsideFor(line.room, c, moved(c), unit)),
+      undo: (c) => this.setAsideFor(line.room, c, -moved(c), unit) });
   }
 
-  reject({ reason, takers, proofRead, ...line }) {
+  reject({ reason, takers, proofRead, caller, ...line }) {
     return this.contractStep({ ...line, kind: REJECT, step: { reason }, say: (c) => `↩️ sends contract ${c.contract} back: ${reason}`,
-      check: (c) => (!c.proof ? "there is no proof to send back" : takersChanged(c, takers) ? "its takers changed as you sent it back; send it back again" : proofReworded(c, proofRead) ? "its proof was reworded as you sent it back; read it and send it back again" : null) });
+      check: (c) => (!c.proof ? "there is no proof to send back" : takersChanged(c, takers) ? "its takers changed as you sent it back; send it back again" : proofReworded(c, proofRead) ? "its proof was reworded as you sent it back; read it and send it back again" : null),
+      rule: async (c) => (judgesTheirOwnWork(caller, line.nick, c, await this.takersOf(line.room, c)) ? JUDGING_YOUR_OWN_WORK : null) });
   }
 
   cancel({ reason, ...line }) {
     return this.contractStep({ ...line, kind: CANCEL, step: { reason }, say: (c) => `🚫 cancels contract ${c.contract}` + (reason ? `: ${reason}` : "") });
   }
 
-  claim({ oneTaker, staleMs = 0, at, valuedBy, ...line }) {
+  claim({ oneTaker, staleMs = 0, at, valuedBy, caller, ...line }) {
     const stale = staleMs > 0 ? { stale_after: staleMs } : {};
     return this.contractStep({ ...line, kind: CLAIM, step: { ...(at ? { at } : {}), ...stale }, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
       check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
         : c.proof ? "its proof is in; ask to share it instead"
         : c.valued_by !== valuedBy ? "its worth was set as you took it; take it again"
         : oneTaker && c.claimed_by.length && !wentStaleBy(c.claimed_by, c.proof, c.times, staleMs, Date.now()) ? `${c.claimed_by[0]} has taken it; here one piece of work has one taker, until they let it go`
-        : null) });
+        : null),
+      rule: async (c) => (c.valued_by && (await holderFor(this.env, c.valued_by)) === caller.holder ? TAKING_WORK_YOU_VALUED : null) });
   }
 
   release(line) {
@@ -369,13 +381,21 @@ export class Room extends DurableObject {
         : null) });
   }
 
-  accept({ split, unit, takers, proofRead, ...line }) {
+  accept({ split, unit, takers, proofRead, caller, paysPints, ...line }) {
+    let pay = [];
     return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts contract ${c.contract}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
       check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet"
         : Object.values(split).reduce((sum, share) => sum + share, 0) !== c.pints ? "its worth changed as you accepted it; accept it again"
         : takersChanged(c, takers) ? "its takers changed as you accepted it; accept it again"
         : proofReworded(c, proofRead) ? "its proof was reworded as you accepted it; read it and accept it again"
-        : null) });
+        : null),
+      rule: async (c) => {
+        const takersNow = await this.takersOf(line.room, c);
+        if (judgesTheirOwnWork(caller, line.nick, c, takersNow)) return JUDGING_YOUR_OWN_WORK;
+        pay = paysPints ? payFor(c, takersNow, split) : [];
+        return unpaidIn(pay).length ? noKeyOnRecordFor(unpaidIn(pay)) : null;
+      },
+      answer: (accepted) => ({ accepted, pay }) });
   }
 
   note() {
@@ -456,7 +476,7 @@ export class Room extends DurableObject {
   }
 
   async notify(room, { seq, nick, body, re_nick }) {
-    const directory = this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
+    const directory = theDirectory(this.env);
     const readingNow = this.nicksSeenSince(Date.now() - READING_NOW_MS);
     const everyone = this.env.ALL_BY_TAG !== "true" || nick.startsWith("@") || (await directory.tagsOfNick(nick)).includes("moderator");
     const targets = (await directory.pushesVisibleIn(room)).filter((target) => target.nick !== nick && !readingNow.has(target.nick) && (target.nick === re_nick || mentions(body, target.nick, { everyone })));
