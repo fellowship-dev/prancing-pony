@@ -7,7 +7,7 @@ const HOSTILE = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.m
 const ONE_PRIVMSG = /^(?:@\S+ )?:pippin!pippin@pony\.test PRIVMSG #lobby :[^\r\n\0]*$/;
 
 async function innWithAnIrcReader() {
-  const env = makeEnv();
+  const env = makeEnv({ LINE_LENGTH: "4000" });
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const keyOf = async (label) => (await call("POST", "/api/keys", OWNER, { label })).data.key;

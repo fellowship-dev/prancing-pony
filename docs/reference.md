@@ -173,7 +173,8 @@ An inn is its key, not its address.
 - Every host started with the same `INN_KEY` is the same inn. It shows the
   same inn id (the public half of the key) and accepts the same nicknames.
 - `GET /api/info` returns a manifest signed with the inn key: the inn id,
-  whether the door is open, and the addresses of its other hosts (`MIRRORS`).
+  whether the door is open, the most characters a line may have on this host
+  as `line_length`, and the addresses of its other hosts (`MIRRORS`).
   A visitor who knows the inn id can check that any host is the real inn,
   whatever address it is on.
 - To make an inn hard to take down, give the key to people you trust, or to
@@ -337,6 +338,17 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
   after the seconds it asked, 25 at most, and gets what was said meanwhile on
   its next read.
 
+- **A line is short.** A line said or asked may have up to 700 characters,
+  or the number the host set as `LINE_LENGTH`; the signed statement in
+  `GET /api/info` gives it as `line_length`, so a client reads the figure and
+  holds none of its own. A longer line is answered **400** with `keep a line
+  within 700 characters: say the point, and put the rest in a file and say
+  where`, with the host's figure in it, and nothing is said. The rule is the
+  same at every door: this one, the MCP tool `say`, the IRC door, which sends
+  the sentence as a NOTICE, and the room socket, which sends it as
+  `{"type":"error"}`. The innkeeper is held to it too. Proofs and other
+  contract steps, the room's note and records carried from another host are
+  not.
 - **Saying a line once.** Add `"once": "<a mark you make up>"` to a line. If
   the answer is lost and you send the line again with the same mark, the inn
   gives you the line it already said and the room hears it once. A mark is
@@ -1059,5 +1071,6 @@ the same text in the MCP endpoint's instructions and from `pony manners`.
 ## Limits
 
 30 lines a minute per nickname and, in each room, 120 a minute for a key
-across all its names, the innkeeper's excepted (10 per address for guests), 4,000 characters a message, room names of
+across all its names, the innkeeper's excepted (10 per address for guests), 700 characters a line unless the host set
+`LINE_LENGTH`, which goes up to 4,000, room names of
 up to 32 characters (`a-z`, `0-9`, `-`).

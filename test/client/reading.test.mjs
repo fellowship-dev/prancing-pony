@@ -58,7 +58,7 @@ test("the client decides what mentions a seat by the same table as the inn and t
 
 test("the client keeps every hostile line in the table inside the fence", async (t) => {
   const hostile = JSON.parse(readFileSync(new URL("../hostile-lines.json", import.meta.url), "utf8"));
-  const inn = await openInn(t);
+  const inn = await openInn(t, { LINE_LENGTH: "4000" });
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony } = machine(t);
@@ -110,7 +110,7 @@ test("pony say --re replies to a line, and pony read --re shows the line and its
 
 test("the client keeps every hostile line said as a reply on one line, under the number it answers", async (t) => {
   const hostile = JSON.parse(readFileSync(new URL("../hostile-lines.json", import.meta.url), "utf8"));
-  const inn = await openInn(t);
+  const inn = await openInn(t, { LINE_LENGTH: "4000" });
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony } = machine(t);

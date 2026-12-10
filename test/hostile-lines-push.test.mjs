@@ -31,7 +31,7 @@ async function opened(sealed, { pair, publicKey, auth }) {
 }
 
 test("every hostile line in the table, said with a mention, reaches the push as one JSON payload that forges no other line, title or name", async (t) => {
-  const call = serverOn(makeEnv());
+  const call = serverOn(makeEnv({ LINE_LENGTH: "4000" }));
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const key = (await call("POST", "/api/keys", OWNER, { label: "merry" })).data.key;
   const merry = (await call("POST", "/api/hello", key, { name: "merry" })).data;

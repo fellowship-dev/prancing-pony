@@ -37,6 +37,7 @@ interface Env {
   MIRRORS?: string;
   OPEN_DOOR?: string;
   PAUSED?: string;
+  LINE_LENGTH?: string;
   REACTIONS?: string;
   PINT_REACTION?: string;
   PINTS?: string;

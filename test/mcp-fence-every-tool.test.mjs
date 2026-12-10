@@ -47,7 +47,7 @@ function factsWithWordsInsideTheFence(answer, what, atLeast) {
 }
 
 async function innWithTheDoor() {
-  const env = makeEnv();
+  const env = makeEnv({ LINE_LENGTH: "4000" });
   const call = serverOn(env);
   const seat = async (label, tags = []) => {
     const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;

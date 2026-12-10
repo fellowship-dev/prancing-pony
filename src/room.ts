@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { SAY, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash } from "./chat.ts";
-import { directory as theDirectory, holderFor, findRoom, isADmRoomName, whyNoLineIsTakenFrom } from "./chat/caller.ts";
+import { directory as theDirectory, holderFor, findRoom, isADmRoomName, whyNoLineIsTakenFrom, whyALineIsTooLong } from "./chat/caller.ts";
 import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
@@ -736,11 +736,11 @@ export class Room extends DurableObject {
   async webSocketMessage(socket, data) {
     const { room, nick, limiter, perMinute, keyLimiter, keyPerMinute } = socket.deserializeAttachment() || {};
     let body = "";
-    try { body = String(JSON.parse(data).body || "").trim().slice(0, 4000); } catch {}
+    try { body = String(JSON.parse(data).body || "").trim(); } catch {}
     if (!nick || !body || !(await this.keyStillOpensTheDoor(socket))) return;
     const found: RoomRow | null = isADmRoomName(room) ? await theDirectory(this.env).getRoom(room) : null;
     const refusedBecause: string = found ? whyNoLineIsTakenFrom(found, nick) : "";
-    const result = refusedBecause ? { error: refusedBecause } : await this.say({ room, nick, body, limiter, perMinute, keyLimiter, keyPerMinute });
+    const result = refusedBecause ? { error: refusedBecause } : whyALineIsTooLong(this.env, body) || await this.say({ room, nick, body, limiter, perMinute, keyLimiter, keyPerMinute });
     if (result.error) socket.send(JSON.stringify({ type: "error", error: result.error }));
   }
 

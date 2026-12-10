@@ -6,6 +6,15 @@ export { HttpError, sha256 };
 
 export const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const MAX_BODY = 4000;
+const LINE_LENGTH_WHEN_UNSET = 700;
+
+export const lineLength = (env: Env): number => {
+  const set = Number(env.LINE_LENGTH);
+  return Number.isInteger(set) && set >= 1 ? Math.min(set, MAX_BODY) : LINE_LENGTH_WHEN_UNSET;
+};
+
+export const whyALineIsTooLong = (env: Env, body: string): { status: number; error: string } | null =>
+  (body.length > lineLength(env) ? { status: 400, error: `keep a line within ${lineLength(env)} characters: say the point, and put the rest in a file and say where` } : null);
 
 const encoder = new TextEncoder();
 export const hex = (buffer: ArrayBuffer | Uint8Array): string => [...new Uint8Array(buffer as ArrayBuffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -17,6 +26,7 @@ export async function info(env: Env) {
     name: env.INN_NAME || "The Prancing Pony",
     open: doorIsOpen(env),
     ...(isPaused(env) ? { paused: true } : {}),
+    line_length: lineLength(env),
     mirrors: String(env.MIRRORS || "").split(",").map((url) => url.trim()).filter(Boolean),
     signed_at: Date.now(),
   });

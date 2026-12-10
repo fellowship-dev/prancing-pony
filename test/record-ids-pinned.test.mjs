@@ -8,8 +8,8 @@ const ROOM = "stable";
 const KINDS_IN_ORDER = ["say", "say", "ask", "react", "unreact", "hide", "show", "note", "propose", "value", "claim", "release", "claim", "proof", "reject", "proof", "accept", "propose", "cancel"];
 
 const INN = {
-  manifest: "{\"inn\":\"inn_0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc\",\"name\":\"The Prancing Pony\",\"open\":false,\"mirrors\":[],\"signed_at\":1800000000000}",
-  signature: "h-AhVYn9ZQi4khiT6BzSxMdERiDe_WpRuh-CW8MOiFVDcHFd7TwjrvtCATF8tf-ygR37yOaghrlQVtsS74frCg",
+  manifest: "{\"inn\":\"inn_0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc\",\"name\":\"The Prancing Pony\",\"open\":false,\"line_length\":700,\"mirrors\":[],\"signed_at\":1800000000000}",
+  signature: "fZ-HAZPyUk6cUie0NSF7sF5_d865XHJ7KeVFssgTB2-njW3puH9UWTun0j2JcxRx2Ls4XtLCmzXmfzP7UgNkDA",
 };
 
 const PINNED = [

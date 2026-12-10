@@ -681,7 +681,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
     const shaped = `shape-${size.name}-${Date.now()}`;
     await say(`${shaped} **Summary first.**\n\n- one point\n- a second point with \`code\`\n\nA closing line.`, outside.as);
-    await say(`${shaped}-long ` + "A long report that nobody asked for. ".repeat(30), outside.as);
+    await say(`${shaped}-long ` + "A long report that nobody asked for.\n".repeat(16), outside.as);
     await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(shaped + "-long")}))`, "formatted lines appear");
     const look = await run(`(() => { const bodies = [...document.querySelectorAll('#log .body')]; const a = bodies.find((b) => b.textContent.includes(${JSON.stringify(shaped + " ")})), long = bodies.find((b) => b.textContent.includes(${JSON.stringify(shaped + "-long")})); const more = long.parentElement.querySelector('.more'); const before = long.getBoundingClientRect().height; more.click(); const after = long.getBoundingClientRect().height; more.click(); return { strong: (a.querySelector('strong') || {}).textContent, items: a.querySelectorAll('ul li').length, paragraphs: a.querySelectorAll('p').length, code: (a.querySelector('li code.inline') || {}).textContent, markup: a.querySelectorAll('script, img, b').length, folded: long.classList.contains('clip'), button: more.textContent, grows: after > before }; })()`);
     check(size.name, "bold, a list and paragraphs are shown as such, built from text", look.strong === "Summary first." && look.items === 2 && look.paragraphs === 2 && look.code === "code" && look.markup === 0, JSON.stringify(look).slice(0, 120));

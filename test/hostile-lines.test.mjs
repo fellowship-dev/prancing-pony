@@ -14,7 +14,7 @@ test("the table holds every kind of hostile line the fence is built against", ()
 });
 
 test("the MCP door keeps every hostile line in the table inside the fence", async () => {
-  const call = makeServer();
+  const call = makeServer({ LINE_LENGTH: "4000" });
   const run = async (name, args) => (await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).data.result.content[0].text;
   await call("POST", "/api/rooms", OWNER, { name: "common-room" });
   const said = [];

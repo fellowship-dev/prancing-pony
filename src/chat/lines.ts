@@ -1,5 +1,5 @@
 import { HttpError, logOldWait } from "../records.ts";
-import { MAX_BODY, directory, roomStub, holderIn, nickFrom, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, rateLimitFor } from "./caller.ts";
+import { whyALineIsTooLong, directory, roomStub, holderIn, nickFrom, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, rateLimitFor } from "./caller.ts";
 import { pintsAreOn, pintName, whoGetsThePint } from "./pints.ts";
 
 const MAX_MARK = 64;
@@ -36,7 +36,7 @@ export async function say(env: Env, auth: Auth, { room, as, body, once, choices,
   const nick = await speakerIn(env, auth, found, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
-  if (body.length > MAX_BODY) throw new HttpError(400, `keep a message under ${MAX_BODY} characters`);
+  orRefuse(whyALineIsTooLong(env, body) || {});
   if (choices != null && lineNumberOrNone(re) != null) throw new HttpError(400, "a question with choices is a line of its own, not a reply");
   const result = await roomStub(env, found.name).say({ room: found.name, nick, body, choices: choicesOffered(choices), once: String(once || "").slice(0, MAX_MARK), re: lineNumberOrNone(re), ...rateLimitFor(auth, nick) });
   if (result.error) throw new HttpError(result.status, result.error);

@@ -6,7 +6,7 @@ import { OWNER, makeEnv, serverOn } from "./inn.mjs";
 const HOSTILE = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.meta.url), "utf8"));
 
 async function innWithALobby() {
-  const call = serverOn(makeEnv());
+  const call = serverOn(makeEnv({ LINE_LENGTH: "4000" }));
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   await call("POST", "/api/rooms", OWNER, { name: "parlour" });
   const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;
