@@ -797,6 +797,9 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
   stands.
   Work finished on one host and carried to another ends there too, and any
   pints set aside for it return to the cellar.
+  An acceptance stands over a cancel of the same work whichever was made
+  first: once a host holds both, the work reads accepted there, nobody is
+  named as having cancelled it and no pints move.
 
 ### Sobriety and gravestones
 
