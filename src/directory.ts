@@ -33,6 +33,9 @@ export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none a
 export const holdsItsPlaceAs = (holder: string, room: RoomRow, nick: string | null): boolean => !!room.dm && nick != null && room.dm.holders[room.dm.names.indexOf(nick)] === holder;
 type Grant = { label: string; client_id: string; under: string; resource: string; refresh_hash: string | null; previous_refresh_hash: string | null; access_expires_at: number; refresh_expires_at: number; created_at: number; last_refreshed_at: number };
 type GrantShown = { client: string; client_name: string; under: string; signed_in: boolean; last_refreshed_at: number };
+type ClientRow = { client_id: string; name: string; redirect_uris: string; fresh_until: number };
+type ClientKept = { clientId: string; name: string; redirectUris: string[] };
+const A_CLIENT_IS_ASKED_FOR_ONCE_IN_MS = 60 * 1000;
 const UNDER_NOBODY = "";
 const NEVER_EXCHANGED = 0;
 const A_CODE_LASTS_MS = 5 * 60 * 1000;
@@ -106,7 +109,22 @@ export class Directory extends DurableObject {
       refresh_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_refreshed_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS hook_runs_that_failed (label TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (label, what))");
+    this.clientsAskedForAt = new Map<string, number>();
     this.rememberLabelsGivenBeforeTheyWereKept();
+  }
+
+  clientKept({ clientId, now = Date.now() }: { clientId: string; now?: number }): { client: ClientKept | null; mayBeAskedFor: boolean } {
+    const row: ClientRow | undefined = this.sql.exec("SELECT client_id, name, redirect_uris, fresh_until FROM oauth_clients WHERE client_id = ?", clientId).toArray()[0];
+    if (row && row.fresh_until > now) return { client: { clientId, name: row.name, redirectUris: JSON.parse(row.redirect_uris) }, mayBeAskedFor: false };
+    const askedForAt: Map<string, number> = this.clientsAskedForAt;
+    for (const [asked, at] of askedForAt) if (now - at >= A_CLIENT_IS_ASKED_FOR_ONCE_IN_MS) askedForAt.delete(asked);
+    if (askedForAt.has(clientId)) return { client: null, mayBeAskedFor: false };
+    askedForAt.set(clientId, now);
+    return { client: null, mayBeAskedFor: true };
+  }
+
+  keepClient({ clientId, name, redirectUris, freshUntil, now = Date.now() }: ClientKept & { freshUntil: number; now?: number }): void {
+    this.sql.exec("INSERT INTO oauth_clients (client_id, name, redirect_uris, fetched_at, fresh_until) VALUES (?, ?, ?, ?, ?) ON CONFLICT(client_id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris, fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until", clientId, name, JSON.stringify(redirectUris), now, freshUntil);
   }
 
   rememberLabelsGivenBeforeTheyWereKept(): void {
