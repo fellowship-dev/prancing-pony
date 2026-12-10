@@ -324,7 +324,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const shownAs = `Walker <b>Outside</b> ${size.name} ${Date.now() % 100000}`;
     const displayKept = async (as) => (await (await fetch(`${innBase}/api/display?as=${encodeURIComponent(as)}`, { headers: asWalk })).json()).display;
     const inPeople = (nick) => `(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => (r.querySelector('.handle') || {}).textContent === ${JSON.stringify("@" + nick)}); return row ? { display: row.querySelector('.display').textContent, markup: row.querySelectorAll('b').length, wide: row.scrollWidth > row.clientWidth + 1 || document.getElementById('people').scrollWidth > document.getElementById('people').clientWidth + 1 } : null; })()`;
-    const setInSheet = (words) => run(`(async () => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => r.onclick); if (!row) return { sheet: false }; row.click(); const input = document.querySelector('#sheet input[aria-label^="Display name"]'); if (!input) { closeSheet(); return { sheet: false }; } input.value = ${JSON.stringify(words)}; document.querySelector('#sheet .go').click(); for (let i = 0; i < 40 && !document.getElementById('sheet').hidden && !document.querySelector('#sheet .acts').previousSibling.textContent; i++) await new Promise((later) => setTimeout(later, 150)); const got = { sheet: true, max: input.maxLength, shut: document.getElementById('sheet').hidden, problem: document.getElementById('sheet').hidden ? '' : document.querySelector('#sheet .acts').previousSibling.textContent }; closeSheet(); return got; })()`);
     await send("/api/display", { as: outside.as, display: shownAs });
     await send("/api/status", { as: outside.as, status: "walking with a display name" });
     await run("loadPeople()");
@@ -341,25 +340,56 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "a line shows its author's display name with the @username beside it, on lines already in the room too", byline.who === shownAs && byline.nick === "walk-outside" && byline.handle === "@walk-outside" && byline.markup === 0 && byline.older > 1 && byline.olderRenamed && !byline.overflowX, JSON.stringify(byline));
     const offeredNamed = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = '@walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const row = [...document.querySelectorAll('#suggest .row')].find((r) => r.querySelector('.name').textContent === '@walk-outside'); const hint = row && row.querySelector('.hint'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const got = { hint: hint ? hint.textContent : '', value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return got; })()`);
     check(size.name, "typing @ offers the display name beside the username, and still completes the username", offeredNamed.hint === shownAs && offeredNamed.value === "@walk-outside ", JSON.stringify(offeredNamed));
-    const myDisplay = `Walker of the ${size.name} ${Date.now() % 100000}`;
+    const stamp = Date.now() % 100000;
+    const myDisplay = `Walker of the ${size.name} ${stamp}`.padEnd(40, "w");
+    const myStatus = `walking the ${size.name} with the edit box ${stamp}`.padEnd(80, "z");
     const meAs = await run("me.as");
-    const setMine = await setInSheet(myDisplay);
-    const keptMine = await displayKept(meAs);
-    await soon(`${inPeople(view.me)} !== null`);
-    const mineListed = await run(inPeople(view.me));
-    check(size.name, "your own row opens a sheet where you set your display name, and the inn keeps it", setMine.sheet && setMine.max === 40 && setMine.shut && keptMine === myDisplay && mineListed && mineListed.display === myDisplay, JSON.stringify({ setMine, keptMine, mineListed }));
+    const statusKept = async (as) => (await (await fetch(`${innBase}/api/status?as=${encodeURIComponent(as)}`, { headers: asWalk })).json()).status;
+    const myRow = `(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => r.querySelector('.name').textContent.includes(' (you)')); return row ? { display: (row.querySelector('.display') || {}).textContent || '', handle: (row.querySelector('.handle') || {}).textContent || '', doing: (row.querySelector('.doing') || {}).textContent || '', wide: row.scrollWidth > row.clientWidth + 1 || document.getElementById('people').scrollWidth > document.getElementById('people').clientWidth + 1 } : null; })()`;
+    const openEditBox = `document.getElementById('meBtn').click(); const box = document.getElementById('sheet'), field = (label) => box.querySelector('input[aria-label^="' + label + '"]');`;
+    const saveInEditBox = (typed) => run(`(async () => { const real = window.fetch, sent = []; window.fetch = (asked, how = {}) => { if (how.method === "POST") sent.push(new URL(String(asked), location.href).pathname); return real(asked, how); }; ${openEditBox} const typed = ${JSON.stringify(typed)}; if (!field("Status")) { window.fetch = real; closeSheet(); return { box: false }; } for (const label in typed) field(label).value = typed[label]; box.querySelector('.go').click(); const refusal = () => [...box.querySelectorAll('.wrong')].find((wrong) => wrong.textContent); for (let i = 0; i < 40 && !box.hidden && !refusal(); i++) await new Promise((later) => setTimeout(later, 150)); window.fetch = real; const refused = refusal(); const got = { box: true, sent: sent.filter((path) => ["/api/hello", "/api/display", "/api/status"].includes(path)), shut: box.hidden, reason: refused ? refused.textContent : '', under: refused ? refused.previousElementSibling.getAttribute('aria-label') : '', kept: Object.fromEntries(Object.keys(typed).map((label) => [label, field(label).value])) }; closeSheet(); return got; })()`);
+    const button = await run("document.querySelector('#meBtn .hint').textContent");
+    check(size.name, "the button beside your name in the room list says Edit", button === "Edit", button);
+    const onlyStatus = await saveInEditBox({ Status: myStatus });
+    const statusShown = await soon(`(${myRow} || {}).doing === ${JSON.stringify(myStatus)}`);
+    check(size.name, "changing only the status in the Edit box sends only the status, and it shows beside your name", onlyStatus.box && onlyStatus.shut && onlyStatus.sent.join() === "/api/status" && (await statusKept(meAs)) === myStatus && statusShown, JSON.stringify({ onlyStatus, statusShown }));
+    const onlyDisplay = await saveInEditBox({ "Display name": myDisplay });
+    const displayShown = await soon(`(${myRow} || {}).display === ${JSON.stringify(myDisplay)} && [...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === me.nick).every((w) => w.textContent === ${JSON.stringify(myDisplay)})`);
+    const longNames = await run(`({ row: ${myRow}, overflowX: document.documentElement.scrollWidth > innerWidth, lines: [...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === me.nick).length })`);
+    check(size.name, "changing only the display name sends only that, and it shows in the people list and on your lines; 40 and 80 characters fit", onlyDisplay.box && onlyDisplay.shut && onlyDisplay.sent.join() === "/api/display" && (await displayKept(meAs)) === myDisplay && displayShown && longNames.row && longNames.row.handle === "@" + view.me && longNames.row.doing === myStatus && !longNames.row.wide && !longNames.overflowX && longNames.lines > 0, JSON.stringify({ onlyDisplay, displayShown, longNames }));
+    await shot(`${size.name}-edit-names`);
+    const ownRow = await run(`(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => r.querySelector('.name').textContent.includes(' (you)')); if (!row) return null; row.click(); const opens = !document.getElementById('sheet').hidden; closeSheet(); return { opens, taps: !!row.onclick || row.style.cursor === 'pointer' }; })()`);
+    check(size.name, "your own row in the people list is a row like any other: tapping it opens nothing to edit", ownRow && !ownRow.opens && !ownRow.taps, JSON.stringify(ownRow));
+    const filled = await run(`(() => { ${openEditBox} const inputs = [...box.querySelectorAll('input.field')], s = box.getBoundingClientRect(), inside = (node) => { const r = node.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom; }; return { open: !box.hidden, labels: inputs.map((input) => input.getAttribute('aria-label').split(',')[0]), values: inputs.map((input) => input.value), max: inputs.map((input) => input.maxLength), saves: [...box.querySelectorAll('.go')].map((b) => b.textContent), fits: s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight && inputs.every(inside) && [...box.querySelectorAll('.acts button')].every(inside) }; })()`);
+    await shot(`${size.name}-edit-box`);
+    await run("closeSheet()");
+    check(size.name, "Edit opens one box with three inputs, username, display name and status, each holding what it is now, and one Save", filled.open && filled.labels.join() === "Username,Display name,Status" && filled.values.join("|") === [view.me, myDisplay, myStatus].join("|") && filled.max.join() === "24,40,80" && filled.saves.join() === "Save" && filled.fits, JSON.stringify(filled));
+    if (size.mobile) {
+      const leftByKeyboard = size.height - 336;
+      const typingFits = `(() => { const box = document.getElementById('sheet'), status = box.querySelector('input[aria-label^="Status"]'); if (box.hidden || !status) return false; const b = box.getBoundingClientRect(), s = status.getBoundingClientRect(), g = box.querySelector('.go').getBoundingClientRect(); return document.activeElement === status && innerHeight === ${leftByKeyboard} && b.top >= 0 && s.bottom <= innerHeight && g.bottom <= innerHeight; })()`;
+      await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: leftByKeyboard, deviceScaleFactor: 2, mobile: true });
+      await run(`(() => { ${openEditBox} if (field("Status")) field("Status").focus(); })()`);
+      const typing = await soon(typingFits, 3000);
+      await shot(`${size.name}-edit-box-keyboard`);
+      await run("closeSheet()");
+      await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: true });
+      await soon(`innerHeight === ${size.height}`, 3000);
+      check(size.name, "with the keyboard taking the lower part of the screen, the status input being typed in and Save stay in what is left", typing);
+    }
     if (args["owner-file"]) {
       await fetch(innBase + "/api/hello", { method: "POST", headers: { ...asWalk, authorization: "Bearer " + readFileSync(args["owner-file"], "utf8").trim() }, body: JSON.stringify({ name: "walkkeeper" }) });
-      const copied = await setInSheet("Walk Keeper");
-      check(size.name, "a display name that copies someone else's username is refused in the inn's own words, and the old one stays", copied.sheet && !copied.shut && /someone else's username/.test(copied.problem) && (await displayKept(meAs)) === myDisplay, JSON.stringify(copied));
+      const copied = await saveInEditBox({ "Display name": "Walk Keeper" });
+      check(size.name, "a display name that copies someone else's username is refused in the inn's own words under its own input, the box stays open with what was typed, and the old one stays", copied.box && !copied.shut && /someone else's username/.test(copied.reason) && copied.under.startsWith("Display name") && copied.kept["Display name"] === "Walk Keeper" && (await displayKept(meAs)) === myDisplay, JSON.stringify(copied));
+      const taken = await saveInEditBox({ Username: "walkkeeper" });
+      check(size.name, "a username someone else holds is refused in the inn's own words under the username input, the box stays open with what was typed, and you keep your name", taken.box && !taken.shut && /taken/.test(taken.reason) && taken.under === "Username" && taken.kept.Username === "walkkeeper" && (await run("me.nick")) === view.me, JSON.stringify(taken));
     }
-    const cleared = await setInSheet("");
-    const afterClear = await displayKept(meAs);
+    const cleared = await saveInEditBox({ "Display name": "", Status: "" });
+    const afterClear = { display: await displayKept(meAs), status: await statusKept(meAs) };
     await send("/api/display", { as: outside.as, display: "" });
     await send("/api/status", { as: outside.as, status: "" });
     await run("loadPeople()");
     const plainAgain = await soon(`[...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === "walk-outside").every((w) => w.textContent === "walk-outside") && document.querySelectorAll('#peopleList .display').length === 0 && [...document.querySelectorAll('#log .handle')].every((h) => h.textContent === "")`);
-    check(size.name, "an empty display name clears it, and names read as usernames again", cleared.sheet && cleared.shut && afterClear === "" && plainAgain, JSON.stringify({ cleared, afterClear, plainAgain }));
+    check(size.name, "emptying the display name and the status in the Edit box clears both, and names read as usernames again", cleared.box && cleared.shut && cleared.sent.join() === "/api/display,/api/status" && afterClear.display === "" && afterClear.status === "" && plainAgain, JSON.stringify({ cleared, afterClear, plainAgain }));
     if (!(await run("sockets"))) {
       const newest = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).messages[0].seq;
       await send(`/api/rooms/${room}/reactions`, { as: outside.as, to: newest, emoji: "👍", on: true });
@@ -500,8 +530,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(350);
       await run("document.getElementById('meBtn').click()");
       await sleep(350);
-      const rename = await run("({ sheet: !document.getElementById('sheet').hidden, drawerClosed: document.getElementById('rooms').getBoundingClientRect().right <= 0 })");
-      check(size.name, "your name opens the rename sheet from the list", rename.sheet && rename.drawerClosed);
+      const edit = await run("({ sheet: !document.getElementById('sheet').hidden, inputs: document.querySelectorAll('#sheet input.field').length, drawerClosed: document.getElementById('rooms').getBoundingClientRect().right <= 0 })");
+      check(size.name, "your name opens the Edit box from the list", edit.sheet && edit.inputs === 3 && edit.drawerClosed, JSON.stringify(edit));
       await shot(`${size.name}-4b-name`);
       await run("document.querySelector('#sheet .acts button').click()");
       await sleep(350);
@@ -522,8 +552,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "Save your key shows the inn address and the key to copy", saved.address === innBase && saved.keyShown, saved.address);
       await run("document.querySelector('#sheet .acts button').click(); document.getElementById('meBtn').click()");
       await sleep(300);
-      const sheet = await run("!document.getElementById('sheet').hidden && document.querySelector('#sheet input').value.length > 0");
-      check(size.name, "clicking your name offers to change it", sheet);
+      const sheet = await run("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet input.field').length === 3 && document.querySelector('#sheet input').value === me.nick");
+      check(size.name, "clicking your name opens the Edit box, with your username in it", sheet);
       await shot(`${size.name}-4-name`);
       await run("document.querySelector('#sheet .acts button').click()");
     }
