@@ -103,11 +103,13 @@ pub(crate) fn watch(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
         return fail("this inn's door is open; lines from it are never pushed. Use: pony read", 2);
     }
     let me = seat(ctx, &inn, None)?;
+    let position = pushed_position(ctx);
     let mut bell = Doorbell::at(&inn, &room, &me);
+    bell.heard_up_to(read_up_to(ctx, &inn, &room, &position)?);
     loop {
         bell.time_to_read(None);
         let round = (|| -> Outcome<()> {
-            let messages = pushed(ctx, &inn, &room, &me, unread(ctx, &inn, &room, &me, Reading { position: Some(&pushed_position(ctx)), ..Reading::default() })?)?;
+            let messages = pushed(ctx, &inn, &room, &me, unread(ctx, &inn, &room, &me, Reading { position: Some(&position), ..Reading::default() })?)?;
             if !messages.is_empty() {
                 println!("{}", fence(ctx, &inn, &[Block { room: room.clone(), messages }], &[], false)?);
             }
@@ -115,6 +117,10 @@ pub(crate) fn watch(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
         })();
         if let Err(error) = round {
             eprintln!("pony watch: {}", error.message);
+        }
+        match read_up_to(ctx, &inn, &room, &position) {
+            Ok(last) => bell.heard_up_to(last),
+            Err(error) => eprintln!("pony watch: {}", error.message),
         }
     }
 }

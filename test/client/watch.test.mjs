@@ -55,3 +55,29 @@ test("an inn that offers no socket is still watched: it is read at once on arriv
     watcher.kill();
   }
 });
+
+test("watching opens the socket from where the seat has read, so a line said before it listens is handed over first, once", async (t) => {
+  const inn = await openInn(t);
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony, start } = machine(t);
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  await inn.maxSays("common-room", "already read");
+  await pony(["read", "common-room"]);
+  await inn.maxSays("common-room", "@frodo said between the read and the watch");
+
+  const watcher = start(["watch", "common-room"]);
+  let printed = "";
+  watcher.stdout.on("data", (chunk) => { printed += chunk; });
+  try {
+    await until(() => /said between the read and the watch/.test(printed), "the line said before the watcher listened");
+    await until(() => inn.listening.length === 1, "the watcher's socket");
+    assert.match(inn.asked.find((request) => request.startsWith("UPGRADE")), /[?&]after=1(&|$)/, "the socket asks for every line after the last one the seat read");
+    await inn.maxSays("common-room", "@frodo said while it listened");
+    await until(() => /said while it listened/.test(printed), "a live line");
+    assert.equal((printed.match(/said between the read and the watch/g) || []).length, 1, "a line caught up on is printed once");
+    assert.doesNotMatch(printed, /already read/);
+  } finally {
+    watcher.kill();
+  }
+});

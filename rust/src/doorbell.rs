@@ -5,6 +5,28 @@ pub(crate) const READ_AGAIN_WITHOUT_A_SOCKET_NO_SOONER_THAN: Duration = Duration
 pub(crate) const MOST_SECONDS_A_READ_STAYS_FOR_A_LINE: f64 = 25.0;
 const SHORTEST_STAY_ON_THE_SOCKET: Duration = Duration::from_millis(1);
 const A_SOCKET_HAS_HELD_AFTER: Duration = Duration::from_secs(10);
+const CATCHING_UP_COMES_WITHIN: Duration = Duration::from_secs(3);
+
+type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
+
+fn stay_at_most(socket: &mut Socket, stay: Duration) {
+    let _ = match socket.get_mut() {
+        tungstenite::stream::MaybeTlsStream::Plain(wire) => wire.set_read_timeout(Some(stay)),
+        tungstenite::stream::MaybeTlsStream::Rustls(wire) => wire.sock.set_read_timeout(Some(stay)),
+        _ => Ok(()),
+    };
+}
+
+fn frame_of(message: &tungstenite::Message) -> Option<Value> {
+    match message {
+        tungstenite::Message::Text(text) => serde_json::from_str(text).ok(),
+        _ => None,
+    }
+}
+
+fn line_number_in(frame: &Value) -> Option<i64> {
+    (text_of(frame, "type") == "message").then(|| frame.get("message").map(|line| int_of(line, "seq"))).flatten()
+}
 
 fn wait_after_failing(times_before: u32) -> Duration {
     Duration::from_secs(1u64 << times_before.min(8)).min(LOOK_ANYWAY_EVERY)
@@ -13,7 +35,8 @@ fn wait_after_failing(times_before: u32) -> Duration {
 pub(crate) struct Doorbell {
     address: String,
     offers: String,
-    socket: Option<tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>>,
+    socket: Option<Socket>,
+    heard_up_to: Option<i64>,
     failures: u32,
     try_again_at: Instant,
     told: bool,
@@ -26,7 +49,20 @@ pub(crate) struct Doorbell {
 impl Doorbell {
     pub(crate) fn at(inn: &Inn, room: &str, me: &Me) -> Doorbell {
         let address = format!("{}/api/rooms/{}/ws?as={}", inn.url.replacen("http", "ws", 1), uri_component(room), uri_component(&me.as_token));
-        Doorbell { address, offers: format!("pony.v1, pony.key.{}", inn.key), socket: None, failures: 0, try_again_at: Instant::now(), told: false, read_since_the_socket_opened: false, socket_opened_at: Instant::now(), sockets_closed_soon_in_a_row: 0, read_at: None }
+        Doorbell { address, offers: format!("pony.v1, pony.key.{}", inn.key), socket: None, heard_up_to: None, failures: 0, try_again_at: Instant::now(), told: false, read_since_the_socket_opened: false, socket_opened_at: Instant::now(), sockets_closed_soon_in_a_row: 0, read_at: None }
+    }
+
+    pub(crate) fn heard_up_to(&mut self, last: Option<i64>) {
+        self.heard_up_to = last;
+    }
+
+    fn nothing_missed_since(&mut self, after: i64) -> bool {
+        let Some(socket) = self.socket.as_mut() else { return false };
+        stay_at_most(socket, CATCHING_UP_COMES_WITHIN);
+        match socket.read().ok().as_ref().and_then(frame_of) {
+            Some(frame) if text_of(&frame, "type") == "catching_up" => int_of(&frame, "last") <= after && !truthy(frame.get("read_first")),
+            _ => false,
+        }
     }
 
     pub(crate) fn listening(&mut self) -> bool {
@@ -36,7 +72,11 @@ impl Doorbell {
         if Instant::now() < self.try_again_at {
             return false;
         }
-        let knock = self.address.as_str().into_client_request().and_then(|mut request| {
+        let address = match self.heard_up_to {
+            Some(after) => format!("{}&after={after}", self.address),
+            None => self.address.clone(),
+        };
+        let knock = address.as_str().into_client_request().and_then(|mut request| {
             let offers = tungstenite::http::HeaderValue::from_str(&self.offers).map_err(|error| tungstenite::Error::HttpFormat(error.into()))?;
             request.headers_mut().insert("sec-websocket-protocol", offers);
             Ok(request)
@@ -47,6 +87,9 @@ impl Doorbell {
                 self.failures = 0;
                 self.read_since_the_socket_opened = false;
                 self.socket_opened_at = Instant::now();
+                if let Some(after) = self.heard_up_to {
+                    self.read_since_the_socket_opened = self.nothing_missed_since(after);
+                }
                 true
             }
             Err(error) => {
@@ -64,15 +107,15 @@ impl Doorbell {
     fn next(&mut self, give_up_at: Option<Instant>) {
         let Some(socket) = self.socket.as_mut() else { return };
         let stay = give_up_at.map(|at| at.saturating_duration_since(Instant::now())).unwrap_or(LOOK_ANYWAY_EVERY).clamp(SHORTEST_STAY_ON_THE_SOCKET, LOOK_ANYWAY_EVERY);
-        let _ = match socket.get_mut() {
-            tungstenite::stream::MaybeTlsStream::Plain(wire) => wire.set_read_timeout(Some(stay)),
-            tungstenite::stream::MaybeTlsStream::Rustls(wire) => wire.sock.set_read_timeout(Some(stay)),
-            _ => Ok(()),
-        };
-        let dropped = match socket.read() {
-            Ok(message) => message.is_close(),
-            Err(tungstenite::Error::Io(error)) => !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
-            Err(_) => true,
+        stay_at_most(socket, stay);
+        let heard_up_to = self.heard_up_to;
+        let dropped = loop {
+            match socket.read() {
+                Ok(message) if frame_of(&message).as_ref().and_then(line_number_in).zip(heard_up_to).is_some_and(|(line, heard)| line <= heard) => continue,
+                Ok(message) => break message.is_close(),
+                Err(tungstenite::Error::Io(error)) => break !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+                Err(_) => break true,
+            }
         };
         let held = self.socket_opened_at.elapsed() >= A_SOCKET_HAS_HELD_AFTER;
         if held {

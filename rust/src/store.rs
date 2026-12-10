@@ -124,13 +124,17 @@ pub(crate) fn pushed_position(ctx: &Ctx) -> String {
     format!("{}:pushed", ctx.seat)
 }
 
+pub(crate) fn read_up_to(ctx: &Ctx, inn: &Inn, room: &str, position: &str) -> Outcome<Option<i64>> {
+    let at = |seat: &str| -> Outcome<Option<i64>> { Ok(ctx.db.query_row("SELECT last FROM cursors WHERE inn = ? AND room = ? AND seat = ?", params![inn.name, room, seat], |row| row.get(0)).optional()?) };
+    match at(position)? {
+        None if position == pushed_position(ctx) => at(&ctx.seat),
+        found => Ok(found),
+    }
+}
+
 pub(crate) fn unread(ctx: &Ctx, inn: &Inn, room: &str, me: &Me, reading: Reading) -> Outcome<Vec<Value>> {
     let position = reading.position.unwrap_or(&ctx.seat);
-    let at = |seat: &str| -> Outcome<Option<i64>> { Ok(ctx.db.query_row("SELECT last FROM cursors WHERE inn = ? AND room = ? AND seat = ?", params![inn.name, room, seat], |row| row.get(0)).optional()?) };
-    let last = match at(position)? {
-        None if position == pushed_position(ctx) => at(&ctx.seat)?,
-        found => found,
-    };
+    let last = read_up_to(ctx, inn, room, position)?;
     let asked = reading.limit.as_deref().map(js_number).filter(|n| n.is_finite() && *n != 0.0).unwrap_or(50.0);
     let size = asked.clamp(1.0, 200.0) as i64;
     let query = match last {

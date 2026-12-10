@@ -18,6 +18,7 @@ const COMMANDS_THAT_USED_TO_HOLD_A_READ = [
   },
   {
     name: "pony wait",
+    readsWhenTheSocketSaysNothingWasMissed: 0,
     heldLong: ["wait", ROOM, "--for", "1"],
     heldBriefly: ["wait", ROOM, "--for", "0.05"],
     readsOnArriving: 1,
@@ -26,6 +27,7 @@ const COMMANDS_THAT_USED_TO_HOLD_A_READ = [
   },
   {
     name: "pony watch",
+    readsWhenTheSocketSaysNothingWasMissed: 0,
     heldLong: ["watch", ROOM],
     heldBriefly: ["watch", ROOM],
     readsOnArriving: 1,
@@ -80,9 +82,10 @@ for (const command of COMMANDS_THAT_USED_TO_HOLD_A_READ) {
     const { inn, asked, reads, run } = await seated(t, { sockets: true });
     const running = run(command.heldLong);
     await until(() => inn.listening.length === 1, `${command.name} to hold a socket to the room`);
-    await until(() => reads().length >= command.readsOnArriving, `${command.name} to read on arriving`);
+    const readsOnArriving = command.readsWhenTheSocketSaysNothingWasMissed ?? command.readsOnArriving;
+    await until(() => reads().length >= readsOnArriving, `${command.name} to read on arriving`);
     await sleep(QUIET_WHILE_A_SOCKET_IS_HELD_MS);
-    assert.equal(reads().length, command.readsOnArriving, "while it holds a socket and nobody speaks, it does not read again");
+    assert.equal(reads().length, readsOnArriving, "while it holds a socket and nobody speaks, it does not read again; a socket opened with after that says nothing was missed needs no read at all");
     await inn.maxSays(ROOM, LINE_THAT_NAMES_FRODO);
     await until(() => command.heard(running), `${command.name} to hear the line the socket rang for`);
     assert.deepEqual(withWait(asked()), [], "and none of what it asked had wait on it");

@@ -60,6 +60,10 @@ export async function openInn(t, extra, { sockets = true, dropsTheSocket = () =>
     listening.everOpened = (listening.everOpened || 0) + 1;
     if (dropsTheSocket(listening.everOpened)) { wire.end(); return; }
     const leave = socketInto(env, room, as.slice(0, as.lastIndexOf(".")), frame, key ? createHash("sha256").update(key).digest("hex") : "");
+    if (asking.searchParams.has("after")) {
+      const held = env.ROOMS.get(env.ROOMS.idFromName(room));
+      held.catchUp({ send: frame }, Number(asking.searchParams.get("after")), held.newestSeq());
+    }
     const listener = { room, drop: () => wire.destroy() };
     listening.push(listener);
     wire.on("data", (bytes) => { if ((bytes[0] & 15) === 8) wire.end(); });

@@ -460,10 +460,14 @@ pub(crate) fn wait(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     }
     let give_up_at = Duration::try_from_secs_f64(minutes * 60.0).ok().and_then(|stays| Instant::now().checked_add(stays));
     let mut bell = Doorbell::at(&inn, &room, &me);
+    bell.heard_up_to(read_up_to(ctx, &inn, &room, &position)?);
     while bell.time_to_read(give_up_at) {
-        let named: Vec<Value> = unread(ctx, &inn, &room, &me, Reading { position: Some(position.as_str()), ..Reading::default() })?.into_iter().filter(|m| text_of(m, "nick") != me.nick && mentions(&text_of(m, "body"), &me.nick)).collect();
-        if !named.is_empty() {
-            return fence(ctx, &inn, &[Block { room, messages: named }], &[], false);
+        let said: Vec<Value> = unread(ctx, &inn, &room, &me, Reading { position: Some(position.as_str()), ..Reading::default() })?.into_iter().filter(|m| text_of(m, "nick") != me.nick).collect();
+        bell.heard_up_to(read_up_to(ctx, &inn, &room, &position)?);
+        let in_a_conversation = engaged_until(ctx, &inn, &room)? != 0;
+        let ending: Vec<Value> = said.into_iter().filter(|m| in_a_conversation || mentions_or_replies_to(m, &me.nick)).collect();
+        if !ending.is_empty() {
+            return fence(ctx, &inn, &[Block { room, messages: ending }], &[], false);
         }
     }
     fail(format!("no line named you in #{room} in {minutes} minutes"), 6)
@@ -605,7 +609,9 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony feed                       what the hooks would show this seat now: lines that name you, and every line
                                   of a room you are in a conversation in or subscribed to
   pony watch <room>               print those lines as they arrive
-  pony wait <room> [--for M]      return when a line names you (M minutes, 10 by default): print it, fenced, and exit 0; exit 6 when none does
+  pony wait <room> [--for M]      return when a line names you or replies to a line of yours, or when anyone says a line in a room
+                                  where you spoke in the last ten minutes (M minutes, 10 by default): print it, fenced, and exit 0;
+                                  exit 6 when none does. It listens from where you last read, so nothing said in between is missed
   pony on --wake                  also be woken by a mention: one fixed line, to this session only.
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
                                   --chain N (no wake when the last N lines are all from names without the human tag)
