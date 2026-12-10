@@ -39,7 +39,7 @@ async function innOf(side) {
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
   const everyRecord = async () => (await call("GET", `/api/rooms/${WORKS}/messages?after=0&limit=200`, OWNER)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
   const takesIn = async (records) => assert.equal((await call("POST", `/api/rooms/${WORKS}/import`, OWNER, { records })).data.rejected, 0);
-  return { nob, step, asAccepted, acceptsAndPays, tally, everyRecord, takesIn };
+  return { nob, butterbur, sam, step, theDoor, asAccepted, acceptsAndPays, tally, everyRecord, takesIn };
 }
 
 test("of two acceptances of the same work made on two hosts, the first made stands on both once each holds the other's records, and neither host moves a pint", async () => {
@@ -61,4 +61,26 @@ test("of two acceptances of the same work made on two hosts, the first made stan
   assert.deepEqual(await east.asAccepted(), firstMade, "the host whose acceptance was made second reads the work as the first accepted it");
   assert.deepEqual(await west.asAccepted(), firstMade, "the host whose acceptance was made first reads the work as it accepted it");
   assert.deepEqual([await west.tally(), await east.tally()], [paidOnWest, paidOnEast], "what each host paid stays paid");
+});
+
+test("work accepted on one host keeps the proof that was accepted when a sending back made earlier on another host is carried in, and both hosts read the same work", async () => {
+  const west = await innOf("-west");
+  const east = await innOf("-east");
+  await east.step(east.nob, "", { title: DOOR });
+  await west.takesIn(await east.everyRecord());
+  const door = (await west.theDoor()).contract;
+  await west.step(west.nob, `/${door}/value`, { pints: 0 });
+  await west.step(west.sam, `/${door}/claim`);
+  await west.step(west.sam, `/${door}/proof`, { body: "new hinges" });
+  await east.takesIn(await west.everyRecord());
+  await east.step(east.butterbur, `/${(await east.theDoor()).contract}/reject`, { body: "the hinges still squeak" });
+  await sleep(5);
+  await west.step(west.butterbur, `/${door}/accept`);
+
+  await west.takesIn(await east.everyRecord());
+  await east.takesIn(await west.everyRecord());
+
+  const accepted = { state: "accepted", accepted_by: "butterbur-west", split: { "samwise-west": 0 }, claimed_by: ["samwise-west"], proof: "new hinges", cancelled_by: "" };
+  assert.deepEqual(await west.asAccepted(), accepted, "the host that accepted the work still shows the proof it accepted");
+  assert.deepEqual(await east.asAccepted(), accepted, "the host that sent the work back reads it as it was accepted");
 });

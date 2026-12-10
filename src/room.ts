@@ -594,6 +594,8 @@ export class Room extends DurableObject {
     const firstAccept: number = steps.findIndex((step) => step.kind === ACCEPT);
     const standing = firstAccept < 0 ? steps : steps.slice(0, firstAccept + 1).filter((step) => step.kind !== CANCEL);
     for (const step of standing) this.applyContractStep(step, step.seq, step.id, worthStaysAsSetHere);
+    const acceptedProof = firstAccept < 0 ? null : standing.findLast((step) => step.kind === PROOF);
+    if (acceptedProof) this.sql.exec("UPDATE contracts SET proof = ? WHERE id = ?", JSON.parse(acceptedProof.ref).proof, contract);
   }
 
   stepsOf(contract: string) {

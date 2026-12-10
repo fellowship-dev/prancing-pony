@@ -808,6 +808,10 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
   there, nobody is named as having cancelled it and no pints move. Of two
   acceptances of the same work the first made stands, and no step made
   after it on any host changes the work's takers, proof, judge or split.
+  Its proof is the last one given before that acceptance, even when another
+  host sent the work back in between. The carried record of accepted work
+  is not that host's ledger: pints moved only on the host where the
+  acceptance was made, so a host may show a split it did not pay.
 
 ### Sobriety and gravestones
 
