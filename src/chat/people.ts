@@ -2,7 +2,6 @@ import { HttpError } from "../records.ts";
 import { checkSubscription, applicationServerKey } from "../push.ts";
 import { READS_AS_ANOTHERS_USERNAME, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
-import type { Env, Auth } from "./pints.ts";
 
 type Granted = { [nick: string]: string[] };
 type Here = { nick: string; [field: string]: unknown };

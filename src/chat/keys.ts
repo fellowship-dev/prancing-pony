@@ -3,7 +3,6 @@ import { ACCOUNTS_OF_THE_INN } from "../directory.ts";
 import { isInnkeeperName } from "../display-names.ts";
 import { ROOM_NAME, hex, asToken, directory, findRoom, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
-import type { Env, Auth } from "./pints.ts";
 
 type InviteBody = {
   rooms?: string | string[];

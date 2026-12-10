@@ -1,17 +1,6 @@
 import { HttpError } from "../records.ts";
 import { directory, holderIn, nickFrom, BREWER, holderFor, mustHold } from "./caller.ts";
 
-export type Env = { [name: string]: any };
-
-export type Auth = {
-  owner?: boolean;
-  guest?: boolean;
-  label: string;
-  rooms: string[];
-  only?: string;
-  ip?: string;
-};
-
 type PintBody = { as?: string; to?: string; pints?: unknown };
 
 export const MAX_PINTS_A_CONTRACT = 10000;
