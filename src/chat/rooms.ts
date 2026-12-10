@@ -1,5 +1,5 @@
 import { HttpError, verifyRecord } from "../records.ts";
-import { ROOM_NAME, directory, roomStub, nickFrom, canSee, findRoom, MODERATOR, mustHold, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, directory, roomStub, nickFrom, canSee, findRoom, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
 
 interface RoomAsked {
   room?: unknown;
@@ -109,6 +109,7 @@ export async function roomTaking(env: Env, auth: Auth, { room }: RoomAsked) {
 export async function setRoomTaking(env: Env, auth: Auth, { room, one_taker, claim_minutes }: RoomAsked & { one_taker?: unknown; claim_minutes?: unknown }) {
   const found = await findRoom(env, auth, room);
   await mustHaveOpenedItOrModerate(env, auth, found, "changing how a room's work is taken");
+  await mustNotBeArchived(env, found.name);
   if (typeof one_taker !== "boolean") throw new HttpError(400, "say one_taker as true or false");
   const minutes = one_taker ? Number(claim_minutes ?? 0) : 0;
   if (!Number.isInteger(minutes) || minutes < 0 || minutes > WEEK_OF_MINUTES) {
@@ -131,6 +132,7 @@ export async function enter(env: Env, auth: Auth, { room, as }: RoomAndNickAsked
 
 export async function importRecords(env: Env, auth: Auth, { room, records }: RoomAsked & { records?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
+  if (!auth.owner) orRefuse((await roomStub(env, found.name).whyItTakesNoNewLines()) || {});
   if (!Array.isArray(records) || records.length > 500) throw new HttpError(400, "send up to 500 records at a time");
   const innSigned: InnSignedLine[] = [];
   for (const record of records) {

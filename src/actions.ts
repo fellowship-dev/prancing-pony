@@ -321,7 +321,7 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "import",
-    none: "a bulk copy of records between inns, run by the innkeeper from a command line",
+    none: "a bulk copy of a room's records between hosts of one inn, which anyone who can read the room may carry; it is run from a command line, so it has no tool",
     doors: [{ method: "POST", path: "/api/rooms/:room/import" }],
     run: (env, auth, input) => chat.importRecords(env, auth, input),
   },

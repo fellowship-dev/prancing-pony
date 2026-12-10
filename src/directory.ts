@@ -211,6 +211,7 @@ export class Directory extends DurableObject {
     if (row.password && row.password !== password) return { error: "wrong password", needsPassword: true };
     const cameWith = this.sql.exec("SELECT room FROM room_invites WHERE hash = ?", hash).toArray()[0];
     if (cameWith && this.roomIsOver(cameWith.room)) return { error: "this invitation is not valid any more" };
+    if (cameWith && "archived" in this.archivalOf(cameWith.room)) return { error: "this invitation is not valid any more", archived: cameWith.room };
     this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
     const numbered = this.sql.exec("SELECT stem FROM invite_stems WHERE hash = ?", hash).toArray()[0];
     return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : null, ...(cameWith ? { only: cameWith.room } : {}) };

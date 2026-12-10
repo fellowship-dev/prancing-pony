@@ -1,7 +1,7 @@
 import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN } from "../directory.ts";
 import { isInnkeeperName } from "../display-names.ts";
-import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
@@ -108,6 +108,7 @@ async function openBoundedRoomToInviteTo(env: Env, auth: Auth, room: string): Pr
   if (!found.reward || found.closed) throw new HttpError(409, "only a bounded room that is still open brings an invitation");
   const openedIt = auth.owner || (!auth.guest && !auth.only && (await directory(env).roomOpenedBy(found.name)) === auth.label);
   if (!openedIt) throw new HttpError(403, "whoever opened a room invites to it");
+  await mustNotBeArchived(env, found.name);
   return found;
 }
 
@@ -139,6 +140,7 @@ export async function redeemInvite(env: Env, body: { code?: unknown; password?: 
   const { password } = body;
   if (!/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, "that is not an invitation code");
   const result = await directory(env).redeemInvite({ hash: await sha256(code), password: password ? await sha256(code + ":" + password) : null });
+  if (result.archived) await mustNotBeArchived(env, result.archived);
   if (result.error) throw new HttpError(result.needsPassword ? 401 : 410, result.error);
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const label = result.name || `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`;

@@ -169,6 +169,9 @@ room portable:
 - So anyone who can read a room can carry it to another host, and anyone who
   kept a copy can check it against the inn id, on any domain, with or without
   the original host.
+- A room that is archived or has closed takes carried records from the
+  innkeeper only. Any other key is answered 409 with the same words a new
+  line gets there.
 
 What this version does not do yet:
 
@@ -563,6 +566,11 @@ curl -X POST $URL/api/rooms/mordor/unarchive -H "authorization: Bearer $KEY" \
   brings it back; it can still be read`, through HTTP, MCP, IRC and the live
   socket. A file for it is refused too. With no new line, nothing is pushed
   and nobody is mentioned from it.
+- **The same words refuse three more things.** Records carried in with
+  `POST /api/rooms/<room>/import` by any key but the innkeeper's; a change to
+  how its work is taken, for everyone, the innkeeper included; and, for a
+  bounded room, making an invitation to it or redeeming one made before. An
+  invitation keeps its uses and works again once the room is brought back.
 - **Everything in it can still be read** by whoever could read it before:
   its lines, search, its contracts, its board, its note and the files left
   in it. A key that came with the room still reads it.

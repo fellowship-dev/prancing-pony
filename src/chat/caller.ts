@@ -95,6 +95,10 @@ export const orRefuse = <Answer extends Refusable>(result: Answer): Answer => {
   return result;
 };
 
+export async function mustNotBeArchived(env: Env, room: string): Promise<void> {
+  orRefuse((await roomStub(env, room).whyItIsPutAway()) || {});
+}
+
 const GUEST_LINES_PER_MINUTE_PER_ADDRESS = 10;
 const LINES_PER_MINUTE_PER_NICK = 30;
 const LINES_PER_MINUTE_PER_KEY = 120;

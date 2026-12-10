@@ -97,8 +97,12 @@ export class Room extends DurableObject {
     return row ? { by: row.archived_by, at: row.archived_at } : null;
   }
 
+  whyItIsPutAway() {
+    return this.archival() ? ROOM_IS_ARCHIVED : null;
+  }
+
   async whyItTakesNoNewLines() {
-    return this.archival() ? ROOM_IS_ARCHIVED : (await this.hasClosed()) ? ROOM_HAS_CLOSED : null;
+    return this.whyItIsPutAway() || ((await this.hasClosed()) ? ROOM_HAS_CLOSED : null);
   }
 
   archive({ room, nick }: { room: string; nick: string }) {
@@ -237,7 +241,7 @@ export class Room extends DurableObject {
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const stored = await this.storedOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref, lastWord);
-    if (!stored) return this.archival() ? ROOM_IS_ARCHIVED : ROOM_HAS_CLOSED;
+    if (!stored) return this.whyItIsPutAway() || ROOM_HAS_CLOSED;
     const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, re_nick: re == null ? null : this.authorOf(re), seq: stored.seq, ...stored.record });
     afterStoring(message);
     if (!lastWord) this.touch(nick);
