@@ -1,8 +1,14 @@
 import { HttpError, base64url, fromBase64url, innKeyHex } from "./records.ts";
+import type { InnEnv } from "./records.ts";
+
+export type PushTarget = { endpoint: string; p256dh: string; auth: string };
+export type PushEnv = InnEnv & { PUSH_CONTACT?: string };
+export type PushOutcome = "sent" | "gone" | "failed";
+type BrowserSubscription = { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
 
 const encoder = new TextEncoder();
-const fromHex = (text) => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
-const join = (...parts) => {
+const fromHex = (text: string): Uint8Array => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
+const join = (...parts: Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) { out.set(part, at); at += part.length; }
@@ -13,9 +19,9 @@ const ALLOWED_PUSH_SERVICE_HOSTS = ["fcm.googleapis.com", ".push.apple.com", ".p
 
 const DEFAULT_VAPID_SUBJECT = "https://github.com/fellowship-dev/prancing-pony";
 
-export function checkSubscription(subscription) {
+export function checkSubscription(subscription: BrowserSubscription): PushTarget {
   const bad = () => new HttpError(400, "send the browser's PushSubscription as `subscription`");
-  let url, p256dh, auth;
+  let url: URL, p256dh: Uint8Array, auth: Uint8Array;
   try {
     url = new URL(subscription.endpoint);
     p256dh = fromBase64url(String(subscription.keys.p256dh));
@@ -28,8 +34,8 @@ export function checkSubscription(subscription) {
   return { endpoint: url.href, p256dh: base64url(p256dh), auth: base64url(auth) };
 }
 
-const cache = new Map();
-async function vapidKeyFromInnKey(env) {
+const cache = new Map<string, { signer: CryptoKey; key: string }>();
+async function vapidKeyFromInnKey(env: InnEnv): Promise<{ signer: CryptoKey; key: string }> {
   const hexSeed = innKeyHex(env);
   if (!cache.has(hexSeed)) {
     const d = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode("vapid:" + hexSeed)));
@@ -40,12 +46,12 @@ async function vapidKeyFromInnKey(env) {
   return cache.get(hexSeed);
 }
 
-export const applicationServerKey = async (env) => (await vapidKeyFromInnKey(env)).key;
+export const applicationServerKey = async (env: InnEnv): Promise<string> => (await vapidKeyFromInnKey(env)).key;
 
-const hkdf = async (salt, secret, info, bytes) => new Uint8Array(await crypto.subtle.deriveBits(
+const hkdf = async (salt: Uint8Array, secret: Uint8Array, info: Uint8Array, bytes: number): Promise<Uint8Array> => new Uint8Array(await crypto.subtle.deriveBits(
   { name: "HKDF", hash: "SHA-256", salt, info }, await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]), bytes * 8));
 
-export async function sealRfc8291(target, text) {
+export async function sealRfc8291(target: PushTarget, text: string): Promise<Uint8Array> {
   const theirs = fromBase64url(target.p256dh);
   const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const ours = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
@@ -59,10 +65,10 @@ export async function sealRfc8291(target, text) {
   return join(salt, new Uint8Array([0, 0, 16, 0, ours.length]), ours, sealed);
 }
 
-export async function send(env, target, payload) {
+export async function send(env: PushEnv, target: PushTarget, payload: unknown): Promise<PushOutcome> {
   try {
     const { signer, key } = await vapidKeyFromInnKey(env);
-    const part = (value) => base64url(encoder.encode(JSON.stringify(value)));
+    const part = (value: unknown): string => base64url(encoder.encode(JSON.stringify(value)));
     const claims = { aud: new URL(target.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: env.PUSH_CONTACT || DEFAULT_VAPID_SUBJECT };
     const unsigned = part({ typ: "JWT", alg: "ES256" }) + "." + part(claims);
     const token = unsigned + "." + base64url(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signer, encoder.encode(unsigned)));
@@ -81,7 +87,7 @@ export async function send(env, target, payload) {
   }
 }
 
-export function mentions(body, nick, { everyone = true } = {}) {
+export function mentions(body: unknown, nick: string, { everyone = true }: { everyone?: boolean } = {}): boolean {
   const name = nick.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("(^|[^a-z0-9_-])@(" + name + (everyone ? "|all|everyone|here" : "") + ")(?![a-z0-9_-])", "i").test(String(body));
 }
