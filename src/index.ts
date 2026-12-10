@@ -113,7 +113,7 @@ async function route(request, env) {
 
   let door = asksForAFile ? "/files" : "";
   try {
-    if (asksForAFile) return await files.serve(env, await chat.authenticate(env, bearer(request), ip), path);
+    if (asksForAFile) return await files.serve(env, await chat.authenticate(env, bearer(request), ip), path, url.searchParams.get("as"));
     const query = Object.fromEntries(url.searchParams);
     const found = doorFor(method, path);
     if (found) door = found.door.path;

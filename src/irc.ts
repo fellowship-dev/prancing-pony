@@ -247,7 +247,7 @@ export class IrcConversation {
   }
 
   async names(room: string): Promise<string[]> {
-    const { here } = await chat.who(this.env, await this.auth(), { room });
+    const { here } = await chat.who(this.env, await this.auth(), { room, as: this.state.as });
     const present: string[] = [...new Set([this.state.nick, ...here.map((person: { nick: string }) => person.nick)])];
     this.numeric(353, "=", channel(room), present.join(" "));
     this.numeric(366, channel(room), "End of names");
@@ -255,7 +255,7 @@ export class IrcConversation {
   }
 
   async roomsListed(): Promise<RoomRow[]> {
-    return chat.listRooms(this.env, await this.auth());
+    return chat.listRooms(this.env, await this.auth(), { as: this.state.as });
   }
 
   async topic(room: string): Promise<void> {
@@ -323,7 +323,7 @@ export class IrcConversation {
 
   async onWHO([target = ""]: string[]): Promise<void> {
     if (target.startsWith("#")) {
-      const { here } = await chat.who(this.env, await this.auth(), { room: roomOf(target) });
+      const { here } = await chat.who(this.env, await this.auth(), { room: roomOf(target), as: this.state.as });
       for (const { nick } of here) this.numeric(352, target, ircName(nick), this.host, this.host, ircName(nick), nick.startsWith("@") ? "H@" : "H", "0 " + ircName(nick));
     }
     this.numeric(315, target, "End of who");
@@ -343,7 +343,7 @@ export class IrcConversation {
       : (which === "AFTER" || which === "LATEST") && seqIn(selector) != null ? { after: seqIn(selector) }
       : which === "LATEST" || which === "BEFORE" ? {}
       : null;
-    const messages = window ? (await chat.read(this.env, await this.auth(), { room, limit, ...window })).messages : [];
+    const messages = window ? (await chat.read(this.env, await this.auth(), { room, limit, ...window, ...(chat.isADmRoomName(room) ? { as: this.state.as } : {}) })).messages : [];
     const batch = "h" + crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
     this.send(`:${this.host} BATCH +${batch} chathistory ${channel(room)}`);
     for (const message of messages) this.say(room, message, batch);
@@ -366,7 +366,7 @@ export class IrcConversation {
 
   async stillSees(room: string): Promise<boolean> {
     try {
-      await chat.findRoom(this.env, await this.auth(), room);
+      await chat.findRoom(this.env, await this.auth(), room, this.state.as);
       return true;
     } catch (error) {
       if (!(error instanceof chat.HttpError)) throw error;

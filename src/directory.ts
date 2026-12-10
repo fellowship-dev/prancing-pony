@@ -30,7 +30,7 @@ const DMS_CLOSED = "closed";
 const dmsOfANameThatNeverChose = (env: Env): string => (env.DM_DEFAULT === DMS_OPEN ? DMS_OPEN : DMS_WHERE_THE_INN_SETS_NO_DEFAULT);
 export const DM_ROOM_PREFIX = "dm-";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
-export const isOneOfThoseItIsBetween = (holder: string, room: RoomRow): boolean => !!room.dm && room.dm.holders.includes(holder);
+export const holdsItsPlaceAs = (holder: string, room: RoomRow, nick: string | null): boolean => !!room.dm && nick != null && room.dm.holders[room.dm.names.indexOf(nick)] === holder;
 type Grant = { label: string; client_id: string; under: string; resource: string; refresh_hash: string | null; previous_refresh_hash: string | null; access_expires_at: number; refresh_expires_at: number; created_at: number; last_refreshed_at: number };
 type GrantShown = { client: string; client_name: string; under: string; signed_in: boolean; last_refreshed_at: number };
 const UNDER_NOBODY = "";
@@ -472,7 +472,7 @@ export class Directory extends DurableObject {
     const found = this.getRoom(room);
     if (!found) return [];
     return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => {
-      if (found.dm) return isOneOfThoseItIsBetween(row.holder, found);
+      if (found.dm) return holdsItsPlaceAs(row.holder, found, row.nick);
       if (row.holder === "owner") return true;
       const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.holder).toArray()[0];
       if (cameWith) return cameWith.room === room;

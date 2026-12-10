@@ -52,6 +52,7 @@ export async function importOldLines(env: Env, auth: Auth, { room, source, lines
   if (!takesOldLines(env)) throw new HttpError(404, "this inn takes no old lines: its host sets IMPORT to true to bring them in");
   ownerOnly(auth);
   const found = await findRoom(env, auth, room);
+  if (found.dm) throw new HttpError(403, "direct messages take no old lines: only the names they are between say anything in them");
   orRefuse((await roomStub(env, found.name).whyItTakesNoNewLines()) || {});
   const from = String(source ?? "");
   if (!SOURCE.test(from)) throw new HttpError(400, "source names where the lines come from, such as slack: 1 to 20 characters, a-z, 0-9 and -");

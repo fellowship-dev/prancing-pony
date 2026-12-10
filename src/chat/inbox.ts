@@ -44,7 +44,7 @@ export async function inbox(env: Env, auth: Auth, { as, peek, limit }: InboxAske
   if (auth.guest) throw new HttpError(403, "guests share one key and keep no inbox; ask the innkeeper for a key");
   const nick: string = await nickFrom(env, auth, as);
   const most: number = Math.min(Math.max(Math.floor(Number(limit)) || LINES_UNLESS_ASKED, 1), MOST_LINES);
-  const rooms: RoomRow[] = (await listRooms(env, auth)).filter((room: RoomRow): boolean => !room.dm || room.dm.names.includes(nick));
+  const rooms: RoomRow[] = await listRooms(env, auth, { as });
   const named: NamedInARoom[] = await namedInEveryRoom(env, rooms, nick, most);
   const messages: (NamingLine & { room: string })[] = [];
   while (messages.length < most) {

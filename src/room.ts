@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { SAY, HOOK_LINE, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
-import { HttpError, authenticateByHash } from "./chat.ts";
-import { directory as theDirectory, holderFor, findRoom, isADmRoomName, whyNoLineIsTakenFrom, whyALineIsTooLong } from "./chat/caller.ts";
+import { HttpError, authenticateByHash, canSee } from "./chat.ts";
+import { directory as theDirectory, holderFor, isADmRoomName, whyNoLineIsTakenFrom, whyALineIsTooLong } from "./chat/caller.ts";
 import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
@@ -238,9 +238,10 @@ export class Room extends DurableObject {
 
   async keyStillOpensTheDoor(socket) {
     try {
-      const { keyHash, room } = socket.deserializeAttachment() || {};
+      const { keyHash, room, nick } = socket.deserializeAttachment() || {};
       const auth: Auth = await authenticateByHash(this.env, keyHash);
-      if (isADmRoomName(room)) await findRoom(this.env, auth, room);
+      const found: RoomRow | null = isADmRoomName(room) ? await theDirectory(this.env).getRoom(room) : null;
+      if (isADmRoomName(room) && !(found && canSee(auth, found, nick ?? null))) throw new HttpError(404, "no such room");
       return true;
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;

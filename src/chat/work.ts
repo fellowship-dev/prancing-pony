@@ -13,7 +13,7 @@ const claimGoesStaleAfterMs = (room) => (room.one_taker ? (room.claim_minutes ||
 
 async function contractSeat(env, auth, { room, as }) {
   if (auth.guest) throw new HttpError(403, "guests cannot take part in contracts; ask the innkeeper for a key");
-  const found = await findRoom(env, auth, room);
+  const found = await findRoom(env, auth, room, as);
   if (!found.reward) mustNotHaveComeWithARoom(auth, "reads this room's work and takes no part in it: work here is paid in the inn's pints");
   const nick = await speakerIn(env, auth, found, as);
   return { stub: roomStub(env, found.name), reward: found.reward, taking: { oneTaker: !!found.one_taker, staleMs: claimGoesStaleAfterMs(found) }, line: { room: found.name, nick, ...rateLimitFor(auth, nick) } };
@@ -33,8 +33,8 @@ async function contractOrRefuse(stub, contract: unknown) {
   return found;
 }
 
-export async function listContracts(env, auth, { room, state } = {}) {
-  const found = await findRoom(env, auth, room);
+export async function listContracts(env, auth, { room, as, state }: { room?: unknown; as?: unknown; state?: unknown } = {}) {
+  const found = await findRoom(env, auth, room, as);
   return orRefuse(await roomStub(env, found.name).contracts(state, claimGoesStaleAfterMs(found)));
 }
 

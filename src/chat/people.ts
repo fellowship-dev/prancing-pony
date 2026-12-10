@@ -7,8 +7,8 @@ type Granted = { [nick: string]: string[] };
 type Here = { nick: string; [field: string]: unknown };
 type TagBody = { name?: string; tag?: string };
 
-export async function who(env: Env, auth: Auth, { room }: { room?: string } = {}) {
-  const found = await findRoom(env, auth, room);
+export async function who(env: Env, auth: Auth, { room, as }: { room?: string; as?: unknown } = {}) {
+  const found = await findRoom(env, auth, room, as);
   const { here } = await roomStub(env, found.name).who();
   const granted = await directory(env).tagsByNick();
   const statuses = await directory(env).statusesByNick();

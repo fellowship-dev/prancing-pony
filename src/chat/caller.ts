@@ -1,6 +1,6 @@
 import { HttpError, innKey, innKeyHex, sha256, signText } from "../records.ts";
 import { isInnkeeperName } from "../display-names.ts";
-import { DM_ROOM_PREFIX, isOneOfThoseItIsBetween } from "../directory.ts";
+import { DM_ROOM_PREFIX, holdsItsPlaceAs } from "../directory.ts";
 
 export { HttpError, sha256 };
 
@@ -80,11 +80,24 @@ export async function nickFrom(env: Env, auth: Auth, as: unknown): Promise<strin
   return nick;
 }
 
-const isOneOfItsNames = (auth: Auth, room: RoomRow): boolean => !auth.guest && !auth.only && isOneOfThoseItIsBetween(holderIn(auth), room);
+const theOnlyOneOf = (names: string[]): string | null => (names.length === 1 ? names[0] : null);
+
+export async function nameAsking(env: Env, auth: Auth, as: unknown): Promise<string | null> {
+  if (as == null || as === "") return auth.guest ? null : theOnlyOneOf(await directory(env).namesOf(holderIn(auth)));
+  try {
+    return await nickFrom(env, auth, as);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return null;
+  }
+}
+
+const isInItAs = (auth: Auth, room: RoomRow, nick: string | null): boolean => !auth.guest && !auth.only && holdsItsPlaceAs(holderIn(auth), room, nick);
 const seesTheRoomThatIsNoDm = (auth: Auth, room: RoomRow): boolean => (auth.only ? room.name === auth.only : auth.owner || room.visibility === "public" || auth.rooms.includes(room.name));
 
-export const canSee = (auth: Auth, room: RoomRow): boolean => (room.dm ? auth.owner || isOneOfItsNames(auth, room) : seesTheRoomThatIsNoDm(auth, room));
-export const isListedFor = (auth: Auth, room: RoomRow): boolean => canSee(auth, room) && (!room.dm || isOneOfItsNames(auth, room));
+export const canSee = (auth: Auth, room: RoomRow, nick: string | null = null): boolean => (room.dm ? auth.owner || isInItAs(auth, room, nick) : seesTheRoomThatIsNoDm(auth, room));
+export const isListedFor = (auth: Auth, room: RoomRow, nick: string | null = null): boolean => canSee(auth, room, nick) && (!room.dm || isInItAs(auth, room, nick));
+export const sees = async (env: Env, auth: Auth, room: RoomRow, as: unknown): Promise<boolean> => canSee(auth, room, room.dm ? await nameAsking(env, auth, as) : null);
 export const isADmRoomName = (name: unknown): boolean => String(name || "").startsWith(DM_ROOM_PREFIX);
 
 const betweenOtherNames = (dm: DirectMessages): string => (dm.left ? "these direct messages are between other names" : "these direct messages are between two other names");
@@ -98,15 +111,28 @@ export const whyNoLineIsTakenFrom = (room: RoomRow, nick: string): string => {
   return `${other} takes no new direct messages from ${nick}: they are closed, kept to friends, or one of the two names has left its key`;
 };
 
-export async function findRoom(env: Env, auth: Auth, name: unknown): Promise<RoomRow> {
-  const room = await directory(env).getRoom(String(name || "").replace(/^#/, ""));
-  if (!room || !canSee(auth, room)) throw new HttpError(404, "no such room");
+async function roomAndWhetherTheAskerIsInIt(env: Env, auth: Auth, name: unknown, as: unknown): Promise<{ room: RoomRow; isInIt: boolean }> {
+  const room: RoomRow | null = await directory(env).getRoom(String(name || "").replace(/^#/, ""));
+  const nick: string | null = room?.dm ? await nameAsking(env, auth, as) : null;
+  if (!room || !canSee(auth, room, nick)) throw new HttpError(404, "no such room");
+  return { room, isInIt: !room.dm || isInItAs(auth, room, nick) };
+}
+
+export async function findRoom(env: Env, auth: Auth, name: unknown, as?: unknown): Promise<RoomRow> {
+  return (await roomAndWhetherTheAskerIsInIt(env, auth, name, as)).room;
+}
+
+export const READS_DMS_AND_CHANGES_NOTHING = "the innkeeper reads these direct messages by name and changes nothing in them: it leaves no line, reaction, note, file or step of work there, and does not set how work is taken";
+
+export async function roomToChange(env: Env, auth: Auth, name: unknown, as?: unknown): Promise<RoomRow> {
+  const { room, isInIt } = await roomAndWhetherTheAskerIsInIt(env, auth, name, as);
+  if (!isInIt) throw new HttpError(403, READS_DMS_AND_CHANGES_NOTHING);
   return room;
 }
 
 export async function nickIn(env: Env, auth: Auth, room: RoomRow, as: unknown): Promise<string> {
   const nick: string = await nickFrom(env, auth, as);
-  const isItsOwnPlace: boolean = !room.dm || room.dm.holders[room.dm.names.indexOf(nick)] === holderIn(auth);
+  const isItsOwnPlace: boolean = !room.dm || holdsItsPlaceAs(holderIn(auth), room, nick);
   if (!isItsOwnPlace) throw new HttpError(403, `${betweenOtherNames(room.dm)}; act here as the name they are yours under`);
   return nick;
 }

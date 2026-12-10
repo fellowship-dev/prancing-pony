@@ -32,7 +32,7 @@ const lineNumberOrNone = (re: unknown): number | null => {
 };
 
 export async function say(env: Env, auth: Auth, { room, as, body, once, choices, re }: LineAsked & { body?: string; once?: unknown; choices?: unknown; re?: unknown } = {}) {
-  const found = await findRoom(env, auth, room);
+  const found = await findRoom(env, auth, room, as);
   const nick = await speakerIn(env, auth, found, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
@@ -44,7 +44,7 @@ export async function say(env: Env, auth: Auth, { room, as, body, once, choices,
 }
 
 export async function read(env: Env, auth: Auth, { room, as, after, wait, limit, before, re, from }: LineAsked & { after?: unknown; wait?: unknown; limit?: unknown; before?: unknown; re?: unknown; from?: unknown } = {}) {
-  const found = await findRoom(env, auth, room);
+  const found = await findRoom(env, auth, room, as);
   const nick = as ? await nickFrom(env, auth, as) : null;
   const answer = orRefuse(await roomStub(env, found.name).read({
     nick,
@@ -63,7 +63,7 @@ export async function read(env: Env, auth: Auth, { room, as, after, wait, limit,
 }
 
 async function hideOrShow(env: Env, auth: Auth, { room, as, line }: HidingAsked = {}, kind: "hide" | "show") {
-  const found = await findRoom(env, auth, room);
+  const found = await findRoom(env, auth, room, as);
   if (auth.guest) throw new HttpError(403, "guests share one key and neither hide a line nor show one again; ask the innkeeper for a key");
   const nick = await nickIn(env, auth, found, as);
   const stub = roomStub(env, found.name);
@@ -81,8 +81,8 @@ export const show = (env: Env, auth: Auth, where?: HidingAsked) => hideOrShow(en
 
 const MAX_SEARCH = 100;
 
-export async function search(env: Env, auth: Auth, { room, q, hidden }: { room?: unknown; q?: unknown; hidden?: unknown } = {}) {
-  const found = await findRoom(env, auth, room);
+export async function search(env: Env, auth: Auth, { room, as, q, hidden }: LineAsked & { q?: unknown; hidden?: unknown } = {}) {
+  const found = await findRoom(env, auth, room, as);
   const words = String(q || "").split(/\s+/).filter(Boolean);
   if (!words.length) throw new HttpError(400, "nothing to search for");
   if (String(q).length > MAX_SEARCH) throw new HttpError(400, `keep a search within ${MAX_SEARCH} characters`);
@@ -98,7 +98,7 @@ export const reactionPalette = (env: Env): string[] =>
 export const pintReaction = (env: Env): string => (pintsAreOn(env) && reactionPalette(env).includes(env.PINT_REACTION) ? env.PINT_REACTION : "");
 
 export async function react(env: Env, auth: Auth, { room, as, to, emoji, on }: LineAsked & { to?: unknown; emoji?: string; on?: unknown } = {}) {
-  const found = await findRoom(env, auth, room);
+  const found = await findRoom(env, auth, room, as);
   const nick = await speakerIn(env, auth, found, as);
   if (!reactionPalette(env).includes(emoji)) throw new HttpError(400, "this inn's reactions are: " + reactionPalette(env).join(" "));
   if (!Number.isInteger(Number(to))) throw new HttpError(400, "say which line with `to`: its number");

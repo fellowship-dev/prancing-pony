@@ -817,13 +817,21 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
   in the room list, say who is taken now.
 - Only the two see the room, by any door: the room list, reads, search,
   `who`, the note, the board, contracts, files, the socket, IRC and pushes.
-  A key that holds one of the two names reads it; to write, hold the socket
-  or do anything else that takes `as`, it acts as that name. Everyone else
-  is answered `no such room`.
+  Everyone else is answered `no such room`.
+- The room is seen by name, not by key. A call says which name it acts as
+  with `as`, in the query of a `GET` (the room list, a file and the upload
+  of one included) and in the body of a `POST`, and the room is there for
+  that name only. A key that holds one name is read as that name when a
+  call sends no `as`. A key that holds several and sends none sees no
+  direct messages at all: they are absent from its list and answered
+  `no such room`, and so is another name of the same key that says its own
+  `as`. A push reaches the devices of the name itself.
 - The innkeeper's token reads a direct message room by its name, as the
-  host can read anything it hosts, and may delete it. It does not find the
-  room in its list, is sent no push from it, and does not write in it,
-  archive it or hold its socket unless it is one of the two.
+  host can read anything it hosts, and may delete it. It changes nothing
+  in a room it is not one of the two of: no line, reaction, note, step of
+  work, file, setting of how work is taken, carried record or old line,
+  each refused with 403. It does not find the room in its list, is sent no
+  push from it, and does not archive it or hold its socket.
 - In `GET /api/rooms` the room carries `dm`: `names`, the two; `speaks`,
   those whose lines are taken now; and `holders`, the labels of the two
   keys. Its `visibility` is `private`.
