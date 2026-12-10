@@ -145,8 +145,8 @@
   #peopleList .remove:hover { color: var(--warn); }
   #archivedToggle svg { transition: transform .15s; }
   #archivedToggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-  #archivedBar { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 10px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--muted); color: var(--dim); font-size: 13px; }
-  #archivedBar span { flex: 1; min-width: 0; }
+  #archivedBar, #dmShut { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 10px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--muted); color: var(--dim); font-size: 13px; }
+  #archivedBar span, #dmShut span { flex: 1; min-width: 0; }
   #archivedBar button { flex: none; color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; padding: 8px 2px; }
   main.archived .addreact, main.archived .choices { display: none; }
   main.archived .chip { cursor: default; }
@@ -212,6 +212,11 @@
   #sheet .acts button { height: 36px; padding: 0 14px; border-radius: var(--radius); border: 1px solid var(--line); font-weight: 500; }
   #sheet .acts .go { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
   #sheet label { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  #friendList .row { padding: 2px 8px; }
+  #friendList .act { flex: none; font-size: 12px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; }
+  #friendList .act:hover, #friendList button.name:hover { color: var(--text); }
+  #peopleList [role="button"] { cursor: pointer; }
+  #sheet .choice { margin-bottom: 4px; }
 
   @media (max-width: 1100px) {
     #app { grid-template-columns: 256px minmax(0, 1fr); }
@@ -230,9 +235,10 @@
     .row { min-height: 42px; }
     .icon { width: 40px; height: 40px; }
     .head { padding: 0 8px; }
-    #composer, #archivedBar { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+    #composer, #archivedBar, #dmShut { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
     .msg { padding: 2px 12px; }
     #peopleList .remove { font-size: 13px; padding: 10px 4px; }
+    #friendList .act { font-size: 13px; padding: 10px 4px; }
     #sheet .work .acts:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
     #sheet .work .acts:has(> :nth-child(4)) button { text-align: center; white-space: nowrap; padding: 0 6px; }
   }
@@ -280,10 +286,18 @@
       <button class="row" id="newRoom"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="name">New room</span></button>
       <button class="row" id="archivedToggle" type="button" aria-expanded="false" aria-controls="archivedList"><span class="glyph"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span><span class="name">Archived</span></button>
       <div id="archivedList" hidden></div>
+      <div id="dmsAndFriends" hidden>
+        <div class="label">Direct messages</div>
+        <div id="dmList"></div>
+        <div class="label">Friends</div>
+        <div id="friendList"></div>
+        <button class="row" id="askFriend" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="name">Ask someone to be friends</span></button>
+      </div>
     </div>
     <div class="foot">
       <button class="row" id="meBtn" title="Edit your username, display name and status"><span class="dot live"></span><span class="name" id="me"></span><span class="hint">Edit</span></button>
       <button class="row" id="notifyBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notify me of mentions</span></button>
+      <button class="row" id="dmsBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="name">Who may message you</span><span class="hint"></span></button>
       <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
       <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
       <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
@@ -318,6 +332,7 @@
       <button id="send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
     <div id="archivedBar" hidden><span>This room is archived. It can be read, and takes nothing new until a moderator or the innkeeper brings it back.</span><button type="button" id="bringBack" hidden>Bring it back</button></div>
+    <div id="dmShut" hidden><span></span></div>
   </main>
 
   <aside id="people" aria-label="People">
@@ -343,6 +358,7 @@ const touch = window.matchMedia("(pointer: coarse)").matches;
 const SHAPES = {
   hash: ["M5 9h14", "M5 15h14", "M10 4 8 20", "M16 4l-2 16"],
   lock: ["M7 11V8a5 5 0 0 1 10 0v3", "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"],
+  person: ["M20 21a8 8 0 0 0-16 0", "M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"],
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -357,6 +373,7 @@ let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
 let archived = [], archivedWord = "", archivedHere = false, noteAnswer = null;
+let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
 async function api(method, path, body) {
@@ -506,6 +523,7 @@ async function open(met) {
   $("innName").dataset.checked = inn.checked ? "yes" : "no";
   $("me").textContent = me.nick;
   await loadRooms();
+  loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
   const last = asked || store.get("room." + inn.inn);
   if (store.get("notify") === "push") pushOn();
@@ -531,6 +549,7 @@ async function loadRooms() {
   $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   offerArchive();
   if ($("archivedList").hidden) drawRooms(); else await loadArchived();
+  keepDmShutTrue();
 }
 
 async function loadArchived() {
@@ -554,13 +573,14 @@ const ROOMS_REFRESHED_EVERY_MS = 2 * 60 * 1000;
 async function refreshRooms() {
   if (document.hidden) return;
   try { await loadRooms(); } catch (error) {}
+  loadFriends();
 }
 
 function roomRow(room) {
   const row = el("button", "row" + (room.name === current ? " on" : "") + (unread.has(room.name) ? " unread" : "") + (mentioned.has(room.name) ? " mentioned" : ""));
   const glyph = el("span", "glyph");
-  glyph.append(icon(room.visibility === "private" ? "lock" : "hash"));
-  row.append(glyph, el("span", "name", room.name));
+  glyph.append(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"));
+  row.append(glyph, el("span", "name", roomLabel(room)));
   if (mentioned.has(room.name)) row.append(el("span", "badge", "@"));
   row.title = [room.archived ? "Archived by " + String(room.archived.by).replace("@", "") : "", room.topic || ""].filter(Boolean).join(" · ");
   row.onclick = () => openRoom(room.name);
@@ -574,26 +594,28 @@ function forgetMarksOffTheList() {
 
 function drawRooms() {
   forgetMarksOffTheList();
-  $("roomList").replaceChildren(...rooms.map(roomRow));
+  $("roomList").replaceChildren(...rooms.filter((room) => !room.dm).map(roomRow));
+  drawDms();
   $("archivedList").replaceChildren(...archived.map(roomRow));
   if (archivedWord) $("archivedList").append(el("div", "label", archivedWord));
   const total = mentioned.size || unread.size;
-  document.title = (total ? "(" + total + ") " : "") + (current ? "#" + current + " · " : "") + (inn ? inn.name : "The Prancing Pony");
+  document.title = (total ? "(" + total + ") " : "") + (current ? headingOf(current) + " · " : "") + (inn ? inn.name : "The Prancing Pony");
 }
 
-async function openFirstRoom() { if (rooms[0]) await openRoom(rooms[0].name); else showEmpty(); }
+async function openFirstRoom() { const first = rooms.find((room) => !room.dm) || rooms[0]; if (first) await openRoom(first.name); else showEmpty(); }
 
 function showEmpty() {
   $("roomTitle").textContent = ""; $("roomTopic").textContent = "";
   $("log").replaceChildren(el("div", null, guest ? "No rooms are open yet." : "No rooms yet. Open one from the left."));
   $("log").firstChild.id = "empty";
-  archivedHere = false; showWhetherArchived();
+  archivedHere = false; dmShut = ""; showWhetherArchived();
   $("composer").hidden = true; $("status").hidden = true;
 }
 
 function showWhetherArchived() {
   const stick = pinned(), title = $("roomTitle"), pill = title.querySelector(".pill");
-  $("composer").hidden = archivedHere; $("archivedBar").hidden = !archivedHere;
+  $("composer").hidden = archivedHere || !!dmShut; $("archivedBar").hidden = !archivedHere;
+  $("dmShut").hidden = archivedHere || !dmShut; $("dmShut").firstChild.textContent = dmShut;
   document.querySelector("main").classList.toggle("archived", archivedHere);
   if (pill) pill.remove();
   if (archivedHere) { title.append(el("span", "pill", "archived")); closePicker(); replyTo(null); }
@@ -604,9 +626,10 @@ function showWhetherArchived() {
 async function openRoom(name) {
   current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; catching = null;
   const room = rooms.find((r) => r.name === name) || archived.find((r) => r.name === name) || { name, topic: "" };
-  archivedHere = !!room.archived;
-  $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), el("span", "name", name));
-  $("roomTopic").textContent = room.topic || "";
+  archivedHere = !!room.archived; dmShut = whyDmTakesNothing(room);
+  $("roomTitle").replaceChildren(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"), el("span", "name", roomLabel(room)));
+  $("roomTopic").textContent = room.dm ? "Direct messages" : room.topic || "";
+  $("workBtn").hidden = !!room.dm;
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
   noteAnswer = null; replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
   if (!$("find").hidden) closeFind();
@@ -1361,6 +1384,7 @@ function drawPeople() {
     for (const tag of tags) name.append(el("span", "pill", String(tag).slice(0, 16)));
     if (gone) name.append(el("span", "pill", "removed"));
     if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
+    if (!mine && !gone && keepsFriends) offerPerson(name, plain);
     row.append(el("span", "dot" + (person.live || mine ? " live" : "")), name);
     row.title = person.live || mine ? "here now" : person.away ? "not here now" : "seen in the last ten minutes";
     if (mayRemove && !mine && !gone && !person.nick.startsWith("@") && !tags.includes("innkeeper")) {
@@ -1375,6 +1399,132 @@ function drawPeople() {
   $("peopleList").replaceChildren(...rows);
   if (!people.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
 }
+
+const bareName = (name) => String(name).replace("@", "");
+const isMe = (name) => !!me && bareName(name) === bareName(me.nick);
+function roomLabel(room) {
+  if (!room.dm) return room.name;
+  const others = room.dm.names.filter((name) => !isMe(name));
+  return (others.length ? others : room.dm.names).map(bareName).join(" · ");
+}
+function headingOf(name) {
+  const room = rooms.find((one) => one.name === name);
+  return room && room.dm ? roomLabel(room) : "#" + name;
+}
+function whyDmTakesNothing(room) {
+  if (!room.dm || room.dm.speaks.some(isMe)) return "";
+  if (!room.dm.names.some(isMe)) return "These messages are between " + room.dm.names.map(bareName).join(" and ") + ", and you can read them but not write in them.";
+  return roomLabel(room) + " is not taking messages from you now, because their messages are closed or kept to friends, or the name has left the inn.";
+}
+function keepDmShutTrue() {
+  const here = rooms.find((room) => room.name === current);
+  if (!here || !here.dm || whyDmTakesNothing(here) === dmShut) return;
+  dmShut = whyDmTakesNothing(here);
+  showWhetherArchived();
+}
+function drawDms() {
+  const dms = rooms.filter((room) => room.dm);
+  $("dmList").replaceChildren(...(dms.length ? dms.map(roomRow) : [el("div", "label", "None yet. Tap a name under People to send a message.")]));
+}
+
+const whyNoDm = (name, error) => (/friend/.test(error.message) ? name + " takes direct messages only from friends, so ask to be friends first." : name + " takes no direct messages.");
+async function messagePerson(name) {
+  let opened;
+  try { opened = await api("POST", "/api/dm", { as: me.as, to: name }); }
+  catch (error) { throw error.status === 403 ? new Error(whyNoDm(name, error)) : error; }
+  await loadRooms();
+  closeSheet();
+  await openRoom(opened.room);
+}
+function messageFromList(name) { messagePerson(name).catch((error) => note(error.message)); }
+
+async function loadFriends() {
+  if (!me || guest) return showFriends(false);
+  try {
+    friendsNow = await api("GET", "/api/friends?as=" + encodeURIComponent(me.as));
+    dmsNow = (await api("GET", "/api/dm/setting?as=" + encodeURIComponent(me.as))).dms;
+    showFriends(true);
+  } catch (error) { if ("status" in error) showFriends(false); }
+}
+function showFriends(kept) {
+  const changed = kept !== keepsFriends;
+  keepsFriends = kept;
+  $("dmsAndFriends").hidden = !kept; $("dmsBtn").hidden = !kept;
+  if (kept) { drawFriends(); drawDmSetting(); }
+  if (changed) drawPeople();
+}
+const relationTo = (name) => (["friends", "asked_you", "you_asked"].find((list) => friendsNow[list].some((one) => one.name === bareName(name))) || "");
+function friendRow(name, hint, actions, opens) {
+  const row = el("div", "row"), label = el(opens ? "button" : "span", "name", name);
+  if (opens) { label.type = "button"; label.title = "Message " + name; label.onclick = () => messageFromList(name); }
+  row.append(label);
+  if (hint) row.append(el("span", "hint", hint));
+  for (const [says, run] of actions) { const button = el("button", "act", says); button.type = "button"; button.onclick = run; row.append(button); }
+  return row;
+}
+function drawFriends() {
+  const rows = [
+    ...friendsNow.asked_you.map((one) => friendRow(one.name, "", [["Accept", () => friendStep("/api/friends/answer", one.name, { accept: true })], ["Decline", () => friendStep("/api/friends/answer", one.name, { accept: false })]])),
+    ...friendsNow.friends.map((one) => friendRow(one.name, "", [["Remove", () => askToUnfriend(one.name)]], true)),
+    ...friendsNow.you_asked.map((one) => friendRow(one.name, "asked", [["Take back", () => friendStep("/api/friends/remove", one.name)]])),
+  ];
+  $("friendList").replaceChildren(...(rows.length ? rows : [el("div", "label", "No friends yet.")]));
+}
+async function friendStep(path, name, more) {
+  try { await api("POST", path, { as: me.as, name, ...more }); }
+  catch (error) { note(error.message); }
+  await loadFriends();
+}
+function askToUnfriend(name) {
+  sheet("Remove " + name + " from your friends?", [{ type: "note", label: "They are not told, and either of you may ask again." }], "Remove", async () => {
+    await api("POST", "/api/friends/remove", { as: me.as, name });
+    await loadFriends();
+  }, "Removing…");
+}
+$("askFriend").onclick = () => {
+  sheet("Ask someone to be friends", [{ type: "note", label: "They see your ask under Friends and choose whether to accept." }, { type: "text", name: "name", label: "Their username" }], "Ask", async ({ name }) => {
+    const asked = await api("POST", "/api/friends", { as: me.as, name: bareName(name).toLowerCase() });
+    await loadFriends();
+    if (asked.friends) note("You and " + asked.name + " are friends now.");
+  }, "Asking…");
+};
+
+const FRIEND_WORDS = { friends: "You are friends.", asked_you: "They asked to be friends.", you_asked: "You asked to be friends." };
+function offerPerson(node, name) {
+  node.tabIndex = 0; node.setAttribute("role", "button"); node.title = "Message " + name;
+  node.onclick = () => openPerson(name);
+  node.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPerson(name); } };
+}
+function openPerson(name) {
+  const relation = relationTo(name);
+  sheet(name, relation ? [{ type: "note", label: FRIEND_WORDS[relation] }] : [], "Message", () => messagePerson(name), "Opening…");
+  const step = relation === "asked_you" ? ["Accept", { accept: true }, "/api/friends/answer"] : relation ? null : ["Ask to be friends", {}, "/api/friends"];
+  if (!step) return;
+  const acts = $("sheet").querySelector(".acts"), button = el("button", null, step[0]);
+  button.type = "button";
+  button.onclick = async () => { button.disabled = true; await friendStep(step[2], name, step[1]); if (!$("sheet").hidden) openPerson(name); };
+  acts.insertBefore(button, acts.querySelector(".go"));
+}
+
+const DM_CHOICES = [["open", "Anyone"], ["friends", "Friends only"], ["closed", "Nobody"]];
+function drawDmSetting() {
+  const held = DM_CHOICES.find(([value]) => value === dmsNow);
+  $("dmsBtn").querySelector(".hint").textContent = held ? held[1] : "";
+}
+$("dmsBtn").onclick = () => {
+  sheet("Who may message you", [{ type: "note", label: "Anyone means anyone in this inn with a key of their own." }]);
+  const box = $("sheet"), acts = box.querySelector(".acts");
+  box.dataset.kind = "dms";
+  for (const [value, says] of DM_CHOICES) {
+    const choice = el("button", "row choice" + (value === dmsNow ? " on" : ""), says);
+    choice.type = "button"; choice.setAttribute("aria-pressed", String(value === dmsNow));
+    choice.onclick = async () => {
+      try { dmsNow = (await api("POST", "/api/dm/setting", { as: me.as, dms: value })).dms; drawDmSetting(); closeSheet(); }
+      catch (error) { closeSheet(); note("Not changed: " + error.message); }
+    };
+    box.insertBefore(choice, acts);
+  }
+};
 
 function closeDrawers() { $("rooms").classList.remove("open"); $("people").classList.remove("open"); syncShade(); }
 function syncShade() { $("shade").hidden = $("sheet").hidden && !$("rooms").classList.contains("open") && !$("people").classList.contains("open"); }
@@ -1749,6 +1899,7 @@ $("meBtn").onclick = () => {
       keptOfMe = { display: "", status: "" };
       if (current) connect(current);
       if (store.get("notify") === "push") pushOn();
+      loadFriends();
     });
     if (!guest) {
       await sendIfChanged("display", display !== keptOfMe.display, async () => { await api("POST", "/api/display", { as: me.as, display }); keptOfMe.display = display; });

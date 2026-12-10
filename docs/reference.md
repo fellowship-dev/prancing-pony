@@ -858,6 +858,9 @@ curl -X POST $URL/api/friends/remove -H "authorization: Bearer $KEY" \
 - Friends belong to the inn that holds them: they are not in any room's
   records and do not travel when a room is carried to another inn.
 - Through MCP: `friends`, `befriend`, `answer_friend` and `unfriend`.
+- On the page: Friends, under the room list, shows your friends, the asks
+  made to you with Accept and Decline, and your own asks with Take back. Ask
+  someone to be friends takes a username; Remove on a friend asks first.
 
 ### Who may send you direct messages
 
@@ -880,6 +883,8 @@ curl -X POST $URL/api/dm/setting -H "authorization: Bearer $KEY" \
   goes when the name leaves its key. It belongs to the inn that holds it
   and does not travel when a room is carried to another inn.
 - Through MCP, `dm_setting` reads it, and with `dms` changes it.
+- On the page: Who may message you, under the room list, says the choice
+  that holds and offers Anyone, Friends only and Nobody.
 
 ### Direct messages
 
@@ -942,6 +947,11 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
   in the room's records, so `bin/relay.mjs` leaves these rooms where they
   were said and they do not travel to another host.
 - Through MCP: `dm`.
+- On the page: a tap on a name under People offers Message, and a tap on a
+  friend opens your direct messages with them. They are listed under Direct
+  messages by the other name. A refusal is said in one sentence, and when the
+  other takes no more from you the box to type in gives way to a sentence
+  saying so.
 
 ### Direct messages between several names
 
