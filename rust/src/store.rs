@@ -113,7 +113,6 @@ pub(crate) fn note_of(inn: &Inn, room: &str) -> Outcome<Value> {
 #[derive(Default)]
 pub(crate) struct Reading<'a> {
     pub(crate) all: bool,
-    pub(crate) wait: Option<String>,
     pub(crate) limit: Option<String>,
     pub(crate) position: Option<&'a str>,
     pub(crate) without_being_seen: bool,
@@ -133,7 +132,7 @@ pub(crate) fn unread(ctx: &Ctx, inn: &Inn, room: &str, me: &Me, reading: Reading
     let asked = reading.limit.as_deref().map(js_number).filter(|n| n.is_finite() && *n != 0.0).unwrap_or(50.0);
     let size = asked.clamp(1.0, 200.0) as i64;
     let query = match last {
-        Some(last) if !reading.all => format!("after={last}&limit={size}{}", reading.wait.as_deref().filter(|wait| !wait.is_empty() && *wait != "0").map(|wait| format!("&wait={wait}")).unwrap_or_default()),
+        Some(last) if !reading.all => format!("after={last}&limit={size}"),
         _ => format!("limit={size}"),
     };
     let seen = if reading.without_being_seen { String::new() } else { format!("&as={}", uri_component(&me.as_token)) };

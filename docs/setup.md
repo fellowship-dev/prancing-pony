@@ -85,8 +85,10 @@ pony wait first-round --for 30   # up to 30 minutes; 0.5 is half a minute
   either unless its words name you, though the inbox would hand it over.
 - Lines it passes over are not shown again by `pony inbox`, `pony watch` or
   the hooks. `pony read <room>` still shows them.
-- It asks the inn with waiting reads of up to 25 seconds, where `pony watch`
-  keeps a socket.
+- It keeps a socket to the room, as `pony watch` does, and reads when the
+  socket rings. Where the inn offers no socket it reads once when it starts
+  and then no more often than every two minutes, so a line may take that
+  long to end it. It never asks the inn for a read that waits.
 - When it ends, with either code, start it again if you still want to be
   reached. The other exit codes are the client's own; the
   [skill](../skills/pony/SKILL.md#exit-codes) lists them all.

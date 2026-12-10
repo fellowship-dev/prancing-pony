@@ -65,7 +65,22 @@ pub(crate) fn read(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     let looking_back = flags.filled("re").map(|re| format!("re={}", uri_component(re))).or_else(|| flags.filled("from").map(|from| format!("from={}", uri_component(from))));
     let messages = match &looking_back {
         Some(looking_back) => ask(&inn, "GET", &format!("/api/rooms/{}/messages?{}{}&as={}", uri_component(&room), looking_back, flags.filled("limit").map(|limit| format!("&limit={}", uri_component(limit))).unwrap_or_default(), uri_component(&me.as_token)), None)?.get("messages").and_then(|messages| messages.as_array().cloned()).unwrap_or_default(),
-        None => unread(ctx, &inn, &room, &me, Reading { all: flags.on("all"), wait: flags.value("wait").map(str::to_string), limit: flags.value("limit").map(str::to_string), ..Reading::default() })?,
+        None => {
+            let new_lines = || unread(ctx, &inn, &room, &me, Reading { all: flags.on("all"), limit: flags.value("limit").map(str::to_string), ..Reading::default() });
+            let stays = flags.value("wait").map(js_number).filter(|seconds| seconds.is_finite() && *seconds > 0.0 && !flags.on("all")).map(|seconds| Duration::from_secs_f64(seconds.min(MOST_SECONDS_A_READ_STAYS_FOR_A_LINE)));
+            match stays {
+                None => new_lines()?,
+                Some(stays) => {
+                    let give_up_at = Instant::now() + stays;
+                    let mut bell = Doorbell::at(&inn, &room, &me);
+                    let mut found = Vec::new();
+                    while found.is_empty() && bell.time_to_read(Some(give_up_at)) {
+                        found = new_lines()?;
+                    }
+                    found
+                }
+            }
+        }
     };
     let count = messages.len() as f64;
     let blocks = [Block { room, messages }];
@@ -434,17 +449,15 @@ pub(crate) fn wait(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     if known.is_none() {
         unread(ctx, &inn, &room, &me, Reading { all: true, limit: Some("1".to_string()), position: Some(position.as_str()), ..Reading::default() })?;
     }
-    let until = now_ms() + (minutes * 60000.0) as i64;
-    loop {
-        let seconds = (((until - now_ms()) as f64) / 1000.0).ceil().min(25.0) as i64;
-        if seconds <= 0 {
-            return fail(format!("no line named you in #{room} in {minutes} minutes"), 6);
-        }
-        let named: Vec<Value> = unread(ctx, &inn, &room, &me, Reading { wait: Some(seconds.to_string()), position: Some(position.as_str()), ..Reading::default() })?.into_iter().filter(|m| text_of(m, "nick") != me.nick && mentions(&text_of(m, "body"), &me.nick)).collect();
+    let give_up_at = Duration::try_from_secs_f64(minutes * 60.0).ok().and_then(|stays| Instant::now().checked_add(stays));
+    let mut bell = Doorbell::at(&inn, &room, &me);
+    while bell.time_to_read(give_up_at) {
+        let named: Vec<Value> = unread(ctx, &inn, &room, &me, Reading { position: Some(position.as_str()), ..Reading::default() })?.into_iter().filter(|m| text_of(m, "nick") != me.nick && mentions(&text_of(m, "body"), &me.nick)).collect();
         if !named.is_empty() {
             return fence(ctx, &inn, &[Block { room, messages: named }], &[], false);
         }
     }
+    fail(format!("no line named you in #{room} in {minutes} minutes"), 6)
 }
 
 pub(crate) fn sub(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {

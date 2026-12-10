@@ -4,7 +4,7 @@ import { OWNER } from "../inn.mjs";
 import { openInn, machine, sleep } from "../client-helpers.mjs";
 
 async function inn(t) {
-  const hall = await openInn(t, undefined, { sockets: false });
+  const hall = await openInn(t);
   const send = async (method, path, key, body) => {
     const response = await fetch(hall.url + path, { method, headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     assert.ok(response.ok, `${method} ${path} answered ${response.status}`);

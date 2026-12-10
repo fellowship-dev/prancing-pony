@@ -105,9 +105,9 @@ pub(crate) fn watch(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
     let me = seat(ctx, &inn, None)?;
     let mut bell = Doorbell::at(&inn, &room, &me);
     loop {
-        let listening = bell.listening();
+        bell.time_to_read(None);
         let round = (|| -> Outcome<()> {
-            let messages = pushed(ctx, &inn, &room, &me, unread(ctx, &inn, &room, &me, Reading { wait: slow_way(listening), position: Some(&pushed_position(ctx)), ..Reading::default() })?)?;
+            let messages = pushed(ctx, &inn, &room, &me, unread(ctx, &inn, &room, &me, Reading { position: Some(&pushed_position(ctx)), ..Reading::default() })?)?;
             if !messages.is_empty() {
                 println!("{}", fence(ctx, &inn, &[Block { room: room.clone(), messages }], &[], false)?);
             }
@@ -115,12 +115,6 @@ pub(crate) fn watch(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
         })();
         if let Err(error) = round {
             eprintln!("pony watch: {}", error.message);
-            if !listening {
-                std::thread::sleep(Duration::from_secs(30));
-            }
-        }
-        if listening {
-            bell.next();
         }
     }
 }
@@ -178,9 +172,9 @@ pub(crate) fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     }
 
     let position = format!("{}:wake", ctx.seat);
-    let unseen = |wait: Option<String>, all: bool| unread(ctx, &inn, &room, &me, Reading { all, wait, limit: if all { Some("1".into()) } else { None }, position: Some(&position), without_being_seen: true });
+    let unseen = |all: bool| unread(ctx, &inn, &room, &me, Reading { all, limit: if all { Some("1".into()) } else { None }, position: Some(&position), without_being_seen: true });
     if ctx.db.query_row("SELECT 1 FROM cursors WHERE inn = ? AND room = ? AND seat = ?", params![inn.name, room, position], |_| Ok(())).optional()?.is_none() {
-        unseen(None, true)?;
+        unseen(true)?;
     }
     let still_wanted = || -> Outcome<bool> { Ok(recorded.harness.as_deref().unwrap_or("").is_empty() || is_on(ctx, &inn)?) };
     println!("waking {} for #{room} in \"{}\" on a mention from {}", me.nick, inn.name, terms_in_words(&terms, "", "an hour"));
@@ -189,15 +183,18 @@ pub(crate) fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         if !still_wanted()? {
             return Ok(format!("stopped: this session is no longer taking part in \"{}\"", inn.name));
         }
-        let listening = bell.listening();
+        bell.time_to_read(None);
+        let lines_said_together_can_be_gathered = bell.holds_a_socket();
         let round = (|| -> Outcome<()> {
-            let found = wakers(unseen(slow_way(listening), false)?);
+            let found = wakers(unseen(false)?);
             if found.is_empty() || !in_hours() || no_innkeeper_or_human_in_the_chain(&found)? {
                 return Ok(());
             }
             let mut owed = found.len();
-            std::thread::sleep(Duration::from_secs(2));
-            owed += wakers(unseen(None, false)?).len();
+            if lines_said_together_can_be_gathered {
+                std::thread::sleep(Duration::from_secs(2));
+                owed += wakers(unseen(false)?).len();
+            }
             if terms.per_hour != 0.0 && spent_this_hour()? >= terms.per_hour {
                 over_limit()?;
             }
@@ -219,15 +216,7 @@ pub(crate) fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         match round {
             Ok(()) => {}
             Err(error) if error.code == 7 && error.message.starts_with("stopped:") => return Err(error),
-            Err(error) => {
-                eprintln!("pony wake: {}", error.message);
-                if !listening {
-                    std::thread::sleep(Duration::from_secs(30));
-                }
-            }
-        }
-        if listening {
-            bell.next();
+            Err(error) => eprintln!("pony wake: {}", error.message),
         }
     }
 }

@@ -34,25 +34,24 @@ test("watching a room rings a socket and never holds a waiting read", async (t) 
   }
 });
 
-test("an inn that offers no socket is still watched, the slow way", async (t) => {
+test("an inn that offers no socket is still watched: it is read at once on arriving, and the watcher says once why it holds no socket", async (t) => {
   const inn = await openInn(t, {}, { sockets: false });
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony, start } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  await inn.maxSays("common-room", "@frodo can you hear me without a socket?");
 
   const watcher = start(["watch", "common-room"]);
   let printed = "", complaint = "";
   watcher.stdout.on("data", (chunk) => { printed += chunk; });
   watcher.stderr.on("data", (chunk) => { complaint += chunk; });
   try {
-    await until(() => inn.asked.some((request) => request.includes("wait=")), "the watcher to fall back to a waiting read");
-    await inn.maxSays("common-room", "@frodo can you hear me without a socket?");
-    await until(() => /can you hear me without a socket\?/.test(printed), "the line to arrive by the waiting read");
-    assert.match(complaint, /the socket to the room could not open/, "and it says once why it is reading the slow way");
+    await until(() => /can you hear me without a socket\?/.test(printed), "the line to arrive by the read the watcher makes on arriving");
+    assert.match(complaint, /the socket to the room could not open/, "and it says once why it reads no more often than every two minutes");
     assert.equal(complaint.match(/could not open/g).length, 1);
+    assert.deepEqual(inn.asked.filter((request) => request.includes("wait=")), [], "with no socket to hold, it still asks for no waiting read");
   } finally {
     watcher.kill();
-    await inn.maxSays("common-room", "closing time");
   }
 });
