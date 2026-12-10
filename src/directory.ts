@@ -102,6 +102,8 @@ export class Directory extends DurableObject {
       label TEXT PRIMARY KEY, client_id TEXT NOT NULL, under TEXT NOT NULL, resource TEXT NOT NULL,
       refresh_hash TEXT UNIQUE, previous_refresh_hash TEXT, access_expires_at INTEGER NOT NULL,
       refresh_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_refreshed_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS hook_runs_that_failed (label TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (label, what))");
     this.rememberLabelsGivenBeforeTheyWereKept();
   }
 
@@ -817,5 +819,41 @@ export class Directory extends DurableObject {
     this.endAgentsUnderTheWingOf(label);
     this.rememberTheLabelOfAKeyStillHeld(label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
+  }
+
+  createHook({ hash, label, room, name, kind, mentions, signed, by }: { hash: string; label: string; room: string; name: string; kind: string; mentions: boolean; signed: boolean; by: string }): Refusable {
+    if (this.isKeptFrom(name, label) || readsAsTheInnkeeper(name)) return { error: "that name is taken; give the hook another", status: 409 };
+    if (!this.createKey({ hash, label, rooms: [room], only: null })) return { error: "could not find a free label for the hook's key; try again", status: 503 };
+    this.claimNick(name, label);
+    this.sql.exec("INSERT INTO hooks (label, room, name, kind, mentions, signed, made_by, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", label, room, name, kind, mentions ? 1 : 0, signed ? 1 : 0, by, Date.now());
+    return {};
+  }
+
+  hookOf(label: string) {
+    const row = this.sql.exec("SELECT room, name, kind, mentions, signed FROM hooks WHERE label = ?", label).toArray()[0];
+    return row && this.keyIsAlive(label) ? { room: row.room, name: row.name, kind: row.kind, mentions: !!row.mentions, signed: !!row.signed } : null;
+  }
+
+  hooksIn(room: string) {
+    return this.sql.exec("SELECT label, name, kind, mentions, signed, made_by, made_at FROM hooks WHERE room = ? ORDER BY made_at, rowid", room).toArray()
+      .filter((row) => this.keyIsAlive(row.label))
+      .map((row) => ({ name: row.name, kind: row.kind, mentions: !!row.mentions, signed: !!row.signed, key: row.label, made_by: row.made_by, made_at: row.made_at }));
+  }
+
+  removeHook({ room, name }: { room: string; name: string }): boolean {
+    const row = this.sql.exec("SELECT label FROM hooks WHERE room = ? AND name = ?", room, name).toArray()[0];
+    if (!row) return false;
+    const wasAlive = this.keyIsAlive(row.label);
+    this.revokeKey(row.label);
+    this.sql.exec("DELETE FROM hooks WHERE label = ?", row.label);
+    this.sql.exec("DELETE FROM hook_runs_that_failed WHERE label = ?", row.label);
+    return wasAlive;
+  }
+
+  runConcluded({ label, what, failed }: { label: string; what: string; failed: boolean }): boolean {
+    const failedBefore = this.sql.exec("SELECT 1 FROM hook_runs_that_failed WHERE label = ? AND what = ?", label, what).toArray().length > 0;
+    if (failed) this.sql.exec("INSERT OR IGNORE INTO hook_runs_that_failed (label, what) VALUES (?, ?)", label, what);
+    else this.sql.exec("DELETE FROM hook_runs_that_failed WHERE label = ? AND what = ?", label, what);
+    return failedBefore;
   }
 }

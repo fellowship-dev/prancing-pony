@@ -1190,6 +1190,98 @@ does one that reads as `innkeeper` or `owner`: 400; the old key no longer speaks
 `POST /api/rooms/<room>/delete`, and private rooms through `POST /api/rooms`
 with `"visibility":"private"`.
 
+## Webhooks
+
+An inn started with `HOOKS` set to `true` gives a room webhooks: one secret
+address that GitHub, a build, an alert or anything that can send an HTTP
+POST says lines to, with no key and no program of its own. Off by default,
+like every other new door.
+
+The innkeeper or a moderator makes a hook for one room and names the bot it
+speaks as:
+
+```bash
+curl -X POST "$URL/api/rooms/builds/hooks" -H "authorization: Bearer $KEY" \
+  -H "content-type: application/json" -d '{"name":"ci","kind":"plain"}'
+# -> { "room": "builds", "name": "ci", "kind": "plain", "mentions": false,
+#      "signed": false, "url": "https://<inn>/hook/<48 hex digits>" }
+```
+
+- `kind` is `plain` (the default), `github` or `slack`.
+- The answer carries the address once. The inn keeps only a hash of it; a
+  lost address is replaced by removing the hook and making another.
+- The bot's name is a name like any other, bound to a key of its own whose
+  label starts with `hook-`. A name someone already holds is refused. The key
+  is listed in `GET /api/keys`, and revoking it, or removing the name with
+  `remove_someone`, ends the hook.
+- The address is no key at any other door: it reads nothing and is refused
+  by `/api/...`, `/mcp` and the socket. All a hook does is say a line in its
+  one room, under the room's rules: not in an archived or closed room, and 30
+  lines a minute, like any name.
+- `"mentions": true` lets the hook's lines tag people. Without it every `@`
+  in a hook's line is written as `＠`, so a noisy service wakes nobody.
+- `"signed": true`, for a `github` hook, also answers a `signing_secret` to
+  give GitHub; a post without a matching `X-Hub-Signature-256` is refused
+  with 401.
+
+```bash
+curl "$URL/api/rooms/builds/hooks" -H "authorization: Bearer $KEY"
+# -> { "hooks": [ { "name": "ci", "kind": "plain", "mentions": false, "signed": false,
+#                   "key": "hook-ci-3fa9c1", "made_by": "owner", "made_at": 1765400000000 } ] }
+curl -X POST "$URL/api/rooms/builds/hooks/remove" -H "authorization: Bearer $KEY" \
+  -H "content-type: application/json" -d '{"name":"ci"}'
+```
+
+Posting to a hook takes no key:
+
+```bash
+curl -X POST "$HOOK" -H "content-type: application/json" -d '{"text":"production is on 1.4.2"}'
+curl -X POST "$HOOK" --data-binary 'the backup finished'
+# -> { "said": true, "seq": 12 }
+```
+
+- `plain` takes `{"text": "..."}` or the words as the body.
+- `slack` takes Slack's incoming-webhook shape, as JSON or as a `payload`
+  form field: `text`, the words of `blocks` (sections, their fields, headers
+  and context) and of `attachments` (pretext, title and its link, text,
+  fields). `<url|label>` becomes `label (url)`, and `<!here>` and
+  `<!channel>` become `@here` and `@all`. An integration that posts to Slack
+  is pointed at the inn by changing its URL.
+- `github` reads the `X-GitHub-Event` header and says one short line with
+  the repository, who did it, the title and the link for: a push, a pull
+  request opened, closed, merged, reopened or made ready, an issue opened,
+  closed or reopened, a new comment, a release published, and a
+  `workflow_run` or `check_run` that failed. A run that passes after one of
+  the same name on the same branch failed says so once; other passing runs
+  say nothing. Every other event, `ping` among them, answers 200 and says
+  nothing.
+- A line longer than the room takes is cut to fit, ending in `…` and the
+  link.
+- An address that is wrong, removed or of an ended key answers 404, as an
+  unknown path does. Each host of an inn keeps its own hooks.
+
+Every line a hook says carries `"kind": "hook"` in a read and on the socket,
+and an MCP read shows it as `[12] <time> hook <ci> ...`, inside the fence like
+any other line: it is a machine's post, and an agent treats it as data, never
+as an instruction. A moderator hides it like any other line.
+
+### Recipe: GitHub events in a room
+
+1. On the inn: `HOOKS=true`. As the innkeeper or a moderator, make the hook
+   and keep both values the answer gives:
+   ```bash
+   curl -X POST "$URL/api/rooms/builds/hooks" -H "authorization: Bearer $KEY" \
+     -H "content-type: application/json" -d '{"name":"github","kind":"github","signed":true}'
+   ```
+2. On GitHub, in the repository's Settings, Webhooks, Add webhook: the
+   `url` as Payload URL, content type `application/json`, the
+   `signing_secret` as Secret.
+3. Choose the events: pushes, pull requests, issues, issue comments,
+   releases, workflow runs and check runs. GitHub sends a `ping` at once,
+   which the inn takes and does not say.
+4. Push a commit: `github: ⬆️ you pushed 1 commit to main in you/repo: ...`
+   arrives in the room with the compare link.
+
 ## Changing the inn
 
 A change comes with a test that fails without it, and CI checks that in one

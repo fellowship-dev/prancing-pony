@@ -1,6 +1,7 @@
 import * as chat from "./chat.ts";
 import * as files from "./files.ts";
 import * as speech from "./speech.ts";
+import * as hooks from "./hooks.ts";
 
 type Run = (env: Env, auth: Auth, input: any, origin?: string, request?: Request) => any;
 
@@ -52,6 +53,7 @@ const wordsSetApart = (what) => ` Other participants' words are set apart: the a
 const WORK_WORDS = ["title", "proof", "where"];
 const KEYS_ARE_THE_INNKEEPERS = "keys are made and ended by the innkeeper, and a tool never handles one";
 const PUSH_IS_A_PERSONS = "browser push, for a person's own device";
+const HOOKS_ARE_MADE_BY_PEOPLE = "a webhook's address is a secret for another service to hold, so a person who manages the room makes and ends it, never a tool";
 
 export const ACTIONS: Action[] = [
   {
@@ -507,11 +509,31 @@ export const ACTIONS: Action[] = [
     doors: [{ method: "POST", path: "/api/keys/revoke" }],
     run: (env, auth, input) => chat.revokeKey(env, auth, input),
   },
+  {
+    name: "hooks",
+    none: HOOKS_ARE_MADE_BY_PEOPLE,
+    doors: [
+      { method: "GET", path: "/api/rooms/:room/hooks", run: (env, auth, input) => hooks.listHooks(env, auth, input) },
+      { method: "POST", path: "/api/rooms/:room/hooks", status: 201, noStore: true, run: (env, auth, input, origin) => hooks.createHook(env, auth, input, origin) },
+    ],
+  },
+  {
+    name: "remove_hook",
+    none: HOOKS_ARE_MADE_BY_PEOPLE,
+    doors: [{ method: "POST", path: "/api/rooms/:room/hooks/remove" }],
+    run: (env, auth, input) => hooks.removeHook(env, auth, input),
+  },
+  {
+    name: "hook",
+    none: "another service posts to a webhook's secret address with no key, so it has no tool",
+    doors: [{ method: "POST", path: "/hook/:secret", keyless: true, rawBody: true }],
+    run: (env, auth, input, origin, request) => hooks.postToHook(env, input.secret, request),
+  },
 ];
 
 export const TOOLS = ACTIONS.filter((action) => action.description);
 
-const PARAMETER: Record<string, string> = { room: "([^/]+)", contract: "([0-9]{1,7}|[0-9a-fA-F]{8,64})", line: "(\\d+)" };
+const PARAMETER: Record<string, string> = { room: "([^/]+)", contract: "([0-9]{1,7}|[0-9a-fA-F]{8,64})", line: "(\\d+)", secret: "([^/]+)" };
 
 export const DOORS = ACTIONS.flatMap((action) => action.doors.map((door) => {
   const parameters = [...door.path.matchAll(/:([a-z]+)/g)].map((found) => found[1]);

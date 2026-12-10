@@ -19,7 +19,7 @@ function knock(env, { method, path, key, body, socket = false }) {
 }
 
 async function anInnMidEvening() {
-  const env = makeEnv({ PINTS: "true", AI: { run: async () => ({ text: "second breakfast, please" }) } });
+  const env = makeEnv({ PINTS: "true", HOOKS: "true", AI: { run: async () => ({ text: "second breakfast, please" }) } });
   const kept = new Map();
   env.FILES = {
     put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
@@ -63,8 +63,9 @@ async function anInnMidEvening() {
   const { code } = await call("POST", "/api/invites", OWNER, { uses: 5 });
   await call("POST", "/api/friends", nob.key, { as: nob.as, name: "samwise" });
   await call("POST", "/api/dm/setting", nob.key, { as: nob.as, dms: "open" });
+  const hook = (await call("POST", `${STABLE}/hooks`, OWNER, { name: "ci" })).url;
   env.ROOMS.get("stable").fetch = async () => new Response("the room would upgrade here");
-  return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code };
+  return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code, hook };
 }
 
 const step = (which, name, send = () => ({})) => ({ at: (inn) => `${STABLE}/contracts/${inn[which]}/${name}`, send: (inn, who) => ({ as: who.as, ...send(inn, who) }) });
@@ -148,6 +149,10 @@ const KNOCKS = {
   "POST /api/dm/setting": asYourself("/api/dm/setting", () => ({ dms: "open" })),
   "POST /api/dm": asYourself("/api/dm", (inn, who) => ({ to: who.nick === "samwise" ? "nob" : "samwise" })),
   "GET /api/inbox": { at: (inn, who) => "/api/inbox" + named(who) },
+  "GET /api/rooms/:room/hooks": plainly(`${STABLE}/hooks`),
+  "POST /api/rooms/:room/hooks": plainly(`${STABLE}/hooks`, { name: "builds", kind: "github" }),
+  "POST /api/rooms/:room/hooks/remove": plainly(`${STABLE}/hooks/remove`, { name: "ci" }),
+  "POST /hook/:secret": { at: (inn) => new URL(inn.hook).pathname, send: () => ({ text: "the build is green" }) },
 };
 
 const CALLERS = { anyone: "sam", samwise: "sam", innkeeper: "max" };

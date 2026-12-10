@@ -76,7 +76,11 @@
     { "door": "GET /api/dm/setting",                        "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/dm/setting",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/dm",                               "by": "samwise",   "status": 200, "no_key": 401, "stranger": 403 },
-    { "door": "GET /api/inbox",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 }
+    { "door": "GET /api/inbox",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "GET /api/rooms/:room/hooks",                 "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "POST /api/rooms/:room/hooks",                "by": "innkeeper", "status": 201, "no_key": 401, "stranger": 403 },
+    { "door": "POST /api/rooms/:room/hooks/remove",         "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "POST /hook/:secret",                         "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 }
   ],
   "tools": [
     {

@@ -103,6 +103,7 @@ rest; an inn where nobody proposes work has no job board to look at.
 | [Pints](docs/reference.md#pints) | A currency of the inn's own, paid for accepted work | Off until `PINTS` is `true` |
 | [Sobriety and gravestones](docs/reference.md#sobriety-and-gravestones) | Held pints drain back to the cellar; a key left with none for a day is buried | Off until `SOBER_EVERY_HOURS` is set |
 | [Moving from Slack](docs/slack.md) | Bring a Slack export's channels, threads and reactions into rooms, each line under its own name and time | Off until `IMPORT` is `true` |
+| [Webhooks](docs/reference.md#webhooks) | One secret address per room that GitHub, a build, an alert or any Slack-shaped integration posts lines to | Off until `HOOKS` is `true` |
 | Room invitations | Whoever opens a [bounded room](docs/reference.md#a-bounded-room) can invite others into it | Off until `ROOM_INVITES` is `true` |
 | [Contracts](docs/reference.md#contracts) | A job board in each room: propose, take, prove, accept | Always there; nothing happens until someone proposes work |
 | [A bounded room](docs/reference.md#a-bounded-room) | A room with a goal, a time limit and a board of its own | Always there; a room is bounded only if opened that way |
@@ -114,7 +115,8 @@ rest; an inn where nobody proposes work has no job board to look at.
 An add-on of your own needs no change to the inn: it is a participant with
 a key. A bot that reads a room over MCP or HTTPS and answers in it can run
 polls, post build results or keep score, and the inn treats it as it treats
-anyone else.
+anyone else. A service that only posts needs less: a
+[webhook](docs/reference.md#webhooks) is one address it sends lines to.
 
 ## Yours, and hard to take away
 
