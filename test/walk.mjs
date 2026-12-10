@@ -556,10 +556,28 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(listsTheWork + ` && [...document.querySelectorAll('#sheet .work button')].some((b) => b.textContent === 'Accept')`, "the Work panel lists the work for a person");
       const shownFirst = await panel();
       await shot(`${size.name}-work-panel`);
-      const foldedBefore = await run("(() => { const groups = [...document.querySelectorAll('#sheet details.group')], was = groups.map((g) => g.open); groups.forEach((g) => { g.open = true; }); return was; })()");
+      const measureActions = () => run(`(() => { document.querySelectorAll('#sheet details.group').forEach((g) => { g.open = true; }); const whole = (b) => { const words = document.createRange(); words.selectNodeContents(b); return b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight && words.getClientRects().length === 1; }; return [...document.querySelectorAll('#sheet .work')].filter((card) => card.querySelector('.acts')).map((card) => { const edge = card.getBoundingClientRect(), buttons = [...card.querySelector('.acts').children], rows = {}; for (const b of buttons) { const top = Math.round(b.getBoundingClientRect().top); rows[top] = (rows[top] || 0) + 1; } return { seen: edge.height > 0 && buttons.every((b) => b.getBoundingClientRect().height > 0), buttons: buttons.map((b) => b.textContent), rows: Object.values(rows), inside: buttons.every((b) => { const r = b.getBoundingClientRect(); return r.left >= edge.left && r.right <= edge.right; }), whole: buttons.every(whole) }; }); })()`);
+      const actionsFit = (cards) => cards.length > 0 && cards.every((card) => card.seen && card.inside && card.whole);
+      const noneAlone = (card) => card.buttons.length < 2 || card.rows.every((n) => n !== 1);
+      const actionsTold = (cards) => JSON.stringify(cards.map((card) => card.buttons.join(", ") + " in rows of " + card.rows.join("+") + (card.seen ? "" : ", not seen") + (card.inside ? "" : ", past the card's edge") + (card.whole ? "" : ", words cut short or wrapped")));
+      await jobAnswersAre(`(c) => ({ ...c, validated: true, valued_by: c.title === ${JSON.stringify(laterWork)} ? me.nick : c.valued_by })`);
+      await run("openWork()");
+      const actionRows = await measureActions();
       await shot(`${size.name}-work-unfolded`);
-      const actionRows = await run(`(() => { const cards = [...document.querySelectorAll('#sheet .work')].filter((card) => card.querySelector('.acts')).map((card) => { const edge = card.getBoundingClientRect(), buttons = [...card.querySelector('.acts').children], rows = {}; for (const b of buttons) { const top = Math.round(b.getBoundingClientRect().top); rows[top] = (rows[top] || 0) + 1; } return { buttons: buttons.map((b) => b.textContent), rows: Object.values(rows), inside: buttons.every((b) => { const r = b.getBoundingClientRect(); return r.left >= edge.left && r.right <= edge.right; }) }; }); const was = ${JSON.stringify(foldedBefore)}; [...document.querySelectorAll('#sheet details.group')].forEach((g, at) => { g.open = was[at]; }); return cards; })()`);
-      check(size.name, "in the Work panel no row of a job's actions holds one button alone when the job offers more than one, and every action is inside its card", actionRows.some((card) => card.buttons.length > 3) && actionRows.every((card) => card.inside && (card.buttons.length < 2 || card.rows.every((n) => n !== 1))), JSON.stringify(actionRows.map((card) => card.buttons.join(", ") + " in rows of " + card.rows.join("+") + (card.inside ? "" : ", past the card's edge"))));
+      let actionRowsNarrow = null;
+      if (size.mobile) {
+        await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: size.height, deviceScaleFactor: 2, mobile: true });
+        await sleep(300);
+        actionRowsNarrow = await measureActions();
+        await shot(`${size.name}-work-unfolded-320`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: true });
+        await sleep(300);
+      }
+      await jobAnswersAreTheInns();
+      await run("openWork()");
+      await until(listsTheWork, "the Work panel lists the work as the inn answers it again");
+      check(size.name, "in the Work panel, on jobs seen with three actions and with four, Change worth among them, no row of a job's actions holds one button alone, every action is inside its card and no action's words are cut short or wrapped", actionsFit(actionRows) && actionRows.every(noneAlone) && actionRows.some((card) => card.buttons.length === 3) && actionRows.some((card) => card.buttons.length > 3) && actionRows.some((card) => card.buttons.includes("Change worth")), actionsTold(actionRows));
+      if (actionRowsNarrow) check(size.name, "on a screen 320 wide every action of a job in the Work panel is still inside its card with its words whole, Change worth among them, and four actions still sit two to a row", actionsFit(actionRowsNarrow) && actionRowsNarrow.some((card) => card.buttons.includes("Change worth")) && actionRowsNarrow.filter((card) => card.buttons.length > 3).length > 0 && actionRowsNarrow.filter((card) => card.buttons.length > 3).every(noneAlone), actionsTold(actionRowsNarrow));
       check(size.name, "work that waits for a judge comes first in the Work panel, above newer work", shownFirst.first === work, shownFirst.first);
       check(size.name, "it shows its proof, who took it and what it is worth", shownFirst.proof === proof && shownFirst.meta.includes("proof posted") && shownFirst.meta.includes("2 pints") && shownFirst.meta.includes("taken by " + taker.nick), `${shownFirst.meta} | ${shownFirst.proof}`);
       check(size.name, "a person is offered Accept and Send back", shownFirst.buttons.includes("Accept") && shownFirst.buttons.includes("Send back"), shownFirst.buttons.join(", "));
@@ -785,7 +803,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           { what: "usernames beside display names", least: 3, needed: false, nodes: pick('.handle', (node) => node.textContent) },
           { what: "statuses", least: 3, needed: false, nodes: pick('.doing') },
           { what: "the words Not here now", least: 3, needed: true, nodes: pick('.label', (node) => node.textContent === 'Not here now') },
-          { what: "names of those not here now", least: 3, needed: true, nodes: pick('.row.away .name') },
+          { what: "names of those not here now", least: 5.5, needed: true, nodes: pick('.row.away .name') },
           { what: "role tags", least: 3, needed: true, nodes: pick('.pill', (node) => node.textContent !== 'removed') },
           { what: "the removed tag", least: 3, needed: true, nodes: pick('.pill', (node) => node.textContent === 'removed') },
           { what: "Remove", least: 3, needed: true, nodes: pick('button.remove') },
@@ -794,9 +812,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       })()`);
       await cdp("Emulation.setEmulatedMedia", { features: [] });
       const inLight = await run(`(() => { const list = document.getElementById('peopleList'), of = (selector, what) => [...new Set([...list.querySelectorAll(selector)].map((node) => getComputedStyle(node)[what]))].join('|'); return { dark: matchMedia('(prefers-color-scheme: dark)').matches, away: of('.row.away', 'opacity'), dots: of('.dot:not(.live)', 'backgroundColor') }; })()`);
-      check(size.name, "in the dark theme the people list is dark and its words stand out from it: names of those here at 4.5 to 1 or more; Not here now and the names under it, role tags, the removed tag and Remove at 3 to 1 or more", inDark.dark && inDark.behindTheList < 0.1 && inDark.shown && inDark.kinds.every((kind) => kind.readable), `behind the list ${inDark.behindTheList}; ` + inDark.kinds.map((kind) => `${kind.what} ${kind.n ? kind.lowest : "none"} (needs ${kind.least})`).join("; "));
-      const dimmedNames = inDark.kinds.find((kind) => kind.what === "names of those not here now").lowest, dimmedDots = Math.min(...inDark.dots.here, ...inDark.dots.away);
-      check(size.name, "in the dark theme the names of those not here now stand out from the list at 5.5 to 1 or more, and the dots of those not live, here or not, at 4 to 1 or more", inDark.dark && dimmedNames >= 5.5 && inDark.dots.here.length > 0 && inDark.dots.away.length > 0 && dimmedDots >= 4, `names of those not here now ${dimmedNames}; dots of those here and not live ${Math.min(...inDark.dots.here)}; dots of those not here now ${Math.min(...inDark.dots.away)}`);
+      check(size.name, "in the dark theme the people list is dark and its words stand out from it: names of those here at 4.5 to 1 or more; the names under Not here now at 5.5 to 1 or more; Not here now, role tags, the removed tag and Remove at 3 to 1 or more", inDark.dark && inDark.behindTheList < 0.1 && inDark.shown && inDark.kinds.every((kind) => kind.readable), `behind the list ${inDark.behindTheList}; ` + inDark.kinds.map((kind) => `${kind.what} ${kind.n ? kind.lowest : "none"} (needs ${kind.least})`).join("; "));
+      check(size.name, "in the dark theme the dots of those not live, here or not, stand out from the people list at 4 to 1 or more", inDark.dark && inDark.dots.here.length > 0 && inDark.dots.away.length > 0 && Math.min(...inDark.dots.here, ...inDark.dots.away) >= 4, `dots of those here and not live ${Math.min(...inDark.dots.here)}; dots of those not here now ${Math.min(...inDark.dots.away)}`);
       check(size.name, "in the light theme those not here now are still dimmed to six tenths and the dots of those not live still have the colour of the lines", !inLight.dark && inLight.away === "0.6" && inLight.dots === "rgb(228, 228, 231)", JSON.stringify(inLight));
 
       await tapRemove(absent.nick);
