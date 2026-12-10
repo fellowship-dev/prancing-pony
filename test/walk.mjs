@@ -289,6 +289,25 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "a job named in a line opens Work on that job, a room named in a line takes you there, and an address can carry both", links.hrefs[0] === `?room=${room}&job=${n}` && links.hrefs[1] === `?room=${room}` && links.kind === "work" && links.num === "#" + n && links.open && links.sheetShut && links.room === room && links.asked === n, JSON.stringify(links));
       check(size.name, "only a job and a room you can see become links: not #fff, not the words job 12 inside an address", links.jumps === 2, JSON.stringify(links));
       check(size.name, "a step that arrives while Work is open keeps the groups you unfolded and the job you came for", links.held, JSON.stringify(links));
+      const elsewhere = `${room}-elsewhere`;
+      const saidElsewhere = `only said in the other room, for the ${job} (test line)`;
+      const wayOver = `walk over to #${elsewhere} for the ${job} (test line)`;
+      await fetch(innBase + "/api/rooms", { method: "POST", headers: { ...asWalk, authorization: "Bearer " + ownerKey }, body: JSON.stringify({ name: elsewhere }) });
+      await send(`/api/rooms/${elsewhere}/messages`, { as: outside.as, body: saidElsewhere });
+      await run("loadRooms()");
+      await say(wayOver, outside.as);
+      await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(wayOver)})`, "a line naming another room arrives");
+      const crossed = await run(`(async () => { const said = (words) => [...document.querySelectorAll('#log .body')].some((b) => b.textContent === words); const body = [...document.querySelectorAll('#log .body')].reverse().find((b) => b.textContent === ${JSON.stringify(wayOver)}); const place = body.querySelector('a.jump'); const got = { href: place ? place.getAttribute('href') : '', from: current }; if (place) place.click(); for (let i = 0; i < 40 && !(current === ${JSON.stringify(elsewhere)} && said(${JSON.stringify(saidElsewhere)})); i++) await new Promise((later) => setTimeout(later, 150)); got.room = current; got.title = document.getElementById('roomTitle').textContent; got.itsLines = said(${JSON.stringify(saidElsewhere)}); got.oldLines = said(${JSON.stringify(wayOver)}); got.remembered = localStorage.getItem('pony.room.' + ${JSON.stringify(innId)}); return got; })()`);
+      check(size.name, "a room named in a line takes you out of the room you are in and into that other room, showing its lines", crossed.href === `?room=${elsewhere}` && crossed.from === room && crossed.room === elsewhere && crossed.title === elsewhere && crossed.itsLines && !crossed.oldLines && crossed.remembered === elsewhere, JSON.stringify(crossed));
+      await run(`localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(elsewhere)})`);
+      const shared = new URL(page);
+      shared.search = `?room=${encodeURIComponent(room)}&job=${n}`;
+      await cdp("Page.navigate", { url: "about:blank" });
+      await cdp("Page.navigate", { url: shared.href });
+      await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "the page opened cold by a shared address");
+      const cold = await run(`(async () => { for (let i = 0; i < 40 && !document.querySelector('#sheet .work.aim'); i++) await new Promise((later) => setTimeout(later, 150)); const aimed = document.querySelector('#sheet .work.aim'); return { address: location.search, room: current, title: document.getElementById('roomTitle').textContent, sheet: !document.getElementById('sheet').hidden, kind: document.getElementById('sheet').dataset.kind || '', num: aimed ? aimed.querySelector('.num').textContent : '', work: aimed ? aimed.querySelector('h4').dataset.full : '', open: aimed ? aimed.closest('details').open : false, itsLines: [...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(pointer)}) }; })()`);
+      check(size.name, "an address ending ?room= and &job=, opened cold, lands in that room with Work open on that job, whichever room was open last", cold.address === `?room=${room}&job=${n}` && cold.room === room && cold.title === room && cold.itsLines && cold.sheet && cold.kind === "work" && cold.num === "#" + n && cold.work === work && cold.open, JSON.stringify(cold));
+      await run("closeSheet(); history.replaceState(null, '', location.pathname)");
     }
     const shaped = `shape-${size.name}-${Date.now()}`;
     await say(`${shaped} **Summary first.**\n\n- one point\n- a second point with \`code\`\n\nA closing line.`, outside.as);
