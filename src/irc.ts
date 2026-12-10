@@ -10,13 +10,76 @@ const REPLAY_WITHOUT_CHATHISTORY = 50;
 const BODY_CHUNK = 350;
 const SIGN_IN_WITHIN_MS = 60 * 1000;
 
-const ircName = (nick) => nick.replace(/^@/, "");
-const channel = (room) => "#" + room;
-const roomOf = (target) => String(target || "").replace(/^#/, "");
+interface IrcEnv {
+  INN_NAME?: string;
+  [name: string]: any;
+}
 
-export const newSessionState = (ip = "unknown") => ({ ip, caps: [], negotiating: false, keyHash: "", signedIn: false, wanted: "", user: false, nick: "", as: "", registered: false, rooms: [] });
+export interface SessionState {
+  ip: string;
+  caps: string[];
+  negotiating: boolean;
+  keyHash: string;
+  signedIn: boolean;
+  wanted: string;
+  user: boolean;
+  nick: string;
+  as: string;
+  registered: boolean;
+  rooms: string[];
+}
 
-export function parseIrcLine(text) {
+interface IrcMessage {
+  seq: number;
+  ts: number;
+  nick: string;
+  body: string;
+  re?: number | string;
+  hidden?: { by: string };
+  choices?: string[];
+}
+
+interface ParsedLine {
+  command: string;
+  params: string[];
+}
+
+interface ConversationOptions {
+  env: IrcEnv;
+  host: string;
+  state: SessionState;
+  send: (line: string) => void;
+  close?: () => void;
+  sessionId: string;
+}
+
+interface SessionSocket {
+  send(line: string): void;
+  close(code?: number, reason?: string): void;
+  serializeAttachment(value: unknown): void;
+  deserializeAttachment(): Attachment;
+}
+
+interface Attachment {
+  host: string;
+  state: SessionState;
+}
+
+interface LiveConversation {
+  socket: SessionSocket;
+  kept: Attachment;
+  conversation: IrcConversation;
+}
+
+type Handler = (params: string[]) => unknown;
+
+const ircName = (nick: string): string => nick.replace(/^@/, "");
+const channel = (room: string): string => "#" + room;
+const roomOf = (target: unknown): string => String(target || "").replace(/^#/, "");
+
+export const newSessionState = (ip: string = "unknown"): SessionState => ({ ip, caps: [], negotiating: false, keyHash: "", signedIn: false, wanted: "", user: false, nick: "", as: "", registered: false, rooms: [] });
+
+export function parseIrcLine(text: string): ParsedLine {
   let rest = text.replace(/[\r\n]+$/, "");
   if (rest.startsWith("@")) rest = rest.slice(rest.indexOf(" ") + 1).trimStart();
   if (rest.startsWith(":")) rest = rest.slice(rest.indexOf(" ") + 1).trimStart();
@@ -26,8 +89,8 @@ export function parseIrcLine(text) {
   return { command: (head[0] || "").toUpperCase(), params };
 }
 
-function chunksOf(body) {
-  const chunks = [];
+function chunksOf(body: unknown): string[] {
+  const chunks: string[] = [];
   for (const line of String(body).split(/\r\n|\r|\n/)) {
     const characters = [...line];
     for (let at = 0; at < characters.length || at === 0; at += BODY_CHUNK) {
@@ -39,34 +102,41 @@ function chunksOf(body) {
 }
 
 export class IrcConversation {
-  constructor({ env, host, state, send, close = () => {}, sessionId }) {
-    Object.assign(this, { env, host, state, close, sessionId, send: (line) => send(line.replace(/[\r\n\0]+/g, " ")) });
+  declare env: IrcEnv;
+  declare host: string;
+  declare state: SessionState;
+  declare close: () => void;
+  declare sessionId: string;
+  declare send: (line: string) => void;
+
+  constructor({ env, host, state, send, close = () => {}, sessionId }: ConversationOptions) {
+    Object.assign(this, { env, host, state, close, sessionId, send: (line: string) => send(line.replace(/[\r\n\0]+/g, " ")) });
   }
 
-  numeric(code, ...params) {
+  numeric(code: number | string, ...params: string[]): void {
     const last = params.pop();
     this.send([`:${this.host}`, code, this.state.nick ? ircName(this.state.nick) : "*", ...params, ":" + last].join(" "));
   }
 
-  from(nick, command, ...params) {
+  from(nick: string, command: string, ...params: string[]): void {
     const last = params.pop();
     const name = ircName(nick);
     this.send([`:${name}!${name}@${this.host}`, command, ...params, ":" + last].join(" "));
   }
 
-  has(cap) {
+  has(cap: string): boolean {
     return this.state.caps.includes(cap);
   }
 
-  auth() {
+  auth(): Promise<any> {
     return chat.authenticateByHash(this.env, this.state.keyHash, this.state.ip);
   }
 
-  async receive(text) {
+  async receive(text: string): Promise<void> {
     const { command, params } = parseIrcLine(text);
     if (!command) return;
     if (!this.state.registered && !BEFORE_REGISTERING.includes(command)) return this.numeric(451, "Sign in first");
-    const handler = this["on" + command];
+    const handler = (this as unknown as Record<string, Handler | undefined>)["on" + command];
     if (!handler) return this.numeric(421, command, "Unknown command");
     try {
       await handler.call(this, params);
@@ -76,7 +146,7 @@ export class IrcConversation {
     }
   }
 
-  onCAP([sub = "", wanted = ""]) {
+  onCAP([sub = "", wanted = ""]: string[]): void | Promise<void> {
     const who = this.state.nick ? ircName(this.state.nick) : "*";
     if (sub.toUpperCase() === "LS") {
       this.state.negotiating = !this.state.registered;
@@ -96,7 +166,7 @@ export class IrcConversation {
     }
   }
 
-  async signIn(key) {
+  async signIn(key: string): Promise<boolean> {
     try {
       this.state.keyHash = await chat.sha256(key);
       await this.auth();
@@ -109,7 +179,7 @@ export class IrcConversation {
     return this.state.signedIn;
   }
 
-  async onAUTHENTICATE([word = ""]) {
+  async onAUTHENTICATE([word = ""]: string[]): Promise<void> {
     if (word.toUpperCase() === "PLAIN") return this.send("AUTHENTICATE +");
     if (word === "*") return this.numeric(906, "SASL authentication aborted");
     let key = "";
@@ -121,11 +191,11 @@ export class IrcConversation {
     this.numeric(904, "SASL authentication failed: use your access key as the password");
   }
 
-  async onPASS([key = ""]) {
+  async onPASS([key = ""]: string[]): Promise<void> {
     await this.signIn(key);
   }
 
-  async onNICK([name = ""]) {
+  async onNICK([name = ""]: string[]): Promise<void> {
     if (!this.state.registered) {
       this.state.wanted = name;
       return this.register();
@@ -137,19 +207,19 @@ export class IrcConversation {
     for (const room of this.state.rooms) await chat.roomStub(this.env, room).subscribeIrc(this.sessionId, me.nick);
   }
 
-  onUSER() {
+  onUSER(): Promise<void> {
     this.state.user = true;
     return this.register();
   }
 
-  async register() {
+  async register(): Promise<void> {
     const { state } = this;
     if (state.registered || state.negotiating || !state.wanted || !state.user) return;
     if (!state.signedIn && !chat.doorIsOpen(this.env)) {
       this.numeric(464, "Sign in with your access key, as the SASL password or the server password");
       return this.close();
     }
-    let me;
+    let me: { nick: string; as: string };
     try {
       me = await chat.hello(this.env, await this.auth(), { name: state.wanted });
     } catch (error) {
@@ -165,36 +235,36 @@ export class IrcConversation {
     this.numeric(422, "No message of the day");
   }
 
-  onPING([token = ""]) {
+  onPING([token = ""]: string[]): void {
     this.send(`:${this.host} PONG ${this.host} :${token}`);
   }
 
-  onPONG() {}
+  onPONG(): void {}
 
-  onQUIT() {
+  onQUIT(): void {
     this.send("ERROR :Goodbye");
     this.close();
   }
 
-  async names(room) {
+  async names(room: string): Promise<string[]> {
     const { here } = await chat.who(this.env, await this.auth(), { room });
-    const present = [...new Set([this.state.nick, ...here.map((person) => person.nick)])];
+    const present: string[] = [...new Set([this.state.nick, ...here.map((person: { nick: string }) => person.nick)])];
     this.numeric(353, "=", channel(room), present.join(" "));
     this.numeric(366, channel(room), "End of names");
     return present;
   }
 
-  async topic(room) {
-    const found = (await chat.listRooms(this.env, await this.auth())).find((listed) => listed.name === room);
+  async topic(room: string): Promise<void> {
+    const found = (await chat.listRooms(this.env, await this.auth())).find((listed: { name: string }) => listed.name === room);
     if (found && found.topic) this.numeric(332, channel(room), found.topic);
     else this.numeric(331, channel(room), "No topic is set");
   }
 
-  async onJOIN([targets = ""]) {
+  async onJOIN([targets = ""]: string[]): Promise<void> {
     for (const room of targets.split(",").map(roomOf).filter(Boolean)) {
       if (this.state.rooms.includes(room)) continue;
       if (this.state.rooms.length >= MAX_ROOMS_A_SESSION) { this.numeric(405, channel(room), "You have joined too many rooms"); continue; }
-      let latest;
+      let latest: { messages: IrcMessage[] };
       try {
         latest = await chat.read(this.env, await this.auth(), { room, as: this.state.as, limit: REPLAY_WITHOUT_CHATHISTORY });
       } catch (error) {
@@ -211,7 +281,7 @@ export class IrcConversation {
     }
   }
 
-  async onPART([targets = ""]) {
+  async onPART([targets = ""]: string[]): Promise<void> {
     for (const room of targets.split(",").map(roomOf).filter(Boolean)) {
       if (!this.state.rooms.includes(room)) { this.numeric(442, channel(room), "You are not in that room"); continue; }
       await this.leave(room);
@@ -219,35 +289,35 @@ export class IrcConversation {
     }
   }
 
-  async leave(room) {
+  async leave(room: string): Promise<void> {
     this.state.rooms = this.state.rooms.filter((joined) => joined !== room);
     await chat.roomStub(this.env, room).unsubscribeIrc(this.sessionId);
   }
 
-  async leaveEverything() {
+  async leaveEverything(): Promise<void> {
     for (const room of [...this.state.rooms]) await this.leave(room);
   }
 
-  async onPRIVMSG([target = "", body = ""]) {
+  async onPRIVMSG([target = "", body = ""]: string[]): Promise<void> {
     if (!target.startsWith("#")) return this.numeric(401, target, "Only rooms can be spoken to here");
     await chat.say(this.env, await this.auth(), { room: roomOf(target), as: this.state.as, body });
   }
 
-  async onNAMES([target = ""]) {
+  async onNAMES([target = ""]: string[]): Promise<void> {
     await this.names(roomOf(target));
   }
 
-  async onTOPIC([target = "", change]) {
+  async onTOPIC([target = "", change]: string[]): Promise<void> {
     if (change != null) return this.numeric(482, target, "The innkeeper sets the topic");
     await this.topic(roomOf(target));
   }
 
-  async onLIST() {
+  async onLIST(): Promise<void> {
     for (const room of await chat.listRooms(this.env, await this.auth())) this.numeric(322, channel(room.name), "0", room.topic || "");
     this.numeric(323, "End of list");
   }
 
-  async onWHO([target = ""]) {
+  async onWHO([target = ""]: string[]): Promise<void> {
     if (target.startsWith("#")) {
       const { here } = await chat.who(this.env, await this.auth(), { room: roomOf(target) });
       for (const { nick } of here) this.numeric(352, target, ircName(nick), this.host, this.host, ircName(nick), nick.startsWith("@") ? "H@" : "H", "0 " + ircName(nick));
@@ -255,14 +325,14 @@ export class IrcConversation {
     this.numeric(315, target, "End of who");
   }
 
-  onMODE([target = ""]) {
+  onMODE([target = ""]: string[]): void {
     if (target.startsWith("#")) this.numeric(324, target, "+nt");
     else this.numeric(221, "+i");
   }
 
-  async onCHATHISTORY([sub = "", target = "", selector = "", second = "", third = ""]) {
+  async onCHATHISTORY([sub = "", target = "", selector = "", second = "", third = ""]: string[]): Promise<void> {
     const room = roomOf(target);
-    const seqIn = (text) => (/^msgid=\d+/.test(text) ? Number(text.slice(6).split("-")[0]) : null);
+    const seqIn = (text: string): number | null => (/^msgid=\d+/.test(text) ? Number(text.slice(6).split("-")[0]) : null);
     const limit = Math.min(Math.max(Number(third || second) || 50, 1), MAX_HISTORY);
     const which = sub.toUpperCase();
     const window = which === "BEFORE" && seqIn(selector) != null ? { before: seqIn(selector) }
@@ -276,7 +346,7 @@ export class IrcConversation {
     this.send(`:${this.host} BATCH -${batch}`);
   }
 
-  say(room, message, batch) {
+  say(room: string, message: IrcMessage, batch?: string): void {
     const name = ircName(message.nick);
     const answers = message.re && !this.has("message-tags") ? `re [${message.re}] ` : "";
     chunksOf(answers + (message.hidden ? `(hidden by ${message.hidden.by})` : message.body + (message.choices ? ` [${message.choices.join(" | ")}]` : ""))).forEach((chunk, index) => {
@@ -290,7 +360,7 @@ export class IrcConversation {
     });
   }
 
-  async deliver(room, message) {
+  async deliver(room: string, message: IrcMessage): Promise<boolean> {
     try {
       await this.auth();
     } catch (error) {
@@ -307,48 +377,50 @@ export class IrcConversation {
 }
 
 export class IrcSession extends DurableObject {
-  async fetch(request) {
+  declare live: LiveConversation | undefined;
+
+  async fetch(request: Request): Promise<Response> {
     if (request.headers.get("upgrade") !== "websocket") return new Response("expected a websocket", { status: 426 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ host: new URL(request.url).host, state: newSessionState(request.headers.get("cf-connecting-ip") || "unknown") });
     await this.ctx.storage.setAlarm(Date.now() + SIGN_IN_WITHIN_MS);
     const offered = (request.headers.get("sec-websocket-protocol") || "").split(",").map((name) => name.trim());
-    const headers = offered.includes("text.ircv3.net") ? { "sec-websocket-protocol": "text.ircv3.net" } : {};
+    const headers: Record<string, string> = offered.includes("text.ircv3.net") ? { "sec-websocket-protocol": "text.ircv3.net" } : {};
     return new Response(null, { status: 101, webSocket: client, headers });
   }
 
-  conversationOn(socket) {
+  conversationOn(socket: SessionSocket): LiveConversation {
     if (this.live && this.live.socket === socket) return this.live;
     const kept = socket.deserializeAttachment();
     const conversation = new IrcConversation({
       env: this.env, host: kept.host, state: kept.state, sessionId: this.ctx.id.toString(),
-      send: (line) => { try { socket.send(line); } catch {} },
+      send: (line: string) => { try { socket.send(line); } catch {} },
       close: () => { try { socket.close(1000, "goodbye"); } catch {} },
     });
     this.live = { socket, kept, conversation };
     return this.live;
   }
 
-  alarm() {
-    for (const socket of this.ctx.getWebSockets()) {
+  alarm(): void {
+    for (const socket of this.ctx.getWebSockets() as SessionSocket[]) {
       if (!this.conversationOn(socket).kept.state.registered) try { socket.close(1008, "sign in sooner"); } catch {}
     }
   }
 
-  async webSocketMessage(socket, data) {
+  async webSocketMessage(socket: SessionSocket, data: string | ArrayBuffer): Promise<void> {
     if (typeof data !== "string") return;
     const { kept, conversation } = this.conversationOn(socket);
     for (const line of data.split(/[\r\n]/)) if (line.trim()) await conversation.receive(line.slice(0, 4096));
     try { socket.serializeAttachment(kept); } catch {}
   }
 
-  deliver(room, message) {
-    const [socket] = this.ctx.getWebSockets();
+  deliver(room: string, message: IrcMessage): Promise<boolean> | false {
+    const [socket] = this.ctx.getWebSockets() as SessionSocket[];
     return socket ? this.conversationOn(socket).conversation.deliver(room, message) : false;
   }
 
-  async webSocketClose(socket, code) {
+  async webSocketClose(socket: SessionSocket, code: number): Promise<void> {
     await this.conversationOn(socket).conversation.leaveEverything();
     try { socket.close(code === 1005 || code === 1006 ? 1000 : code); } catch {}
   }
