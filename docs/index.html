@@ -515,7 +515,7 @@ function showEmpty() {
   $("log").replaceChildren(el("div", null, guest ? "No rooms are open yet." : "No rooms yet. Open one from the left."));
   $("log").firstChild.id = "empty";
   archivedHere = false; showWhetherArchived();
-  $("composer").hidden = true;
+  $("composer").hidden = true; $("status").hidden = true;
 }
 
 function showWhetherArchived() {
@@ -1013,7 +1013,7 @@ function arrive(message) {
 
 let sockets = true, watch = 0, socketTried = null, readAgain = 0;
 const SOCKET_TRIES_BEFORE_PLAIN_READS = 3;
-const RECONNECTING = "Reconnecting…", NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
+const RECONNECTING = "Reconnecting…", OFFLINE = "You seem to be offline…", NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
 let readAgainEveryMs = 120000, socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedNoSoonerThanMs = 15000, socketTriedAt = 0, socketDue = false;
 
 function stepOut() {
@@ -1036,8 +1036,8 @@ function connect(name) {
 }
 
 function readInstead(name) {
-  $("status").textContent = NOT_LIVE; $("status").hidden = false;
-  catchUp(name);
+  $("status").textContent = navigator.onLine === false ? OFFLINE : NOT_LIVE; $("status").hidden = false;
+  if (!document.hidden) catchUp(name);
 }
 
 function readAgainLater(name) {
@@ -1792,7 +1792,7 @@ addEventListener("online", () => {
   $("status").textContent = RECONNECTING;
   if (current && me) { retry = 0; connect(current); socketAgain(); }
 });
-addEventListener("offline", () => { $("status").textContent = "You seem to be offline…"; $("status").hidden = false; });
+addEventListener("offline", () => { $("status").textContent = OFFLINE; $("status").hidden = false; });
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && current && me) stepOut();
