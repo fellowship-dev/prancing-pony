@@ -2,7 +2,7 @@ const LOOK_ALIKES_OF_EACH_LATIN_LETTER = { a: "аα", b: "вβ", c: "сϲ", d: "
 const LATIN_LETTER_IT_LOOKS_LIKE = new Map(Object.entries(LOOK_ALIKES_OF_EACH_LATIN_LETTER).flatMap(([latin, lookAlikes]) => [...lookAlikes].map((lookAlike) => [lookAlike, latin])));
 const asTheLatinLetterItLooksLike = (letter) => LATIN_LETTER_IT_LOOKS_LIKE.get(letter) ?? LATIN_LETTER_IT_LOOKS_LIKE.get(letter.toLowerCase()) ?? letter.toLowerCase();
 
-export const usernameADisplayNameReadsAs = (display) => [...display.normalize("NFKD")].map(asTheLatinLetterItLooksLike).join("").replace(/[^\p{L}\p{N}_-]/gu, "");
+export const usernameADisplayNameReadsAs = (display) => [...display.normalize("NFKD")].map(asTheLatinLetterItLooksLike).join("").replace(/[^\p{L}\p{N}]/gu, "").replace(/[i1]/g, "l").replace(/0/g, "o");
 
 export const READS_AS_ANOTHERS_USERNAME = "that reads as someone else's username here; choose a display name that is not another's name";
 
@@ -18,7 +18,9 @@ export const isInnkeeperName = (name) => name.startsWith("@");
 export const INNKEEPER = "innkeeper";
 export const NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE = "owner";
 export const READS_AS_THE_INNKEEPER = "that reads as the innkeeper; choose a display name that is not the innkeeper's name or title";
-export const readsAsTheInnkeeper = (username: string): boolean => username === INNKEEPER || username === NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE;
+const TITLES_OF_THE_INNKEEPER: string[] = [INNKEEPER, NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE];
+export const isATitleOfTheInnkeeper = (username: string): boolean => TITLES_OF_THE_INNKEEPER.includes(username);
+export const readsAsTheInnkeeper = (display: string): boolean => TITLES_OF_THE_INNKEEPER.some((title: string) => usernameADisplayNameReadsAs(title) === usernameADisplayNameReadsAs(display));
 const isNameOfTheInnItself = (name) => name.startsWith("#");
 
 export function whyTheShapeOfADisplayNameIsRefused(display) {

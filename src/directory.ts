@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, isInnkeeperName, readsAsTheInnkeeper, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.ts";
+import { READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, isATitleOfTheInnkeeper, isInnkeeperName, readsAsTheInnkeeper, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.ts";
 
 const MAX_NICKS_LISTED = 20;
 const MAX_DEVICES_PER_NICK = 5;
@@ -187,7 +187,11 @@ export class Directory extends DurableObject {
   }
 
   namesSpokeOnAnotherHost(names: string[]) {
-    for (const name of names) this.sql.exec("INSERT OR IGNORE INTO names_that_spoke_on_another_host (nick) VALUES (?)", name.replace(/^@/, ""));
+    for (const name of names) {
+      const username: string = name.replace(/^@/, "");
+      const isNewHere: boolean = this.sql.exec("INSERT OR IGNORE INTO names_that_spoke_on_another_host (nick) VALUES (?)", username).rowsWritten > 0;
+      if (isNewHere) this.clearDisplayNamesOfOthersThatReadAs(username, this.holderOf(username) ?? "");
+    }
   }
 
   spokeOnAnotherHost(nick: string): boolean {
@@ -203,6 +207,7 @@ export class Directory extends DurableObject {
 
   claimNick(nick: string, holder: string, wasHandedItByTheInn: boolean = false) {
     if (this.isKeptFrom(nick, holder, wasHandedItByTheInn)) return false;
+    if (isATitleOfTheInnkeeper(nick) && holder !== INNKEEPER_HOLDER && this.holderOf(nick) !== holder) return false;
     const isNewlyTaken = !this.holderOf(nick);
     this.sql.exec("INSERT INTO nicks (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, ts = excluded.ts", nick, holder, Date.now());
     if (isNewlyTaken) this.clearDisplayNamesOfOthersThatReadAs(nick, holder);
@@ -211,7 +216,12 @@ export class Directory extends DurableObject {
 
   clearDisplayNamesOfOthersThatReadAs(username, holder) {
     const ofOthers = this.sql.exec("SELECT nick, display FROM display_names WHERE holder != ?", holder).toArray();
-    for (const { nick, display } of ofOthers) if (usernameADisplayNameReadsAs(display) === username) this.clearDisplayName(nick);
+    for (const { nick, display } of ofOthers) if (usernameADisplayNameReadsAs(display) === usernameADisplayNameReadsAs(username)) this.clearDisplayName(nick);
+  }
+
+  usernamesThatReadAs(readsAs: string): string[] {
+    const known: string[] = this.sql.exec("SELECT nick FROM nicks UNION SELECT nick FROM gravestones UNION SELECT nick FROM names_that_spoke_on_another_host").toArray().map((row: { nick: string }): string => row.nick);
+    return known.filter((username: string): boolean => usernameADisplayNameReadsAs(username) === readsAs);
   }
 
   createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "" }) {
@@ -475,9 +485,10 @@ export class Directory extends DurableObject {
 
   setDisplayName({ nick, holder, display }) {
     const readsAs: string = usernameADisplayNameReadsAs(display);
-    const isItsOwnName = readsAs === nick.replace(/^@/, "");
-    if (!isItsOwnName && this.isKeptFrom(readsAs, holder)) return READS_AS_ANOTHERS_USERNAME;
-    if (!isItsOwnName && !isInnkeeperName(nick) && !this.holderOf(readsAs) && readsAsTheInnkeeper(readsAs)) return READS_AS_THE_INNKEEPER;
+    const isItsOwnName: boolean = readsAs === usernameADisplayNameReadsAs(nick);
+    const usernamesItReadsAs: string[] = isItsOwnName ? [] : this.usernamesThatReadAs(readsAs);
+    if (usernamesItReadsAs.some((username: string): boolean => this.isKeptFrom(username, holder))) return READS_AS_ANOTHERS_USERNAME;
+    if (!isItsOwnName && !isInnkeeperName(nick) && readsAsTheInnkeeper(display) && !usernamesItReadsAs.some((username: string): boolean => !!this.holderOf(username))) return READS_AS_THE_INNKEEPER;
     const itsShapeIsRefusedBecause = whyTheShapeOfADisplayNameIsRefused(display);
     if (itsShapeIsRefusedBecause) return itsShapeIsRefusedBecause;
     if (display) this.sql.exec("INSERT INTO display_names (nick, holder, display, ts) VALUES (?, ?, ?, ?) ON CONFLICT(nick) DO UPDATE SET holder = excluded.holder, display = excluded.display, ts = excluded.ts", nick, holder, display, Date.now());

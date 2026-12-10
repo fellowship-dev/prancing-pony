@@ -1,6 +1,6 @@
 import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN } from "../directory.ts";
-import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName } from "../display-names.ts";
+import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isATitleOfTheInnkeeper, isInnkeeperName } from "../display-names.ts";
 import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
@@ -93,7 +93,7 @@ export async function moveName(env: Env, auth: Auth, body: { name?: string; to?:
   ownerOnly(auth);
   const name = String(body.name || "").toLowerCase();
   const to = String(body.to || "");
-  if (isInnkeeperName(name)) throw new HttpError(400, "the innkeeper's own names do not move");
+  if (isInnkeeperName(name) || isATitleOfTheInnkeeper(name)) throw new HttpError(400, "the innkeeper's own names do not move");
   if (ACCOUNTS_OF_THE_INN.includes(to) || !(await directory(env).keyIsAlive(to))) throw new HttpError(404, "no such key to move the name to");
   const from = await directory(env).moveNick(name, to);
   if (!from) throw new HttpError(404, "no such name");
