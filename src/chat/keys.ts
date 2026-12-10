@@ -23,6 +23,7 @@ const ADJECTIVES = ["amber", "brisk", "calm", "dusty", "eager", "faint", "gold",
 const ANIMALS = ["otter", "heron", "lynx", "moth", "newt", "ibis", "crab", "finch", "gecko", "hare", "koi", "mole", "owl", "pike", "quail", "raven", "seal", "toad", "vole", "wren", "yak", "pony"];
 
 const pick = (list: string[]): string => list[crypto.getRandomValues(new Uint32Array(1))[0] % list.length];
+export const nameTheInnProposes = (): string => [pick(ADJECTIVES), pick(ANIMALS), String(10 + (crypto.getRandomValues(new Uint8Array(1))[0] % 90))].join("-");
 
 const NAME = /^[a-z0-9_-]{1,24}$/;
 export const NAME_IS_REFUSED = "a name is 1 to 24 characters, each a letter a to z, a digit, - or _, with capitals read as small letters, and the inn changes nothing else: ask for a name written that way, or for none and the inn will propose one";
@@ -42,7 +43,7 @@ export async function hello(env: Env, auth: Auth, { name }: { name?: string } = 
   }
   const holder = auth.guest ? "guest" : auth.label;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const nick = wanted || [pick(ADJECTIVES), pick(ANIMALS), String(10 + (crypto.getRandomValues(new Uint8Array(1))[0] % 90))].join("-");
+    const nick = wanted || nameTheInnProposes();
     if (await directory(env).claimNick(nick, holder)) return { nick, as: await asToken(env, nick) };
     if (wanted) throw new HttpError(409, "that name is taken; ask for another, or for none and the inn will propose one");
   }
@@ -211,7 +212,7 @@ type Redemption = { code?: unknown; password?: string; name?: unknown };
 type Redeemed = { error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string; tags?: string[] };
 type Admitted = { label: string; rooms: string[]; name: string; only?: string; tags?: string[] };
 
-function nameAskedFor(asked: unknown): string {
+export function nameAskedFor(asked: unknown): string {
   const wanted: string = String(asked ?? "").trim().toLowerCase();
   if (!wanted) return "";
   if (!NAME_ASKED_FOR.test(wanted)) throw new HttpError(400, "a name is letters, digits, - and _, up to 24 characters");

@@ -1,5 +1,8 @@
-import { HttpError } from "./records.ts";
-import { directory, innName } from "./chat/caller.ts";
+import { HttpError, logFault, sha256 } from "./records.ts";
+import { ROOM_NAME, directory, hex, innName, isPaused, orRefuse } from "./chat/caller.ts";
+import { nameAskedFor, nameTheInnProposes } from "./chat/keys.ts";
+import { PAUSED_INN } from "./actions.ts";
+import SIGN_IN_PAGE from "../docs/authorize.html";
 
 const SCOPE = "inn";
 const PROTECTED_RESOURCE = "/.well-known/oauth-protected-resource";
@@ -145,4 +148,170 @@ export async function clientNamed(env: Env, clientId: string, now: number = Date
   const client: Client = { clientId, name, redirectUris };
   await directory(env).keepClient({ ...client, freshUntil: now + freshFor, now });
   return client;
+}
+
+type Refused = { status: number; said: string };
+type Told = Record<string, unknown>;
+type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown };
+type BackToTheApp = Refusable & { redirectUri?: string; state?: string };
+
+const AUTHORIZE = "/oauth/authorize";
+const APPROVE = "/oauth/approve";
+const SIGN_INS_ASKED_A_MINUTE_FROM_ONE_ADDRESS = 60;
+const APPROVALS_A_MINUTE_FROM_ONE_ADDRESS = 10;
+const WHAT_AN_APP_ASKS_IS_AT_MOST = 8 * 1024;
+const A_STATE_IS_AT_MOST = 4096;
+const NAMES_PROPOSED_AT_ONCE = 5;
+const RETRY_AFTER_SECONDS = "30";
+const A_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
+const A_SIGN_IN_ID = /^[0-9a-f]{64}$/;
+const AN_INVITATION_CODE_AT_THE_END = /(?:^|\/)([0-9a-f]{32})\/?$/;
+const HOSTS_THE_INN_KNOWS: string[] = ["claude.ai", "chatgpt.com"];
+const THE_DIRECTORY_RUNS_CODE_FROM_BEFORE_SIGN_IN = /does not implement the method|is not a function/;
+const MARKS_THAT_END_A_SCRIPT_OR_A_LINE = /[<>&\u2028\u2029]/g;
+
+const ASKS_TOO_MUCH = "this app asks the inn to sign in with more than the inn reads; start again from your app";
+const NOT_WHERE_THIS_APP_GOES_BACK_TO = "this app asks to be sent back to an address its description of itself does not list, so the inn sends you nowhere; start again from your app";
+const SLOW_DOWN = "too many sign-ins from this address in a minute; wait a minute and start again from your app";
+const NOT_READY_YET = "the inn is between two versions and cannot sign an app in just yet; start again from your app in a minute";
+const NOT_FROM_THE_INNS_OWN_PAGE = "an agent is let in from the inn's own sign-in page and from nowhere else";
+const NO_SUCH_SIGN_IN = "this sign-in is over or was never begun; start again from your app";
+const NOT_AN_INVITATION = "that is not an invitation link or code";
+const ONE_WAY_IN = "say who lets the agent in: an invitation, or the innkeeper's token, and not both";
+
+const SERVED_ONCE_AND_TO_NO_FRAME: Record<string, string> = { "referrer-policy": "no-referrer", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+
+export const isASignInPath = (path: string): boolean => path === AUTHORIZE || path === APPROVE;
+
+const randomHex = (bytes: number): string => hex(crypto.getRandomValues(new Uint8Array(bytes)));
+const base64 = (buffer: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+const hashForThePolicy = async (inline: string): Promise<string> => `'sha256-${base64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inline)))}'`;
+const inlineOf = (element: string): string => SIGN_IN_PAGE.match(new RegExp(`<${element}>([\\s\\S]*?)</${element}>`))?.[1] ?? "";
+
+let policyOfThePage: Promise<string> | null = null;
+const contentSecurityPolicy = (): Promise<string> => (policyOfThePage ??= (async (): Promise<string> =>
+  `default-src 'none'; script-src ${await hashForThePolicy(inlineOf("script"))}; style-src ${await hashForThePolicy(inlineOf("style"))}; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`)());
+
+const asDataInAPage = (told: Told): string => JSON.stringify(told).replace(MARKS_THAT_END_A_SCRIPT_OR_A_LINE, (mark: string): string => "\\u" + mark.charCodeAt(0).toString(16).padStart(4, "0"));
+
+async function signInPage(told: Told, status: number = 200): Promise<Response> {
+  const page: string = SIGN_IN_PAGE.replace("{{told}}", (): string => asDataInAPage(told));
+  return new Response(page, { status, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": await contentSecurityPolicy(), ...SERVED_ONCE_AND_TO_NO_FRAME, ...(status === 503 ? { "retry-after": RETRY_AFTER_SECONDS } : {}) } });
+}
+
+function whatTheCallerMayKnow(error: unknown, method: string, door: string): Refused {
+  logFault(error, method, door);
+  return error instanceof HttpError ? { status: error.status, said: error.message } : { status: 500, said: "server error" };
+}
+
+async function fromTheDirectory<Answer>(ask: () => Promise<Answer>): Promise<Answer> {
+  try {
+    return await ask();
+  } catch (error) {
+    if (error instanceof TypeError && THE_DIRECTORY_RUNS_CODE_FROM_BEFORE_SIGN_IN.test(error.message)) throw new HttpError(503, NOT_READY_YET);
+    throw error;
+  }
+}
+
+async function mustBeWithinTheLimit(env: Env, what: string, who: string, most: number): Promise<void> {
+  const isOver: boolean = await fromTheDirectory((): Promise<boolean> => directory(env).isOverTheSignInLimit({ what, who, most }));
+  if (isOver) throw new HttpError(429, SLOW_DOWN);
+}
+
+function addressToGoBackTo({ redirectUri, state }: BackToTheApp, issuer: string, answer: Record<string, string>): string {
+  const back: URL = new URL(redirectUri);
+  for (const [field, value] of Object.entries(answer)) back.searchParams.set(field, value);
+  if (state) back.searchParams.set("state", state);
+  back.searchParams.set("iss", issuer);
+  return back.href;
+}
+
+const isOnThisComputer = (redirectUri: string): boolean => LOOPBACK_ORIGIN.test(redirectUri);
+
+async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
+  if (url.search.length > WHAT_AN_APP_ASKS_IS_AT_MOST) throw new HttpError(400, ASKS_TOO_MUCH);
+  const saidOnce = (field: string): string => {
+    const said: string[] = url.searchParams.getAll(field);
+    return said.length === 1 ? said[0] : "";
+  };
+  await mustBeWithinTheLimit(env, AUTHORIZE, ip, SIGN_INS_ASKED_A_MINUTE_FROM_ONE_ADDRESS);
+  const client: Client = await fromTheDirectory((): Promise<Client> => clientNamed(env, saidOnce("client_id")));
+  const redirectUri: string = saidOnce("redirect_uri");
+  if (!redirectIsListed(client.redirectUris, redirectUri)) throw new HttpError(400, NOT_WHERE_THIS_APP_GOES_BACK_TO);
+  const state: string = saidOnce("state");
+  const stateSentBack: string = state.length > A_STATE_IS_AT_MOST ? "" : state;
+  const refusedToTheApp = (error: string, why: string): Response => new Response(null, { status: 302, headers: { location: addressToGoBackTo({ redirectUri, state: stateSentBack }, url.origin, { error, error_description: why }), ...SERVED_ONCE_AND_TO_NO_FRAME } });
+  if (state !== stateSentBack) return refusedToTheApp("invalid_request", `state is at most ${A_STATE_IS_AT_MOST} characters`);
+  if (saidOnce("response_type") !== "code") return refusedToTheApp("unsupported_response_type", "the inn answers response_type=code and no other");
+  if (!A_CHALLENGE.test(saidOnce("code_challenge")) || saidOnce("code_challenge_method") !== "S256") return refusedToTheApp("invalid_request", "send code_challenge, the base64url SHA-256 of your verifier, and code_challenge_method=S256");
+  const resource: string = url.origin + MCP_DOOR;
+  if (url.searchParams.getAll("resource").some((asked: string): boolean => asked !== resource)) return refusedToTheApp("invalid_target", `the inn signs an app in to ${resource} and to nothing else`);
+  const request: string = randomHex(32);
+  const requestHash: string = await sha256(request);
+  orRefuse(await fromTheDirectory((): Promise<Refusable> => directory(env).openSignIn({ requestHash, clientId: client.clientId, redirectUri, state, codeChallenge: saidOnce("code_challenge"), resource })));
+  const appHost: string = new URL(client.clientId).host;
+  const backHost: string = new URL(redirectUri).host;
+  const backOnThisComputer: boolean = isOnThisComputer(redirectUri);
+  return signInPage({
+    request,
+    inn: innName(env),
+    app: { name: client.name, host: appHost },
+    back: { host: backHost, on_this_computer: backOnThisComputer },
+    hosts_not_known: [...new Set([appHost, ...(backOnThisComputer ? [] : [backHost])])].filter((host: string): boolean => !HOSTS_THE_INN_KNOWS.includes(host)),
+  });
+}
+
+function invitationCodeIn(pasted: unknown): string {
+  const found: RegExpMatchArray | null = String(pasted ?? "").trim().match(AN_INVITATION_CODE_AT_THE_END);
+  if (!found) throw new HttpError(400, NOT_AN_INVITATION);
+  return found[1];
+}
+
+const sentBack = (address: string): Response => Response.json({ redirect: address }, { headers: SERVED_ONCE_AND_TO_NO_FRAME });
+
+async function approve(request: Request, env: Env, url: URL, ip: string): Promise<Response> {
+  if (request.headers.get("origin") !== url.origin) throw new HttpError(403, NOT_FROM_THE_INNS_OWN_PAGE);
+  await mustBeWithinTheLimit(env, APPROVE, ip, APPROVALS_A_MINUTE_FROM_ONE_ADDRESS);
+  const sent: unknown = await request.json().catch((): null => null);
+  const asked: ApprovalAsked = sent && typeof sent === "object" ? (sent as ApprovalAsked) : {};
+  if (typeof asked.request !== "string" || !A_SIGN_IN_ID.test(asked.request)) throw new HttpError(404, NO_SUCH_SIGN_IN);
+  const requestHash: string = await sha256(asked.request);
+  if (asked.deny === true) {
+    const denied: BackToTheApp = orRefuse(await fromTheDirectory((): Promise<BackToTheApp> => directory(env).denySignIn({ requestHash })));
+    return sentBack(addressToGoBackTo(denied, url.origin, { error: "access_denied" }));
+  }
+  const key: string = typeof asked.key === "string" ? asked.key.trim() : "";
+  const byInvitation: boolean = asked.invitation != null && asked.invitation !== "";
+  if (byInvitation === !!key) throw new HttpError(400, ONE_WAY_IN);
+  const keyHash: string = key ? await sha256(key) : "";
+  const keyIsTheInnkeepers: boolean = !!key && !!env.OWNER_TOKEN && keyHash === (await sha256(env.OWNER_TOKEN));
+  if (isPaused(env) && !keyIsTheInnkeepers) throw new HttpError(402, PAUSED_INN);
+  const invitation: string = byInvitation ? invitationCodeIn(asked.invitation) : "";
+  const code: string = "pony_ac_" + randomHex(32);
+  const approved: BackToTheApp = orRefuse(await fromTheDirectory(async (): Promise<BackToTheApp> => directory(env).approveSignIn({
+    requestHash,
+    invitationHash: invitation ? await sha256(invitation) : "",
+    passwordHash: invitation && asked.password ? await sha256(invitation + ":" + String(asked.password)) : null,
+    keyHash,
+    keyIsTheInnkeepers,
+    name: nameAskedFor(asked.name),
+    proposed: Array.from({ length: NAMES_PROPOSED_AT_ONCE }, nameTheInnProposes),
+    rooms: (Array.isArray(asked.rooms) ? asked.rooms : []).map((room: unknown): string => String(room).replace(/^#/, "")).filter((room: string): boolean => ROOM_NAME.test(room)),
+    codeHash: await sha256(code),
+  })));
+  return sentBack(addressToGoBackTo(approved, url.origin, { code }));
+}
+
+export async function signInDoor(request: Request, env: Env, path: string, ip: string): Promise<Response | null> {
+  const url: URL = new URL(request.url);
+  const door: string = `${request.method} ${path}`;
+  try {
+    if (door === `GET ${AUTHORIZE}`) return await askToSignIn(env, url, ip);
+    if (door === `POST ${APPROVE}`) return await approve(request, env, url, ip);
+    return null;
+  } catch (error) {
+    const { status, said }: Refused = whatTheCallerMayKnow(error, request.method, path);
+    if (path === AUTHORIZE) return signInPage({ refused: said, inn: innName(env) }, status);
+    return Response.json({ error: said }, { status, headers: { ...SERVED_ONCE_AND_TO_NO_FRAME, ...(status === 503 ? { "retry-after": RETRY_AFTER_SECONDS } : {}) } });
+  }
 }

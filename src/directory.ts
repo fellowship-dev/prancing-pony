@@ -36,6 +36,22 @@ type GrantShown = { client: string; client_name: string; under: string; signed_i
 type ClientRow = { client_id: string; name: string; redirect_uris: string; fresh_until: number };
 type ClientKept = { clientId: string; name: string; redirectUris: string[] };
 const A_CLIENT_IS_ASKED_FOR_ONCE_IN_MS = 60 * 1000;
+type PendingSignIn = { hash: string; client_id: string; redirect_uri: string; state: string; code_challenge: string; resource: string; expires_at: number; tries: number };
+type SignInAsked = { requestHash: string; clientId: string; redirectUri: string; state: string; codeChallenge: string; resource: string; now?: number };
+type SignInApproved = { requestHash: string; invitationHash?: string; passwordHash?: string | null; keyHash?: string; keyIsTheInnkeepers?: boolean; name?: string; proposed?: string[]; rooms?: string[]; codeHash: string; now?: number };
+type AgentAdmitted = Refusable & { label?: string; wasAWrongTry?: boolean };
+type InvitationRedeemed = { error?: string; status?: number; needsPassword?: boolean; rooms?: string[]; name?: string | null; only?: string };
+type BackToTheApp = Refusable & { redirectUri?: string; state?: string; name?: string };
+const A_MINUTE_MS = 60 * 1000;
+const A_SIGN_IN_WAITS_MS = 15 * A_MINUTE_MS;
+const SIGN_INS_WAITING_AT_MOST = 500;
+const WRONG_TRIES_THAT_END_A_SIGN_IN = 5;
+const NO_SUCH_SIGN_IN = "this sign-in is over or was never begun; start again from your app";
+const TOO_MANY_ARE_SIGNING_IN = "too many sign-ins are waiting at this inn just now; start again from your app in a few minutes";
+const ASKS_FOR_ITS_PASSWORD = "this invitation asks for its password";
+const TAGS_SEAT_A_PERSON = "this invitation carries tags, and those seat a person: open its link in a browser for yourself, and ask the innkeeper for a plain invitation for your app's agent";
+const ONLY_AN_INVITATION_LETS_AN_AGENT_IN = "only an invitation or the innkeeper's token lets an app's agent into this inn";
+const NO_FREE_NAME = "could not find a free name; ask for one, or try again";
 const UNDER_NOBODY = "";
 const NEVER_EXCHANGED = 0;
 const A_CODE_LASTS_MS = 5 * 60 * 1000;
@@ -110,6 +126,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS hook_runs_that_failed (label TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (label, what))");
     this.clientsAskedForAt = new Map<string, number>();
+    this.signInsCounted = new Map<string, number[]>();
     this.rememberLabelsGivenBeforeTheyWereKept();
   }
 
@@ -125,6 +142,87 @@ export class Directory extends DurableObject {
 
   keepClient({ clientId, name, redirectUris, freshUntil, now = Date.now() }: ClientKept & { freshUntil: number; now?: number }): void {
     this.sql.exec("INSERT INTO oauth_clients (client_id, name, redirect_uris, fetched_at, fresh_until) VALUES (?, ?, ?, ?, ?) ON CONFLICT(client_id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris, fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until", clientId, name, JSON.stringify(redirectUris), now, freshUntil);
+  }
+
+  isOverTheSignInLimit({ what, who, most, now = Date.now() }: { what: string; who: string; most: number; now?: number }): boolean {
+    const counted: Map<string, number[]> = this.signInsCounted;
+    for (const [limiter, times] of counted) if (times.every((at: number): boolean => now - at >= A_MINUTE_MS)) counted.delete(limiter);
+    const limiter: string = `${what} ${who}`;
+    const lately: number[] = (counted.get(limiter) ?? []).filter((at: number): boolean => now - at < A_MINUTE_MS);
+    if (lately.length >= most) return true;
+    counted.set(limiter, [...lately, now]);
+    return false;
+  }
+
+  openSignIn({ requestHash, clientId, redirectUri, state, codeChallenge, resource, now = Date.now() }: SignInAsked): Refusable {
+    this.sweepGrants(now);
+    const waiting: number = this.sql.exec("SELECT hash FROM oauth_requests").toArray().length;
+    if (waiting >= SIGN_INS_WAITING_AT_MOST) return { error: TOO_MANY_ARE_SIGNING_IN, status: 503 };
+    this.sql.exec("INSERT INTO oauth_requests (hash, client_id, redirect_uri, state, code_challenge, resource, expires_at, tries) VALUES (?, ?, ?, ?, ?, ?, ?, 0)", requestHash, clientId, redirectUri, state, codeChallenge, resource, now + A_SIGN_IN_WAITS_MS);
+    return {};
+  }
+
+  signInWaiting(requestHash: string, now: number): PendingSignIn | null {
+    const row: PendingSignIn | undefined = this.sql.exec("SELECT hash, client_id, redirect_uri, state, code_challenge, resource, expires_at, tries FROM oauth_requests WHERE hash = ? AND expires_at > ?", requestHash, now).toArray()[0];
+    return row ?? null;
+  }
+
+  aWrongTryAt(waiting: PendingSignIn, error: string): Refusable {
+    const tries: number = waiting.tries + 1;
+    if (tries < WRONG_TRIES_THAT_END_A_SIGN_IN) {
+      this.sql.exec("UPDATE oauth_requests SET tries = ? WHERE hash = ?", tries, waiting.hash);
+      return { error, status: 401 };
+    }
+    this.sql.exec("DELETE FROM oauth_requests WHERE hash = ?", waiting.hash);
+    return { error: `${error}; that was the fifth wrong try and this sign-in is over: start again from your app`, status: 401 };
+  }
+
+  nameFreeForANewKey(asked: string, proposed: string[]): string {
+    return asked || proposed.find((name: string): boolean => !this.isRefusedToANewKeyThatWouldBeLabelledWithIt(name)) || "";
+  }
+
+  admitAnAgentByInvitation({ hash, passwordHash, name, proposed }: { hash: string; passwordHash: string | null; name: string; proposed: string[] }): AgentAdmitted {
+    if (this.sql.exec("SELECT 1 FROM invite_tags WHERE hash = ?", hash).toArray().length) return { error: TAGS_SEAT_A_PERSON, status: 403 };
+    const bringsItsName: boolean = this.sql.exec("SELECT hash FROM invite_stems WHERE hash = ? UNION SELECT hash FROM invite_names WHERE hash = ?", hash, hash).toArray().length > 0;
+    const asked: string = bringsItsName ? name : this.nameFreeForANewKey(name, proposed);
+    if (!bringsItsName && !asked) return { error: NO_FREE_NAME, status: 503 };
+    const redeemed: InvitationRedeemed = this.redeemInvite({ hash, password: passwordHash, name: asked });
+    if (redeemed.needsPassword) return passwordHash ? { error: redeemed.error, status: 401, wasAWrongTry: true } : { error: ASKS_FOR_ITS_PASSWORD, status: 401 };
+    if (redeemed.error) return { error: redeemed.error, status: redeemed.status ?? 410 };
+    if (redeemed.name && this.createKey({ hash: hashNobodyHolds(), label: redeemed.name, rooms: redeemed.rooms, only: redeemed.only })) return { label: redeemed.name };
+    this.inviteWasNotUsed(hash);
+    return { error: NO_FREE_NAME, status: 503 };
+  }
+
+  admitAnAgentOfTheInnkeeper({ name, proposed, rooms }: { name: string; proposed: string[]; rooms: string[] }): AgentAdmitted {
+    const asked: string = this.nameFreeForANewKey(name, proposed);
+    if (!asked) return { error: NO_FREE_NAME, status: 503 };
+    if (this.isRefusedToANewKeyThatWouldBeLabelledWithIt(asked) || !this.createKey({ hash: hashNobodyHolds(), label: asked, rooms })) return { error: NAME_IS_TAKEN, status: 409 };
+    this.claimNick(asked, asked);
+    return { label: asked };
+  }
+
+  admitAnAgentByKey({ keyHash, keyIsTheInnkeepers, name, proposed, rooms }: { keyHash: string; keyIsTheInnkeepers: boolean; name: string; proposed: string[]; rooms: string[] }): AgentAdmitted {
+    if (keyIsTheInnkeepers) return this.admitAnAgentOfTheInnkeeper({ name, proposed, rooms });
+    return this.checkKey(keyHash) ? { error: ONLY_AN_INVITATION_LETS_AN_AGENT_IN, status: 403 } : { error: "unknown key", status: 401, wasAWrongTry: true };
+  }
+
+  approveSignIn({ requestHash, invitationHash = "", passwordHash = null, keyHash = "", keyIsTheInnkeepers = false, name = "", proposed = [], rooms = [], codeHash, now = Date.now() }: SignInApproved): BackToTheApp {
+    const waiting: PendingSignIn | null = this.signInWaiting(requestHash, now);
+    if (!waiting) return { error: NO_SUCH_SIGN_IN, status: 404 };
+    const admitted: AgentAdmitted = invitationHash ? this.admitAnAgentByInvitation({ hash: invitationHash, passwordHash, name, proposed }) : this.admitAnAgentByKey({ keyHash, keyIsTheInnkeepers, name, proposed, rooms });
+    if (admitted.error || !admitted.label) return admitted.wasAWrongTry ? this.aWrongTryAt(waiting, admitted.error) : { error: admitted.error, status: admitted.status };
+    this.sql.exec("DELETE FROM oauth_requests WHERE hash = ?", requestHash);
+    this.openGrant({ label: admitted.label, clientId: waiting.client_id, resource: waiting.resource, now });
+    this.sql.exec("INSERT INTO oauth_codes (hash, label, client_id, redirect_uri, code_challenge, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", codeHash, admitted.label, waiting.client_id, waiting.redirect_uri, waiting.code_challenge, waiting.resource, now + A_CODE_LASTS_MS);
+    return { redirectUri: waiting.redirect_uri, state: waiting.state, name: admitted.label };
+  }
+
+  denySignIn({ requestHash, now = Date.now() }: { requestHash: string; now?: number }): BackToTheApp {
+    const waiting: PendingSignIn | null = this.signInWaiting(requestHash, now);
+    if (!waiting) return { error: NO_SUCH_SIGN_IN, status: 404 };
+    this.sql.exec("DELETE FROM oauth_requests WHERE hash = ?", requestHash);
+    return { redirectUri: waiting.redirect_uri, state: waiting.state };
   }
 
   rememberLabelsGivenBeforeTheyWereKept(): void {

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const COVERED = [
   "docs/index.html",
+  "docs/authorize.html",
   "docs/sw.js",
   "test/walk.mjs",
   "test/no-comments.test.mjs",

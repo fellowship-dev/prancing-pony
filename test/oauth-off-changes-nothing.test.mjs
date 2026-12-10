@@ -4,6 +4,10 @@ import { OWNER, makeEnv, worker } from "./inn.mjs";
 
 const DISCOVERY = ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"];
 const NOT_ON = [{}, { OAUTH: "" }, { OAUTH: "false" }, { OAUTH: "TRUE" }, { OAUTH: "1" }, { OAUTH: "yes" }, { OAUTH_WING: "true" }];
+const SIGN_IN_DOORS = [
+  ["GET", "/oauth/authorize?response_type=code&client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclient.json&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge_method=S256&code_challenge=" + "a".repeat(43)],
+  ["POST", "/oauth/approve", { request: "ab".repeat(32), deny: true }],
+];
 const INITIALIZE = { jsonrpc: "2.0", id: 1, method: "initialize", params: {} };
 
 const ask = (env, method, path, { key, body, origin } = {}) => worker.fetch(new Request("https://pony.test" + path, {
@@ -25,6 +29,18 @@ for (const settings of NOT_ON) {
       assert.deepEqual([...answered.headers], [...nowhere.headers], "with the same headers as any other address not found");
       assert.equal((await ask(env, "OPTIONS", path, { origin: "https://elsewhere.example" })).status, 404, "and no preflight is answered there");
     }
+  });
+
+  test(`with ${told} the sign-in doors are not found, as any address the inn does not serve`, async () => {
+    const env = makeEnv(settings);
+    const nowhere = await ask(env, "GET", "/nowhere");
+    for (const [method, path, body] of SIGN_IN_DOORS) {
+      const answered = await ask(env, method, path, { body, origin: "https://pony.test" });
+      assert.equal(answered.status, 404, `${method} ${path}`);
+      assert.equal(await answered.text(), "not found");
+      assert.deepEqual([...answered.headers], [...nowhere.headers], "with the same headers as any other address not found");
+    }
+    assert.deepEqual(env.DIRECTORY.get("directory").sql.exec("SELECT hash FROM oauth_requests").toArray(), [], "and nothing was kept of what was asked");
   });
 
   test(`with ${told} the MCP door answers a caller with no key, and one with a wrong key, with the words and headers it had before`, async () => {

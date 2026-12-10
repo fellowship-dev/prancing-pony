@@ -78,6 +78,8 @@ const KNOCKS = {
   "GET /.well-known/oauth-protected-resource/mcp": plainly("/.well-known/oauth-protected-resource/mcp"),
   "GET /.well-known/oauth-protected-resource": plainly("/.well-known/oauth-protected-resource"),
   "GET /.well-known/oauth-authorization-server": plainly("/.well-known/oauth-authorization-server"),
+  "GET /oauth/authorize": plainly("/oauth/authorize?response_type=code&client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclient.json"),
+  "POST /oauth/approve": plainly("/oauth/approve", { request: "ab".repeat(32), deny: true }),
   "GET /join/:code": { at: (inn) => `/join/${inn.code}` },
   "HEAD /join/:code": { at: (inn) => `/join/${inn.code}` },
   "GET /files/:id/:name": { at: (inn) => new URL(inn.file).pathname },
