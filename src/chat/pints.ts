@@ -1,28 +1,41 @@
 import { HttpError } from "../records.ts";
 import { directory, holderIn, nickFrom, BREWER, holderFor, mustHold } from "./caller.ts";
 
+export type Env = { [name: string]: any };
+
+export type Auth = {
+  owner?: boolean;
+  guest?: boolean;
+  label: string;
+  rooms: string[];
+  only?: string;
+  ip?: string;
+};
+
+type PintBody = { as?: string; to?: string; pints?: unknown };
+
 export const MAX_PINTS_A_CONTRACT = 10000;
 const MAX_BREW = 100000;
 
-export const pintsAreOn = (env) => env.PINTS === "true";
-export const pintName = (env) => String(env.PINT_NAME || "pints").slice(0, 24);
+export const pintsAreOn = (env: Env): boolean => env.PINTS === "true";
+export const pintName = (env: Env): string => String(env.PINT_NAME || "pints").slice(0, 24);
 
-export const wholePints = (value, most) => {
+export const wholePints = (value: unknown, most: number): number => {
   const pints = Number(value);
   if (!Number.isInteger(pints) || pints < 0 || pints > most) throw new HttpError(400, `pints are a whole number from 0 to ${most}`);
   return pints;
 };
 
-export const pintsMustBeOn = (env) => {
+export const pintsMustBeOn = (env: Env): void => {
   if (!pintsAreOn(env)) throw new HttpError(404, "this inn does not pour pints");
 };
 
-export async function pintTally(env) {
+export async function pintTally(env: Env) {
   pintsMustBeOn(env);
   return { unit: pintName(env), ...(await directory(env).tally()) };
 }
 
-export async function brewPints(env, auth, { pints } = {}) {
+export async function brewPints(env: Env, auth: Auth, { pints }: PintBody = {}) {
   pintsMustBeOn(env);
   await mustHold(env, auth, [BREWER], "brewing");
   const brewed = wholePints(pints, MAX_BREW);
@@ -30,11 +43,11 @@ export async function brewPints(env, auth, { pints } = {}) {
   return { unit: pintName(env), brewed, cellar: await directory(env).brew({ pints: brewed, by: auth.label }) };
 }
 
-export async function givePints(env, auth, { as, to, pints } = {}) {
+export async function givePints(env: Env, auth: Auth, { as, to, pints }: PintBody = {}) {
   pintsMustBeOn(env);
   if (auth.guest) throw new HttpError(403, "guests hold no pints");
-  const nick = await nickFrom(env, auth, as);
-  const receiver = await holderFor(env, String(to || ""));
+  const nick: string = await nickFrom(env, auth, as);
+  const receiver: string | null = await holderFor(env, String(to || ""));
   if (!receiver || receiver === "guest") throw new HttpError(404, "nobody with a key holds that name");
   if (receiver === holderIn(auth)) throw new HttpError(400, "those are yours already");
   const given = wholePints(pints, MAX_PINTS_A_CONTRACT);
@@ -43,11 +56,13 @@ export async function givePints(env, auth, { as, to, pints } = {}) {
   return { unit: pintName(env), given, to, from: nick };
 }
 
-export async function whoGetsThePint(env, auth, stub, to) {
+type LineAuthors = { authorOf(to: string): Promise<string | null> };
+
+export async function whoGetsThePint(env: Env, auth: Auth, stub: LineAuthors, to: string) {
   if (auth.guest) throw new HttpError(403, "guests hold no pints");
   const author = await stub.authorOf(to);
   if (!author) throw new HttpError(404, "no such line");
-  const receiver = await holderFor(env, author);
+  const receiver: string | null = await holderFor(env, author);
   if (!receiver || receiver === "guest") throw new HttpError(409, `nobody with a key holds the name ${author}, so there is nobody to give to`);
   if (receiver === holderIn(auth)) throw new HttpError(400, "you cannot buy yourself a pint");
   return { author, receiver };
