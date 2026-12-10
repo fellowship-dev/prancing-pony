@@ -1,0 +1,58 @@
+name: docker
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t pony .
+      - name: Open an inn from it
+        run: |
+          docker volume create inn
+          docker run -d --name inn -p 8787:8787 -v inn:/data pony
+          for attempt in $(seq 1 120); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/api/info > /dev/null
+      - name: The innkeeper opens a room, says a line and makes an invitation
+        run: |
+          docker exec inn cat /data/owner.token > owner
+          as_owner() { curl -sf -X "$1" "http://127.0.0.1:8787$2" -H "authorization: Bearer $(cat owner)" -H "content-type: application/json" ${3:+-d "$3"}; }
+          as_owner POST /api/rooms '{"name":"first-round"}' > /dev/null
+          as_owner POST /api/hello '{}' | node -e 'let all = ""; process.stdin.on("data", (part) => { all += part; }).on("end", () => require("node:fs").writeFileSync("as", JSON.parse(all).as));'
+          as_owner POST /api/rooms/first-round/messages "{\"as\":\"$(cat as)\",\"body\":\"kept across a restart\"}" > /dev/null
+          as_owner POST /api/invites '{"rooms":["first-round"],"label":"guest","minutes":5,"uses":1}' | grep -q '"link":"http://127.0.0.1:8787/join/'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/rooms)" = 401
+      - name: The inn is the same after a restart
+        run: |
+          before="$(curl -sf http://127.0.0.1:8787/api/info)"
+          docker rm -f inn > /dev/null
+          docker run -d --name inn -p 8787:8787 -v inn:/data pony
+          for attempt in $(seq 1 120); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          test "$(docker exec inn cat /data/owner.token)" = "$(cat owner)"
+          curl -sf http://127.0.0.1:8787/api/rooms/first-round/messages -H "authorization: Bearer $(cat owner)" | grep -q "kept across a restart"
+          node -e 'const [a, b] = process.argv.slice(1).map((text) => JSON.parse(text)); const id = (info) => JSON.parse(info.manifest).inn; if (id(a) !== id(b)) { console.error("the inn id changed"); process.exit(1); }' "$before" "$(curl -sf http://127.0.0.1:8787/api/info)"
+      - name: What the inn said
+        if: always()
+        run: docker logs inn 2>&1 | sed -E 's/[0-9a-f]{64}/<hidden>/g' | tail -60
+      - name: Publish the image
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for tag in latest "${{ github.sha }}"; do
+            docker tag pony "ghcr.io/${{ github.repository }}:$tag"
+            docker push "ghcr.io/${{ github.repository }}:$tag"
+          done
