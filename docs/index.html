@@ -1385,6 +1385,28 @@ function openTally(tally) {
   box.hidden = false; syncShade();
 }
 
+function howWorkIsTaken(taking) {
+  if (!taking.one_taker) return "Several may take one job here and share it";
+  const minutes = Number(taking.claim_minutes) || 0;
+  return "One taker a job here: " + (minutes ? "a claim with no proof goes stale after " + minutes + (minutes === 1 ? " minute" : " minutes") : "a claim stands until let go");
+}
+
+function askHowWorkIsTaken(room, taking) {
+  const inputs = sheet("How work is taken in #" + room, [
+    { type: "note", label: "With one taker a job, a second claim is refused until the first taker lets the job go. Without it, several may take one job and share it." },
+    { type: "check", name: "oneTaker", label: "One taker a job" },
+    { type: "text", name: "minutes", title: "Minutes until a claim with no proof goes stale", label: "0 or empty: a claim stands until let go", value: taking.claim_minutes ? String(taking.claim_minutes) : "", max: 5 },
+  ], "Save", async ({ oneTaker, minutes }) => {
+    try { await api("POST", "/api/rooms/" + encodeURIComponent(room) + "/taking", { one_taker: oneTaker, claim_minutes: /^\d+$/.test(minutes) ? Number(minutes) : minutes || 0 }); }
+    catch (error) { throw onOlderInn(error, "change how work is taken"); }
+    if (current !== room) return;
+    await openWork(workAim);
+    return false;
+  }, "Saving…");
+  inputs.oneTaker.checked = !!taking.one_taker;
+  $("sheet").dataset.kind = "taking";
+}
+
 let workAim = null;
 async function openWork(aim, again) {
   if (!current) return;
@@ -1392,9 +1414,10 @@ async function openWork(aim, again) {
   const box = $("sheet"), room = current, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
   const unfolded = again && sheetShows("work") ? [...box.querySelectorAll("details.group")].filter((group) => group.open).map((group) => group.dataset.name) : null;
   box.dataset.kind = "work"; workAim = aim || null;
-  let list, tally = null, mine = [];
+  let list, tally = null, mine = [], taking = null;
   try {
     list = (await api("GET", path)).contracts;
+    try { taking = await api("GET", "/api/rooms/" + encodeURIComponent(room) + "/taking"); } catch (error) {}
     try { mine = ((await api("GET", "/api/tags")).tags || {})[me.nick.replace("@", "")] || []; } catch (error) {}
     if (currency) { try { tally = await api("GET", "/api/pints"); } catch (error) {} }
   } catch (error) { note(error.message); return; }
@@ -1410,6 +1433,12 @@ async function openWork(aim, again) {
     const line = el("div", "tally", `${tally.cellar} ${tally.unit} in the cellar · ${tally.set_aside} set aside · you have ${(tally.balances || {})[me.nick.replace("@", "")] || 0} · `);
     const more = el("button", "more", "Tally"); more.type = "button"; more.onclick = () => openTally(tally);
     line.append(more);
+    box.append(line);
+  }
+  if (taking) {
+    const mayChange = !guest && !archivedHere && can("moderator");
+    const line = el("div", "tally taking", howWorkIsTaken(taking) + (mayChange ? " · " : ""));
+    if (mayChange) { const change = el("button", "more", "Change"); change.type = "button"; change.onclick = () => askHowWorkIsTaken(room, taking); line.append(change); }
     box.append(line);
   }
   if (archivedHere) box.append(el("p", null, "This room is archived. Its work can be read, and nothing here can be taken or changed until the room is brought back."));
@@ -1436,10 +1465,13 @@ async function openWork(aim, again) {
     top.append(ref, head);
     if (fitting.length === 1 && fitting[0] === c) { card.classList.add("aim"); group.open = true; }
     card.append(top);
-    card.append(el("div", "meta", [STATE_WORDS[c.state] || c.state, c.validated && currency ? `${c.pints} ${currency}` : null, c.claimed_by.length ? "taken by " + c.claimed_by.map((n) => n.replace("@", "")).join(", ") : null, "proposed by " + c.proposed_by.replace("@", "")].filter(Boolean).join(" · ")));
+    card.append(el("div", "meta", [STATE_WORDS[c.state] || c.state, c.validated && currency ? `${c.pints} ${currency}` : null, c.claimed_by.length ? "taken by " + c.claimed_by.map((n) => n.replace("@", "")).join(", ") + (c.stale ? ", whose claim went stale" : "") : null, "proposed by " + c.proposed_by.replace("@", "")].filter(Boolean).join(" · ")));
     if (c.proof) card.append(el("div", "proof", c.proof));
     const acts = el("div", "acts");
-    if (open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick) acts.append(act("Take it", () => post(c, "claim"), c.state === "open"));
+    const mayTake = open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick;
+    const heldAlone = mayTake && taking && taking.one_taker && c.claimed_by.length && !c.stale;
+    if (heldAlone && !archivedHere) card.append(el("div", "meta held", c.claimed_by[0].replace("@", "") + " has taken it; here one piece of work has one taker, until they let it go"));
+    if (mayTake && !heldAlone) acts.append(act("Take it", () => post(c, "claim"), c.state === "open"));
     if (took && c.state === "claimed") acts.append(act("Post proof", async () => { const body = prompt("What did you do? Say where the proof is."); if (body) await post(c, "proof", { body }); }, true));
     if (c.state === "proven" && !took && judge) {
       const takers = c.claimed_by.map((n) => n.replace("@", "")).join(", ");
