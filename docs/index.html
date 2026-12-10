@@ -285,7 +285,7 @@
     <div id="suggest" hidden role="listbox" aria-label="People to mention"></div>
     <div id="picker" hidden role="menu" aria-label="React"></div>
     <button id="pill" hidden>New messages ↓</button>
-    <div id="status" hidden>Reconnecting…</div>
+    <div id="status" hidden></div>
     <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <form id="composer">
       <textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea>
@@ -336,10 +336,10 @@ let keptOfMe = { display: "", status: "" };
 let archived = [], archivedWord = "", archivedHere = false, noteAnswer = null;
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
-async function api(method, path, body, signal) {
+async function api(method, path, body) {
   const headers = { "content-type": "application/json" };
   if (key) headers.authorization = "Bearer " + key;
-  return answered(await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal }));
+  return answered(await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined }));
 }
 
 async function answered(response) {
@@ -1011,9 +1011,10 @@ function arrive(message) {
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
 }
 
-let sockets = true, watch = 0, socketTried = null, waitingRead = null;
-const SOCKET_TRIES_BEFORE_WAITING = 3;
-let socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedNoSoonerThanMs = 15000, socketTriedAt = 0, socketDue = false;
+let sockets = true, watch = 0, socketTried = null, readAgain = 0;
+const SOCKET_TRIES_BEFORE_PLAIN_READS = 3;
+const RECONNECTING = "Reconnecting…", NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
+let readAgainEveryMs = 120000, socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedNoSoonerThanMs = 15000, socketTriedAt = 0, socketDue = false;
 
 function stepOut() {
   try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
@@ -1024,18 +1025,28 @@ function shut(ws) { if (ws) { ws.onclose = null; ws.close(); } }
 function hangUp() {
   shut(socket); shut(socketTried);
   socket = null; socketTried = null;
-  if (waitingRead) { waitingRead.abort(); waitingRead = null; }
+  clearTimeout(readAgain);
 }
 
 function connect(name) {
   const turn = ++watch;
   hangUp();
-  if (!sockets) return wait(name, turn);
+  if (!sockets) return readInstead(name);
   listen(name, turn, false);
 }
 
-function socketAgain(evenHidden) {
-  if (sockets || (document.hidden && !evenHidden) || !current || !me) return;
+function readInstead(name) {
+  $("status").textContent = NOT_LIVE; $("status").hidden = false;
+  catchUp(name);
+}
+
+function readAgainLater(name) {
+  clearTimeout(readAgain);
+  readAgain = setTimeout(() => { if (!document.hidden && current === name) catchUp(name); }, readAgainEveryMs);
+}
+
+function socketAgain() {
+  if (sockets || document.hidden || !current || !me) return;
   shut(socketTried);
   socketTriedAt = Date.now();
   listen(current, watch, true);
@@ -1051,7 +1062,7 @@ function listen(name, turn, quietly) {
       if (socketTried !== ws || current !== name || turn !== watch) return ws.close();
       socketTried = null; turn = ++watch; hangUp(); socket = ws; sockets = true;
     }
-    opened = true; $("status").hidden = true;
+    opened = true; $("status").hidden = true; $("status").textContent = RECONNECTING;
     if (document.hidden) stepOut();
     try { await catchUp(name); } finally { retry = 0; }
   };
@@ -1065,8 +1076,8 @@ function listen(name, turn, quietly) {
     if (socketTried === ws) socketTried = null;
     if (quietly && !opened) return;
     if (current !== name || turn !== watch) return;
-    if (!opened && retry >= SOCKET_TRIES_BEFORE_WAITING) retry = 0;
-    if (!opened && !retry) { sockets = false; socket = null; socketDue = true; return wait(name, turn); }
+    if (!opened && retry >= SOCKET_TRIES_BEFORE_PLAIN_READS) retry = 0;
+    if (!opened && !retry) { sockets = false; socket = null; socketDue = true; return readInstead(name); }
     retry += 1; $("status").hidden = false;
     setTimeout(() => { if (current === name && turn === watch) connect(name); }, Math.min(15000, 1000 * retry));
   };
@@ -1076,40 +1087,29 @@ const reading = () => (document.hidden ? "" : "&as=" + encodeURIComponent(me.as)
 
 let catching = null;
 async function catchUp(name) {
+  if (!sockets) readAgainLater(name);
   if (catching && catching.name === name) { catching.again = true; return; }
   const mine = (catching = { name, held: [], again: true });
   try {
     while (mine.again) {
       mine.again = false;
-      let notYetShown = [];
-      try { notYetShown = (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages; } catch (error) {}
+      const withoutSocket = !sockets;
+      let news = null;
+      try { news = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + (withoutSocket ? Math.max(lastSeq, heardTo) : lastSeq) + reading()); } catch (error) {}
       if (catching !== mine) return;
       if (current !== name) break;
+      const notYetShown = news ? news.messages : [];
       if (mine.again) notYetShown.forEach(arrive);
       else { catching = null; [...notYetShown, ...mine.held].forEach(arrive); }
+      if (news && withoutSocket) heardWithoutSocket(news);
     }
   } finally { if (catching === mine) catching = null; }
 }
 
-async function wait(name, turn) {
-  let failures = 0;
-  while (current === name && turn === watch) {
-    try {
-      waitingRead = new AbortController();
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + Math.max(lastSeq, heardTo) + "&wait=25" + reading(), null, waitingRead.signal);
-      if (current !== name || turn !== watch) return;
-      heardTo = data.last || heardTo;
-      data.messages.forEach(arrive);
-      (data.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
-      failures = 0; $("status").hidden = true;
-      if (Date.now() - socketTriedAt >= (socketDue ? socketTriedNoSoonerThanMs : socketTriedAgainEveryMs)) { socketDue = false; socketAgain(true); }
-    } catch (error) {
-      if (current !== name || turn !== watch) return;
-      socketDue = true;
-      failures += 1; if (failures > 1) $("status").hidden = false;
-      await new Promise((done) => setTimeout(done, Math.min(15000, 1000 * failures)));
-    }
-  }
+function heardWithoutSocket(news) {
+  heardTo = news.last || heardTo;
+  (news.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
+  if (Date.now() - socketTriedAt >= (socketDue ? socketTriedNoSoonerThanMs : socketTriedAgainEveryMs)) { socketDue = false; socketAgain(); }
 }
 
 const UNSENT_KEPT_MS = 10 * 60 * 1000;
@@ -1789,7 +1789,7 @@ window.addEventListener("hashchange", () => {
 });
 
 addEventListener("online", () => {
-  $("status").textContent = "Reconnecting…";
+  $("status").textContent = RECONNECTING;
   if (current && me) { retry = 0; connect(current); socketAgain(); }
 });
 addEventListener("offline", () => { $("status").textContent = "You seem to be offline…"; $("status").hidden = false; });
