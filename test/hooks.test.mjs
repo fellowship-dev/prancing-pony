@@ -44,6 +44,7 @@ test("the innkeeper or a moderator makes a hook for one room; the address is giv
   assert.equal((await make(sam, "cellar", { name: "mine" })).status, 404, "nor in a room it cannot see");
   assert.equal((await make({ key: OWNER }, "builds", { name: "samwise" })).status, 409, "a hook does not speak under a name someone holds");
   assert.equal((await make({ key: OWNER }, "builds", { name: "x", kind: "teams" })).status, 400);
+  assert.equal((await make({ key: OWNER }, "builds", { name: "build bot" })).status, 400, "a name is refused, as at hello, rather than changed");
   assert.equal((await make({ key: OWNER }, "builds", { name: "x", signed: true })).status, 400, "only a github hook checks a signature");
 
   const listed = (await call("GET", "/api/rooms/builds/hooks", OWNER)).data.hooks;
