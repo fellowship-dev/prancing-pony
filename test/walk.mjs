@@ -248,7 +248,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
 
     const waitingReadsSince = (from) => requested.slice(from).filter((one) => one.address.includes("wait=")).length;
-    const readsSince = (from) => requested.slice(from).filter((one) => one.address.includes("/messages?after=") && !one.address.includes("limit=")).length;
+    const readsSince = (from) => requested.slice(from).filter((one) => one.method === "GET" && one.address.includes("/messages?after=") && !one.address.includes("limit=")).length;
     const statusSays = () => run("document.getElementById('status').hidden ? '' : document.getElementById('status').textContent");
     const readsEvery = (ms) => run(`readAgainEveryMs = ${ms}`);
     const socketsTriedSince = (from) => requested.slice(from).filter((one) => /^wss?:/.test(one.address)).length;
