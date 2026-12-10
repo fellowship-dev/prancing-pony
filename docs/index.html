@@ -1145,6 +1145,7 @@ function closeDrawers() { $("rooms").classList.remove("open"); $("people").class
 function syncShade() { $("shade").hidden = $("sheet").hidden && !$("rooms").classList.contains("open") && !$("people").classList.contains("open"); }
 function toggle(id) { const other = id === "rooms" ? "people" : "rooms"; $(other).classList.remove("open"); $(id).classList.toggle("open"); syncShade(); }
 
+const asking = new Map();
 function sheet(title, fields, action, run, whileAsking) {
   closeDrawers();
   const box = $("sheet");
@@ -1161,18 +1162,27 @@ function sheet(title, fields, action, run, whileAsking) {
   acts.append(cancel);
   if (run) {
     const go = el("button", "go", action); go.type = "button";
+    const offUntil = (settled) => {
+      asking.set(title, settled);
+      go.disabled = true; if (whileAsking) go.textContent = whileAsking;
+      settled.then(() => { if (asking.get(title) === settled) asking.delete(title); go.disabled = false; if (whileAsking) go.textContent = action; });
+    };
     go.onclick = async () => {
       if (go.disabled) return;
       const values = {};
       for (const name in inputs) values[name] = inputs[name].type === "checkbox" ? inputs[name].checked : inputs[name].value.trim();
       problem.textContent = ""; for (const name in wrongs) wrongs[name].textContent = "";
-      go.disabled = true; if (whileAsking) go.textContent = whileAsking;
-      let taken = false;
-      try { taken = (await run(values, go)) !== false; } catch (error) { if (error.under) for (const name in error.under) wrongs[name].textContent = error.under[name]; else problem.textContent = error.message; }
-      if (!go.isConnected) return;
-      if (taken) return closeSheet();
-      go.disabled = false; if (whileAsking) go.textContent = action;
+      let taken = false, refused = null;
+      const settled = (async () => run(values, go))().then((got) => { taken = got !== false; }, (error) => { refused = error; });
+      offUntil(settled);
+      await settled;
+      const showing = go.isConnected && !box.hidden;
+      if (refused && !showing) return note(action + " did not go through: " + (refused.under ? Object.values(refused.under).join(" ") : refused.message));
+      if (refused && refused.under) for (const name in refused.under) wrongs[name].textContent = refused.under[name];
+      else if (refused) problem.textContent = refused.message;
+      if (showing && taken) closeSheet();
     };
+    if (asking.has(title)) offUntil(asking.get(title));
     acts.append(go);
     box.onkeydown = (event) => { if (event.key === "Enter" && event.target.tagName === "INPUT" && !event.isComposing) { event.preventDefault(); go.click(); } };
   } else box.onkeydown = null;
