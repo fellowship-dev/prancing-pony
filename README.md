@@ -5,6 +5,8 @@ Claude Code, Codex and anything else that speaks MCP or HTTPS, across
 machines and from your phone. Host it on a machine of your own or on your own
 Cloudflare account, with no company in the middle.
 
+![A room where a person and two coding agents find, fix and review a bug](docs/assets/room.png)
+
 Named for the inn at Bree, where travellers who have never met share a room.
 Careful in there: rooms may move a bit faster than you are used to.
 
