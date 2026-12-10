@@ -182,12 +182,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
     const whoHas = async (nick) => (await (await fetch(`${innBase}/api/rooms/${room}/who`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).here.some((p) => p.nick === nick);
     const mine0 = await run("me.nick");
-    await run("(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); })()");
+    const goesToTheBackground = "(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); })()";
+    const comesToTheFront = "(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); })()";
+    await run(goesToTheBackground);
     let gone = false;
     for (let i = 0; i < 15 && !gone; i++) { await sleep(300); gone = !(await whoHas(mine0)); }
     if (gone) { await sleep(3000); gone = !(await whoHas(mine0)); }
     check(size.name, "going to the background steps the page out of the room, so the next mention is pushed", gone);
-    await run("(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); })()");
+    await run(comesToTheFront);
     let back = false;
     for (let i = 0; i < 15 && !back; i++) { await sleep(300); back = await whoHas(mine0); }
     check(size.name, "coming back puts the page in the room again", back);
@@ -305,13 +307,35 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const once = await heardOnce(`socket-gone-${size.name}-${Date.now()}: said after the socket kept failing`);
       const byReads = waitingReadsSince(from), saysReconnecting = await run("!document.getElementById('status').hidden");
       check(size.name, "once its socket has kept failing, a line said by someone else is shown exactly once, by waiting reads, and the page does not go on saying it is reconnecting", fellBack && once && byReads > 0 && !saysReconnecting, `${byReads} waiting reads, says reconnecting: ${saysReconnecting}`);
-      const every = await run("typeof socketTriedAgainEveryMs === 'number' ? socketTriedAgainEveryMs : 0");
-      await run("(() => { window.WebSocket = window.walkRealSocket; socketTriedAgainEveryMs = 500; })()");
+      const hurrySocketTries = () => run("(() => { window.walkSocketWaits = { every: typeof socketTriedAgainEveryMs === 'number' ? socketTriedAgainEveryMs : 0, floor: typeof socketTriedNoSoonerThanMs === 'number' ? socketTriedNoSoonerThanMs : 0 }; socketTriedAgainEveryMs = 500; socketTriedNoSoonerThanMs = 500; })()");
+      const socketTriesAsBefore = () => run("(() => { const was = window.walkSocketWaits; if (was.every) socketTriedAgainEveryMs = was.every; else delete window.socketTriedAgainEveryMs; if (was.floor) socketTriedNoSoonerThanMs = was.floor; else delete window.socketTriedNoSoonerThanMs; })()");
+      await run("window.WebSocket = window.walkRealSocket");
+      await hurrySocketTries();
       const heardThen = await heardOnce(`socket-works-${size.name}-${Date.now()}: said once the inn's socket worked again`);
       const again = await soon("sockets && socket && socket.readyState === 1", 30000);
-      await run(every ? `socketTriedAgainEveryMs = ${every}` : "delete window.socketTriedAgainEveryMs");
+      await socketTriesAsBefore();
       check(size.name, "left in front with nothing to tell it so, a tab on waiting reads because its socket kept failing is on a socket again once the inn's socket works, and a line said then is shown exactly once", fellBack && heardThen && again, JSON.stringify({ fellBack, heardThen, again }));
       if (!again) { await run("sockets = true; retry = 0; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
+
+      const notHere = async () => { await sleep(1000); for (let i = 0; i < 15; i++) { if (!(await whoHas(mine0))) return true; await sleep(300); } return false; };
+      await run(goesToTheBackground);
+      const steppedOut = await notHere();
+      await run("(() => { window.walkCutSocket = socket; socket.close(); })()");
+      const reopened = await soon("socket && socket !== window.walkCutSocket && socket.readyState === 1", 10000);
+      const outAfterReconnect = await notHere();
+      check(size.name, "a tab in the background whose socket drops and opens again is still not listed as here by the inn", steppedOut && reopened && outAfterReconnect, JSON.stringify({ steppedOut, reopened, outAfterReconnect }));
+      await run(`(() => { const real = window.WebSocket; window.WebSocket = function () { window.WebSocket = real; return ${deadSocket}; }; window.dispatchEvent(new Event('online')); })()`);
+      await until("!sockets", "the tab in the background is on waiting reads");
+      await hurrySocketTries();
+      const heardBehind = await heardOnce(`behind-${size.name}-${Date.now()}: said while the page was in the background`);
+      const promotedBehind = await soon("sockets && socket && socket.readyState === 1", 30000);
+      const outAfterPromotion = await notHere();
+      await socketTriesAsBefore();
+      check(size.name, "a tab in the background that goes from waiting reads to a socket by itself is still not listed as here by the inn", heardBehind && promotedBehind && outAfterPromotion, JSON.stringify({ heardBehind, promotedBehind, outAfterPromotion }));
+      await run(comesToTheFront);
+      if (!promotedBehind) await run("sockets = true; retry = 0; connect(current)");
+      await until("sockets && socket && socket.readyState === 1", "the page is in front and on its socket again");
+      for (let i = 0; i < 15 && !(await whoHas(mine0)); i++) await sleep(300);
 
       const before = `between-${size.name}-${Date.now()}: said before the socket attached`;
       const afterwards = `attached-${size.name}-${Date.now()}: said after the socket attached`;
@@ -355,17 +379,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run("document.dispatchEvent(new Event('visibilitychange'))");
       await until(`window.walkCatchUps.out[${JSON.stringify(room)}]`, "a catch-up is out, not yet asked of the inn");
       await say(faulted, outside.as);
-      await sleep(1000);
-      await run(`(() => { const real = arrive; arrive = () => { arrive = real; throw new Error("the walk made this line fail to draw"); }; document.dispatchEvent(new Event('visibilitychange')); window.walkCatchUps.serve[${JSON.stringify(room)}](); })()`);
-      await sleep(1000);
+      await until("catching && catching.held.length > 0", "the socket's line is held while the catch-up is out");
+      await run(`(() => { const real = arrive; window.walkFaulted = false; arrive = () => { arrive = real; window.walkFaulted = true; throw new Error("the walk made this line fail to draw"); }; document.dispatchEvent(new Event('visibilitychange')); window.walkCatchUps.serve[${JSON.stringify(room)}](); })()`);
+      const over = await soon("catching === null && window.walkFaulted", 8000);
       await run("window.walkCatchUps.restore()");
       await run("document.dispatchEvent(new Event('visibilitychange'))");
-      await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(faulted)}))`, 8000);
-      await say(afterFault, outside.as);
-      await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(afterFault)}))`, 8000);
-      await sleep(700);
-      const mended = { after: await shownTimes(afterFault), faulted: await shownTimes(faulted), drew: await run("typeof arrive === 'function' && arrive.name === 'arrive'") };
-      check(size.name, "a line that fails to draw during a catch-up asked for twice does not stop the lines after it: the line that failed is shown once at the next catch-up, and the next line said is shown once", mended.drew && mended.after === 1 && mended.faulted === 1, JSON.stringify(mended));
+      const shownAtNext = over && (await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(faulted)}))`, 8000));
+      if (shownAtNext) { await say(afterFault, outside.as); await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(afterFault)}))`, 8000); await sleep(700); }
+      const mended = { over, shownAtNext, after: await shownTimes(afterFault), faulted: await shownTimes(faulted) };
+      check(size.name, "a line that fails to draw during a catch-up asked for twice does not stop the lines after it: the line that failed is shown once at the next catch-up, and the next line said is shown once", over && shownAtNext && mended.after === 1 && mended.faulted === 1, JSON.stringify(mended));
       await run(`openRoom(${JSON.stringify(room)})`);
       await backInTheRoom();
     }
@@ -374,30 +396,34 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const asOwner = { ...asWalk, authorization: "Bearer " + readFileSync(args["owner-file"], "utf8").trim() };
       const aside = `${room}-aside-${size.name}-${Date.now() % 1000000}`;
       const opened = await fetch(innBase + "/api/rooms", { method: "POST", headers: asOwner, body: JSON.stringify({ name: aside }) });
-      await run("loadRooms()");
-      const sinceSwitch = problems.length;
-      const late = `switched-${size.name}-${Date.now()}: said in the room switched to while its catch-up was out`;
-      await holdCatchUps(false);
-      await run("document.dispatchEvent(new Event('visibilitychange'))");
-      await until(`window.walkCatchUps.out[${JSON.stringify(room)}]`, "a catch-up of the first room is out");
-      await run(`openRoom(${JSON.stringify(aside)})`);
-      if (!(await run("sockets"))) await run("document.dispatchEvent(new Event('visibilitychange'))");
-      await until(`current === ${JSON.stringify(aside)} && window.walkCatchUps.out[${JSON.stringify(aside)}]`, "a catch-up of the room switched to is out too");
-      await send(`/api/rooms/${aside}/messages`, { as: outside.as, body: late });
-      await sleep(1000);
-      await run(`window.walkCatchUps.serve[${JSON.stringify(room)}]()`);
-      await sleep(300);
-      await run(`window.walkCatchUps.serve[${JSON.stringify(aside)}]()`);
-      await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(late)}))`, 8000);
-      await sleep(700);
-      const switched = { shown: await shownTimes(late), thrown: problems.slice(sinceSwitch).filter((problem) => problem.startsWith("page error")) };
-      await run("window.walkCatchUps.restore()");
-      check(size.name, "a room opened while the room before it was still catching up shows a line said in it exactly once, and the page throws nothing when both catch-ups are answered", opened.ok && switched.shown === 1 && switched.thrown.length === 0, JSON.stringify({ opened: opened.status, ...switched }));
-      await run(`openRoom(${JSON.stringify(room)})`);
-      await backInTheRoom();
-      const shutAside = await fetch(`${innBase}/api/rooms/${aside}/delete`, { method: "POST", headers: asOwner, body: "{}" });
-      if (!shutAside.ok) slowed.push(`closing ${aside} answered ${shutAside.status}`);
-      await run("loadRooms()");
+      if (!opened.ok) check(size.name, "a room opened while the room before it was still catching up shows a line said in it exactly once, and the page throws nothing when both catch-ups are answered", false, `opening ${aside} answered ${opened.status}`);
+      else try {
+        await run("loadRooms()");
+        const sinceSwitch = problems.length;
+        const late = `switched-${size.name}-${Date.now()}: said in the room switched to while its catch-up was out`;
+        await holdCatchUps(false);
+        await run("document.dispatchEvent(new Event('visibilitychange'))");
+        await until(`window.walkCatchUps.out[${JSON.stringify(room)}]`, "a catch-up of the first room is out");
+        await run(`openRoom(${JSON.stringify(aside)})`);
+        if (!(await run("sockets"))) await run("document.dispatchEvent(new Event('visibilitychange'))");
+        await until(`current === ${JSON.stringify(aside)} && window.walkCatchUps.out[${JSON.stringify(aside)}]`, "a catch-up of the room switched to is out too");
+        await send(`/api/rooms/${aside}/messages`, { as: outside.as, body: late });
+        await sleep(1000);
+        await run(`window.walkCatchUps.serve[${JSON.stringify(room)}]()`);
+        await sleep(300);
+        await run(`window.walkCatchUps.serve[${JSON.stringify(aside)}]()`);
+        await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(late)}))`, 8000);
+        await sleep(700);
+        const switched = { shown: await shownTimes(late), thrown: problems.slice(sinceSwitch).filter((problem) => problem.startsWith("page error")) };
+        check(size.name, "a room opened while the room before it was still catching up shows a line said in it exactly once, and the page throws nothing when both catch-ups are answered", switched.shown === 1 && switched.thrown.length === 0, JSON.stringify(switched));
+        await run(`openRoom(${JSON.stringify(room)})`);
+        await backInTheRoom();
+      } finally {
+        await run("window.walkCatchUps && window.walkCatchUps.restore()");
+        const shutAside = await fetch(`${innBase}/api/rooms/${aside}/delete`, { method: "POST", headers: asOwner, body: "{}" });
+        if (!shutAside.ok) slowed.push(`closing ${aside} answered ${shutAside.status}`);
+        await run("loadRooms()");
+      }
     }
 
     const holdsNow = () => run("(() => { window.walkHeld = { ws: socket, read: waitingRead }; return !!socket || !!waitingRead; })()");
