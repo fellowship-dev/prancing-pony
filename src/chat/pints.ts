@@ -1,5 +1,5 @@
 import { HttpError } from "../records.ts";
-import { directory, holderIn, nickFrom, BREWER, holderFor, mustHold } from "./caller.ts";
+import { directory, holderIn, nickFrom, BREWER, holderFor, mustHold, mustNotHaveComeWithARoom } from "./caller.ts";
 
 type PintBody = { as?: string; to?: string; pints?: unknown };
 
@@ -19,13 +19,17 @@ export const pintsMustBeOn = (env: Env): void => {
   if (!pintsAreOn(env)) throw new HttpError(404, "this inn does not pour pints");
 };
 
-export async function pintTally(env: Env) {
+const GIVES_NO_PINTS = "gives no pints";
+
+export async function pintTally(env: Env, auth: Auth) {
   pintsMustBeOn(env);
+  mustNotHaveComeWithARoom(auth, "reads no tally of the inn's pints");
   return { unit: pintName(env), ...(await directory(env).tally()) };
 }
 
 export async function brewPints(env: Env, auth: Auth, { pints }: PintBody = {}) {
   pintsMustBeOn(env);
+  mustNotHaveComeWithARoom(auth, "brews no pints");
   await mustHold(env, auth, [BREWER], "brewing");
   const brewed = wholePints(pints, MAX_BREW);
   if (!brewed) throw new HttpError(400, "brew at least one");
@@ -35,6 +39,7 @@ export async function brewPints(env: Env, auth: Auth, { pints }: PintBody = {}) 
 export async function givePints(env: Env, auth: Auth, { as, to, pints }: PintBody = {}) {
   pintsMustBeOn(env);
   if (auth.guest) throw new HttpError(403, "guests hold no pints");
+  mustNotHaveComeWithARoom(auth, GIVES_NO_PINTS);
   const nick: string = await nickFrom(env, auth, as);
   const receiver: string | null = await holderFor(env, String(to || ""));
   if (!receiver || receiver === "guest") throw new HttpError(404, "nobody with a key holds that name");
@@ -50,6 +55,7 @@ type LineAuthors = { authorOf(to: string): Promise<string | null> };
 
 export async function whoGetsThePint(env: Env, auth: Auth, stub: LineAuthors, to: string) {
   if (auth.guest) throw new HttpError(403, "guests hold no pints");
+  mustNotHaveComeWithARoom(auth, GIVES_NO_PINTS);
   const author = await stub.authorOf(to);
   if (!author) throw new HttpError(404, "no such line");
   const receiver: string | null = await holderFor(env, author);

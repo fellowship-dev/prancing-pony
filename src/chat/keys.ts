@@ -1,12 +1,13 @@
 import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER } from "../directory.ts";
 import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName, readsAsTheInnkeeper } from "../display-names.ts";
-import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, ownerOnly } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
   rooms?: string | string[];
   room?: string | null;
+  only?: string | null;
   label?: string;
   minutes?: unknown;
   uses?: unknown;
@@ -42,8 +43,9 @@ export async function names(env: Env, auth: Auth) {
   return { names: await directory(env).namesOf(auth.label) };
 }
 
-export async function gravestones(env: Env) {
+export async function gravestones(env: Env, auth: Auth) {
   pintsMustBeOn(env);
+  mustNotHaveComeWithARoom(auth, "reads no gravestones of the inn");
   return { gravestones: await directory(env).gravestones() };
 }
 
@@ -115,10 +117,21 @@ async function openBoundedRoomToInviteTo(env: Env, auth: Auth, room: string): Pr
   return found;
 }
 
-export async function createInvite(env: Env, auth: Auth, { rooms, room, label, minutes, uses, password, stem }: InviteBody = {}, origin: string = "") {
+async function privateRoomToGiveAPassTo(env: Env, auth: Auth, only: string): Promise<RoomRow> {
+  ownerOnly(auth);
+  const found = await findRoom(env, auth, only);
+  if (found.dm || found.reward || found.visibility !== "private") throw new HttpError(409, "a pass is to one ordinary private room: not a public room, not direct messages, and a bounded room brings its own invitation with `room`");
+  await mustNotBeArchived(env, found.name);
+  return found;
+}
+
+export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem }: InviteBody = {}, origin: string = "") {
+  if (room != null && only != null) throw new HttpError(400, "name one room: `room` for a bounded room you opened, or `only` for a pass to a private room");
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
+  const passTo = only == null ? null : await privateRoomToGiveAPassTo(env, auth, only);
   if (!cameWith) ownerOnly(auth);
-  const granted: string[] = cameWith ? [cameWith.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
+  const alone = cameWith || passTo;
+  const granted: string[] = alone ? [alone.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));
   const lifetime = Math.min(Math.max(Number(minutes) || 60, 1), 7 * 24 * 60);
   const count = Math.min(Math.max(Number(uses) || 1, 1), 100);
@@ -126,16 +139,16 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, label, m
   const nameStem = String(stem || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
   await directory(env).createInvite({
     hash: await sha256(code),
-    label: String(label || (cameWith ? cameWith.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
+    label: String(label || (alone ? alone.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
     rooms: granted,
     password: password ? await sha256(code + ":" + password) : null,
     uses: count,
     expiresAt,
     stem: nameStem,
-    only: cameWith ? cameWith.name : null,
+    only: alone ? alone.name : null,
     by: holderIn(auth),
   });
-  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(cameWith ? { only: cameWith.name } : {}) };
+  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(alone ? { only: alone.name } : {}) };
 }
 
 export async function redeemInvite(env: Env, body: { code?: unknown; password?: string } = {}) {

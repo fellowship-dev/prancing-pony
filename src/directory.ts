@@ -181,7 +181,7 @@ export class Directory extends DurableObject {
 
   roomIsOver(name) {
     const room = this.getRoom(name);
-    return !room || room.closed !== false;
+    return !room || !!room.closed;
   }
 
   endWhatCameWithTheRoom(name) {

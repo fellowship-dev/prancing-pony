@@ -134,6 +134,10 @@ export const rateLimitFor = (auth: Auth, nick: string) => (auth.guest
   ? { limiter: "ip:" + auth.ip, perMinute: GUEST_LINES_PER_MINUTE_PER_ADDRESS, keyLimiter: "", keyPerMinute: 0 }
   : { limiter: nick, perMinute: LINES_PER_MINUTE_PER_NICK, keyLimiter: auth.owner ? "" : "key:" + auth.label, keyPerMinute: LINES_PER_MINUTE_PER_KEY });
 
+export function mustNotHaveComeWithARoom(auth: Auth, does: string): void {
+  if (auth.only) throw new HttpError(403, `a key that came with a room ${does}`);
+}
+
 export function ownerOnly(auth: Auth): void {
   if (!auth.owner) throw new HttpError(403, "owner only");
 }

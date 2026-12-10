@@ -1,7 +1,7 @@
 import { HttpError, logFault } from "../records.ts";
 import { checkSubscription, applicationServerKey } from "../push.ts";
 import { INNKEEPER, READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
-import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, ownerOnly } from "./caller.ts";
+import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, mustNotHaveComeWithARoom, ownerOnly } from "./caller.ts";
 
 type Granted = { [nick: string]: string[] };
 type Here = { nick: string; [field: string]: unknown };
@@ -61,8 +61,11 @@ async function clearDisplayNameOfAnother(env: Env, auth: Auth, name: string, wor
 const TAG_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
 const tagsOf = (nick: string, granted: Granted): string[] => (isInnkeeperName(nick) ? [INNKEEPER] : granted[nick] || []);
 
-export async function listTags(env: Env) {
-  return { tags: await directory(env).tagsByNick() };
+export async function listTags(env: Env, auth: Auth) {
+  const granted: Granted = await directory(env).tagsByNick();
+  if (!auth.only) return { tags: granted };
+  const inItsRoom: Set<string> = await roomStub(env, auth.only).nicksSeenSince(0);
+  return { tags: Object.fromEntries(Object.entries(granted).filter(([nick]) => inItsRoom.has(nick))) };
 }
 
 async function taggableHolder(env: Env, body: TagBody) {
@@ -102,6 +105,7 @@ export async function tellOfRemoval(env: Env, removal: Removal, rooms: string[])
 
 export async function removeSomeone(env: Env, auth: Auth, { as, name }: { as?: string; name?: string }) {
   await mustHold(env, auth, [MODERATOR], "removing someone from the inn");
+  mustNotHaveComeWithARoom(auth, "removes nobody from the inn");
   const nick = await nickFrom(env, auth, as);
   const leaving = String(name || "").toLowerCase();
   const holder = isInnkeeperName(leaving) ? "owner" : await directory(env).holderOf(leaving);

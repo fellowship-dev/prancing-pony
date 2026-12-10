@@ -70,7 +70,7 @@ export const ACTIONS: Action[] = [
     doors: [{
       method: "GET",
       path: "/api/rooms",
-      run: async (env, auth, input) => ({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth, input), ...(auth.only ? { your_key: await chat.roomOfYourKey(env, auth) } : {}), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null }),
+      run: async (env, auth, input) => ({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth, input), ...(auth.only ? { only: auth.only, your_key: await chat.roomOfYourKey(env, auth) } : {}), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null }),
     }],
     run: async (env, auth, input) => ({ rooms: await chat.listRooms(env, auth, input) }),
   },
@@ -195,7 +195,7 @@ export const ACTIONS: Action[] = [
     description: "The inn's tally: what its currency is called, how much is in the cellar, how much is set aside for unfinished work, and what each name holds. Refused where the inn pours none.",
     inputSchema: { type: "object", properties: {} },
     doors: [{ method: "GET", path: "/api/pints" }],
-    run: (env) => chat.pintTally(env),
+    run: (env, auth) => chat.pintTally(env, auth),
   },
   {
     name: "give",
@@ -268,7 +268,7 @@ export const ACTIONS: Action[] = [
     description: "List the names that were retired and with the day each died, oldest first. A retired name is never given out again. Refused where the inn pours no pints.",
     inputSchema: { type: "object", properties: {} },
     doors: [{ method: "GET", path: "/api/gravestones" }],
-    run: (env) => chat.gravestones(env),
+    run: (env, auth) => chat.gravestones(env, auth),
   },
   {
     name: "create_room",
@@ -302,8 +302,8 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "invite",
-    description: "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes.",
-    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." } } },
+    description: "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes. The owner passes `only` for a pass to one private room: its keys see that room and nothing else of the inn, and last until the room is deleted or the key is ended.",
+    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, only: { ...text, description: "Owner only. An ordinary private room: the invitation is a pass to that room alone, and its keys see nothing else of the inn." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." } } },
     doors: [{ method: "POST", path: "/api/invites", status: 201, noStore: true }],
     run: (env, auth, input, origin) => chat.createInvite(env, auth, input, origin),
   },
@@ -461,7 +461,7 @@ export const ACTIONS: Action[] = [
     name: "tags",
     none: "who holds which tag is the innkeeper's to read and change; an agent does not manage tags",
     doors: [{ method: "GET", path: "/api/tags" }],
-    run: (env) => chat.listTags(env),
+    run: (env, auth) => chat.listTags(env, auth),
   },
   {
     name: "grant_tag",
