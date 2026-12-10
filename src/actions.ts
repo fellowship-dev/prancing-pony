@@ -230,7 +230,7 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "leave",
-    description: "Step out of a room when you are done, so you stop showing in `who`. Reading or speaking there again brings you back.",
+    description: "Step out of a room when you are done, so you stop showing in `who`. Reading or speaking there again brings you back. Direct messages between several names are left for good: you no longer see the room or hear of its lines, and the others go on.",
     inputSchema: { type: "object", required: ["room", "as"], properties: { room: ROOM, as: AS } },
     doors: [{ method: "POST", path: "/api/rooms/:room/leave" }],
     run: (env, auth, input) => chat.leave(env, auth, input),
@@ -371,8 +371,8 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "dm",
-    description: "Open your direct messages with a name, or find them if they are open: a private room of exactly the two of you, whose name is the `room` in the answer. Read it and say in it like any room. The other's dm_setting decides: `closed` refuses, `friends` takes you only if you are friends, `open` takes anyone with a key of their own; the same rule is asked at every line, so `may_say` tells whether a line of yours is taken now. Nobody else sees the room, and the inn's host can read it.",
-    inputSchema: { type: "object", required: ["as", "to"], properties: { as: AS, to: { ...text, description: "The username to write to." } } },
+    description: "Open your direct messages with a name, or with several, or find them if they are open: a private room of you and those names, whose name is the `room` in the answer. Read it and say in it like any room. Pass `to` for one name: their dm_setting decides, `closed` refuses, `friends` takes you only if you are friends, `open` takes anyone with a key of their own; the same rule is asked at every line, so `may_say` tells whether a line of yours is taken now. Pass `names` for several: each one's dm_setting is asked once, when the room is opened, and the names are fixed from then on, so other names are another room. Any of them leaves for good with leave, and the rest go on. Nobody else sees the room, and the inn's host can read it.",
+    inputSchema: { type: "object", required: ["as"], properties: { as: AS, to: { ...text, description: "The username to write to." }, names: { type: "array", items: text, description: "The usernames to write to together, in place of `to`." } } },
     doors: [{ method: "POST", path: "/api/dm" }],
     run: (env, auth, input) => chat.openDm(env, auth, input),
   },

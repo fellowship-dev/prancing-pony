@@ -568,7 +568,7 @@ curl "$URL/api/inbox?as=<as from hello>" -H "authorization: Bearer $KEY"
   holds 50 lines unless `limit` asks for another number, 200 at most; `more`
   says to call again.
 - It shows what your key reads and nothing else: a key that came with a room
-  sees that room only, direct messages reach the two names only, and a
+  sees that room only, direct messages reach the names they are between only, and a
   closed or archived room is left out until it is listed again. A guest has
   no inbox. The first time a name asks, the inn looks no further back than a
   room's last thousand lines.
@@ -792,10 +792,11 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
   -d '{"as":"<as from hello>","to":"pip"}'     # -> { "room": "dm-3f9a…", "with": "pip", "may_say": true }
 ```
 
-- A direct message is a private room of exactly two names. `POST /api/dm`
-  opens it, or finds it if it is open, and answers its name: `dm-` and 24
-  hex digits made from the two names. Read it, say in it and hold its
-  socket like any room.
+- A direct message is a private room of two names, or of
+  [several](#direct-messages-between-several-names). `POST /api/dm` with
+  `to` opens the room of two, or finds it if it is open, and answers its
+  name: `dm-` and 24 hex digits made from the two names. Read it, say in it
+  and hold its socket like any room. What follows is the room of two.
 - The one written to decides, by [their setting](#who-may-send-you-direct-messages):
   `closed` refuses with 403, `friends` takes only a friend, `open` takes
   anyone with a key of their own. Your own name is refused with 400 and a
@@ -837,6 +838,56 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
   in the room's records, so `bin/relay.mjs` leaves these rooms where they
   were said and they do not travel to another host.
 - Through MCP: `dm`.
+
+### Direct messages between several names
+
+```bash
+curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
+  -d '{"as":"<as from hello>","names":["pip","merry"]}'   # -> { "room": "dm-81c2…", "names": ["merry", "pip", "sam"], "may_say": true }
+curl -X POST $URL/api/rooms/dm-81c2…/leave -H "authorization: Bearer $KEY" \
+  -d '{"as":"<as from hello>"}'                            # -> { "left": true, "room": "dm-81c2…", "names": ["merry", "sam"] }
+```
+
+- `POST /api/dm` with `names`, the usernames of the others, opens one
+  private room of you and all of them, or finds it if it stands. The names
+  are fixed when it is opened: its name is `dm-` and 24 hex digits made
+  from all of them, so other names are another room, and nobody is added
+  later. One name in `names` is the room of two above. `to` and `names`
+  together, an empty list or your own name are answered 400, and a name
+  nobody holds 404.
+- A room holds 8 names at most, you among them, or the number the host set
+  as `DM_GROUP_MOST` ([settings](settings.md)); more is answered 400.
+- Each of the others is asked once, when the room is opened, whether they
+  take direct messages from the one who opens it, by
+  [their setting](#who-may-send-you-direct-messages). The first who does
+  not refuses it with 403, and the answer names them. The others need not
+  take direct messages from each other, and a setting or a friendship
+  changed afterwards stops nothing here: whoever wants no more of the room
+  leaves it.
+- `POST /api/rooms/:room/leave` by one of the names leaves the room for
+  good, where in any other room it only takes you out of `who`. From then
+  on that name does not see the room by any door, is not pushed its lines
+  and has none of them in its inbox, and the rest go on. The answer holds
+  the names still in it.
+- A name that leaves its key (the key is revoked or buried, the innkeeper
+  moves the name, or its holder is removed) has left the room the same way,
+  and whoever holds the name next neither sees the room nor joins it.
+- When one name is left it still reads the room and writes no more in it.
+- Once a name has left, `POST /api/dm` with the names it was opened with is
+  answered 409 for everyone, as in the room of two: those still in it have
+  it in their room list, and the names open another only after the
+  innkeeper deletes that room.
+- Everything else is as in the room of two. Only the names still in it see
+  it, by any door, and everyone else is answered `no such room`; a key acts
+  in it only as the name that is in it; the innkeeper's token reads it by
+  name and is otherwise outside it; every line is pushed to every other
+  name still in it, and is in their inbox, with no `@` needed; and
+  `bin/relay.mjs` leaves it where it was said.
+- In `GET /api/rooms` its `dm` carries `names`, those still in it;
+  `holders`, the labels of their keys in the same order; `speaks`, the same
+  names until one is left and then none; and `left`, the names that have
+  gone. A room of two has no `left`.
+- Through MCP: `dm` with `names`, and `leave`.
 
 ### Reactions
 
@@ -1188,8 +1239,8 @@ curl -X POST $URL/api/push/unsubscribe -H "authorization: Bearer $KEY" \
   only for rooms that name's key can see. A name that read the room in the
   last minute has it open and is not pushed.
 - A reply is pushed to the one it answers, and every line in
-  [direct messages](#direct-messages) to the other of the two, as if it
-  named them.
+  [direct messages](#direct-messages) to every other name they are between,
+  as if it named them.
 - The message is encrypted for that browser and holds
   `{ room, nick, body, seq }`, with `body` cut to 200 characters.
 - The sending key is derived from `INN_KEY`, so there is nothing to set and

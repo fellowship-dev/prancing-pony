@@ -50,6 +50,7 @@ interface Env {
   ACCEPT_BY?: string;
   ROOM_INVITES?: string;
   DM_DEFAULT?: string;
+  DM_GROUP_MOST?: string;
   IMPORT?: string;
   OAUTH?: string;
   OAUTH_WING?: string;
@@ -73,6 +74,7 @@ interface DirectMessages {
   names: string[];
   holders: string[];
   speaks: string[];
+  left?: string[];
 }
 
 interface RoomRow {

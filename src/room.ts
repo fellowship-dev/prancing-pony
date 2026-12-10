@@ -40,7 +40,7 @@ type Refusal = { error: string; status: number };
 const NO_SUCH_CONTRACT: Refusal = { error: "no such contract", status: 404 };
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 type Said = { nick: string; body: string; re_nick?: string | null };
-const lineNames = (line: Said, name: string, everyone: boolean, theTwoOfADm: string[] = []): boolean => line.nick !== name && (theTwoOfADm.includes(name) || line.re_nick === name || mentions(line.body, name, { everyone }));
+const lineNames = (line: Said, name: string, everyone: boolean, thoseOfADm: string[] = []): boolean => line.nick !== name && (thoseOfADm.includes(name) || line.re_nick === name || mentions(line.body, name, { everyone }));
 type SocketTheRoomHolds = { send(text: string): void; serializeAttachment(kept: object): void };
 const lineNumberIn = (frame: object): number => ("message" in frame ? Number((frame.message as { seq?: number }).seq) : 0);
 type Reaction = { to: number; emoji: string; nick: string; on: boolean };
@@ -585,7 +585,7 @@ export class Room extends DurableObject {
     return new Set(this.sql.exec("SELECT nick FROM seen WHERE ts > ?", time).toArray().map((row) => row.nick));
   }
 
-  async theTwoOfTheDm(room: string): Promise<string[]> {
+  async thoseOfTheDm(room: string): Promise<string[]> {
     if (!isADmRoomName(room)) return [];
     const found: RoomRow | null = await theDirectory(this.env).getRoom(room);
     return found?.dm?.names ?? [];
@@ -596,8 +596,8 @@ export class Room extends DurableObject {
   }
 
   async namedSince({ room, nick, limit }: { room: string; nick: string; limit: number }) {
-    const theTwo: string[] = await this.theTwoOfTheDm(room);
-    const mayNameThem: string = theTwo.includes(nick) ? "1" : MAY_NAME_SOMEONE;
+    const thoseOfIt: string[] = await this.thoseOfTheDm(room);
+    const mayNameThem: string = thoseOfIt.includes(nick) ? "1" : MAY_NAME_SOMEONE;
     const newest: number = this.newestSeq();
     const held: { seq: number } | undefined = this.sql.exec("SELECT seq FROM inbox_marks WHERE nick = ?", nick).toArray()[0];
     const after: number = held ? held.seq : Math.max(0, newest - LINES_BEHIND_A_FIRST_INBOX);
@@ -607,7 +607,7 @@ export class Room extends DurableObject {
     for (const line of lookedThrough) {
       if (naming.length > limit) break;
       if (!callsEveryone.has(line.nick)) callsEveryone.set(line.nick, await this.callsEveryoneWhenTheySayAll(line.nick));
-      if (lineNames(line, nick, callsEveryone.get(line.nick), theTwo)) naming.push(line);
+      if (lineNames(line, nick, callsEveryone.get(line.nick), thoseOfIt)) naming.push(line);
     }
     const cutShort: boolean = naming.length > limit;
     const lookedNoFurther: boolean = lookedThrough.length === MOST_LINES_AN_INBOX_LOOKS_THROUGH;
@@ -625,8 +625,8 @@ export class Room extends DurableObject {
     const directory = theDirectory(this.env);
     const readingNow = this.nicksSeenSince(Date.now() - READING_NOW_MS);
     const everyone = await this.callsEveryoneWhenTheySayAll(nick);
-    const theTwo: string[] = await this.theTwoOfTheDm(room);
-    const targets = (await directory.pushesVisibleIn(room)).filter((target) => !readingNow.has(target.nick) && lineNames({ nick, body, re_nick }, target.nick, everyone, theTwo));
+    const thoseOfIt: string[] = await this.thoseOfTheDm(room);
+    const targets = (await directory.pushesVisibleIn(room)).filter((target) => !readingNow.has(target.nick) && lineNames({ nick, body, re_nick }, target.nick, everyone, thoseOfIt));
     await Promise.all(targets.map(async (target) => {
       const result = await send(this.env, target, { room, nick, body: body.slice(0, 200), seq });
       if (result === "gone") await directory.dropPush(target.nick, target.endpoint);

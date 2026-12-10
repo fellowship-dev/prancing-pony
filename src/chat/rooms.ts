@@ -139,7 +139,9 @@ export async function setRoomTaking(env: Env, auth: Auth, { room, one_taker, cla
 
 export async function leave(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
   const found = await findRoom(env, auth, room);
-  return roomStub(env, found.name).leave(await nickIn(env, auth, found, as));
+  const nick: string = await nickIn(env, auth, found, as);
+  const steppedOut: { left: boolean } = await roomStub(env, found.name).leave(nick);
+  return found.dm?.left ? directory(env).leaveGroupDm({ room: found.name, nick }) : steppedOut;
 }
 
 export async function enter(env: Env, auth: Auth, { room, as }: RoomAndNickAsked) {

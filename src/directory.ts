@@ -30,7 +30,7 @@ const DMS_CLOSED = "closed";
 const dmsOfANameThatNeverChose = (env: Env): string => (env.DM_DEFAULT === DMS_OPEN ? DMS_OPEN : DMS_WHERE_THE_INN_SETS_NO_DEFAULT);
 export const DM_ROOM_PREFIX = "dm-";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
-export const isOneOfTheTwo = (holder: string, room: RoomRow): boolean => !!room.dm && room.dm.holders.includes(holder);
+export const isOneOfThoseItIsBetween = (holder: string, room: RoomRow): boolean => !!room.dm && room.dm.holders.includes(holder);
 type Grant = { label: string; client_id: string; under: string; resource: string; refresh_hash: string | null; previous_refresh_hash: string | null; access_expires_at: number; refresh_expires_at: number; created_at: number; last_refreshed_at: number };
 type GrantShown = { client: string; client_name: string; under: string; signed_in: boolean; last_refreshed_at: number };
 const UNDER_NOBODY = "";
@@ -96,6 +96,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS friends (nick_a TEXT NOT NULL, nick_b TEXT NOT NULL, state TEXT NOT NULL, asked_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick_a, nick_b))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS dm_settings (nick TEXT PRIMARY KEY, setting TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS dm_rooms (name TEXT PRIMARY KEY, nick_a TEXT NOT NULL, nick_b TEXT NOT NULL, holder_a TEXT NOT NULL, holder_b TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS dm_members (room TEXT NOT NULL, nick TEXT NOT NULL, holder TEXT NOT NULL, PRIMARY KEY (room, nick))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, fetched_at INTEGER NOT NULL, fresh_until INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_requests (hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, state TEXT NOT NULL, code_challenge TEXT NOT NULL, resource TEXT NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_codes (hash TEXT PRIMARY KEY, label TEXT NOT NULL, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, resource TEXT NOT NULL, expires_at INTEGER NOT NULL)");
@@ -190,6 +191,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM bounded_rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM one_taker_rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM dm_rooms WHERE name = ?", name);
+    this.sql.exec("DELETE FROM dm_members WHERE room = ?", name);
     this.sql.exec("INSERT OR REPLACE INTO deleted_rooms (name, deleted_at) VALUES (?, ?)", name, Date.now());
     this.roomWasBroughtBack(name);
     this.endWhatCameWithTheRoom(name);
@@ -469,7 +471,7 @@ export class Directory extends DurableObject {
     const found = this.getRoom(room);
     if (!found) return [];
     return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => {
-      if (found.dm) return isOneOfTheTwo(row.holder, found);
+      if (found.dm) return isOneOfThoseItIsBetween(row.holder, found);
       if (row.holder === "owner") return true;
       const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.holder).toArray()[0];
       if (cameWith) return cameWith.room === room;
@@ -776,6 +778,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM dm_settings WHERE nick = ?", nick);
     this.sql.exec("UPDATE dm_rooms SET holder_a = ? WHERE nick_a = ?", HELD_BY_NOBODY_NOW, nick);
     this.sql.exec("UPDATE dm_rooms SET holder_b = ? WHERE nick_b = ?", HELD_BY_NOBODY_NOW, nick);
+    this.sql.exec("UPDATE dm_members SET holder = ? WHERE nick = ?", HELD_BY_NOBODY_NOW, nick);
   }
 
   takesDmsFrom(name: string, from: string): boolean {
@@ -783,9 +786,27 @@ export class Directory extends DurableObject {
     return setting === DMS_OPEN || (setting !== DMS_CLOSED && this.areFriends(name, from));
   }
 
+  whyTheyTakeNoDmsFrom(name: string, from: string): Refusable | null {
+    if (this.takesDmsFrom(name, from)) return null;
+    return { error: this.dmSettingOf(name) === DMS_CLOSED ? `${name} takes no direct messages` : `${name} takes direct messages from friends only; ask to be friends first`, status: 403 };
+  }
+
+  membersOfTheGroupDm(room: string): Person[] {
+    return this.sql.exec("SELECT nick, holder FROM dm_members WHERE room = ? ORDER BY nick", room).toArray().map((row: { nick: string; holder: string }): Person => ({ name: row.nick, holder: row.holder }));
+  }
+
+  groupDmOf(name: string): { dm?: DirectMessages } {
+    const members: Person[] = this.membersOfTheGroupDm(name);
+    if (!members.length) return {};
+    const stillIn: Person[] = members.filter((member: Person): boolean => member.holder !== HELD_BY_NOBODY_NOW);
+    const names: string[] = stillIn.map((member: Person): string => member.name);
+    const left: string[] = members.filter((member: Person): boolean => member.holder === HELD_BY_NOBODY_NOW).map((member: Person): string => member.name);
+    return { dm: { names, holders: stillIn.map((member: Person): string => member.holder), speaks: names.length > 1 ? names : [], left } };
+  }
+
   dmOf(name: string): { dm?: DirectMessages } {
     const row: DmRoom | undefined = this.sql.exec("SELECT name, nick_a, nick_b, holder_a, holder_b FROM dm_rooms WHERE name = ?", name).toArray()[0];
-    if (!row) return {};
+    if (!row) return this.groupDmOf(name);
     const sides: Person[] = [{ name: row.nick_a, holder: row.holder_a }, { name: row.nick_b, holder: row.holder_b }];
     const bothStillHoldTheirNames: boolean = sides.every((side: Person): boolean => side.holder !== HELD_BY_NOBODY_NOW);
     const speaks: string[] = sides.filter((side: Person, at: number): boolean => bothStillHoldTheirNames && this.takesDmsFrom(sides[1 - at].name, side.name)).map((side: Person): string => side.name);
@@ -802,13 +823,44 @@ export class Directory extends DurableObject {
     const stood: DmRoom | undefined = this.sql.exec("SELECT name, nick_a, nick_b, holder_a, holder_b FROM dm_rooms WHERE nick_a = ? AND nick_b = ?", sides[0].name, sides[1].name).toArray()[0];
     if (stood && (stood.holder_a !== sides[0].holder || stood.holder_b !== sides[1].holder)) return { error: "the direct messages between those two names were with an earlier holder of one of them and are not opened again", status: 409 };
     if (!stood) {
-      if (!this.takesDmsFrom(person.name, nick)) return { error: this.dmSettingOf(person.name) === DMS_CLOSED ? `${person.name} takes no direct messages` : `${person.name} takes direct messages from friends only; ask to be friends first`, status: 403 };
+      const refused: Refusable | null = this.whyTheyTakeNoDmsFrom(person.name, nick);
+      if (refused) return refused;
       if (this.getRoom(room)) return { error: "that room already exists", status: 409 };
       this.sql.exec("INSERT INTO rooms (name, topic, visibility, created_by, created_at) VALUES (?, ?, ?, ?, ?)", room, "", "private", holder, Date.now());
       this.sql.exec("INSERT INTO dm_rooms (name, nick_a, nick_b, holder_a, holder_b) VALUES (?, ?, ?, ?, ?)", room, sides[0].name, sides[1].name, sides[0].holder, sides[1].holder);
     }
     const opened: string = stood ? stood.name : room;
     return { room: opened, with: person.name, may_say: this.dmOf(opened).dm.speaks.includes(nick) };
+  }
+
+  openGroupDm({ nick, holder, names, room }: { nick: string; holder: string; names: string[]; room: string }): Refusable {
+    const sides: Person[] = [{ name: nick, holder }];
+    for (const name of names) {
+      const person: Person | null = this.personNamed(name);
+      if (!person) return { error: `nobody holds the name ${name}`, status: 404 };
+      const refusal: Refusable | null = this.whyTheyAreNoPersonOfTheInn(person.holder);
+      if (refusal) return { error: `${person.name}: ${refusal.error}`, status: refusal.status };
+      sides.push(person);
+    }
+    const stood: Person[] = this.membersOfTheGroupDm(room);
+    const standsAsItWasOpened: boolean = stood.length === sides.length && sides.every((side: Person): boolean => stood.some((member: Person): boolean => member.name === side.name && member.holder === side.holder));
+    if (stood.length && !standsAsItWasOpened) return { error: "one of those names has left these direct messages or its key: they go on for the names still in them and are not opened again", status: 409 };
+    if (!stood.length) {
+      for (const person of sides.slice(1)) {
+        const refused: Refusable | null = this.whyTheyTakeNoDmsFrom(person.name, nick);
+        if (refused) return refused;
+      }
+      if (this.getRoom(room)) return { error: "that room already exists", status: 409 };
+      this.sql.exec("INSERT INTO rooms (name, topic, visibility, created_by, created_at) VALUES (?, ?, ?, ?, ?)", room, "", "private", holder, Date.now());
+      for (const side of sides) this.sql.exec("INSERT INTO dm_members (room, nick, holder) VALUES (?, ?, ?)", room, side.name, side.holder);
+    }
+    const opened: DirectMessages = this.groupDmOf(room).dm;
+    return { room, names: opened.names, may_say: opened.speaks.includes(nick) };
+  }
+
+  leaveGroupDm({ room, nick }: { room: string; nick: string }): { left: boolean; room: string; names: string[] } {
+    const left: boolean = this.sql.exec("UPDATE dm_members SET holder = ? WHERE room = ? AND nick = ? AND holder != ?", HELD_BY_NOBODY_NOW, room, nick, HELD_BY_NOBODY_NOW).rowsWritten > 0;
+    return { left, room, names: this.groupDmOf(room).dm?.names ?? [] };
   }
 
   revokeKey(label) {

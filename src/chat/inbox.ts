@@ -1,10 +1,9 @@
 import { HttpError } from "../records.ts";
-import { roomStub, nickFrom, isPaused } from "./caller.ts";
+import { roomStub, nickFrom, isPaused, RUNS_CODE_FROM_BEFORE_THE_METHOD } from "./caller.ts";
 import { listRooms } from "./rooms.ts";
 
 const LINES_UNLESS_ASKED = 50;
 const MOST_LINES = 200;
-const THE_ROOM_RUNS_CODE_FROM_BEFORE_THE_INBOX = /does not implement the method|is not a function/;
 
 interface InboxAsked {
   as?: unknown;
@@ -36,7 +35,7 @@ async function namedInEveryRoom(env: Env, rooms: RoomRow[], nick: string, limit:
   try {
     return await Promise.all(rooms.map(async (room: RoomRow): Promise<NamedInARoom> => ({ ...(await roomStub(env, room.name).namedSince({ room: room.name, nick, limit })), room: room.name, taken: 0 })));
   } catch (error) {
-    if (!THE_ROOM_RUNS_CODE_FROM_BEFORE_THE_INBOX.test(String(error?.message))) throw error;
+    if (!RUNS_CODE_FROM_BEFORE_THE_METHOD.test(String(error?.message))) throw error;
     throw new HttpError(503, "the inbox is not ready in every room of this inn yet; ask again shortly");
   }
 }

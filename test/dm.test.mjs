@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { OWNER, makeEnv, serverOn, socketInto, ircClient, settle, worker } from "./inn.mjs";
 import { openInn } from "./client-helpers.mjs";
 import { sha256 } from "../src/chat.ts";
+import { Directory } from "../src/index.ts";
 
 const RELAY = fileURLToPath(new URL("../bin/relay.mjs", import.meta.url));
 const A_DM_ROOM = /^dm-[0-9a-f]{24}$/;
@@ -21,12 +22,15 @@ function seatsOn(env) {
     assert.equal((await call("POST", "/api/friends/answer", other.key, { as: other.as, name: one.nick, accept: true })).status, 200);
   };
   const open = (who, to) => call("POST", "/api/dm", who.key, { as: who.as, to });
+  const openGroup = (who, names) => call("POST", "/api/dm", who.key, { as: who.as, names });
+  const leaves = (who, room) => call("POST", `/api/rooms/${room}/leave`, who.key, { as: who.as });
+  const inboxOf = async (who) => (await call("GET", `/api/inbox?as=${encodeURIComponent(who.as)}`, who.key)).data.messages.map((line) => `${line.room} ${line.nick}: ${line.body}`);
   const says = (who, room, body) => call("POST", `/api/rooms/${room}/messages`, who.key, { as: who.as, body });
   const reads = (who, room) => call("GET", `/api/rooms/${room}/messages`, who.key);
   const saidIn = async (room) => (await call("GET", `/api/rooms/${room}/messages`, OWNER)).data.messages.map((line) => `${line.nick}: ${line.body}`);
   const setDms = (who, dms) => call("POST", "/api/dm/setting", who.key, { as: who.as, dms });
   const listed = async (key, query = "") => (await call("GET", "/api/rooms" + query, key)).data.rooms.map((room) => room.name);
-  return { call, keyOf, seatOn, seat, befriend, open, says, reads, saidIn, setDms, listed };
+  return { call, keyOf, seatOn, seat, befriend, open, openGroup, leaves, inboxOf, says, reads, saidIn, setDms, listed };
 }
 
 async function innWithThree(extra = {}) {
@@ -54,6 +58,53 @@ async function innWhereSamAndPipWrite(extra) {
 }
 
 const socketDoor = (env, room, who) => worker.fetch(new Request(`https://pony.test/api/rooms/${room}/ws?as=${encodeURIComponent(who.as)}`, { headers: { upgrade: "websocket", "sec-websocket-protocol": who.key ? `pony.v1, pony.key.${who.key}` : "pony.v1" } }), env);
+
+const b64 = (bytes) => Buffer.from(bytes).toString("base64url");
+const deviceOn = (call) => async (who) => {
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const subscription = { endpoint: `https://web.push.apple.com/${who.nick.replace("@", "")}-phone`, keys: { p256dh: b64(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))), auth: b64(crypto.getRandomValues(new Uint8Array(16))) } };
+  assert.equal((await call("POST", "/api/push/subscribe", who.key, { as: who.as, subscription })).status, 201);
+  return subscription.endpoint;
+};
+
+async function pushedWhile(does) {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => { sent.push(String(url)); return new Response(null, { status: 201 }); };
+  try {
+    await does();
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  return sent.sort();
+}
+
+async function metByTheWall({ env, call, listed }, room, file, who) {
+  const as = who.as;
+  const base = `/api/rooms/${room}`;
+  const reads = [`${base}/messages`, `${base}/messages?hidden=true`, `${base}/search?q=cellar`, `${base}/note`, `${base}/taking`, `${base}/who`, `${base}/board`, `${base}/contracts`, file];
+  for (const path of reads) {
+    const answer = await call("GET", path, who.key);
+    assert.equal(answer.status, 404, `GET ${path} by ${who.nick}`);
+    assert.ok(!JSON.stringify(answer.data).includes("SECRET"));
+  }
+  const writes = [
+    [`${base}/messages`, { as, body: "let me in" }], [`${base}/reactions`, { as, to: 1, emoji: "👍" }], [`${base}/note`, { as, body: "mine" }], [`${base}/taking`, { one_taker: true }],
+    [`${base}/leave`, { as }], [`${base}/import`, { records: [] }], [`${base}/delete`, {}], [`${base}/close`, {}], [`${base}/archive`, { as }], [`${base}/unarchive`, { as }],
+    [`${base}/messages/1/hide`, { as }], [`${base}/messages/1/show`, { as }], [`${base}/contracts`, { as, title: "work" }], [`${base}/contracts/1/claim`, { as }], ["/api/invites", { room }],
+  ];
+  for (const [path, body] of writes) assert.ok(WALL.includes((await call("POST", path, who.key, body)).status), `POST ${path} by ${who.nick}`);
+  assert.ok(WALL.includes((await worker.fetch(new Request(`https://pony.test/api/files?room=${room}&name=x.png`, { method: "POST", body: new Uint8Array([9]), headers: who.key ? { authorization: "Bearer " + who.key } : {} }), env)).status), `a file left by ${who.nick}`);
+  assert.equal((await socketDoor(env, room, who)).status, 404, `the socket by ${who.nick}`);
+  assert.ok(!(await listed(who.key, "?closed=1&archived=1")).includes(room), `the room list of ${who.nick}`);
+  const tool = async (name, given) => (await call("POST", "/mcp", who.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: given } })).data.result;
+  for (const [name, given] of [["read", { room }], ["search", { room, q: "cellar" }], ["who", { room }], ["contracts", { room }], ["room_note", { room }], ["say", { room, as, body: "let me in" }]]) {
+    const result = await tool(name, given);
+    assert.deepEqual([result.isError, result.content[0].text], [true, "no such room"], `the tool ${name} by ${who.nick}`);
+  }
+  assert.ok(!(await tool("list_rooms", { closed: true, archived: true })).content[0].text.includes(room));
+}
 
 test("two friends open their direct messages: one private room of the two, found again by either", async () => {
   const { call, sam, pip, befriend, open, says, reads } = await innWithThree();
@@ -114,31 +165,7 @@ test("nobody but the two sees a direct message room, by any door: another key, a
   const file = new URL((await sent.json()).url).pathname;
   env.ROOMS.get(room).fetch = async () => new Response("the room would upgrade here");
 
-  for (const who of [merry, orc, guest]) {
-    const as = who.as;
-    const base = `/api/rooms/${room}`;
-    const reads = [`${base}/messages`, `${base}/messages?hidden=true`, `${base}/search?q=cellar`, `${base}/note`, `${base}/taking`, `${base}/who`, `${base}/board`, `${base}/contracts`, file];
-    for (const path of reads) {
-      const answer = await call("GET", path, who.key);
-      assert.equal(answer.status, 404, `GET ${path} by ${who.nick}`);
-      assert.ok(!JSON.stringify(answer.data).includes("SECRET"));
-    }
-    const writes = [
-      [`${base}/messages`, { as, body: "let me in" }], [`${base}/reactions`, { as, to: 1, emoji: "👍" }], [`${base}/note`, { as, body: "mine" }], [`${base}/taking`, { one_taker: true }],
-      [`${base}/leave`, { as }], [`${base}/import`, { records: [] }], [`${base}/delete`, {}], [`${base}/close`, {}], [`${base}/archive`, { as }], [`${base}/unarchive`, { as }],
-      [`${base}/messages/1/hide`, { as }], [`${base}/messages/1/show`, { as }], [`${base}/contracts`, { as, title: "work" }], [`${base}/contracts/1/claim`, { as }], ["/api/invites", { room }],
-    ];
-    for (const [path, body] of writes) assert.ok(WALL.includes((await call("POST", path, who.key, body)).status), `POST ${path} by ${who.nick}`);
-    assert.ok(WALL.includes((await worker.fetch(new Request(`https://pony.test/api/files?room=${room}&name=x.png`, { method: "POST", body: new Uint8Array([9]), headers: who.key ? { authorization: "Bearer " + who.key } : {} }), env)).status), `a file left by ${who.nick}`);
-    assert.equal((await socketDoor(env, room, who)).status, 404, `the socket by ${who.nick}`);
-    assert.ok(!(await listed(who.key, "?closed=1&archived=1")).includes(room), `the room list of ${who.nick}`);
-    const tool = async (name, given) => (await call("POST", "/mcp", who.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: given } })).data.result;
-    for (const [name, given] of [["read", { room }], ["search", { room, q: "cellar" }], ["who", { room }], ["contracts", { room }], ["room_note", { room }], ["say", { room, as, body: "let me in" }]]) {
-      const result = await tool(name, given);
-      assert.deepEqual([result.isError, result.content[0].text], [true, "no such room"], `the tool ${name} by ${who.nick}`);
-    }
-    assert.ok(!(await tool("list_rooms", { closed: true, archived: true })).content[0].text.includes(room));
-  }
+  for (const who of [merry, orc, guest]) await metByTheWall({ env, call, listed }, room, file, who);
   for (const who of [orc, guest]) {
     const opening = await call("POST", "/api/dm", who.key, { as: who.as, to: "pippin" });
     assert.equal(opening.status, 403, `${who.nick} opens no direct messages`);
@@ -189,13 +216,7 @@ test("a line in a direct message, with a mention or without, is pushed to the ot
   const { call, sam, pip, merry, room, says } = await innWhereSamAndPipWrite();
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const b64 = (bytes) => Buffer.from(bytes).toString("base64url");
-  const deviceOf = async (who) => {
-    const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
-    const subscription = { endpoint: `https://web.push.apple.com/${who.nick.replace("@", "")}-phone`, keys: { p256dh: b64(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))), auth: b64(crypto.getRandomValues(new Uint8Array(16))) } };
-    assert.equal((await call("POST", "/api/push/subscribe", who.key, { as: who.as, subscription })).status, 201);
-    return subscription.endpoint;
-  };
+  const deviceOf = deviceOn(call);
   const [pipPhone, merryPhone, maxPhone] = [await deviceOf(pip), await deviceOf(merry), await deviceOf(max)];
   const sent = [];
   const realFetch = globalThis.fetch;
@@ -329,13 +350,16 @@ const relayOnce = (from, to) => new Promise((done) => {
 test("the relay carries the rooms of an inn and leaves its direct messages where they were said", async (t) => {
   const first = await openInn(t);
   const second = await openInn(t);
-  const { call, seat, open, says, setDms } = seatsOn(first.env);
+  const { call, seat, open, openGroup, says, setDms } = seatsOn(first.env);
   const atSecond = serverOn(second.env);
   const sam = await seat("sam", "samwise");
   await setDms(sam, "open");
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const room = (await open(max, "samwise")).data.room;
   assert.equal((await says(max, room, SECRET)).status, 201);
+  await setDms(await seat("pip", "pippin"), "open");
+  const ofThree = (await openGroup(max, ["samwise", "pippin"])).data.room;
+  assert.equal((await says(max, ofThree, SECRET)).status, 201);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   assert.equal((await says(max, "lobby", "a round for the house")).status, 201);
   assert.ok((await call("GET", "/api/rooms", OWNER)).data.rooms.some((listed) => listed.name === room), "the innkeeper's own direct messages are in the list the relay reads");
@@ -344,4 +368,291 @@ test("the relay carries the rooms of an inn and leaves its direct messages where
   assert.equal(relayed.code, 0, `the relay gave up: ${relayed.err}`);
   assert.deepEqual((await atSecond("GET", "/api/rooms/lobby/messages", OWNER)).data.messages.map((line) => line.body), ["a round for the house"], "the lobby was carried");
   assert.equal((await atSecond("GET", `/api/rooms/${room}/messages`, OWNER)).status, 404, "the direct messages were not: who the two are is kept by the inn that holds them and does not travel");
+  assert.equal((await atSecond("GET", `/api/rooms/${ofThree}/messages`, OWNER)).status, 404, "nor were those between three");
+});
+
+const BETWEEN_OTHERS = "these direct messages are between other names; act here as the name they are yours under";
+const NOT_OPENED_AGAIN = "one of those names has left these direct messages or its key: they go on for the names still in them and are not opened again";
+const ALL_THREE = ["merry", "pippin", "samwise"];
+
+async function innWhereThreeWrite(extra) {
+  const inn = await innWithThree(extra);
+  const frodo = await inn.seat("frodo", "frodo");
+  await inn.befriend(inn.sam, inn.pip);
+  await inn.befriend(inn.sam, inn.merry);
+  const opened = await inn.openGroup(inn.sam, ["pippin", "merry"]);
+  assert.equal(opened.status, 200, `samwise opens direct messages with pippin and merry: ${JSON.stringify(opened.data)}`);
+  assert.equal((await inn.says(inn.sam, opened.data.room, SECRET)).status, 201);
+  return { ...inn, frodo, room: opened.data.room };
+}
+
+const dmOf = async (call, who, room) => (await call("GET", "/api/rooms", who.key)).data.rooms.find((listedRoom) => listedRoom.name === room).dm;
+
+test("three names open direct messages between them through the same door: one private room of the three, fixed at opening and found again by any of them", async () => {
+  const { call, sam, pip, merry, seat, befriend, open, openGroup, says, reads, setDms } = await innWithThree();
+  const frodo = await seat("frodo", "frodo");
+  await befriend(sam, pip);
+  const refused = await openGroup(sam, ["pippin", "merry"]);
+  assert.deepEqual([refused.status, refused.data.error], [403, "merry takes direct messages from friends only; ask to be friends first"], "each of the others is asked, and the one who refuses is named");
+  await setDms(merry, "closed");
+  const closed = await openGroup(sam, ["pippin", "merry"]);
+  assert.deepEqual([closed.status, closed.data.error], [403, "merry takes no direct messages"]);
+  await setDms(merry, "friends");
+  await befriend(sam, merry);
+  const opened = await openGroup(sam, ["pippin", "merry"]);
+  assert.equal(opened.status, 200);
+  assert.match(opened.data.room, A_DM_ROOM);
+  assert.deepEqual(opened.data, { room: opened.data.room, names: ALL_THREE, may_say: true });
+  assert.deepEqual((await openGroup(pip, ["SAMWISE", "merry", "Merry"])).data, opened.data, "another of the three finds the same room, though pippin and merry are no friends: only the one who opens is asked about");
+
+  const ofTwo = (await open(sam, "pippin")).data;
+  assert.notEqual(ofTwo.room, opened.data.room, "the room of two of them is another room");
+  assert.deepEqual((await openGroup(sam, ["pippin"])).data, ofTwo, "one name in names is the room of the two");
+  await setDms(frodo, "open");
+  const ofFour = await openGroup(sam, ["pippin", "merry", "frodo"]);
+  assert.equal(ofFour.status, 200);
+  assert.deepEqual([ofFour.data.names, ofFour.data.room === opened.data.room], [["frodo", ...ALL_THREE], false], "other names are another room: nobody is added to one that stands");
+
+  for (const who of [sam, pip, merry]) assert.equal((await says(who, opened.data.room, `${who.nick} is here`)).status, 201);
+  assert.deepEqual((await reads(merry, opened.data.room)).data.messages.map((line) => line.body), ["samwise is here", "pippin is here", "merry is here"]);
+  await setDms(pip, "closed");
+  await setDms(merry, "closed");
+  assert.equal((await call("POST", "/api/friends/remove", merry.key, { as: merry.as, name: "samwise" })).status, 200);
+  assert.equal((await says(sam, opened.data.room, "still taken")).status, 201, "the setting is asked when the room is opened and not again");
+  assert.equal((await openGroup(sam, ["merry", "pippin"])).data.may_say, true);
+
+  const statusOf = async (asked) => (await call("POST", "/api/dm", sam.key, { as: sam.as, ...asked })).status;
+  assert.deepEqual([await statusOf({ names: [] }), await statusOf({ names: "pippin" }), await statusOf({ names: ["pippin", 7] }), await statusOf({ to: "pippin", names: ["merry"] }), await statusOf({ names: ["samwise", "pippin"] })], [400, 400, 400, 400, 400], "an empty list, no list, a name that is no text, to beside names and one's own name are refused");
+  const nobody = await openGroup(sam, ["pippin", "gollum"]);
+  assert.deepEqual([nobody.status, nobody.data.error], [404, "nobody holds the name gollum"]);
+});
+
+test("DM_GROUP_MOST sets the most names direct messages hold, 8 when it is unset or unreadable, and 2 keeps them to two", async () => {
+  const crowdOf = async (settings) => {
+    const doors = seatsOn(makeEnv({ DM_DEFAULT: "open", ...settings }));
+    const sam = await doors.seat("sam", "samwise");
+    const names = [];
+    for (let nth = 1; nth <= 8; nth += 1) names.push((await doors.seat(`shire${nth}`, `hobbit${nth}`)).nick);
+    const answered = async (others) => { const answer = await doors.openGroup(sam, names.slice(0, others)); return [answer.status, answer.data.error]; };
+    return { answered };
+  };
+  const tooMany = (most) => [400, `direct messages in this inn are between ${most} names at most, you among them`];
+  for (const settings of [{}, { DM_GROUP_MOST: "many" }, { DM_GROUP_MOST: "1" }, { DM_GROUP_MOST: "2.5" }, { DM_GROUP_MOST: "" }]) {
+    const { answered } = await crowdOf(settings);
+    assert.deepEqual([await answered(7), await answered(8)], [[200, undefined], tooMany(8)], `with ${JSON.stringify(settings)} eight names open theirs and nine do not`);
+  }
+  const three = await crowdOf({ DM_GROUP_MOST: "3" });
+  assert.deepEqual([await three.answered(2), await three.answered(3)], [[200, undefined], tooMany(3)]);
+  const twelve = await crowdOf({ DM_GROUP_MOST: "12" });
+  assert.deepEqual(await twelve.answered(8), [200, undefined], "a host may set more than eight");
+  const two = await crowdOf({ DM_GROUP_MOST: "2" });
+  assert.deepEqual([await two.answered(1), await two.answered(2)], [[200, undefined], tooMany(2)], "at 2 one name in names still opens the room of two, and no more");
+});
+
+test("nobody but its names sees direct messages between three, by any door: another key, a guest, a key that came with a room", async () => {
+  const { env, call, sam, pip, merry, frodo, room, listed, openGroup } = await innWhereThreeWrite({ OPEN_DOOR: "true", ROOM_INVITES: "true" });
+  await call("POST", "/api/tags", OWNER, { name: "frodo", tag: "moderator" });
+  await call("POST", "/api/rooms", sam.key, { name: "hunt", goal: "Feed the camp", minutes: 30, reward: "meat" });
+  const orc = (await call("POST", "/api/invites/redeem", null, { code: (await call("POST", "/api/invites", sam.key, { room: "hunt", stem: "orc" })).data.code })).data;
+  const guest = { key: null, ...(await call("POST", "/api/hello", null, { name: "passerby" })).data };
+  const sent = await worker.fetch(new Request(`https://pony.test/api/files?room=${room}&name=map.png`, { method: "POST", body: new Uint8Array([1, 2, 3]), headers: { "content-type": "image/png", authorization: "Bearer " + merry.key } }), env);
+  assert.equal(sent.status, 201, "one of the three leaves a file in the room");
+  const file = new URL((await sent.json()).url).pathname;
+  env.ROOMS.get(room).fetch = async () => new Response("the room would upgrade here");
+
+  for (const who of [frodo, orc, guest]) await metByTheWall({ env, call, listed }, room, file, who);
+  for (const who of [orc, guest]) {
+    const opening = await openGroup(who, ["pippin", "merry"]);
+    assert.equal(opening.status, 403, `${who.nick} opens no direct messages`);
+    assert.match(opening.data.error, /takes no direct messages/);
+  }
+  assert.deepEqual([(await openGroup(sam, ["pippin", orc.nick])).status, (await openGroup(sam, ["pippin", "passerby"])).status], [400, 400], "and none is opened with them among its names");
+
+  assert.deepEqual((await call("GET", `/api/rooms/${room}/messages`, OWNER)).data.messages.map((line) => line.body), [SECRET], "nothing they sent was said");
+  for (const who of [sam, pip, merry]) {
+    assert.equal((await call("GET", `/api/rooms/${room}/messages`, who.key)).status, 200);
+    assert.equal((await call("GET", `/api/rooms/${room}/search?q=cellar`, who.key)).status, 200);
+    assert.equal((await call("GET", file, who.key)).status, 200, "each of the three reads the file");
+    assert.equal((await socketDoor(env, room, who)).status, 200, "and holds the socket");
+    assert.ok((await listed(who.key)).includes(room), "and has the room in its list");
+  }
+  const dm = await dmOf(call, pip, room);
+  assert.deepEqual([dm.names, dm.speaks, dm.holders, dm.left], [ALL_THREE, ALL_THREE, ["merry", "pip", "sam"], []], "the list tells a page which names the room is between, who may write now and who has left");
+});
+
+test("the innkeeper's token reads direct messages between three by name and is otherwise outside them, and another name of one of their keys does not act in them", async () => {
+  const { env, call, sam, room, seatOn, listed, says, reads, leaves, saidIn } = await innWhereThreeWrite();
+  const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
+  const harry = await seatOn(sam.key, "harry");
+  env.ROOMS.get(room).fetch = async () => new Response("the room would upgrade here");
+  assert.deepEqual((await call("GET", `/api/rooms/${room}/messages`, OWNER)).data.messages.map((line) => line.body), [SECRET], "the host can read the rooms it hosts");
+  assert.ok(!(await listed(OWNER, "?closed=1&archived=1")).includes(room), "but the room of three others is not in the innkeeper's list");
+  for (const who of [max, harry]) {
+    const said = await says(who, room, `${who.nick} here`);
+    assert.deepEqual([said.status, said.data.error], [403, BETWEEN_OTHERS], `${who.nick} writes nothing in it`);
+    const left = await leaves(who, room);
+    assert.deepEqual([left.status, left.data.error], [403, BETWEEN_OTHERS], `nor leaves it for one of the three`);
+    assert.equal((await socketDoor(env, room, who)).status, 403, "nor holds its socket");
+  }
+  assert.equal((await call("POST", `/api/rooms/${room}/archive`, OWNER, { as: max.as })).status, 403, "nor does the innkeeper archive it");
+  assert.equal((await call("POST", `/api/rooms/${room}/close`, OWNER, {})).status, 409);
+  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET]);
+  assert.equal((await reads(harry, room)).status, 200, "the key holds samwise, and a read is by key");
+  assert.deepEqual((await dmOf(call, sam, room)).names, ALL_THREE, "all three are still in it");
+});
+
+test("every line in direct messages between three is pushed to each other name in them and to nobody else, and no more to one that left", async () => {
+  const { call, sam, pip, merry, frodo, room, says, leaves } = await innWhereThreeWrite();
+  const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
+  const deviceOf = deviceOn(call);
+  const [pipPhone, merryPhone] = [await deviceOf(pip), await deviceOf(merry)];
+  await deviceOf(frodo);
+  await deviceOf(max);
+  assert.deepEqual(await pushedWhile(() => says(sam, room, "@frodo @max " + SECRET)), [merryPhone, pipPhone].sort(), "a line reaches both other names, and neither a fourth key nor the innkeeper though it names them");
+  assert.deepEqual(await pushedWhile(() => says(sam, room, "a line that names nobody")), [merryPhone, pipPhone].sort());
+  assert.equal((await leaves(pip, room)).status, 200);
+  assert.deepEqual(await pushedWhile(() => says(sam, room, "@pippin are you there?")), [merryPhone], "a name that left is pushed nothing more, named or not");
+});
+
+test("direct messages between three reach the inbox of each other name in them and of nobody else, and no more that of one that left", async () => {
+  const { sam, pip, merry, frodo, room, says, leaves, inboxOf } = await innWhereThreeWrite();
+  const theLine = [`${room} samwise: ${SECRET}`];
+  assert.deepEqual([await inboxOf(pip), await inboxOf(merry), await inboxOf(frodo), await inboxOf(sam)], [theLine, theLine, [], []], "a line that names nobody is in the inbox of both others, not in the speaker's and not in a fourth key's");
+  assert.equal((await leaves(merry, room)).status, 200);
+  assert.equal((await says(sam, room, "@merry come back")).status, 201);
+  assert.deepEqual([await inboxOf(merry), await inboxOf(pip)], [[], [`${room} samwise: @merry come back`]], "the one that left is told nothing more, named or not");
+});
+
+test("a name leaves direct messages between three for good through the leave door, the rest go on, and the last one left reads and writes no more", async () => {
+  const { call, sam, pip, merry, room, open, openGroup, says, reads, leaves, listed } = await innWhereThreeWrite();
+  const left = await leaves(pip, room);
+  assert.deepEqual([left.status, left.data], [200, { left: true, room, names: ["merry", "samwise"] }]);
+  assert.deepEqual([(await reads(pip, room)).status, (await leaves(pip, room)).status, (await listed(pip.key, "?closed=1&archived=1")).includes(room)], [404, 404, false], "the one that left no longer sees the room");
+  assert.ok(WALL.includes((await says(pip, room, "one more thing")).status));
+  assert.deepEqual([(await says(sam, room, "just us")).status, (await says(merry, room, "just us")).status], [201, 201], "the rest go on");
+  const dm = await dmOf(call, sam, room);
+  assert.deepEqual([dm.names, dm.speaks, dm.left], [["merry", "samwise"], ["merry", "samwise"], ["pippin"]]);
+  for (const [who, others] of [[sam, ["pippin", "merry"]], [pip, ["samwise", "merry"]], [merry, ["samwise", "pippin"]]]) {
+    const again = await openGroup(who, others);
+    assert.deepEqual([again.status, again.data.error], [409, NOT_OPENED_AGAIN], `${who.nick} does not open the three again`);
+  }
+
+  const throughMcp = (await call("POST", "/mcp", merry.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "leave", arguments: { room, as: merry.as } } })).data.result;
+  assert.deepEqual(JSON.parse(throughMcp.content[0].text), { left: true, room, names: ["samwise"] }, "the leave tool leaves it the same way");
+  const alone = await says(sam, room, "anyone?");
+  assert.deepEqual([alone.status, alone.data.error, (await reads(sam, room)).status], [403, "every other name has left these direct messages, so they take no new lines", 200], "the last name reads what was said and writes no more");
+  assert.deepEqual((await dmOf(call, sam, room)).speaks, []);
+
+  assert.equal((await call("POST", `/api/rooms/${room}/delete`, OWNER, {})).status, 200, "the innkeeper deletes the old room");
+  const fresh = await openGroup(sam, ["pippin", "merry"]);
+  assert.deepEqual([fresh.status, fresh.data], [200, { room, names: ALL_THREE, may_say: true }], "after which the three open a new one");
+  assert.deepEqual((await reads(pip, room)).data.messages, [], "that holds none of the old lines");
+
+  const ofTwo = (await open(sam, "pippin")).data.room;
+  assert.deepEqual([(await leaves(sam, ofTwo)).data.room, (await reads(sam, ofTwo)).status], [undefined, 200], "leaving the room of two is stepping out of who, as in any room");
+});
+
+test("a name that leaves its key, is moved or is removed has left direct messages between three: the rest go on, and whoever holds it next neither sees nor joins them", async () => {
+  const { call, keyOf, seatOn, sam, merry, room, openGroup, says, reads, listed } = await innWhereThreeWrite();
+  assert.equal((await call("POST", "/api/keys/revoke", OWNER, { label: "pip" })).status, 200);
+  assert.deepEqual([(await says(sam, room, "pippin?")).status, (await says(merry, room, "gone")).status], [201, 201], "the two still in it go on");
+  assert.deepEqual((await dmOf(call, sam, room)).left, ["pippin"]);
+  const next = await seatOn(await keyOf("pip2"), "pippin");
+  assert.deepEqual([(await reads(next, room)).status, (await listed(next.key, "?closed=1&archived=1")).includes(room)], [404, false], "the next holder of the name does not see the room");
+  const again = await openGroup(next, ["samwise", "merry"]);
+  assert.deepEqual([again.status, again.data.error], [409, NOT_OPENED_AGAIN], "nor joins it");
+  assert.equal((await openGroup(sam, ["pippin", "merry"])).status, 409);
+
+  assert.equal((await call("POST", "/api/names/move", OWNER, { name: "merry", to: "pip2" })).status, 200);
+  assert.deepEqual([(await says(sam, room, "merry?")).status, (await reads(sam, room)).status, (await reads(next, room)).status], [403, 200, 404], "with one name left the room is read and takes no more, and the key the name moved to does not see it");
+
+  const other = await innWhereThreeWrite();
+  const max = { key: OWNER, ...(await other.call("POST", "/api/hello", OWNER, { name: "max" })).data };
+  assert.equal((await other.call("POST", "/api/people/remove", OWNER, { as: max.as, name: "pippin" })).status, 200);
+  assert.deepEqual([(await other.says(other.sam, other.room, "pippin?")).status, (await other.says(other.merry, other.room, "removed")).status], [201, 201], "a name removed from the inn has left the room too, and the rest go on");
+  assert.deepEqual((await dmOf(other.call, other.sam, other.room)).names, ["merry", "samwise"]);
+});
+
+test("over a socket held open in direct messages between three, a line is taken whatever a setting says now, and the socket ends when its name leaves", async () => {
+  const { env, pip, merry, sam, room, says, setDms, leaves, saidIn } = await innWhereThreeWrite();
+  const heard = [];
+  const closed = [];
+  socketInto(env, room, pip.nick, (text) => heard.push(JSON.parse(text)), await sha256(pip.key));
+  const held = env.ROOMS.get(room);
+  const socket = held.ctx.sockets.at(-1);
+  socket.close = (code, reason) => closed.push(reason);
+
+  await says(merry, room, "evening");
+  await settle();
+  assert.deepEqual(heard.map((frame) => frame.message?.body), ["evening"], "one of the three hears the room over its socket");
+  await setDms(sam, "closed");
+  await setDms(merry, "closed");
+  await held.webSocketMessage(socket, JSON.stringify({ body: "evening to you" }));
+  await settle();
+  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET, "merry: evening", "pippin: evening to you"], "the line typed after the others closed was said");
+  assert.deepEqual(closed, [], "and the socket stays");
+
+  assert.equal((await leaves(pip, room)).status, 200);
+  assert.equal(await held.keyStillOpensTheDoor(socket), false, "a name that left hears nothing more");
+  assert.deepEqual(closed, ["your key no longer opens this door"]);
+});
+
+test("over IRC a name lists, joins and reads direct messages between three, another key is met by the wall at that channel, and a name that left is delivered no more", async () => {
+  const { env, pip, frodo, room, leaves, saidIn } = await innWhereThreeWrite();
+  const outsider = ircClient(env);
+  await sit(outsider, frodo.nick, frodo.key);
+  let mark = outsider.heard.length;
+  await outsider.type("LIST", `JOIN #${room}`, `NAMES #${room}`, `WHO #${room}`, `TOPIC #${room}`, `CHATHISTORY LATEST #${room} * 50`, `PRIVMSG #${room} :frodo was here`);
+  const kept = outsider.heardSince(mark);
+  const text = JSON.stringify(kept);
+  assert.ok(kept.some((line) => new RegExp(` 403 \\S+ #${room} `).test(line)), `JOIN is met by 403: ${text}`);
+  assert.ok(!kept.some((line) => new RegExp(` JOIN :?#${room}`).test(line) || / (322|353|352|332) /.test(line) || line.includes(" PRIVMSG ")), `nothing of the room reaches frodo: ${text}`);
+  assert.ok(!text.includes("SECRET"), `no line of it reaches frodo: ${text}`);
+  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET], "and frodo's line was not said");
+
+  const one = ircClient(env);
+  await sit(one, pip.nick, pip.key);
+  mark = one.heard.length;
+  await one.type("LIST", `JOIN #${room}`, `CHATHISTORY LATEST #${room} * 50`, `PRIVMSG #${room} :pippin over irc`);
+  const own = one.heardSince(mark);
+  assert.ok(own.some((line) => new RegExp(` 322 \\S+ #${room} `).test(line)), `LIST shows one of the three its room: ${JSON.stringify(own)}`);
+  assert.ok(own.some((line) => new RegExp(` JOIN :?#${room}`).test(line)) && own.some((line) => line.includes("SECRET")), "it joins and reads the history");
+  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET, "pippin: pippin over irc"]);
+
+  assert.equal((await leaves(pip, room)).status, 200);
+  mark = one.heard.length;
+  await one.conversation.deliver(room, { seq: 99, id: "x", nick: "samwise", body: "SECRET-AFTER-PIPPIN-LEFT", ts: Date.now() });
+  assert.ok(!JSON.stringify(one.heardSince(mark)).includes("SECRET-AFTER"), "a session whose name left is delivered no more of the room");
+  assert.deepEqual(one.conversation.state.rooms, [], "and is no longer in it");
+});
+
+test("the MCP door opens direct messages between three with the same answer, and their room is read and written like any other", async () => {
+  const { call, sam, pip, merry, seat, befriend, setDms } = await innWithThree();
+  const frodo = await seat("frodo", "frodo");
+  await befriend(sam, pip);
+  await setDms(merry, "open");
+  const tool = async (who, name, given = {}) => (await call("POST", "/mcp", who.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { as: who.as, ...given } } })).data.result;
+  const opened = JSON.parse((await tool(sam, "dm", { names: ["pippin", "merry"] })).content[0].text);
+  assert.match(opened.room, A_DM_ROOM);
+  assert.deepEqual(opened, { room: opened.room, names: ALL_THREE, may_say: true });
+  assert.notEqual((await tool(pip, "say", { room: opened.room, body: "by tool" })).isError, true);
+  assert.match((await tool(merry, "read", { room: opened.room })).content[0].text, /<pippin> by tool/);
+  const refused = await tool(frodo, "dm", { names: ["merry", "pippin"] });
+  assert.deepEqual([refused.isError, refused.content[0].text], [true, "pippin takes direct messages from friends only; ask to be friends first"]);
+});
+
+class DirectoryOfTheCommitBefore extends Directory {}
+DirectoryOfTheCommitBefore.prototype.openGroupDm = undefined;
+
+test("while the directory still runs code from before direct messages between several names, opening them answers 503 and says when to ask again, never 500, and two names still open theirs", async () => {
+  const env = makeEnv({ DM_DEFAULT: "open" }, { Directory: DirectoryOfTheCommitBefore });
+  const { seat, open, openGroup } = seatsOn(env);
+  const sam = await seat("sam", "samwise");
+  await seat("pip", "pippin");
+  await seat("merry", "merry");
+  const answer = await openGroup(sam, ["pippin", "merry"]);
+  assert.deepEqual([answer.status, answer.data.error], [503, "direct messages between several names are not ready in this inn yet; ask again shortly"]);
+  const whole = await worker.fetch(new Request("https://pony.test/api/dm", { method: "POST", headers: { authorization: "Bearer " + sam.key, "content-type": "application/json" }, body: JSON.stringify({ as: sam.as, names: ["pippin", "merry"] }) }), env);
+  assert.deepEqual([whole.status, Number(whole.headers.get("retry-after")) > 0], [503, true], "it says when to ask again");
+  assert.equal((await open(sam, "pippin")).status, 200, "the room of two opens as before");
 });
