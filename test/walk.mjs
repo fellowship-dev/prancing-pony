@@ -2,8 +2,9 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
 import { crc32, deflateSync } from "node:zlib";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
@@ -1069,18 +1070,32 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run("loadRooms()");
 
       const myName = await run("me.nick"), myAs = await run("me.as");
-      const pal = await seat(`pal-${size.name}-${made}`, `pal-${made}`);
-      const fan = await seat(`fan-${size.name}-${made}`, `fan-${made}`);
-      const stranger = await seat(`stranger-${size.name}-${made}`, `stranger-${made}`);
-      const hermit = await seat(`hermit-${size.name}-${made}`, `hermit-${made}`);
+      const seated = [`pal-${size.name}-${made}`, `fan-${size.name}-${made}`, `stranger-${size.name}-${made}`, `hermit-${size.name}-${made}`];
+      const [pal, fan, stranger, hermit] = await Promise.all(seated.map((label) => seat(label, label.split("-")[0] + "-" + made)));
+      const settingAtInn = async () => (await knock(key, "/api/dm/setting?as=" + encodeURIComponent(myAs))).data.dms;
+      const settingBefore = await settingAtInn();
+      const SETTING_WORDS = { open: "Anyone", friends: "Friends only", closed: "Nobody" };
       const friendsOf = async (who) => (await knock(who.key, "/api/friends?as=" + encodeURIComponent(who.as))).data;
       const oneSentence = (text) => /^[^.;:!?]+\.$/.test(String(text || ""));
       const friendRows = `[...document.querySelectorAll('#friendList .row')].map((row) => ({ name: row.querySelector('.name') ? row.querySelector('.name').textContent : '', hint: row.querySelector('.hint') ? row.querySelector('.hint').textContent : '', buttons: [...row.querySelectorAll('button:not(.name)')].map((b) => b.textContent) }))`;
       const tapIn = (list, name, label) => run(`(() => { const row = [...document.querySelectorAll('#${list} .row')].find((one) => one.querySelector('.name') && one.querySelector('.name').textContent === ${JSON.stringify(name)}); const button = row && (row.tagName === 'BUTTON' && row.querySelector('.name').textContent === ${JSON.stringify(label)} ? row : [...row.querySelectorAll('button')].find((one) => one.textContent === ${JSON.stringify(label)})); if (!button) return false; button.click(); return true; })()`);
-      const tapPerson = (name) => run(`(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((one) => (one.querySelector('.handle') ? one.querySelector('.handle').textContent.slice(1) : one.querySelector('.name').firstChild.textContent.replace(' (you)', '')) === ${JSON.stringify(name)}); if (!row) return false; row.querySelector('.name').click(); return true; })()`);
+      const nameInPeople = "((one) => (one.querySelector('.handle') ? one.querySelector('.handle').textContent.slice(1) : one.querySelector('.name').firstChild.textContent.replace(' (you)', '')))";
+      const tapPerson = (name) => run(`(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((one) => ${nameInPeople}(one) === ${JSON.stringify(name)}); if (!row) return false; row.querySelector('.name').click(); return true; })()`);
+      const offeredMessage = (name) => run(`[...document.querySelectorAll('#peopleList .row')].some((one) => ${nameInPeople}(one) === ${JSON.stringify(name)} && one.querySelector('.name').getAttribute('role') === 'button')`);
       const personBox = () => run(`(() => { const box = document.getElementById('sheet'), reason = [...box.children].find((child) => child.tagName === 'DIV' && !child.className); return { open: !box.hidden, title: box.querySelector('h3') ? box.querySelector('h3').textContent : '', buttons: [...box.querySelectorAll('.acts button')].map((b) => b.textContent), reason: reason ? reason.textContent : '' }; })()`);
       const tapGoInBox = () => run("(() => { const go = document.querySelector('#sheet:not([hidden]) .go'); if (!go) return false; go.click(); return true; })()");
       const listDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+      const shutBar = "(() => { const bar = document.getElementById('dmShut'), r = bar.getBoundingClientRect(); return { box: !document.getElementById('composer').hidden, shown: !bar.hidden && r.width > 0, says: bar.textContent, inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, lines: document.querySelectorAll('#log .msg').length, unread: document.querySelectorAll('#dmList .row.unread').length, leave: !document.getElementById('leaveDmBtn').hidden }; })()";
+      const tapDmRow = (label) => run(`(() => { const row = [...document.querySelectorAll('#dmList .row')].find((one) => one.querySelector('.name').textContent === ${JSON.stringify(label)}); if (!row) return false; row.click(); return true; })()`);
+      const myRoomsAtInn = async () => ((await knock(key, "/api/rooms")).data.rooms || []).map((one) => one.name);
+
+      if (!size.mobile && !args.page.startsWith("http")) {
+        const titles = [], heard = {};
+        const self = { addEventListener: (kind, run) => { heard[kind] = run; }, skipWaiting() {}, clients: { claim() {}, matchAll: async () => [] }, registration: { showNotification: async (title) => { titles.push(title); } } };
+        runInNewContext(readFileSync(join(dirname(resolve(args.page)), "sw.js"), "utf8"), { self });
+        for (const data of [{ nick: pal.nick, room: "dm-" + "0a".repeat(12), body: "x" }, { nick: pal.nick, room, body: "x" }]) { let waited; heard.push({ data: { json: () => data }, waitUntil: (promise) => { waited = promise; } }); await waited; }
+        check(size.name, "a push from direct messages is titled by the sender's name alone, and one from a room names the room", titles.join() === `${pal.nick},${pal.nick} in #${room}`, JSON.stringify(titles));
+      }
 
       await knock(hermit.key, "/api/dm/setting", { as: hermit.as, dms: "closed" });
       await knock(fan.key, "/api/friends", { as: fan.as, name: myName });
@@ -1098,6 +1113,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await soon(`!${friendRows}.some((one) => one.name === ${JSON.stringify(stranger.nick)})`, 8000);
       const answered = { fan: (await friendsOf(fan)).friends.some((one) => one.name === myName), stranger: (await friendsOf(stranger)).you_asked.length, rows: await run(friendRows) };
       check(size.name, "Accept makes a friend and Decline drops the ask, at the inn and in the list; a friend's row offers Remove", answered.fan && answered.stranger === 0 && answered.rows.some((one) => one.name === fan.nick && one.buttons.join() === "Remove") && !answered.rows.some((one) => one.name === stranger.nick), JSON.stringify(answered));
+
+      const staleFirst = await run(`(async () => { const real = window.fetch; let held = null; window.fetch = (asked, how) => { if (!held && String(asked).includes("/api/friends?")) { window.fetch = real; return new Promise((answer) => { held = () => answer(new Response(JSON.stringify({ name: me.nick, friends: [], asked_you: [], you_asked: [] }), { status: 200, headers: { "content-type": "application/json" } })); }); } return real(asked, how); }; const older = loadFriends(); await loadFriends(); held(); await older; return ${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)}); })()`);
+      check(size.name, "an older answer about friends that comes in after a newer one does not overwrite the list", staleFirst);
 
       await run("document.getElementById('askFriend').click()");
       await sleep(300);
@@ -1133,16 +1151,26 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "Message to someone who takes no direct messages is refused in one sentence saying so", closedTo.open && closedTo.reason === `${hermit.nick} takes no direct messages.`, JSON.stringify(closedTo));
       await run("closeSheet()");
 
+      await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (String(asked).endsWith("/api/dm") && how.method === "POST") { window.fetch = real; return new Response(JSON.stringify({ error: "that name came with a room and lasts only as long as it does" }), { status: 400, headers: { "content-type": "application/json" } }); } return real(asked, how); }; })()`);
+      await tapPerson(hermit.nick);
+      await sleep(300);
+      await tapGoInBox();
+      await soon(hasReason, 8000);
+      const cameWithARoom = await personBox();
+      await run("closeSheet()");
+      const offeredAfter = await offeredMessage(hermit.nick), stillOffered = await offeredMessage(pal.nick);
+      check(size.name, "someone who came in as a guest or with a room is told so in one sentence, not in the inn's raw words, and is offered no Message after; others still are", cameWithARoom.reason === `${hermit.nick} came in as a guest or with a room, so they keep no friends and take no direct messages.` && oneSentence(cameWithARoom.reason) && !offeredAfter && stillOffered, JSON.stringify({ cameWithARoom, offeredAfter, stillOffered }));
+
       await knock(pal.key, "/api/friends/answer", { as: pal.as, name: myName, accept: true });
       await tapPerson(pal.nick);
       await sleep(300);
       await tapGoInBox();
       await soon("String(current).startsWith('dm-') && document.getElementById('sheet').hidden", 10000);
       await listDrawer(true);
-      const opened = await run(`(() => { return { room: String(current), title: document.getElementById('roomTitle').textContent, rows: [...document.querySelectorAll('#dmList .row .name')].map((n) => n.textContent), inRooms: [...document.querySelectorAll('#roomList .row .name')].some((n) => n.textContent.startsWith('dm-')), box: !document.getElementById('composer').hidden, work: document.getElementById('workBtn').hidden, tab: document.title, wide: document.documentElement.scrollWidth > innerWidth }; })()`);
+      const opened = await run(`(() => { return { room: String(current), title: document.getElementById('roomTitle').textContent, rows: [...document.querySelectorAll('#dmList .row .name')].map((n) => n.textContent), inRooms: [...document.querySelectorAll('#roomList .row .name')].some((n) => n.textContent.startsWith('dm-')), box: !document.getElementById('composer').hidden, work: document.getElementById('workBtn').hidden, leave: !document.getElementById('leaveDmBtn').hidden, tab: document.title, wide: document.documentElement.scrollWidth > innerWidth }; })()`);
       await shot(`${size.name}-dm-open`);
       await listDrawer(false);
-      check(size.name, "Message to a friend opens your direct messages with them, named by their name in the header, under Direct messages and in the tab, never dm-, with the box to type in and no work", opened.room.startsWith("dm-") && opened.title === pal.nick && opened.rows.includes(pal.nick) && !opened.rows.some((one) => one.startsWith("dm-")) && !opened.inRooms && opened.box && opened.work && !opened.tab.includes("dm-") && !opened.wide, JSON.stringify(opened));
+      check(size.name, "Message to a friend opens your direct messages with them, named by their name in the header, under Direct messages and in the tab, never dm-, with the box to type in, no work and no Leave", opened.room.startsWith("dm-") && opened.title === pal.nick && opened.rows.includes(pal.nick) && !opened.rows.some((one) => one.startsWith("dm-")) && !opened.inRooms && opened.box && opened.work && !opened.leave && !opened.tab.includes("dm-") && !opened.wide, JSON.stringify(opened));
 
       const toPal = `to ${pal.nick} alone, ${made} (test line)`, fromPal = `back from ${pal.nick}, ${made} (test line)`;
       await typeAndSend(toPal);
@@ -1159,36 +1187,78 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const dmUnread = await soon(`[...document.querySelectorAll('#dmList .row.unread .name')].some((n) => n.textContent === ${JSON.stringify(pal.nick)})`, 6000);
       check(size.name, "a new line in direct messages you are not reading marks their row", dmUnread);
 
+      await tapDmRow(pal.nick);
+      await until(`current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('composer').hidden`, "direct messages open from their row");
       await knock(pal.key, "/api/dm/setting", { as: pal.as, dms: "closed" });
-      await run("loadRooms()");
+      const refusedLine = `refused once ${pal.nick} closed, ${made} (test line)`;
+      await typeAndSend(refusedLine);
+      const shutAtOnce = await soon("!document.getElementById('dmShut').hidden && document.getElementById('composer').hidden", 6000);
+      const refusedShut = await run(shutBar);
+      check(size.name, "a line refused because the other closed their direct messages turns the box into the sentence saying why at once, without waiting for the room list", shutAtOnce && refusedShut.shown && refusedShut.says.startsWith(pal.nick + " "), JSON.stringify(refusedShut));
+
+      await run(`openRoom(${JSON.stringify(room)})`);
+      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens before a friend is tapped");
       await listDrawer(true);
       await tapIn("friendList", pal.nick, pal.nick);
       await soon(`current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('dmShut').hidden`, 10000);
-      const shut = await run("(() => { const bar = document.getElementById('dmShut'), r = bar.getBoundingClientRect(); return { box: !document.getElementById('composer').hidden, shown: !bar.hidden && r.width > 0, says: bar.textContent, inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, lines: document.querySelectorAll('#log .msg').length, unread: document.querySelectorAll('#dmList .row.unread').length }; })()");
+      const shut = await run(shutBar);
       await shot(`${size.name}-dm-closed`);
       check(size.name, "a friend's name in the list opens your direct messages with them; once they take no more from you the box gives way to one sentence saying why, and what was said can still be read", !shut.box && shut.shown && oneSentence(shut.says) && shut.says.startsWith(pal.nick + " ") && shut.inside && shut.lines > 0 && shut.unread === 0, JSON.stringify(shut));
 
+      await knock(pal.key, "/api/dm/setting", { as: pal.as, dms: "open" });
+      await knock(stranger.key, "/api/dm/setting", { as: stranger.as, dms: "open" });
+      const group = await knock(key, "/api/dm", { as: myAs, names: [pal.nick, stranger.nick] });
+      const groupRoom = (group.data && group.data.room) || "", groupLabel = [pal.nick, stranger.nick].sort().join(" · ");
+      await run("loadRooms()");
+      await tapDmRow(groupLabel);
+      await soon(`current === ${JSON.stringify(groupRoom)} && !document.getElementById('composer').hidden`, 10000);
+      await listDrawer(true);
+      const together = await run(`({ title: document.getElementById('roomTitle').textContent, leave: !document.getElementById('leaveDmBtn').hidden, shut: !document.getElementById('dmShut').hidden })`);
+      await shot(`${size.name}-dm-group`);
+      await listDrawer(false);
+      await run(goesToTheBackground);
+      await sleep(1500);
+      await run(comesToTheFront);
+      await sleep(500);
+      const keptAfterBackground = (await myRoomsAtInn()).includes(groupRoom);
+      check(size.name, "direct messages between several names are listed and titled by all the other names, offer Leave, and are not left when the page goes to the background", group.status < 300 && together.title === groupLabel && together.leave && !together.shut && keptAfterBackground, JSON.stringify({ status: group.status, together, keptAfterBackground }));
+
+      await knock(pal.key, `/api/rooms/${groupRoom}/leave`, { as: pal.as });
+      await knock(stranger.key, `/api/rooms/${groupRoom}/leave`, { as: stranger.as });
+      await run("loadRooms()");
+      await soon("!document.getElementById('dmShut').hidden", 6000);
+      const alone = await run(shutBar);
+      check(size.name, "direct messages everyone else has left say so in one sentence, not that you are refused", alone.shown && !alone.box && alone.says === "Everyone else has left these direct messages." && alone.leave, JSON.stringify(alone));
+
+      await run("document.getElementById('leaveDmBtn').click()");
+      await sleep(300);
+      const leaveAsk = await personBox();
+      await tapGoInBox();
+      await soon(`document.getElementById('sheet').hidden && current !== ${JSON.stringify(groupRoom)}`, 10000);
+      const afterLeave = { current: await run("current"), listed: await run(`rooms.some((one) => one.name === ${JSON.stringify(groupRoom)})`), atInn: (await myRoomsAtInn()).includes(groupRoom) };
+      check(size.name, "Leave asks once in a box, then leaves those direct messages for good: they are off the list and the inn's, and another room opens", leaveAsk.open && leaveAsk.title === `Leave your direct messages with ${groupLabel}?` && leaveAsk.buttons.join() === "Cancel,Leave" && afterLeave.current && afterLeave.current !== groupRoom && !afterLeave.listed && !afterLeave.atInn, JSON.stringify({ leaveAsk, afterLeave }));
+
       const settingRow = "(() => { const row = document.getElementById('dmsBtn'), r = row.getBoundingClientRect(); return { shown: !row.hidden && r.width > 0, says: row.querySelector('.name').textContent, now: row.querySelector('.hint').textContent, inside: r.right <= innerWidth + 1 }; })()";
-      const choicesShown = "(() => { const box = document.getElementById('sheet'); return { open: !box.hidden, title: box.querySelector('h3') ? box.querySelector('h3').textContent : '', choices: [...box.querySelectorAll('.choice')].map((b) => ({ says: b.textContent, on: b.getAttribute('aria-pressed') === 'true' })) }; })()";
+      const choicesShown = "(() => { const box = document.getElementById('sheet'); return { open: !box.hidden, choices: [...box.querySelectorAll('.choice')].map((b) => ({ says: b.textContent, on: b.getAttribute('aria-pressed') === 'true' })) }; })()";
       const choose = (says) => run(`(() => { const one = [...document.querySelectorAll('#sheet .choice')].find((b) => b.textContent === ${JSON.stringify(says)}); if (!one) return false; one.click(); return true; })()`);
-      const settingAtInn = async () => (await knock(key, "/api/dm/setting?as=" + encodeURIComponent(myAs))).data.dms;
+      const changeTo = settingBefore === "closed" ? "open" : "closed";
       await listDrawer(true);
       const rowBefore = await run(settingRow);
       await run("document.getElementById('dmsBtn').click()");
       await sleep(300);
       const offeredSettings = await run(choicesShown);
       await shot(`${size.name}-dm-setting`);
-      await choose("Nobody");
-      await soon("document.getElementById('sheet').hidden && document.querySelector('#dmsBtn .hint').textContent === 'Nobody'", 8000);
-      const closedAtInn = await settingAtInn();
+      await choose(SETTING_WORDS[changeTo]);
+      await soon(`document.getElementById('sheet').hidden && document.querySelector('#dmsBtn .hint').textContent === ${JSON.stringify(SETTING_WORDS[changeTo])}`, 8000);
+      const changedAtInn = await settingAtInn();
       await listDrawer(true);
-      const rowClosed = await run(settingRow);
+      const rowChanged = await run(settingRow);
       await run("document.getElementById('dmsBtn').click()");
       await sleep(300);
-      await choose("Friends only");
-      await soon("document.getElementById('sheet').hidden && document.querySelector('#dmsBtn .hint').textContent === 'Friends only'", 8000);
+      await choose(SETTING_WORDS[settingBefore]);
+      await soon(`document.getElementById('sheet').hidden && document.querySelector('#dmsBtn .hint').textContent === ${JSON.stringify(SETTING_WORDS[settingBefore])}`, 8000);
       const backAtInn = await settingAtInn();
-      check(size.name, "Who may message you sits with the list's settings and says the choice that holds; it offers Anyone, Friends only and Nobody with that one marked, and a tap changes it at the inn", rowBefore.shown && rowBefore.inside && rowBefore.says === "Who may message you" && rowBefore.now === "Friends only" && offeredSettings.open && offeredSettings.choices.map((one) => one.says).join() === "Anyone,Friends only,Nobody" && offeredSettings.choices.filter((one) => one.on).map((one) => one.says).join() === "Friends only" && closedAtInn === "closed" && rowClosed.now === "Nobody" && backAtInn === "friends", JSON.stringify({ rowBefore, offeredSettings, closedAtInn, rowClosed, backAtInn }));
+      check(size.name, "Who may message you sits with the list's settings and says the choice that holds; it offers Anyone, Friends only and Nobody with that one marked, and a tap changes it at the inn", rowBefore.shown && rowBefore.inside && rowBefore.says === "Who may message you" && rowBefore.now === SETTING_WORDS[settingBefore] && offeredSettings.open && offeredSettings.choices.map((one) => one.says).join() === "Anyone,Friends only,Nobody" && offeredSettings.choices.filter((one) => one.on).map((one) => one.says).join() === SETTING_WORDS[settingBefore] && changedAtInn === changeTo && rowChanged.now === SETTING_WORDS[changeTo] && backAtInn === settingBefore, JSON.stringify({ settingBefore, rowBefore, offeredSettings, changedAtInn, rowChanged, backAtInn }));
 
       await listDrawer(true);
       await tapIn("friendList", fan.nick, "Remove");
@@ -1200,8 +1270,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "Remove on a friend asks once in a box, then ends the friendship at the inn and takes them off the list", removeAsk.open && removeAsk.buttons.join() === "Cancel,Remove" && unfriended.atInn && !unfriended.listed, JSON.stringify({ removeAsk, unfriended }));
       await listDrawer(false);
 
-      await knock(pal.key, "/api/friends/remove", { as: pal.as, name: myName });
-      await knock(ownerKey, `/api/rooms/${opened.room}/delete`, {});
+      const tidied = {
+        unfriendPal: (await knock(pal.key, "/api/friends/remove", { as: pal.as, name: myName })).status,
+        pairDeleted: (await knock(ownerKey, `/api/rooms/${opened.room}/delete`, {})).status,
+        groupDeleted: groupRoom ? (await knock(ownerKey, `/api/rooms/${groupRoom}/delete`, {})).status : 0,
+        setting: (await knock(key, "/api/dm/setting", { as: myAs, dms: settingBefore })).status,
+      };
+      for (const label of seated) tidied[label] = (await knock(ownerKey, "/api/keys/revoke", { label })).status;
+      check(size.name, "the walk leaves no friendship, direct messages, setting or key of its own behind", Object.values(tidied).every((status) => status === 200), JSON.stringify(tidied));
       await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
       await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the direct message checks");
       await run("loadRooms(); loadFriends()");
