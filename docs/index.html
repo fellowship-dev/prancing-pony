@@ -142,6 +142,8 @@
   #archivedBar button { flex: none; color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; padding: 8px 2px; }
   main.archived .addreact, main.archived .choices { display: none; }
   main.archived .chip { cursor: default; }
+  #roomTitle .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #roomTitle .pill { flex: none; }
   #suggest { max-width: calc(100% - 32px); }
   #suggest .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sheet .over { font-size: 12px; color: var(--dim); margin: 0 0 4px; }
@@ -434,11 +436,10 @@ async function open() {
   const asked = new URLSearchParams(location.search).get("room");
   const last = asked || store.get("room." + inn.inn);
   if (store.get("notify") === "push") pushOn();
-  let first = rooms.find((room) => room.name === last);
-  if (!first && asked) { await loadArchived(); first = archived.find((room) => room.name === asked); }
-  first = first || rooms[0];
-  if (first) await openRoom(first.name); else showEmpty();
-  if (first && asked === first.name && askedJob()) openWork(askedJob());
+  let toOpen = rooms.find((room) => room.name === last);
+  if (!toOpen && asked) { await loadArchived(); toOpen = archived.find((room) => room.name === asked); }
+  if (toOpen) await openRoom(toOpen.name); else await openFirstRoom();
+  if (toOpen && asked === toOpen.name && askedJob()) openWork(askedJob());
   timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS));
   checkUnread();
 }
@@ -463,15 +464,14 @@ async function loadArchived() {
   try {
     archived = (await api("GET", "/api/rooms?archived=1")).rooms.filter((room) => room.archived);
     archivedWord = archived.length ? "" : "No room is archived.";
-    for (const room of archived) { unread.delete(room.name); mentioned.delete(room.name); }
   } catch (error) { archivedWord = "The archive could not be read: " + error.message; }
   drawRooms();
 }
 $("archivedToggle").onclick = async () => {
-  const open = $("archivedList").hidden;
-  $("archivedList").hidden = !open; $("archivedToggle").setAttribute("aria-expanded", String(open));
-  if (!open) return;
-  if (!archived.length) archivedWord = "Looking…";
+  const unfolding = $("archivedList").hidden;
+  $("archivedList").hidden = !unfolding; $("archivedToggle").setAttribute("aria-expanded", String(unfolding));
+  if (!unfolding) return;
+  archived = []; archivedWord = "Looking…";
   drawRooms();
   await loadArchived();
   if (!$("archivedList").hidden) $("archivedList").scrollIntoView({ block: "nearest" });
@@ -494,13 +494,21 @@ function roomRow(room) {
   return row;
 }
 
+function forgetMarksOffTheList() {
+  const onTheList = new Set(rooms.map((room) => room.name));
+  for (const marks of [unread, mentioned]) for (const name of marks) if (!onTheList.has(name)) marks.delete(name);
+}
+
 function drawRooms() {
+  forgetMarksOffTheList();
   $("roomList").replaceChildren(...rooms.map(roomRow));
   $("archivedList").replaceChildren(...archived.map(roomRow));
   if (archivedWord) $("archivedList").append(el("div", "label", archivedWord));
   const total = mentioned.size || unread.size;
   document.title = (total ? "(" + total + ") " : "") + (current ? "#" + current + " · " : "") + (inn ? inn.name : "The Prancing Pony");
 }
+
+async function openFirstRoom() { if (rooms[0]) await openRoom(rooms[0].name); else showEmpty(); }
 
 function showEmpty() {
   $("roomTitle").textContent = ""; $("roomTopic").textContent = "";
@@ -524,7 +532,7 @@ async function openRoom(name) {
   current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
   const room = rooms.find((r) => r.name === name) || archived.find((r) => r.name === name) || { name, topic: "" };
   archivedHere = !!room.archived;
-  $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), document.createTextNode(name));
+  $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), el("span", "name", name));
   $("roomTopic").textContent = room.topic || "";
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
   replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
@@ -979,11 +987,11 @@ function arrive(message) {
   if (mine) mine.forget();
   if (message.nick === me.nick && unsent.has(message.body) && $("text").value === message.body) { $("text").value = ""; grow(); }
   draw(message);
-  if (WORK_STEPS.includes(message.kind) && !$("sheet").hidden && $("sheet").dataset.kind === "work") openWork(workAim, true);
+  if (WORK_STEPS.includes(message.kind) && sheetShows("work")) openWork(workAim, true);
   if (message.kind === "note") loadNote(current);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
   if (message.kind === "remove") loadPeople();
-  if (message.kind === "archive" || message.kind === "unarchive") refreshRooms();
+  if (message.kind === "archive" || message.kind === "unarchive") { refreshRooms(); if (sheetShows("work")) openWork(workAim, true); if (sheetShows("note")) openNote(); }
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -1113,16 +1121,18 @@ async function loadNote(room) {
   bar.dataset.by = kept && kept.by ? kept.by.replace("@", "") : "";
   if (stick) toBottom();
 }
-$("noteBtn").onclick = () => $("roomNote").onclick();
-$("roomNote").onclick = () => {
+function openNote() {
   const bar = $("roomNote");
   if (!current) return;
-  if (guest || !moderates() || archivedHere) return sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
-  sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
+  if (guest || !moderates() || archivedHere) sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
+  else sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
     await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
     await loadNote(current);
   }, "Saving…");
-};
+  $("sheet").dataset.kind = "note";
+}
+$("noteBtn").onclick = openNote;
+$("roomNote").onclick = openNote;
 
 async function loadPeople() {
   if (!current) return;
@@ -1178,12 +1188,12 @@ function askToRemove(name) {
 }
 
 function askToArchive() {
-  const name = current, door = "/api/rooms/" + encodeURIComponent(name) + "/";
+  const name = current, path = "/api/rooms/" + encodeURIComponent(name) + "/";
   if (!name) return;
   if (archivedHere) return sheet("Bring #" + name + " back?", [
     { type: "note", label: "It returns to everyone’s room list and takes lines again, with everything it held." },
   ], "Bring it back", async () => {
-    try { await api("POST", door + "unarchive", { as: me.as }); }
+    try { await api("POST", path + "unarchive", { as: me.as }); }
     catch (error) { throw onOlderInn(error, "bring rooms back"); }
     try { await loadRooms(); } catch (error) {}
     if (current !== name) return;
@@ -1195,14 +1205,14 @@ function askToArchive() {
     { type: "note", label: "Everything in it stays and can still be read, under Archived at the end of the room list." },
     { type: "note", label: "A moderator or the innkeeper can bring it back." },
   ], "Archive", async () => {
-    try { await api("POST", door + "archive", { as: me.as }); }
+    try { await api("POST", path + "archive", { as: me.as }); }
     catch (error) { throw onOlderInn(error, "archive rooms"); }
     const wasHere = current === name;
     if (wasHere) current = null;
     rooms = rooms.filter((room) => room.name !== name);
     try { await loadRooms(); } catch (error) {}
     if (!wasHere) return;
-    if (rooms[0]) await openRoom(rooms[0].name); else showEmpty();
+    await openFirstRoom();
     note("#" + name + " is archived. It is under Archived at the end of the room list, where it can be read and brought back.");
   }, "Archiving…");
 }
@@ -1244,6 +1254,7 @@ const asking = new Map();
 function sheet(title, fields, action, run, whileAsking) {
   closeDrawers();
   const box = $("sheet");
+  box.dataset.kind = "";
   box.replaceChildren(el("h3", null, title));
   const inputs = {}, wrongs = {};
   for (const field of fields) {
@@ -1286,6 +1297,7 @@ function sheet(title, fields, action, run, whileAsking) {
   const firstInput = box.querySelector("input.field:not([readonly])"); if (firstInput) firstInput.focus();
   return inputs;
 }
+const sheetShows = (kind) => !$("sheet").hidden && $("sheet").dataset.kind === kind;
 function closeSheet() { $("sheet").hidden = true; $("sheet").dataset.kind = ""; syncShade(); }
 
 const STATE_WORDS = { proposed: "proposed, not yet valued", open: "open", claimed: "taken", proven: "proof posted", accepted: "accepted", cancelled: "cancelled" };
@@ -1324,7 +1336,7 @@ async function openWork(aim, again) {
   if (!current) return;
   closeDrawers();
   const box = $("sheet"), room = current, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
-  const unfolded = again && box.dataset.kind === "work" && !box.hidden ? [...box.querySelectorAll("details.group")].filter((group) => group.open).map((group) => group.dataset.name) : null;
+  const unfolded = again && sheetShows("work") ? [...box.querySelectorAll("details.group")].filter((group) => group.open).map((group) => group.dataset.name) : null;
   box.dataset.kind = "work"; workAim = aim || null;
   let list, tally = null, mine = [];
   try {
@@ -1664,7 +1676,7 @@ $("inviteBtn").onclick = () => {
 
 $("closeBtn").onclick = async () => {
   if (!current || !confirm("Close #" + current + " and erase everything said in it?")) return;
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete"); current = null; await loadRooms(); if (rooms[0]) await openRoom(rooms[0].name); else showEmpty(); }
+  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete"); current = null; await loadRooms(); await openFirstRoom(); }
   catch (error) { note(error.message); }
 };
 
