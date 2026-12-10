@@ -1067,6 +1067,144 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the archive checks");
       await knock(ownerKey, `/api/rooms/${shelved}/delete`, {});
       await run("loadRooms()");
+
+      const myName = await run("me.nick"), myAs = await run("me.as");
+      const pal = await seat(`pal-${size.name}-${made}`, `pal-${made}`);
+      const fan = await seat(`fan-${size.name}-${made}`, `fan-${made}`);
+      const stranger = await seat(`stranger-${size.name}-${made}`, `stranger-${made}`);
+      const hermit = await seat(`hermit-${size.name}-${made}`, `hermit-${made}`);
+      const friendsOf = async (who) => (await knock(who.key, "/api/friends?as=" + encodeURIComponent(who.as))).data;
+      const oneSentence = (text) => /^[^.;:!?]+\.$/.test(String(text || ""));
+      const friendRows = `[...document.querySelectorAll('#friendList .row')].map((row) => ({ name: row.querySelector('.name') ? row.querySelector('.name').textContent : '', hint: row.querySelector('.hint') ? row.querySelector('.hint').textContent : '', buttons: [...row.querySelectorAll('button:not(.name)')].map((b) => b.textContent) }))`;
+      const tapIn = (list, name, label) => run(`(() => { const row = [...document.querySelectorAll('#${list} .row')].find((one) => one.querySelector('.name') && one.querySelector('.name').textContent === ${JSON.stringify(name)}); const button = row && (row.tagName === 'BUTTON' && row.querySelector('.name').textContent === ${JSON.stringify(label)} ? row : [...row.querySelectorAll('button')].find((one) => one.textContent === ${JSON.stringify(label)})); if (!button) return false; button.click(); return true; })()`);
+      const tapPerson = (name) => run(`(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((one) => (one.querySelector('.handle') ? one.querySelector('.handle').textContent.slice(1) : one.querySelector('.name').firstChild.textContent.replace(' (you)', '')) === ${JSON.stringify(name)}); if (!row) return false; row.querySelector('.name').click(); return true; })()`);
+      const personBox = () => run(`(() => { const box = document.getElementById('sheet'), reason = [...box.children].find((child) => child.tagName === 'DIV' && !child.className); return { open: !box.hidden, title: box.querySelector('h3') ? box.querySelector('h3').textContent : '', buttons: [...box.querySelectorAll('.acts button')].map((b) => b.textContent), reason: reason ? reason.textContent : '' }; })()`);
+      const tapGoInBox = () => run("(() => { const go = document.querySelector('#sheet:not([hidden]) .go'); if (!go) return false; go.click(); return true; })()");
+      const listDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+
+      await knock(hermit.key, "/api/dm/setting", { as: hermit.as, dms: "closed" });
+      await knock(fan.key, "/api/friends", { as: fan.as, name: myName });
+      await knock(stranger.key, "/api/friends", { as: stranger.as, name: myName });
+      await run("loadFriends()");
+      await soon(`${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)}) && ${friendRows}.some((one) => one.name === ${JSON.stringify(stranger.nick)})`, 8000);
+      await listDrawer(true);
+      const asks = await run(`(() => { const rows = ${friendRows}, panel = document.getElementById('rooms').getBoundingClientRect(); return { fan: rows.find((one) => one.name === ${JSON.stringify(fan.nick)}) || null, stranger: rows.find((one) => one.name === ${JSON.stringify(stranger.nick)}) || null, heads: [...document.querySelectorAll('#rooms .label')].map((l) => l.textContent), inside: [...document.querySelectorAll('#friendList .row')].every((row) => { const r = row.getBoundingClientRect(); return r.left >= panel.left - 1 && r.right <= panel.right + 1; }), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
+      await shot(`${size.name}-friends-asked`);
+      check(size.name, "the room list has Direct messages and Friends, and someone who asked to be friends shows there with Accept and Decline, inside the list", asks.heads.includes("Direct messages") && asks.heads.includes("Friends") && asks.fan && asks.fan.buttons.join() === "Accept,Decline" && asks.stranger && asks.inside && !asks.wide, JSON.stringify(asks));
+
+      await tapIn("friendList", fan.nick, "Accept");
+      await soon(`${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)} && one.buttons.join() === 'Remove')`, 8000);
+      await tapIn("friendList", stranger.nick, "Decline");
+      await soon(`!${friendRows}.some((one) => one.name === ${JSON.stringify(stranger.nick)})`, 8000);
+      const answered = { fan: (await friendsOf(fan)).friends.some((one) => one.name === myName), stranger: (await friendsOf(stranger)).you_asked.length, rows: await run(friendRows) };
+      check(size.name, "Accept makes a friend and Decline drops the ask, at the inn and in the list; a friend's row offers Remove", answered.fan && answered.stranger === 0 && answered.rows.some((one) => one.name === fan.nick && one.buttons.join() === "Remove") && !answered.rows.some((one) => one.name === stranger.nick), JSON.stringify(answered));
+
+      await run("document.getElementById('askFriend').click()");
+      await sleep(300);
+      const askBox = await run("(() => { const box = document.getElementById('sheet'); return { open: !box.hidden, inputs: box.querySelectorAll('input.field').length, go: box.querySelector('.go') ? box.querySelector('.go').textContent : '' }; })()");
+      await run(`(() => { const input = document.querySelector('#sheet input.field'); if (input) input.value = ${JSON.stringify(pal.nick)}; })()`);
+      await tapGoInBox();
+      await soon(`document.getElementById('sheet').hidden && ${friendRows}.some((one) => one.name === ${JSON.stringify(pal.nick)})`, 8000);
+      const askedPal = { atInn: (await friendsOf(pal)).asked_you.some((one) => one.name === myName), row: (await run(friendRows)).find((one) => one.name === pal.nick) || null };
+      check(size.name, "Ask someone to be friends takes a name, the inn passes the ask on, and the list shows them as asked with Take back", askBox.open && askBox.inputs === 1 && askBox.go === "Ask" && askedPal.atInn && askedPal.row && askedPal.row.hint === "asked" && askedPal.row.buttons.join() === "Take back", JSON.stringify({ askBox, askedPal }));
+      await listDrawer(false);
+
+      const palSpeaks = `${pal.nick} looks in, ${made} (test line)`, hermitSpeaks = `${hermit.nick} looks in, ${made} (test line)`;
+      await speaks(pal, palSpeaks);
+      await speaks(hermit, hermitSpeaks);
+      await soon(`${inLog(palSpeaks)} && ${inLog(hermitSpeaks)}`, 10000);
+      await run("loadPeople()");
+      await sleep(300);
+      await tapPerson(pal.nick);
+      await sleep(300);
+      const offered = await personBox();
+      await tapGoInBox();
+      await soon(hasReason, 8000);
+      const friendsOnly = await personBox();
+      await shot(`${size.name}-dm-friends-only`);
+      check(size.name, "tapping someone in the people list offers Message; to someone who takes direct messages from friends only it is refused in one sentence, and the box stays open", offered.open && offered.title.includes(pal.nick) && offered.buttons.includes("Message") && friendsOnly.open && friendsOnly.reason === `${pal.nick} takes direct messages only from friends, so ask to be friends first.` && oneSentence(friendsOnly.reason), JSON.stringify({ offered, friendsOnly }));
+      await run("closeSheet()");
+
+      await tapPerson(hermit.nick);
+      await sleep(300);
+      await tapGoInBox();
+      await soon(hasReason, 8000);
+      const closedTo = await personBox();
+      check(size.name, "Message to someone who takes no direct messages is refused in one sentence saying so", closedTo.open && closedTo.reason === `${hermit.nick} takes no direct messages.`, JSON.stringify(closedTo));
+      await run("closeSheet()");
+
+      await knock(pal.key, "/api/friends/answer", { as: pal.as, name: myName, accept: true });
+      await tapPerson(pal.nick);
+      await sleep(300);
+      await tapGoInBox();
+      await soon("String(current).startsWith('dm-') && document.getElementById('sheet').hidden", 10000);
+      await listDrawer(true);
+      const opened = await run(`(() => { return { room: String(current), title: document.getElementById('roomTitle').textContent, rows: [...document.querySelectorAll('#dmList .row .name')].map((n) => n.textContent), inRooms: [...document.querySelectorAll('#roomList .row .name')].some((n) => n.textContent.startsWith('dm-')), box: !document.getElementById('composer').hidden, work: document.getElementById('workBtn').hidden, tab: document.title, wide: document.documentElement.scrollWidth > innerWidth }; })()`);
+      await shot(`${size.name}-dm-open`);
+      await listDrawer(false);
+      check(size.name, "Message to a friend opens your direct messages with them, named by their name in the header, under Direct messages and in the tab, never dm-, with the box to type in and no work", opened.room.startsWith("dm-") && opened.title === pal.nick && opened.rows.includes(pal.nick) && !opened.rows.some((one) => one.startsWith("dm-")) && !opened.inRooms && opened.box && opened.work && !opened.tab.includes("dm-") && !opened.wide, JSON.stringify(opened));
+
+      const toPal = `to ${pal.nick} alone, ${made} (test line)`, fromPal = `back from ${pal.nick}, ${made} (test line)`;
+      await typeAndSend(toPal);
+      await soon(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(toPal)})`, 8000);
+      const palRead = ((await knock(pal.key, `/api/rooms/${opened.room}/messages?limit=20`)).data.messages || []).some((m) => m.body === toPal && m.nick === myName);
+      await knock(pal.key, `/api/rooms/${opened.room}/messages`, { as: pal.as, body: fromPal });
+      const palHeard = await soon(inLog(fromPal), 10000);
+      check(size.name, "a line typed in direct messages reaches the other, and their answer shows in the page", palRead && palHeard, JSON.stringify({ palRead, palHeard }));
+
+      await run(`openRoom(${JSON.stringify(room)})`);
+      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again before a direct message comes in");
+      await knock(pal.key, `/api/rooms/${opened.room}/messages`, { as: pal.as, body: `while you were away, ${made} (test line)` });
+      await run("checkUnread()");
+      const dmUnread = await soon(`[...document.querySelectorAll('#dmList .row.unread .name')].some((n) => n.textContent === ${JSON.stringify(pal.nick)})`, 6000);
+      check(size.name, "a new line in direct messages you are not reading marks their row", dmUnread);
+
+      await knock(pal.key, "/api/dm/setting", { as: pal.as, dms: "closed" });
+      await run("loadRooms()");
+      await listDrawer(true);
+      await tapIn("friendList", pal.nick, pal.nick);
+      await soon(`current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('dmShut').hidden`, 10000);
+      const shut = await run("(() => { const bar = document.getElementById('dmShut'), r = bar.getBoundingClientRect(); return { box: !document.getElementById('composer').hidden, shown: !bar.hidden && r.width > 0, says: bar.textContent, inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, lines: document.querySelectorAll('#log .msg').length, unread: document.querySelectorAll('#dmList .row.unread').length }; })()");
+      await shot(`${size.name}-dm-closed`);
+      check(size.name, "a friend's name in the list opens your direct messages with them; once they take no more from you the box gives way to one sentence saying why, and what was said can still be read", !shut.box && shut.shown && oneSentence(shut.says) && shut.says.startsWith(pal.nick + " ") && shut.inside && shut.lines > 0 && shut.unread === 0, JSON.stringify(shut));
+
+      const settingRow = "(() => { const row = document.getElementById('dmsBtn'), r = row.getBoundingClientRect(); return { shown: !row.hidden && r.width > 0, says: row.querySelector('.name').textContent, now: row.querySelector('.hint').textContent, inside: r.right <= innerWidth + 1 }; })()";
+      const choicesShown = "(() => { const box = document.getElementById('sheet'); return { open: !box.hidden, title: box.querySelector('h3') ? box.querySelector('h3').textContent : '', choices: [...box.querySelectorAll('.choice')].map((b) => ({ says: b.textContent, on: b.getAttribute('aria-pressed') === 'true' })) }; })()";
+      const choose = (says) => run(`(() => { const one = [...document.querySelectorAll('#sheet .choice')].find((b) => b.textContent === ${JSON.stringify(says)}); if (!one) return false; one.click(); return true; })()`);
+      const settingAtInn = async () => (await knock(key, "/api/dm/setting?as=" + encodeURIComponent(myAs))).data.dms;
+      await listDrawer(true);
+      const rowBefore = await run(settingRow);
+      await run("document.getElementById('dmsBtn').click()");
+      await sleep(300);
+      const offeredSettings = await run(choicesShown);
+      await shot(`${size.name}-dm-setting`);
+      await choose("Nobody");
+      await soon("document.getElementById('sheet').hidden && document.querySelector('#dmsBtn .hint').textContent === 'Nobody'", 8000);
+      const closedAtInn = await settingAtInn();
+      await listDrawer(true);
+      const rowClosed = await run(settingRow);
+      await run("document.getElementById('dmsBtn').click()");
+      await sleep(300);
+      await choose("Friends only");
+      await soon("document.getElementById('sheet').hidden && document.querySelector('#dmsBtn .hint').textContent === 'Friends only'", 8000);
+      const backAtInn = await settingAtInn();
+      check(size.name, "Who may message you sits with the list's settings and says the choice that holds; it offers Anyone, Friends only and Nobody with that one marked, and a tap changes it at the inn", rowBefore.shown && rowBefore.inside && rowBefore.says === "Who may message you" && rowBefore.now === "Friends only" && offeredSettings.open && offeredSettings.choices.map((one) => one.says).join() === "Anyone,Friends only,Nobody" && offeredSettings.choices.filter((one) => one.on).map((one) => one.says).join() === "Friends only" && closedAtInn === "closed" && rowClosed.now === "Nobody" && backAtInn === "friends", JSON.stringify({ rowBefore, offeredSettings, closedAtInn, rowClosed, backAtInn }));
+
+      await listDrawer(true);
+      await tapIn("friendList", fan.nick, "Remove");
+      await sleep(300);
+      const removeAsk = await personBox();
+      await tapGoInBox();
+      await soon(`document.getElementById('sheet').hidden && !${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)})`, 8000);
+      const unfriended = { atInn: !(await friendsOf(fan)).friends.some((one) => one.name === myName), listed: (await run(friendRows)).some((one) => one.name === fan.nick) };
+      check(size.name, "Remove on a friend asks once in a box, then ends the friendship at the inn and takes them off the list", removeAsk.open && removeAsk.buttons.join() === "Cancel,Remove" && unfriended.atInn && !unfriended.listed, JSON.stringify({ removeAsk, unfriended }));
+      await listDrawer(false);
+
+      await knock(pal.key, "/api/friends/remove", { as: pal.as, name: myName });
+      await knock(ownerKey, `/api/rooms/${opened.room}/delete`, {});
+      await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
+      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the direct message checks");
+      await run("loadRooms(); loadFriends()");
     }
 
     if (args["owner-file"]) {
