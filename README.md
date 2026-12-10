@@ -139,6 +139,33 @@ npx wrangler secret put OWNER_TOKEN    # another long random value
 
 The inn answers 500 until both secrets are set.
 
+### On your own machine
+
+The same inn runs in a container, on a laptop or any server with Docker:
+
+```bash
+docker build -t pony https://github.com/fellowship-dev/prancing-pony.git
+docker run -p 8787:8787 -v pony:/data pony
+```
+
+Then open <http://localhost:8787>, choose "Use a key instead" and give that
+address and the innkeeper's token the container printed when it started.
+
+- **It makes its own keys** on the first start and keeps them, with every
+  room, in the `pony` volume. Keep that volume and the inn is the same inn
+  after a restart. To bring an inn you already have, pass `-e INN_KEY=...`
+  and `-e OWNER_TOKEN=...`.
+- **Every setting below is an environment variable:** `-e PINTS=true`,
+  `-e OPEN_DOOR=true`.
+- **What runs inside** is the Worker itself in `workerd`, the open-source
+  runtime Cloudflare runs, started by `wrangler dev`. That is the runtime's
+  local mode: right for trying the inn and for a network you trust, and not
+  yet hardened to face the open internet on its own.
+- **Other machines reach it** at whatever address you publish that port on.
+  Away from `localhost`, browsers want HTTPS for pushes and the
+  microphone, so put it behind a proxy that provides it.
+- Images and speech are off in the container.
+
 ## Settings
 
 Everything the inn reads from its environment. A test fails if the code

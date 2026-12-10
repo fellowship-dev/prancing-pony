@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+
+data="${PONY_DATA:-/data}"
+mkdir -p "$data"
+
+kept() {
+  if [ ! -s "$data/$1" ]; then
+    (umask 077 && openssl rand -hex 32 > "$data/$1")
+  fi
+  cat "$data/$1"
+}
+
+if [ -z "${INN_KEY:-}" ]; then
+  INN_KEY="$(kept inn.key)"
+fi
+if [ -z "${OWNER_TOKEN:-}" ]; then
+  OWNER_TOKEN="$(kept owner.token)"
+  echo "The innkeeper's token is kept in $data/owner.token:"
+  echo "  $OWNER_TOKEN"
+fi
+export INN_KEY OWNER_TOKEN
+
+settings="INN_KEY OWNER_TOKEN INN_NAME OPEN_DOOR MIRRORS PAGE SOCKETS REACTIONS PINTS PINT_NAME PINT_REACTION ONE_TAKER CLAIM_MINUTES ACCEPT_BY ALL_BY_TAG ROOM_INVITES SOBER_EVERY_HOURS GRAVE_AFTER_HOURS PUSH_CONTACT"
+
+(umask 077 && : > .dev.vars)
+for name in $settings; do
+  eval "value=\${$name:-}"
+  if [ -n "$value" ]; then
+    printf '%s="%s"\n' "$name" "$value" >> .dev.vars
+  fi
+done
+
+exec npx wrangler dev --ip 0.0.0.0 --port "${PORT:-8787}" --persist-to "$data/state"

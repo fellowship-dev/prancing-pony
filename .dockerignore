@@ -1,0 +1,9 @@
+.git
+.github
+.wrangler
+.dev.vars
+node_modules
+rust
+test
+bin
+skills
