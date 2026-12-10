@@ -84,6 +84,8 @@ await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/files/*" }] });
 const innId = JSON.parse((await (await fetch(innBase + "/api/info", { headers: { "user-agent": "prancing-pony-walk/0.1" } })).json()).manifest).inn;
 const outside = await (await fetch(innBase + "/api/hello", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ name: "walk-outside" }) })).json();
 
+const leaver = await (await fetch(innBase + "/api/hello", { method: "POST", headers: asWalk, body: JSON.stringify({ name: "walk-gone" }) })).json();
+
 await say("walk: a line so the room has history (test line)", outside.as);
 
 for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }, { name: "phone", width: 390, height: 844, mobile: true }]) {
@@ -331,6 +333,17 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const listedAs = await run(inPeople("walk-outside"));
     const statusBeside = await run(`[...document.querySelectorAll('#peopleList .doing')].some((d) => d.textContent === "walking with a display name")`);
     check(size.name, "a display name shows in the people list with the @username beside it, as text, and the status stays", listedAs && listedAs.display === shownAs && listedAs.markup === 0 && !listedAs.wide && statusBeside, JSON.stringify({ listedAs, statusBeside }));
+    const parting = `parting-${size.name}-${Date.now()} (test line)`;
+    await say(parting, leaver.as);
+    await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(parting)})`, "the line by the one who then leaves appears");
+    await send(`/api/rooms/${room}/leave`, { as: leaver.as });
+    await run("loadPeople()");
+    const stillHere = (await (await fetch(`${innBase}/api/rooms/${room}/who`, { headers: asWalk })).json()).here.some((person) => person.nick === "walk-gone");
+    const everyone = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = '@walk-'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const offered = [...document.querySelectorAll('#suggest .name')].map((n) => n.textContent.slice(1)).filter((name) => name !== 'all'); box.value = ''; box.dispatchEvent(new Event('input')); const rows = [...document.querySelectorAll('#peopleList .row')]; const nameOf = (row) => (row.querySelector('.handle') ? row.querySelector('.handle').textContent.slice(1) : row.querySelector('.name').firstChild.textContent.replace(' (you)', '')); const listed = rows.map(nameOf); const at = listed.indexOf('walk-gone'), row = rows[at], panel = document.getElementById('people'); return { offered, listed, missing: offered.filter((name) => !listed.includes(name)), away: !!row && row.classList.contains('away') && !row.querySelector('.dot.live'), afterThoseHere: at >= 0 && rows.slice(0, at).some((r) => r.querySelector('.dot.live')) && rows.slice(at).every((r) => !r.querySelector('.dot.live')), heading: panel.querySelector('h2').textContent, wide: panel.scrollWidth > panel.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth }; })()`);
+    check(size.name, "the people list names everyone typing @ offers: one who spoke and left is listed after those here, marked as not here", !stillHere && everyone.offered.includes("walk-gone") && everyone.missing.length === 0 && everyone.away && everyone.afterThoseHere && everyone.heading === "People" && !everyone.wide, JSON.stringify({ stillHere, ...everyone }));
+    if (size.mobile) { await run("document.getElementById('peopleBtn').click()"); await sleep(350); }
+    await shot(`${size.name}-5c-people-all`);
+    if (size.mobile) { await run("document.getElementById('shade').click()"); await sleep(350); }
     const named = `named-${size.name}-${Date.now()}`;
     await typeAndSend(`mine ${named} (test line)`);
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`mine ${named} (test line)`)})`, "the page's line before the named one appears");

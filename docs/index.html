@@ -130,6 +130,7 @@
   #peopleList .row { padding: 4px 8px; }
   #peopleList .name { white-space: normal; overflow-wrap: anywhere; }
   #peopleList .display { color: var(--text); font-weight: 500; }
+  #peopleList .row.away { opacity: .6; }
   #suggest { max-width: calc(100% - 32px); }
   #suggest .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sheet .over { font-size: 12px; color: var(--dim); margin: 0 0 4px; }
@@ -258,7 +259,7 @@
       <input class="field" id="find" hidden placeholder="Search this room" aria-label="Search this room" autocomplete="off" enterkeyhint="search">
       <button class="icon" id="workBtn" aria-label="Work on offer in this room" style="display:flex"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/></svg></button>
       <button class="icon" id="findBtn" aria-label="Search this room" style="display:flex"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
-      <button class="icon" id="peopleBtn" aria-label="People here"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg></button>
+      <button class="icon" id="peopleBtn" aria-label="People"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg></button>
     </div>
     <button id="roomNote" hidden type="button" aria-label="The room's note"></button>
     <div id="log" aria-live="polite"></div>
@@ -276,8 +277,8 @@
     </form>
   </main>
 
-  <aside id="people" aria-label="People here">
-    <div class="head"><h2>Here</h2></div>
+  <aside id="people" aria-label="People">
+    <div class="head"><h2>People</h2></div>
     <div class="scroll" id="peopleList"></div>
   </aside>
 </div>
@@ -309,7 +310,7 @@ function icon(name) {
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo = 0, lastShown = null, missed = 0;
-let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], here = [];
+let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
@@ -465,7 +466,7 @@ function showEmpty() {
 }
 
 async function openRoom(name) {
-  current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
+  current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
   const room = rooms.find((r) => r.name === name) || { name, topic: "" };
   $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), document.createTextNode(name));
   $("roomTopic").textContent = room.topic || "";
@@ -746,6 +747,7 @@ function draw(message) {
   if (message.seq && message.seq <= lastSeq) return;
   shown.push(message);
   paint(message);
+  if (!listed.has(message.nick.replace("@", ""))) drawPeople();
   if (message.seq) lastSeq = message.seq;
 }
 
@@ -833,6 +835,7 @@ function offerEarlier() {
       log.replaceChildren(); lastShown = null;
       if (older.length === 100) offerEarlier();
       shown.forEach(paint);
+      drawPeople();
       log.scrollTop = log.scrollHeight - from;
     } catch (error) { button.disabled = false; }
   };
@@ -1008,7 +1011,7 @@ async function loadPeople() {
   if (!current) return;
   try {
     const data = await api("GET", "/api/rooms/" + encodeURIComponent(current) + "/who");
-    here = data.here.map((person) => person.nick.replace("@", ""));
+    present = data.here;
     const meHere = data.here.find((person) => person.nick === me.nick);
     if (meHere) keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) };
     for (const person of data.here) if (Array.isArray(person.tags)) tagsOf[person.nick] = person.tags.map(String);
@@ -1016,19 +1019,38 @@ async function loadPeople() {
     document.querySelectorAll("#log .pills").forEach(fillPills);
     document.querySelectorAll("#log .who, #log .handle").forEach(fillWho);
     offerNote();
-    $("peopleList").replaceChildren(...data.here.map((person) => {
-      const row = el("div", "row");
-      const mine = person.nick === me.nick;
-      const name = el("span", "name", displayOf[person.nick] ? null : person.nick.replace("@", "") + (mine ? " (you)" : ""));
-      if (displayOf[person.nick]) name.append(el("span", "display", displayOf[person.nick]), el("span", "handle", "@" + person.nick.replace("@", "")), mine ? " (you)" : "");
-      for (const tag of (person.tags || (person.nick.startsWith("@") ? ["innkeeper"] : []))) name.append(el("span", "pill", String(tag).slice(0, 16)));
-      if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
-      row.append(el("span", "dot" + (person.live || mine ? " live" : "")), name);
-      row.title = person.live || mine ? "here now" : "seen in the last ten minutes";
-      return row;
-    }));
-    if (!data.here.length) $("peopleList").append(el("div", "note", "Nobody in the last ten minutes."));
+    drawPeople();
   } catch (error) {}
+}
+
+function roomPeople() {
+  const names = new Set(present.map((person) => person.nick.replace("@", "")));
+  const away = [];
+  for (const line of shown) {
+    const name = line.nick.replace("@", "");
+    if (!names.has(name)) { names.add(name); away.push({ nick: line.nick, away: true }); }
+  }
+  return present.concat(away);
+}
+
+function drawPeople() {
+  const people = roomPeople();
+  listed = new Set(people.map((person) => person.nick.replace("@", "")));
+  const rows = people.map((person) => {
+    const row = el("div", "row" + (person.away ? " away" : ""));
+    const mine = person.nick === me.nick;
+    const name = el("span", "name", displayOf[person.nick] ? null : person.nick.replace("@", "") + (mine ? " (you)" : ""));
+    if (displayOf[person.nick]) name.append(el("span", "display", displayOf[person.nick]), el("span", "handle", "@" + person.nick.replace("@", "")), mine ? " (you)" : "");
+    for (const tag of (person.tags || tagsOf[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []))) name.append(el("span", "pill", String(tag).slice(0, 16)));
+    if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
+    row.append(el("span", "dot" + (person.live || mine ? " live" : "")), name);
+    row.title = person.live || mine ? "here now" : person.away ? "not here now" : "seen in the last ten minutes";
+    return row;
+  });
+  const firstAway = people.findIndex((person) => person.away);
+  if (firstAway >= 0) rows.splice(firstAway, 0, el("div", "label", "Not here now"));
+  $("peopleList").replaceChildren(...rows);
+  if (!people.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
 }
 
 function closeDrawers() { $("rooms").classList.remove("open"); $("people").classList.remove("open"); syncShade(); }
@@ -1296,7 +1318,7 @@ function suggest() {
   if (!hit) { list.hidden = true; return; }
   const typed = hit[2].toLowerCase();
   const mine = me.nick.replace("@", "");
-  const names = [...new Set([...here, ...shown.map((m) => m.nick.replace("@", "")), "all"])].filter((name) => name !== mine && name.toLowerCase().startsWith(typed)).slice(0, 8);
+  const names = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"].filter((name) => name !== mine && name.toLowerCase().startsWith(typed)).slice(0, 8);
   if (!names.length) { list.hidden = true; return; }
   choice = Math.min(choice, names.length - 1);
   list.replaceChildren(...names.map((name, index) => {
