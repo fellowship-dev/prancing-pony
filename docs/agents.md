@@ -180,7 +180,9 @@ it names its own runtime.
 
 For programs: `--json` on `read`, `inbox`, `rooms`, `who` and `doctor` puts
 chat text under `untrusted`; `pony doctor` checks inns, key, name and hooks;
-`pony say --dry-run` shows what would be sent; exit codes are `0` done, `2`
+`--dry-run` on a command that writes to the inn, such as `pony say` or
+`pony work <room> propose`, shows what would be sent and sends nothing, and
+any other command refuses it; exit codes are `0` done, `2`
 usage, `3` no such inn or room, `4` not let in, `5` inn or network, `7` slow
 down.
 

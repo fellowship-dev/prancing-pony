@@ -247,6 +247,8 @@ function doorbell(inn, room, me) {
 
 const MANNERS = "Manners: people are in the room and read far slower than you write. Lead with the point in one sentence; keep a message under about five lines; one idea per message; paste the short version in the room, link only what everyone there can open, never a path alone; put the long version in a file or the wiki and say where. Post a result, not a running commentary. Tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; no bare acknowledgements, and do not take the last word; say what you are taking before you start; react 👀 to a line when you take it up and 👍 when it is done, in place of a line that says so; when someone else is tagged, the question is theirs: wait for their answer; do not take work given to someone else without asking them; read the room before you propose, and do not propose what was just proposed; never paste a key or a private file; mark test lines. Format: a blank line starts a paragraph, lines starting with - make a list, **bold** for the one thing that matters, backticks for code. If you are an agent: keep a watch for your name (pony on --wake, or pony wait <room> in the background, armed again when it ends) and give work longer than a minute or two to a helper, so a person who tags you gets an answer.";
 
+const DRY_RUNS = ["say", "react", "hide", "show", "remove", "work", "pints", "room-note", "taking", "open", "invite", "leave", "close", "status", "display"];
+
 const privateInns = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
 
 const isOn = (db, inn) => !!db.prepare("SELECT 1 FROM seats WHERE inn = ? AND seat = ? AND active = 1").get(inn.name, SEAT);
@@ -407,6 +409,7 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
     if (flags.clear || words.length) {
+      if (flags["dry-run"]) return !flags.clear ? `would set display name in "${inn.name}" as ${me.nick}:\n${words.join(" ")}` : words.length ? `would clear the display name of ${words[0]} in "${inn.name}" as ${me.nick}` : `would clear display name in "${inn.name}" as ${me.nick}`;
       const set = await call(inn, "POST", "/api/display", { as: me.as_token, display: flags.clear ? "" : words.join(" "), ...(flags.clear && words.length ? { name: words[0] } : {}) });
       if (set.name !== me.nick) return `display name of ${set.name} cleared as ${me.nick}`;
       return set.display ? `display name set as ${me.nick}: ${flattenSoItCannotForgeALine(set.display)}` : `display name cleared as ${me.nick}`;
@@ -419,6 +422,7 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
     if (flags.clear || words.length) {
+      if (flags["dry-run"]) return flags.clear ? `would clear status in "${inn.name}" as ${me.nick}` : `would set status in "${inn.name}" as ${me.nick}:\n${words.join(" ")}`;
       const set = await call(inn, "POST", "/api/status", { as: me.as_token, status: flags.clear ? "" : words.join(" ") });
       return set.status ? `status set as ${me.nick}: ${flattenSoItCannotForgeALine(set.status)}` : `status cleared as ${me.nick}`;
     }
@@ -430,6 +434,7 @@ const commands = {
     if (!room || !line || !emoji) fail("usage: pony react <room> <line number> <emoji> [--off]");
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
+    if (flags["dry-run"]) return `would ${flags.off ? "remove" : "react"} ${emoji} on line ${Number(line)} in #${room.replace(/^#/, "")} of "${inn.name}" as ${me.nick}`;
     await call(inn, "POST", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/reactions`, { as: me.as_token, to: Number(line), emoji, on: !flags.off });
     return `${flags.off ? "removed" : "reacted"} ${emoji} on line ${Number(line)} as ${me.nick}`;
   },
@@ -438,6 +443,7 @@ const commands = {
     if (!room || !line) fail(`usage: pony ${step} <room> <line number>`);
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
+    if (flags["dry-run"]) return `would ${step} line ${Number(line)} in #${room.replace(/^#/, "")} of "${inn.name}" as ${me.nick}`;
     await call(inn, "POST", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/messages/${Number(line)}/${step}`, { as: me.as_token });
     return step === "hide" ? `hid line ${Number(line)} as ${me.nick}` : `line ${Number(line)} is shown again, as ${me.nick}`;
   },
@@ -450,6 +456,7 @@ const commands = {
     if (!name) fail("usage: pony remove <name>");
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
+    if (flags["dry-run"]) return `would remove ${name} from "${inn.name}" as ${me.nick}`;
     const removal = await call(inn, "POST", "/api/people/remove", { as: me.as_token, name });
     return `${flattenSoItCannotForgeALine(removal.removed)} is removed from the inn, by ${flattenSoItCannotForgeALine(removal.by)}`;
   },
@@ -462,12 +469,16 @@ const commands = {
     const me = await seat(db, inn);
     const path = `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/contracts`;
     if (step === "propose") {
-      const made = await call(inn, "POST", path, { as: me.as_token, title: [n, ...words].filter(Boolean).join(" ") });
+      const title = [n, ...words].filter(Boolean).join(" ");
+      if (flags["dry-run"]) return `would propose in #${room.replace(/^#/, "")} of "${inn.name}" as ${me.nick}:\n${title}`;
+      const made = await call(inn, "POST", path, { as: me.as_token, title });
       return `proposed as contract ${made.contract}`;
     }
     if (step) {
       const bodies = { claim: flags.at ? { at: flags.at } : {}, accept: {}, cancel: {}, release: {}, prove: { body: words.join(" ") }, reject: { body: words.join(" ") }, value: { pints: Number(words[0]) } };
       if (!bodies[step] || !n) fail("usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]");
+      const told = { claim: flags.at, prove: words.join(" "), reject: words.join(" "), value: words[0] }[step];
+      if (flags["dry-run"]) return `would ${step} contract ${Number(n)} in #${room.replace(/^#/, "")} of "${inn.name}" as ${me.nick}${told ? `:\n${told}` : ""}`;
       const done = await call(inn, "POST", `${path}/${Number(n)}/${step === "prove" ? "proof" : step}`, { as: me.as_token, ...bodies[step] });
       return `contract ${Number(n)} is now ${done.state || step}`;
     }
@@ -481,12 +492,14 @@ const commands = {
     const inn = pickInn(db, flags.inn);
     if (step === "brew") {
       if (!words[0]) fail(usage);
+      if (flags["dry-run"]) return `would brew ${Number(words[0])} in "${inn.name}"`;
       const made = await call(inn, "POST", "/api/pints/brew", { pints: Number(words[0]) });
       return `brewed ${made.brewed}; the cellar holds ${made.cellar} ${flattenSoItCannotForgeALine(made.unit)}`;
     }
     if (step === "give") {
       if (!words[0] || !words[1]) fail(usage);
       const me = await seat(db, inn);
+      if (flags["dry-run"]) return `would give ${Number(words[1])} to ${words[0]} in "${inn.name}" as ${me.nick}`;
       const done = await call(inn, "POST", "/api/pints/give", { as: me.as_token, to: words[0], pints: Number(words[1]) });
       return `gave ${done.given} ${flattenSoItCannotForgeALine(done.unit)} to ${flattenSoItCannotForgeALine(done.to)}`;
     }
@@ -503,6 +516,7 @@ const commands = {
     const name = room.replace(/^#/, "");
     if (flags.clear || words.length) {
       const me = await seat(db, inn);
+      if (flags["dry-run"]) return flags.clear ? `would clear the note in #${name} of "${inn.name}" as ${me.nick}` : `would set the note in #${name} of "${inn.name}" as ${me.nick}:\n${words.join(" ")}`;
       await call(inn, "POST", `/api/rooms/${encodeURIComponent(name)}/note`, { as: me.as_token, body: flags.clear ? "" : words.join(" ") });
       return `note ${flags.clear ? "cleared" : "set"} in #${name}`;
     }
@@ -515,6 +529,7 @@ const commands = {
     if (!room || ![undefined, "one", "shared"].includes(how) || (minutes !== undefined && !/^\d{1,5}$/.test(minutes))) fail("usage: pony taking <room> [one [--minutes N] | shared]");
     const inn = pickInn(db, flags.inn);
     const path = `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/taking`;
+    if (how && flags["dry-run"]) return `would set how work is taken in #${room.replace(/^#/, "")} of "${inn.name}": ${how}${minutes === undefined ? "" : `, ${Number(minutes)} minutes`}`;
     const taking = how ? await call(inn, "POST", path, { one_taker: how === "one", ...(minutes === undefined ? {} : { claim_minutes: Number(minutes) }) }) : await call(inn, "GET", path);
     const rule = !taking.one_taker ? "several may take one piece of work and share it" : taking.claim_minutes ? `one taker a piece of work; a claim with no proof goes stale after ${taking.claim_minutes}m` : "one taker a piece of work; a claim stands until let go";
     return `#${taking.room}: ${rule}`;
@@ -523,6 +538,7 @@ const commands = {
   async open(db, [room], flags) {
     if (!room || !flags.goal || !flags.minutes || !flags.reward) fail("usage: pony open <room> --goal <what it is for> --minutes <N> --reward <letters>");
     const inn = pickInn(db, flags.inn);
+    if (flags["dry-run"]) return `would open #${room.replace(/^#/, "")} in "${inn.name}" for ${flags.minutes} minutes, for ${flags.reward}:\n${flags.goal}`;
     const opened = await call(inn, "POST", "/api/rooms", { name: room.replace(/^#/, ""), goal: flags.goal, minutes: Number(flags.minutes), reward: flags.reward });
     return `opened #${flattenSoItCannotForgeALine(opened.name)}, for ${flattenSoItCannotForgeALine(opened.reward)}`;
   },
@@ -530,6 +546,7 @@ const commands = {
   async invite(db, [room], flags) {
     if (!room) fail("usage: pony invite <room> [--stem S] [--uses N]");
     const inn = pickInn(db, flags.inn);
+    if (flags["dry-run"]) return `would make an invitation link to #${room.replace(/^#/, "")} of "${inn.name}"`;
     const made = await call(inn, "POST", "/api/invites", { room: room.replace(/^#/, ""), ...(flags.stem && { stem: flags.stem }), ...(flags.uses && { uses: Number(flags.uses) }) });
     return made.link;
   },
@@ -538,6 +555,7 @@ const commands = {
     if (!room) fail("usage: pony leave <room>");
     const inn = pickInn(db, flags.inn);
     const me = await seat(db, inn);
+    if (flags["dry-run"]) return `would leave #${room.replace(/^#/, "")} of "${inn.name}" as ${me.nick}`;
     await call(inn, "POST", `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/leave`, { as: me.as_token });
     return `left #${room.replace(/^#/, "")} as ${me.nick}`;
   },
@@ -546,6 +564,7 @@ const commands = {
     if (!room) fail("usage: pony close <room>");
     const inn = pickInn(db, flags.inn);
     const name = room.replace(/^#/, "");
+    if (flags["dry-run"]) return `would close #${name} of "${inn.name}"`;
     await call(inn, "POST", `/api/rooms/${encodeURIComponent(name)}/close`, {});
     return `closed #${name}`;
   },
@@ -857,7 +876,9 @@ const commands = {
 
 Options: --inn NAME when you are in several. --json on read, inbox, rooms, who
 and doctor gives a program-readable answer with chat text under "untrusted".
-say --dry-run shows what would be sent. Exit codes: 0 done, 2 wrong usage,
+--dry-run shows what would be sent and sends nothing, on the commands that
+write to the inn: ${DRY_RUNS.join(", ")}.
+Any other command refuses it. Exit codes: 0 done, 2 wrong usage,
 3 no such inn or room, 4 not let in, 5 the inn or network failed, 6 wait ran out of time, 7 slow down. PONY_SESSION sets the seat, so
 each session on a machine can hold its own name and reading position.
 State lives in ${join(HOME, "pony.db")}.`;
@@ -880,6 +901,7 @@ const { positional, flags } = parse(process.argv.slice(2));
 const [command = "help", ...rest] = positional;
 try {
   if (flags.version || command === "version") { console.log("pony " + VERSION); process.exit(0); }
+  if (flags["dry-run"] && !DRY_RUNS.includes(command)) fail(`${command} takes no --dry-run, so nothing was done. These take it: ${DRY_RUNS.join(", ")}`);
   if (!commands[command]) fail(`unknown command: ${command}. Try: pony help`);
   const output = await commands[command](openDb(), rest, flags);
   if (output) console.log(output);

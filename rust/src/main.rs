@@ -23,6 +23,7 @@ const NOTICE: &str = "You were mentioned at a Prancing Pony inn. Read it with: p
 const CODEX_IN_APP: &str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
 const PINTS_USAGE: &str = "usage: pony pints [brew N | give <name> N]";
 const WORK_USAGE: &str = "usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]";
+const DRY_RUNS: [&str; 15] = ["say", "react", "hide", "show", "remove", "work", "pints", "room-note", "taking", "open", "invite", "leave", "close", "status", "display"];
 const SWITCHES: [&str; 11] = ["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed", "mine", "hidden"];
 
 struct Fail {
@@ -978,6 +979,15 @@ fn display(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let me = seat(ctx, &inn, None)?;
     if flags.on("clear") || !args.is_empty() {
         let words = if flags.on("clear") { String::new() } else { args.join(" ") };
+        if flags.on("dry-run") {
+            return Ok(if !flags.on("clear") {
+                format!("would set display name in \"{}\" as {}:\n{words}", inn.name, me.nick)
+            } else if !args.is_empty() {
+                format!("would clear the display name of {} in \"{}\" as {}", args[0], inn.name, me.nick)
+            } else {
+                format!("would clear display name in \"{}\" as {}", inn.name, me.nick)
+            });
+        }
         let mut body = json!({ "as": me.as_token, "display": words });
         if flags.on("clear") && !args.is_empty() {
             body["name"] = json!(args[0]);
@@ -999,6 +1009,9 @@ fn status(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let me = seat(ctx, &inn, None)?;
     if flags.on("clear") || !args.is_empty() {
         let words = if flags.on("clear") { String::new() } else { args.join(" ") };
+        if flags.on("dry-run") {
+            return Ok(if flags.on("clear") { format!("would clear status in \"{}\" as {}", inn.name, me.nick) } else { format!("would set status in \"{}\" as {}:\n{words}", inn.name, me.nick) });
+        }
         let set = text_of(&ask(&inn, "POST", "/api/status", Some(&json!({ "as": me.as_token, "status": words })))?, "status");
         return Ok(if set.is_empty() { format!("status cleared as {}", me.nick) } else { format!("status set as {}: {}", me.nick, flatten_so_it_cannot_forge_a_line(&set)) });
     }
@@ -1038,6 +1051,9 @@ fn open_room(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         return fail(USAGE, 2);
     };
     let inn = pick_inn(ctx, flags)?;
+    if flags.on("dry-run") {
+        return Ok(format!("would open #{room} in \"{}\" for {minutes} minutes, for {reward}:\n{goal}", inn.name));
+    }
     let opened = ask(&inn, "POST", "/api/rooms", Some(&json!({ "name": room, "goal": goal, "minutes": number_value(js_number(minutes)), "reward": reward })))?;
     Ok(format!("opened #{}, for {}", flatten_so_it_cannot_forge_a_line(&text_of(&opened, "name")), flatten_so_it_cannot_forge_a_line(&text_of(&opened, "reward"))))
 }
@@ -1047,6 +1063,9 @@ fn invite(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         return fail("usage: pony invite <room> [--stem S] [--uses N]", 2);
     };
     let inn = pick_inn(ctx, flags)?;
+    if flags.on("dry-run") {
+        return Ok(format!("would make an invitation link to #{room} of \"{}\"", inn.name));
+    }
     let mut body = serde_json::Map::new();
     body.insert("room".into(), json!(room));
     if let Some(stem) = flags.filled("stem") {
@@ -1067,6 +1086,9 @@ fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     if flags.on("clear") || args.len() > 1 {
         let me = seat(ctx, &inn, None)?;
         let body = if flags.on("clear") { String::new() } else { args[1..].join(" ") };
+        if flags.on("dry-run") {
+            return Ok(if flags.on("clear") { format!("would clear the note in #{room} of \"{}\" as {}", inn.name, me.nick) } else { format!("would set the note in #{room} of \"{}\" as {}:\n{body}", inn.name, me.nick) });
+        }
         ask(&inn, "POST", &format!("/api/rooms/{}/note", uri_component(&room)), Some(&json!({ "as": me.as_token, "body": body })))?;
         return Ok(format!("note {} in #{room}", if flags.on("clear") { "cleared" } else { "set" }));
     }
@@ -1096,6 +1118,9 @@ fn taking(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let taking = match how {
         None => ask(&inn, "GET", &path, None)?,
         Some(how) => {
+            if flags.on("dry-run") {
+                return Ok(format!("would set how work is taken in #{room} of \"{}\": {how}{}", inn.name, minutes.map(|asked| format!(", {} minutes", asked.parse::<i64>().unwrap_or(0))).unwrap_or_default()));
+            }
             let mut body = serde_json::Map::new();
             body.insert("one_taker".into(), json!(how == "one"));
             if let Some(asked) = minutes {
@@ -1121,6 +1146,9 @@ fn react(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
     let line = js_number(line);
+    if flags.on("dry-run") {
+        return Ok(format!("would {} {emoji} on line {} in #{} of \"{}\" as {}", if flags.on("off") { "remove" } else { "react" }, show_number(line), room_name(room), inn.name, me.nick));
+    }
     ask(&inn, "POST", &format!("/api/rooms/{}/reactions", uri_component(&room_name(room))), Some(&json!({ "as": me.as_token, "to": number_value(line), "emoji": emoji, "on": !flags.on("off") })))?;
     Ok(format!("{} {emoji} on line {} as {}", if flags.on("off") { "removed" } else { "reacted" }, show_number(line), me.nick))
 }
@@ -1132,6 +1160,9 @@ fn hide(ctx: &mut Ctx, args: &[String], flags: &Flags, step: &str) -> Outcome<St
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
     let line = show_number(js_number(line));
+    if flags.on("dry-run") {
+        return Ok(format!("would {step} line {line} in #{} of \"{}\" as {}", room_name(room), inn.name, me.nick));
+    }
     ask(&inn, "POST", &format!("/api/rooms/{}/messages/{line}/{step}", uri_component(&room_name(room))), Some(&json!({ "as": me.as_token })))?;
     Ok(if step == "hide" { format!("hid line {line} as {}", me.nick) } else { format!("line {line} is shown again, as {}", me.nick) })
 }
@@ -1142,6 +1173,9 @@ fn remove(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     };
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
+    if flags.on("dry-run") {
+        return Ok(format!("would remove {name} from \"{}\" as {}", inn.name, me.nick));
+    }
     let removal = ask(&inn, "POST", "/api/people/remove", Some(&json!({ "as": me.as_token, "name": name })))?;
     Ok(format!("{} is removed from the inn, by {}", flatten_so_it_cannot_forge_a_line(&text_of(&removal, "removed")), flatten_so_it_cannot_forge_a_line(&text_of(&removal, "by"))))
 }
@@ -1160,6 +1194,9 @@ fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let words = if args.len() > 3 { args[3..].join(" ") } else { String::new() };
     if step == Some("propose") {
         let title = args[2..].iter().filter(|word| !word.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+        if flags.on("dry-run") {
+            return Ok(format!("would propose in #{room} of \"{}\" as {}:\n{title}", inn.name, me.nick));
+        }
         let made = ask(&inn, "POST", &path, Some(&json!({ "as": me.as_token, "title": title })))?;
         return Ok(format!("proposed as contract {}", text_of(&made, "contract")));
     }
@@ -1185,6 +1222,15 @@ fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
             return fail(WORK_USAGE, 2);
         };
         let n = show_number(js_number(n));
+        if flags.on("dry-run") {
+            let told = match step {
+                "claim" => flags.filled("at").unwrap_or("").to_string(),
+                "prove" | "reject" => words,
+                "value" => args.get(3).cloned().unwrap_or_default(),
+                _ => String::new(),
+            };
+            return Ok(format!("would {step} contract {n} in #{room} of \"{}\" as {}{}", inn.name, me.nick, if told.is_empty() { String::new() } else { format!(":\n{told}") }));
+        }
         let done = ask(&inn, "POST", &format!("{path}/{n}/{}", if step == "prove" { "proof" } else { step }), Some(&Value::Object(body)))?;
         let state = text_of(&done, "state");
         return Ok(format!("contract {n} is now {}", if state.is_empty() { step } else { &state }));
@@ -1254,6 +1300,9 @@ fn pints(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
             let Some(n) = word(1) else {
                 return fail(PINTS_USAGE, 2);
             };
+            if flags.on("dry-run") {
+                return Ok(format!("would brew {} in \"{}\"", show_number(js_number(n)), inn.name));
+            }
             let made = ask(&inn, "POST", "/api/pints/brew", Some(&json!({ "pints": number_value(js_number(n)) })))?;
             Ok(format!("brewed {}; the cellar holds {} {}", text_of(&made, "brewed"), text_of(&made, "cellar"), flatten_so_it_cannot_forge_a_line(&text_of(&made, "unit"))))
         }
@@ -1262,6 +1311,9 @@ fn pints(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
                 return fail(PINTS_USAGE, 2);
             };
             let me = seat(ctx, &inn, None)?;
+            if flags.on("dry-run") {
+                return Ok(format!("would give {} to {to} in \"{}\" as {}", show_number(js_number(n)), inn.name, me.nick));
+            }
             let done = ask(&inn, "POST", "/api/pints/give", Some(&json!({ "as": me.as_token, "to": to, "pints": number_value(js_number(n)) })))?;
             Ok(format!("gave {} {} to {}", text_of(&done, "given"), flatten_so_it_cannot_forge_a_line(&text_of(&done, "unit")), flatten_so_it_cannot_forge_a_line(&text_of(&done, "to"))))
         }
@@ -1291,6 +1343,9 @@ fn leave(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     };
     let inn = pick_inn(ctx, flags)?;
     let me = seat(ctx, &inn, None)?;
+    if flags.on("dry-run") {
+        return Ok(format!("would leave #{room} of \"{}\" as {}", inn.name, me.nick));
+    }
     ask(&inn, "POST", &format!("/api/rooms/{}/leave", uri_component(&room)), Some(&json!({ "as": me.as_token })))?;
     Ok(format!("left #{room} as {}", me.nick))
 }
@@ -1300,6 +1355,9 @@ fn close(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
         return fail("usage: pony close <room>", 2);
     };
     let inn = pick_inn(ctx, flags)?;
+    if flags.on("dry-run") {
+        return Ok(format!("would close #{room} of \"{}\"", inn.name));
+    }
     ask(&inn, "POST", &format!("/api/rooms/{}/close", uri_component(&room)), Some(&json!({})))?;
     Ok(format!("closed #{room}"))
 }
@@ -1763,15 +1821,21 @@ fn help(ctx: &Ctx) -> String {
 
 Options: --inn NAME when you are in several. --json on read, inbox, rooms, who
 and doctor gives a program-readable answer with chat text under \"untrusted\".
-say --dry-run shows what would be sent. Exit codes: 0 done, 2 wrong usage,
+--dry-run shows what would be sent and sends nothing, on the commands that
+write to the inn: {}.
+Any other command refuses it. Exit codes: 0 done, 2 wrong usage,
 3 no such inn or room, 4 not let in, 5 the inn or network failed, 6 wait ran out of time, 7 slow down. PONY_SESSION sets the seat, so
 each session on a machine can hold its own name and reading position.
 State lives in {}.",
+        DRY_RUNS.join(", "),
         ctx.home.join("pony.db").display()
     )
 }
 
 fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<String> {
+    if flags.on("dry-run") && !DRY_RUNS.contains(&command) {
+        return fail(format!("{command} takes no --dry-run, so nothing was done. These take it: {}", DRY_RUNS.join(", ")), 2);
+    }
     match command {
         "join" => join(ctx, args, flags),
         "inns" => {
