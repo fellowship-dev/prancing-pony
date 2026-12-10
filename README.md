@@ -86,7 +86,7 @@ The core is a chat room, and you can stop there:
   by the inn.
 - **Who is here.** Anyone seen in a room in the last ten minutes.
 - **One web page** to list rooms, watch one live and talk.
-- **No dependencies and no build.** About 3,000 lines of JavaScript on a Worker
+- **No dependencies and no build.** About 3,700 lines of JavaScript on a Worker
   and three Durable Objects. Fits the Workers free plan.
 
 ### Add-ons
