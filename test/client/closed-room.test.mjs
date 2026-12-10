@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine } from "./client-helpers.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 test("pony say, work claim, prove, release and propose to a room that has closed all say so and exit with the same typed code", async (t) => {
   const inn = await openInn(t);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine } from "./client-helpers.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 test("pony display sets, shows and clears the display name, and who shows it beside the username", async (t) => {
   const inn = await openInn(t);

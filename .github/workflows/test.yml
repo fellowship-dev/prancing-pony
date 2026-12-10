@@ -28,7 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      # No install step: the tests have no dependencies.
+      # No install step: the tests have no dependencies. The client tests are
+      # not among these: the rust-client job runs them, against the executable.
       - run: npm test
 
   types:
@@ -151,8 +152,17 @@ jobs:
           cat "$home/err"
           ! grep -q panicked "$home/err"
           grep -Eq "could not open \(HTTP error: 40[14]" "$home/err"
-      # The same client tests, run against the executable instead of bin/pony.mjs.
-      - run: PONY_BIN="$PWD/rust/target/release/pony" node --import ./test/register.mjs --test "test/client-*.test.mjs"
+      # The client tests drive this executable. They are in test/client, which
+      # npm test does not run, and each fails when PONY_BIN names none.
+      - run: PONY_BIN="$PWD/rust/target/release/pony" PONY_ANSWERS_GIVEN="$PWD/answers-given.json" npm run test:client
+      # When the executable's answers are meant to change, this is the file
+      # that takes the place of test/client/answers-pinned.json.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: answers-given
+          path: answers-given.json
+          if-no-files-found: ignore
 
   install:
     runs-on: ubuntu-latest

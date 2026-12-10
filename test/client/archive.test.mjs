@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine } from "./client-helpers.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 const ARCHIVED = "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read";
 

@@ -60,7 +60,7 @@ jobs:
           grep -Eq "could not open \(HTTP error: 40[14]" "$home/err"
       - name: The client tests, run against this executable
         if: contains(matrix.target, 'linux')
-        run: PONY_BIN="$PWD/rust/target/${{ matrix.target }}/release/pony" node --import ./test/register.mjs --test "test/client-*.test.mjs"
+        run: PONY_BIN="$PWD/rust/target/${{ matrix.target }}/release/pony" npm run test:client
       # A Mac executable cannot run here. This holds that it is one, for the
       # right processor; a real Mac runs it before a release is announced.
       - name: It is a Mach-O executable for this processor

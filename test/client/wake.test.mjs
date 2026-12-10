@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine, wakeLog, until, sleep } from "./client-helpers.mjs";
+import { openInn, machine, wakeLog, until, sleep } from "../client-helpers.mjs";
 
 test("pony wake wakes only its own session, on the conditions the seat set, and never hands over room text", async (t) => {
   const inn = await openInn(t);

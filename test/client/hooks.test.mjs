@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine, TEN_MINUTES_MS } from "./client-helpers.mjs";
+import { openInn, machine, TEN_MINUTES_MS } from "../client-helpers.mjs";
 
 test("a seat is off until pony on, and only that seat is switched", async (t) => {
   const inn = await openInn(t);

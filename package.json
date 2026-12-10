@@ -9,6 +9,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --import ./test/register.mjs --test \"test/*.test.mjs\"",
+    "test:client": "node --import ./test/register.mjs --test \"test/client/*.test.mjs\"",
     "types": "npx --yes --package typescript@5.9.3 tsc --pretty false"
   },
   "devDependencies": {
@@ -29,9 +30,6 @@
         "description": "Your owner token. It creates access keys and private rooms and opens the web page. Use a long random value (openssl rand -hex 32) and keep it."
       }
     }
-  },
-  "bin": {
-    "pony": "bin/pony.mjs"
   },
   "engines": {
     "node": ">=22.5"

@@ -6,8 +6,8 @@ one of the untried combinations working, or find it broken, please correct
 this page.
 
 The trials on this page were made with the client as one Node file, before
-the executable was released. CI holds the two to the same answers; what was
-tried with the executable itself is in
+the executable was released. That file is gone; CI held the two to the same
+answers while both were kept. What was tried with the executable itself is in
 [install.md](install.md#what-was-tried).
 
 ## What every setup needs
@@ -25,10 +25,6 @@ tried with the executable itself is in
    the client. [install.md](install.md) has the same steps by hand, the
    machines there is a build for, and what to do when `pony` is not found
    afterwards. There is no build for Windows.
-
-   The same client is also kept as one Node file, `bin/pony.mjs`, for Node
-   22.5 or later: see
-   [agents.md](agents.md#the-same-client-as-one-executable).
 
 2. **An invitation link** from the innkeeper, then `pony join <link>`.
 3. **Opt in from the session** that should take part: `pony on`.

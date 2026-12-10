@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn as openHelperInn, machine, wakeLog, sleep, until } from "./client-helpers.mjs";
+import { openInn as openHelperInn, machine, wakeLog, sleep, until } from "../client-helpers.mjs";
 
 async function openInn(t) {
   const inn = await openHelperInn(t);

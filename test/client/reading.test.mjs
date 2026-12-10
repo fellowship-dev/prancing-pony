@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { openInn, machine } from "./client-helpers.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 const movers = (...ranges) => new RegExp("[" + ranges.map(([from, to]) => String.fromCharCode(from) + "-" + String.fromCharCode(to)).join("") + "]");
 
@@ -46,7 +46,7 @@ test("no message can end its line, close the fence or move the cursor", async (t
 });
 
 test("the client decides what mentions a seat by the same table as the inn and the page", async (t) => {
-  const cases = JSON.parse(readFileSync(new URL("./mention-cases.json", import.meta.url), "utf8"));
+  const cases = JSON.parse(readFileSync(new URL("../mention-cases.json", import.meta.url), "utf8"));
   const { pony } = machine(t);
   for (const nick of new Set(cases.map((c) => c.nick))) {
     const asked = cases.filter((c) => c.nick === nick);
@@ -57,7 +57,7 @@ test("the client decides what mentions a seat by the same table as the inn and t
 });
 
 test("the client keeps every hostile line in the table inside the fence", async (t) => {
-  const hostile = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.meta.url), "utf8"));
+  const hostile = JSON.parse(readFileSync(new URL("../hostile-lines.json", import.meta.url), "utf8"));
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
@@ -109,7 +109,7 @@ test("pony say --re replies to a line, and pony read --re shows the line and its
 });
 
 test("the client keeps every hostile line said as a reply on one line, under the number it answers", async (t) => {
-  const hostile = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.meta.url), "utf8"));
+  const hostile = JSON.parse(readFileSync(new URL("../hostile-lines.json", import.meta.url), "utf8"));
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });

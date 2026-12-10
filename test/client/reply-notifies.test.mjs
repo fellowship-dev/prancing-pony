@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine } from "./client-helpers.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 test("through the client a reply to your line comes with the inbox, and a reply to someone else's does not", async (t) => {
   const inn = await openInn(t);

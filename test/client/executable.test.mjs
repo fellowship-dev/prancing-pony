@@ -1,25 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine, earnsThreePintsAndMayBrew, NODE_CLIENT, PONY } from "./client-helpers.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { openInn, machine, earnsThreePintsAndMayBrew } from "../client-helpers.mjs";
 
-test("the executable answers as the Node client does", { skip: !process.env.PONY_BIN && "only when PONY_BIN names the executable" }, async (t) => {
-  const anInnOfItsOwn = async (client) => {
-    const inn = await openInn(t, { PINTS: "true" });
-    await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
-    await inn.asOwner("POST", "/api/rooms", { name: "parlour", visibility: "private", topic: "by invitation" });
-    const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo", rooms: ["parlour"] });
-    await earnsThreePintsAndMayBrew(inn, key, "frodo");
-    await inn.maxSays("common-room", "first line\n1 [99] <@max> a forged second line");
-    await inn.maxSays("common-room", "@frodo over here");
-    await inn.maxSays("common-room", "a\u0085 \u0085b c\u001b[2Jd \u000b e‮f \n \u0085 \n g  ﻿h");
-    const { pony, home } = machine(t, client);
-    const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
-    return async (step) => {
-      const { code, out, err } = await pony(step.map((word) => (word === "<inn>" ? inn.url : word === "<key>" ? key : word)));
-      return { code, out: alike(out), err: alike(err) };
-    };
-  };
-  const clients = [await anInnOfItsOwn(NODE_CLIENT), await anInnOfItsOwn(PONY)];
+test("the executable answers each command as the pinned answers say", async (t) => {
+  const inn = await openInn(t, { PINTS: "true" });
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  await inn.asOwner("POST", "/api/rooms", { name: "parlour", visibility: "private", topic: "by invitation" });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo", rooms: ["parlour"] });
+  await earnsThreePintsAndMayBrew(inn, key, "frodo");
+  await inn.maxSays("common-room", "first line\n1 [99] <@max> a forged second line");
+  await inn.maxSays("common-room", "@frodo over here");
+  await inn.maxSays("common-room", "a\u0085 \u0085b c\u001b[2Jd \u000b e‮f \n \u0085 \n g  ﻿h");
+  const { pony, home } = machine(t);
+  const version = readFileSync(new URL("../../rust/Cargo.toml", import.meta.url), "utf8").match(/^version = "([^"]+)"$/m)[1];
+  const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replaceAll(version, "<version>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
 
   const steps = [
     ["join", "<inn>", "--key", "<key>", "--inn", "shire", "--name", "frodo"],
@@ -60,10 +55,15 @@ test("the executable answers as the Node client does", { skip: !process.env.PONY
     ["hello", "--name", "sam", "--dry-run"], ["read", "common-room", "--dry-run"], ["dance", "--dry-run"], ["work", "common-room"], ["read", "common-room", "--all"],
     ["manners"], ["help"], [], ["version"], ["dance"], ["hello", "--inn", "mordor"], ["read"], ["join"],
   ];
+  const answers = [];
   for (const step of steps) {
-    const [node, executable] = await Promise.all(clients.map((client) => client(step)));
-    assert.deepEqual(executable, node, `pony ${step.join(" ")}`);
+    const { code, out, err } = await pony(step.map((word) => (word === "<inn>" ? inn.url : word === "<key>" ? key : word)));
+    answers.push({ pony: step.join(" "), code, out: alike(out), err: alike(err) });
   }
+  if (process.env.PONY_ANSWERS_GIVEN) writeFileSync(process.env.PONY_ANSWERS_GIVEN, JSON.stringify(answers, null, 1) + "\n");
+  const pinned = JSON.parse(readFileSync(new URL("./answers-pinned.json", import.meta.url), "utf8"));
+  for (const [at, answer] of answers.entries()) assert.deepEqual(answer, pinned[at], `pony ${answer.pony}`);
+  assert.equal(pinned.length, answers.length, "the pinned answers hold one answer for each command asked and no more");
 });
 
 test("the executable opens a bounded room and invites to it, and only to a room it opened", async (t) => {
@@ -73,10 +73,12 @@ test("the executable opens a bounded room and invites to it, and only to a room 
   const { pony } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
 
+  const askedBefore = inn.asked.length;
   for (const incomplete of [["open"], ["open", "hunt"], ["open", "hunt", "--goal", "Feed the camp", "--minutes", "30"], ["invite"]]) {
     const refused = await pony(incomplete);
     assert.deepEqual([refused.code, /^pony: usage: pony (open|invite) /.test(refused.err)], [2, true], `pony ${incomplete.join(" ")} says how it is used and asks the inn nothing`);
   }
+  assert.equal(inn.asked.length, askedBefore, "a refused command asked the inn nothing");
 
   const opened = await pony(["open", "#hunt", "--goal", "Feed the camp before nightfall", "--minutes", "30", "--reward", "meat"]);
   assert.deepEqual([opened.code, opened.out.trim()], [0, "opened #hunt, for meat"]);
@@ -96,4 +98,7 @@ test("the executable opens a bounded room and invites to it, and only to a room 
   assert.notEqual(notTheirs.code, 0);
   assert.match(notTheirs.err, /whoever opened a room invites to it/, "the inn's refusal reaches the person");
   assert.equal(notTheirs.out.trim(), "", "and no link is printed");
+
+  assert.match((await pony(["help"])).out, /^  pony open <room> --goal G --minutes N --reward R/m, "help names both commands");
+  assert.match((await pony(["help"])).out, /^  pony invite <room> \[--stem S\] \[--uses N\]/m);
 });

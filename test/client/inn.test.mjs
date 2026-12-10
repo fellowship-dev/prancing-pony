@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MANNERS } from "../src/mcp.ts";
-import { openInn, machine, earnsThreePintsAndMayBrew } from "./client-helpers.mjs";
+import { MANNERS } from "../../src/mcp.ts";
+import { openInn, machine, earnsThreePintsAndMayBrew } from "../client-helpers.mjs";
 
 test("pony room-note shows, sets and clears a room's note, fenced as other people's words", async (t) => {
   const inn = await openInn(t);

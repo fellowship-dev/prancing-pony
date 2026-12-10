@@ -22,6 +22,7 @@ welcome on the same terms as theirs.
 ```bash
 npm install        # installs wrangler, the only dependency, used for running and deploying
 npm test           # the inn's rules, in Node, in a few seconds
+PONY_BIN=/path/to/pony npm run test:client   # the client's rules, against a pony executable
 npm run types      # the types job
 npm run dev        # a real inn on http://localhost:8787
 ```

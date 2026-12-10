@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine } from "./client-helpers.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 const TAKE_DRY_RUN = "say, react, hide, show, remove, work, pints, room-note, taking, open, invite, leave, close, status, display";
 const NEVER_SAID_HELLO = { session: "a-session-that-never-said-hello" };
-const ONLY_THE_EXECUTABLE = process.env.PONY_BIN ? false : "bin/pony.mjs takes a seat on a first dry run too, and it goes once every seat has moved to the executable";
 
 async function aSeatThatNeverSaidHello(t) {
   const inn = await openInn(t);
@@ -25,7 +24,7 @@ async function aSeatThatNeverSaidHello(t) {
   return { inn, pony, held, before };
 }
 
-test("--dry-run on a seat that never said hello sends nothing, takes no name, and says it has none yet", { skip: ONLY_THE_EXECUTABLE }, async (t) => {
+test("--dry-run on a seat that never said hello sends nothing, takes no name, and says it has none yet", async (t) => {
   const { inn, pony, held, before } = await aSeatThatNeverSaidHello(t);
   const wouldBeSent = [
     [["say", "common-room", "evening", "all"], 'would say in #common-room of "shire" as a seat with no name yet:\nevening all'],
@@ -58,7 +57,7 @@ test("--dry-run on a seat that never said hello sends nothing, takes no name, an
   assert.deepEqual(wouldBeSent.map(([[command]]) => command).filter((command, at, all) => all.indexOf(command) === at).join(", "), TAKE_DRY_RUN, "every command the client says takes --dry-run is tried here");
 });
 
-test("--dry-run on a command that only reads takes no name for a seat that never said hello", { skip: ONLY_THE_EXECUTABLE }, async (t) => {
+test("--dry-run on a command that only reads takes no name for a seat that never said hello", async (t) => {
   const { inn, pony, held, before } = await aSeatThatNeverSaidHello(t);
   for (const command of [["status"], ["display"], ["work", "common-room"], ["work", "common-room", "--mine"]]) {
     const asked = inn.asked.length;
@@ -68,7 +67,7 @@ test("--dry-run on a command that only reads takes no name for a seat that never
   assert.deepEqual(await held(), before, "the key holds the one name and this machine the one seat it had");
 });
 
-test("without --dry-run a seat that never said hello is still given a name when it first speaks", { skip: ONLY_THE_EXECUTABLE }, async (t) => {
+test("without --dry-run a seat that never said hello is still given a name when it first speaks", async (t) => {
   const { inn, pony, held } = await aSeatThatNeverSaidHello(t);
   const asked = inn.asked.length;
   assert.match((await pony(["say", "common-room", "evening", "all"], NEVER_SAID_HELLO)).out, /^said as \S+ \(#\d+\)$/);

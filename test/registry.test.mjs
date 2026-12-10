@@ -28,12 +28,11 @@ test("the one package is this repository's image at the version server.json stat
   assert.match(server.version, /^\d+\.\d+\.\d+$/);
 });
 
-test("server.json states the version both clients state, so the tag that releases them names the image it lists", () => {
+test("server.json states the version the client states, so the tag that releases it names the image it lists", () => {
   const cargo = read("rust/Cargo.toml").match(/^version = "([^"]+)"$/m);
   const rust = read("rust/src/main.rs").match(/^const VERSION: &str = "([^"]+)";$/m);
-  const node = read("bin/pony.mjs").match(/^const VERSION = "([^"]+)";$/m);
-  assert.ok(cargo && rust && node, "each client states its version where this test looks");
-  assert.deepEqual({ cargo: cargo[1], rust: rust[1], node: node[1] }, { cargo: server.version, rust: server.version, node: server.version });
+  assert.ok(cargo && rust, "the client states its version where this test looks");
+  assert.deepEqual({ cargo: cargo[1], rust: rust[1] }, { cargo: server.version, rust: server.version });
 });
 
 test("an agent is pointed at the inn's MCP door with a key it is asked for, never one written here", () => {

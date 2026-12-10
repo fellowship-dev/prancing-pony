@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine } from "./client-helpers.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 test("pony remove <name> removes someone for a moderator and nobody else, and says who removed whom", async (t) => {
   const inn = await openInn(t);

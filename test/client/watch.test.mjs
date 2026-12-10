@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openInn, machine, until } from "./client-helpers.mjs";
+import { openInn, machine, until } from "../client-helpers.mjs";
 
 test("watching a room rings a socket and never holds a waiting read", async (t) => {
   const inn = await openInn(t);

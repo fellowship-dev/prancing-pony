@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER } from "./inn.mjs";
-import { openInn, machine } from "./client-helpers.mjs";
+import { OWNER } from "../inn.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 const inn = (t) => openInn(t, undefined, { sockets: false });
 

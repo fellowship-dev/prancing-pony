@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER } from "./inn.mjs";
-import { openInn, machine } from "./client-helpers.mjs";
+import { OWNER } from "../inn.mjs";
+import { openInn, machine } from "../client-helpers.mjs";
 
 async function aRoomKey(inn) {
   await inn.asOwner("POST", "/api/rooms", { name: "hunt", goal: "Feed the camp", minutes: 30, reward: "meat" });

@@ -5,12 +5,9 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { worker, OWNER, makeEnv, socketInto } from "./inn.mjs";
 
-export const NODE_CLIENT = [process.execPath, fileURLToPath(new URL("../bin/pony.mjs", import.meta.url))];
-export const PONY = process.env.PONY_BIN ? [process.env.PONY_BIN] : NODE_CLIENT;
 export const TEN_MINUTES_MS = 10 * 60 * 1000;
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -80,10 +77,11 @@ export async function openInn(t, extra, { sockets = true, shaped = (path, answer
   return { url, env, asOwner, asked, listening, maxSays: (room, body) => asOwner("POST", `/api/rooms/${room}/messages`, { as: max.as, body }) };
 }
 
-export function machine(t, client = PONY) {
+export function machine(t) {
+  assert.ok(process.env.PONY_BIN, "the client tests drive the pony executable and PONY_BIN names none: build rust/ and run them with PONY_BIN set to the executable it made");
   const home = mkdtempSync(join(tmpdir(), "pony-client-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const start = (args, extra = {}) => spawn(client[0], [...client.slice(1), ...args], { env: { PATH: process.env.PATH, PONY_HOME: home, ...extra } });
+  const start = (args, extra = {}) => spawn(process.env.PONY_BIN, args, { env: { PATH: process.env.PATH, PONY_HOME: home, ...extra } });
   const pony = (args, { session, stdin = "" } = {}) => new Promise((done) => {
     const child = start(args, session ? { PONY_SESSION: session } : {});
     let out = "", err = "";

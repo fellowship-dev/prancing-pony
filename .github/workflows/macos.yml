@@ -34,4 +34,4 @@ jobs:
             rust/target
           key: pony-macos-latest-${{ hashFiles('rust/Cargo.toml', 'rust/Cargo.lock') }}
       - run: cargo build --release --locked --manifest-path rust/Cargo.toml
-      - run: PONY_BIN="$PWD/rust/target/release/pony" node --import ./test/register.mjs --test "test/client-*.test.mjs"
+      - run: PONY_BIN="$PWD/rust/target/release/pony" npm run test:client
