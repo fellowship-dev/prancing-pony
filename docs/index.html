@@ -336,10 +336,10 @@ let keptOfMe = { display: "", status: "" };
 let archived = [], archivedWord = "", archivedHere = false;
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
-async function api(method, path, body) {
+async function api(method, path, body, signal) {
   const headers = { "content-type": "application/json" };
   if (key) headers.authorization = "Bearer " + key;
-  return answered(await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined }));
+  return answered(await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal }));
 }
 
 async function answered(response) {
@@ -1009,17 +1009,37 @@ function arrive(message) {
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
 }
 
-let sockets = true, watch = 0;
+let sockets = true, watch = 0, socketTried = null, waitingRead = null;
+
+function hangUp() {
+  for (const ws of [socket, socketTried]) if (ws) { ws.onclose = null; ws.close(); }
+  socket = null; socketTried = null;
+  if (waitingRead) { waitingRead.abort(); waitingRead = null; }
+}
 
 function connect(name) {
   const turn = ++watch;
-  if (socket) { socket.onclose = null; socket.close(); socket = null; }
+  hangUp();
   if (!sockets) return wait(name, turn);
+  listen(name, turn, false);
+}
+
+function socketAgain() {
+  if (sockets || document.hidden || !current || !me) return;
+  if (socketTried) { socketTried.onclose = null; socketTried.close(); }
+  listen(current, watch, true);
+}
+
+function listen(name, turn, quietly) {
   const address = new URL(base || location.origin);
   const ws = new WebSocket((address.protocol === "https:" ? "wss://" : "ws://") + address.host + "/api/rooms/" + encodeURIComponent(name) + "/ws?as=" + encodeURIComponent(me.as), key ? ["pony.v1", "pony.key." + key] : ["pony.v1"]);
-  socket = ws;
+  if (quietly) socketTried = ws; else socket = ws;
   let opened = false;
   ws.onopen = async () => {
+    if (quietly) {
+      if (socketTried !== ws || current !== name || turn !== watch) return ws.close();
+      socketTried = null; turn = ++watch; hangUp(); socket = ws; sockets = true;
+    }
     opened = true; $("status").hidden = true;
     await catchUp(name);
     retry = 0;
@@ -1031,6 +1051,8 @@ function connect(name) {
     if (data.type === "reaction") applyReaction(data);
   };
   ws.onclose = () => {
+    if (socketTried === ws) socketTried = null;
+    if (quietly && !opened) return;
     if (current !== name || turn !== watch) return;
     if (!opened && !retry) { sockets = false; socket = null; return wait(name, turn); }
     retry += 1; $("status").hidden = false;
@@ -1040,28 +1062,31 @@ function connect(name) {
 
 const reading = () => (document.hidden ? "" : "&as=" + encodeURIComponent(me.as));
 
-let heldWhileCatchingUp = null;
+let heldWhileCatchingUp = null, catchUpAgain = false;
 async function catchUp(name) {
-  if (heldWhileCatchingUp) return;
-  heldWhileCatchingUp = [];
+  if (heldWhileCatchingUp) { catchUpAgain = true; return; }
+  heldWhileCatchingUp = []; catchUpAgain = false;
   let notYetShown = [];
   try { notYetShown = (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages; } catch (error) {}
   const held = heldWhileCatchingUp;
   heldWhileCatchingUp = null;
   if (current === name) [...notYetShown, ...held].forEach(arrive);
+  if (catchUpAgain && current === name) await catchUp(name);
 }
 
 async function wait(name, turn) {
   let failures = 0;
   while (current === name && turn === watch) {
     try {
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + Math.max(lastSeq, heardTo) + "&wait=25" + reading());
+      waitingRead = new AbortController();
+      const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + Math.max(lastSeq, heardTo) + "&wait=25" + reading(), null, waitingRead.signal);
       if (current !== name || turn !== watch) return;
       heardTo = data.last || heardTo;
       data.messages.forEach(arrive);
       (data.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
       failures = 0; $("status").hidden = true;
     } catch (error) {
+      if (current !== name || turn !== watch) return;
       failures += 1; if (failures > 1) $("status").hidden = false;
       await new Promise((done) => setTimeout(done, Math.min(15000, 1000 * failures)));
     }
@@ -1708,7 +1733,7 @@ window.addEventListener("hashchange", () => {
 
 addEventListener("online", () => {
   $("status").textContent = "Reconnecting…";
-  if (current && me) { retry = 0; connect(current); }
+  if (current && me) { retry = 0; connect(current); socketAgain(); }
 });
 addEventListener("offline", () => { $("status").textContent = "You seem to be offline…"; $("status").hidden = false; });
 
@@ -1718,6 +1743,7 @@ document.addEventListener("visibilitychange", () => {
   }
   if (!document.hidden && inn) refreshRooms();
   if (document.hidden || !current) return;
+  socketAgain();
   catchUp(current);
   if (pinned()) markSeen(lastSeq);
 });
