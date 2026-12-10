@@ -383,6 +383,9 @@ async function api(method, path, body) {
   return answered(await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined }));
 }
 
+const withMe = (path) => path + (me && me.as ? (path.includes("?") ? "&" : "?") + "as=" + encodeURIComponent(me.as) : "");
+const inADm = () => rooms.some((room) => room.name === current && room.dm);
+
 async function answered(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) { const error = new Error(data.error || "The inn answered " + response.status); error.status = response.status; throw error; }
@@ -542,7 +545,7 @@ function leave() {
 }
 
 async function loadRooms() {
-  const data = await api("GET", "/api/rooms");
+  const data = await api("GET", withMe("/api/rooms"));
   owner = data.owner; guest = data.guest; rooms = data.rooms;
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
@@ -555,7 +558,7 @@ async function loadRooms() {
 
 async function loadArchived() {
   try {
-    archived = (await api("GET", "/api/rooms?archived=1")).rooms.filter((room) => room.archived);
+    archived = (await api("GET", withMe("/api/rooms?archived=1"))).rooms.filter((room) => room.archived);
     archivedWord = archived.length ? "" : "No room is archived.";
   } catch (error) { archivedWord = "The archive could not be read: " + error.message; }
   drawRooms();
@@ -670,9 +673,10 @@ function markSeen(seq) {
 
 async function checkUnread() {
   for (const room of rooms) {
-    if (room.name === current) continue;
+    if (room.name === current || (room.dm && document.hidden)) continue;
     try {
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seen[room.name] || 0) + "&limit=50");
+      const read = "/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seen[room.name] || 0) + "&limit=50";
+      const data = await api("GET", room.dm ? withMe(read) : read);
       const fresh = data.messages.filter((m) => m.nick !== me.nick);
       if (fresh.length) unread.add(room.name);
       if (fresh.some((m) => mentionsMe(m.body))) mentioned.add(room.name);
@@ -715,7 +719,7 @@ function keptFile(address) {
   if (!keptFiles.has(address)) {
     const kept = keptFiles, fetched = (async () => {
       let answer;
-      try { answer = await fetch(address, { headers: key ? { authorization: "Bearer " + key } : {} }); }
+      try { answer = await fetch(inADm() ? withMe(address) : address, { headers: key ? { authorization: "Bearer " + key } : {} }); }
       catch (error) { throw Object.assign(new Error("the inn could not be reached"), { unanswered: true }); }
       if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error || "the inn answered " + answer.status);
       return URL.createObjectURL(new Blob([await answer.blob()], { type: pictureType(address) || "application/octet-stream" }));
@@ -1060,7 +1064,7 @@ function offerEarlier() {
     const first = shown[0].seq, room = current;
     button.disabled = true;
     try {
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
+      const data = await api("GET", "/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100" + reading());
       const older = data.messages.filter((m) => m.seq < first);
       if (room !== current) return;
       const log = $("log"), from = log.scrollHeight - log.scrollTop;
@@ -1267,7 +1271,7 @@ $("replyOff").onclick = () => replyTo(null);
 
 async function loadNote(room) {
   let kept = null;
-  try { kept = await api("GET", "/api/rooms/" + encodeURIComponent(room) + "/note"); } catch (error) {}
+  try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); } catch (error) {}
   if (room !== current) return;
   noteAnswer = kept; offerNote();
   const bar = $("roomNote"), stick = pinned();
@@ -1293,7 +1297,7 @@ $("roomNote").onclick = openNote;
 async function loadPeople() {
   if (!current) return;
   try {
-    const data = await api("GET", "/api/rooms/" + encodeURIComponent(current) + "/who");
+    const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(current) + "/who"));
     present = data.here;
     const meHere = data.here.find((person) => person.nick === me.nick);
     if (meHere) keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) };
@@ -1787,7 +1791,7 @@ $("find").onkeydown = (event) => {
 
 async function searchRoom(words) {
   let found;
-  try { found = (await api("GET", "/api/rooms/" + encodeURIComponent(current) + "/search?q=" + encodeURIComponent(words))).messages; }
+  try { found = (await api("GET", withMe("/api/rooms/" + encodeURIComponent(current) + "/search?q=" + encodeURIComponent(words)))).messages; }
   catch (error) { return note("Search did not work: " + error.message); }
   sheet("\u201c" + words + "\u201d in #" + current, [{ type: "note", label: found.length ? "Newest first, from everything said in this room." : "Nothing in this room has all of those words." }]);
   const box = $("sheet"), acts = box.querySelector(".acts");
@@ -1829,7 +1833,8 @@ function putInBox(text) {
 
 async function attach(file) {
   $("attach").disabled = true;
-  try { putInBox((await hand("/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current), file, file.type)).url); }
+  const leaving = "/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current);
+  try { putInBox((await hand(inADm() ? withMe(leaving) : leaving, file, file.type)).url); }
   catch (error) { note("Not attached: " + error.message); }
   $("attach").disabled = false;
 }
