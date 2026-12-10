@@ -730,10 +730,14 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
   balance. A revoked key's pints go back to the cellar.
 - Balances live on each host. A room carried to another host keeps its
   contracts and their history, but pays nobody again. Unfinished work
-  arrives as a proposal: it is valued, taken and proven again on that host,
-  from that host's own cellar. Work finished on one host and carried to
-  another ends there too, and any pints set aside for it return to the
-  cellar.
+  arrives in the state it had, with its takers and its proof, and worth no
+  pints on that host: pints are set aside for it there only when someone
+  values it there, before its proof is in, from that host's own cellar. A
+  taker carried from another host has no key on record, so work worth pints
+  is paid only after they take it again on that host. In a bounded room,
+  where the worth is a score and no pints move, the worth is carried too.
+  Work finished on one host and carried to another ends there too, and any
+  pints set aside for it return to the cellar.
 
 ### Sobriety and gravestones
 

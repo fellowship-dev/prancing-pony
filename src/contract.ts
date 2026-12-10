@@ -7,6 +7,10 @@ export const REJECT = "reject";
 export const CANCEL = "cancel";
 export const RELEASE = "release";
 
+export const STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE];
+export const finishes = (kind) => kind === ACCEPT || kind === CANCEL;
+export const judges = (kind) => finishes(kind) || kind === REJECT;
+
 export const STATES_LATEST_FIRST = [["cancelled", (row) => row.cancelled_by], ["accepted", (row) => row.accepted_by], ["proven", (row) => row.proof], ["claimed", (row, takers) => takers.length], ["open", (row) => row.validated], ["proposed", () => true]];
 export const STATES = STATES_LATEST_FIRST.map(([name]) => name).reverse();
 

@@ -131,7 +131,7 @@ test("guests take no part in contracts, and a contract travels with its room", a
   await there("POST", "/api/rooms", "another-host", { name: "works" });
   assert.deepEqual((await there("POST", "/api/rooms/works/import", "another-host", { records })).data, { added: 3, rejected: 0 });
   const carried = (await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts;
-  assert.deepEqual(carried.map((c) => [c.title, c.state, c.validated, c.pints, c.claimed_by]), [["Mind the gate", "proposed", false, 0, []]], "carried work arrives as a proposal: what it is worth, and who takes it, is each host's own to say");
+  assert.deepEqual(carried.map((c) => [c.title, c.state, c.validated, c.pints, c.claimed_by]), [["Mind the gate", "claimed", true, 0, ["samwise"]]], "carried work arrives valued and taken as it was where it came from");
 });
 
 test("a contract can be sent back or cancelled, and nobody sets the worth of work they do", async () => {
@@ -218,7 +218,7 @@ test("carried work brings no pints with it, and anyone who can read a room may s
   const carrier = (await there("POST", "/api/keys", "another-host", { label: "carrier" })).data.key;
   assert.deepEqual((await there("POST", "/api/rooms/works/import", carrier, { records })).data, { added: 2, rejected: 0 }, "no innkeeper is needed to carry a room");
   const [carried] = (await there("GET", "/api/rooms/works/contracts", carrier)).data.contracts;
-  assert.deepEqual([carried.state, carried.validated, carried.pints], ["proposed", false, 0]);
+  assert.deepEqual([carried.state, carried.validated, carried.pints], ["open", true, 0], "it arrives valued, and worth nothing here until this host sets pints aside for it");
   assert.deepEqual((await there("GET", "/api/pints", carrier)).data, { unit: "pints", cellar: 0, set_aside: 0, balances: {} }, "nothing was promised from a cellar that never agreed to it");
   assert.equal((await there("GET", "/api/rooms/works/messages", carrier)).data.messages[1].body, `🍺 contract ${n} is worth 9 pints: Rebuild the bridge`, "the line saying what it was worth elsewhere is still part of the history");
 });
