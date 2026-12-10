@@ -185,7 +185,7 @@ test("a direct message room is between two names: another name of the same key d
   assert.equal((await reads(harry, room)).status, 200, "the key holds samwise, and a read is by key");
 });
 
-test("a mention in a direct message is pushed to the other of the two and to nobody else", async () => {
+test("a line in a direct message, with a mention or without, is pushed to the other of the two and to nobody else", async () => {
   const { call, sam, pip, merry, room, says } = await innWhereSamAndPipWrite();
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
@@ -211,7 +211,7 @@ test("a mention in a direct message is pushed to the other of the two and to nob
     sent.length = 0;
     assert.equal((await says(sam, room, "a line that names nobody")).status, 201);
     await settle();
-    assert.deepEqual(sent, [], "a line that names nobody is pushed to nobody, as in any room");
+    assert.deepEqual(sent, [pipPhone], "a line that names nobody is pushed to the other of the two all the same, and still to nobody else");
   } finally {
     globalThis.fetch = realFetch;
   }

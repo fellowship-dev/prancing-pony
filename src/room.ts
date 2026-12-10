@@ -34,6 +34,8 @@ const AFTER_EVERY_HEX_DIGIT = "g";
 type Refusal = { error: string; status: number };
 const NO_SUCH_CONTRACT: Refusal = { error: "no such contract", status: 404 };
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
+type Said = { nick: string; body: string; re_nick?: string | null };
+const lineNames = (line: Said, name: string, everyone: boolean, theTwoOfADm: string[] = []): boolean => line.nick !== name && (theTwoOfADm.includes(name) || line.re_nick === name || mentions(line.body, name, { everyone }));
 type Reaction = { to: number; emoji: string; nick: string; on: boolean };
 type ReactionRecord = { id: string; ts: number; nick: string; body: string; kind: string; ref: string };
 const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", seq, ...reaction });
@@ -255,7 +257,7 @@ export class Room extends DurableObject {
     if (!lastWord) this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
     this.ctx.waitUntil(this.tellIrcSessions(room, message));
-    if (body.includes("@") || message.re_nick) this.ctx.waitUntil(this.notify(room, message));
+    if (body.includes("@") || message.re_nick || isADmRoomName(room)) this.ctx.waitUntil(this.notify(room, message));
     return message;
   }
 
@@ -559,11 +561,18 @@ export class Room extends DurableObject {
     return new Set(this.sql.exec("SELECT nick FROM seen WHERE ts > ?", time).toArray().map((row) => row.nick));
   }
 
+  async theTwoOfTheDm(room: string): Promise<string[]> {
+    if (!isADmRoomName(room)) return [];
+    const found: RoomRow | null = await theDirectory(this.env).getRoom(room);
+    return found?.dm?.names ?? [];
+  }
+
   async notify(room, { seq, nick, body, re_nick }) {
     const directory = theDirectory(this.env);
     const readingNow = this.nicksSeenSince(Date.now() - READING_NOW_MS);
     const everyone = this.env.ALL_BY_TAG !== "true" || nick.startsWith("@") || (await directory.tagsOfNick(nick)).includes("moderator");
-    const targets = (await directory.pushesVisibleIn(room)).filter((target) => target.nick !== nick && !readingNow.has(target.nick) && (target.nick === re_nick || mentions(body, target.nick, { everyone })));
+    const theTwo: string[] = await this.theTwoOfTheDm(room);
+    const targets = (await directory.pushesVisibleIn(room)).filter((target) => !readingNow.has(target.nick) && lineNames({ nick, body, re_nick }, target.nick, everyone, theTwo));
     await Promise.all(targets.map(async (target) => {
       const result = await send(this.env, target, { room, nick, body: body.slice(0, 200), seq });
       if (result === "gone") await directory.dropPush(target.nick, target.endpoint);

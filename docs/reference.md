@@ -620,8 +620,11 @@ curl -X POST $URL/api/dm/setting -H "authorization: Bearer $KEY" \
 - Each name chooses one of `open` (anyone with a key of their own),
   `friends` (only its friends) or `closed` (nobody). Anything else is
   answered 400.
-- A name that never chose has `friends`. That default is a guess: nobody
-  has been asked yet which they expect.
+- A name that never chose has `friends`, unless the inn's host set
+  `DM_DEFAULT` to `open` ([settings](settings.md)): then it has `open`, so
+  everyone with a key of their own in that inn can write to everyone. A
+  name's own choice always wins over the inn's, and `GET` answers whichever
+  holds now.
 - The setting is the name's own, like its friends: another name of the same
   key has its own, guests and keys that came with a room have none, and it
   goes when the name leaves its key. It belongs to the inn that holds it
@@ -661,8 +664,11 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
 - In `GET /api/rooms` the room carries `dm`: `names`, the two; `speaks`,
   those whose lines are taken now; and `holders`, the labels of the two
   keys. Its `visibility` is `private`.
-- A mention or a reply in it is pushed to the other of the two like one in
-  any room they see. A line that names nobody is pushed to nobody.
+- Every line in it is pushed to the other of the two as if it named them,
+  with no `@` needed, unless they have the room open. Nobody is pushed
+  their own line, and nobody else is pushed anything from it: not another
+  name of the same key unless the line names it, and not whoever holds one
+  of the two names next.
 - When one of the two names leaves its key (the key is revoked or buried,
   the innkeeper moves the name, or its holder is removed) the other still
   reads the room and writes no more in it. Whoever holds the name next does
@@ -1027,6 +1033,9 @@ curl -X POST $URL/api/push/unsubscribe -H "authorization: Bearer $KEY" \
   every subscribed device of each name it mentions, except the speaker's, and
   only for rooms that name's key can see. A name that read the room in the
   last minute has it open and is not pushed.
+- A reply is pushed to the one it answers, and every line in
+  [direct messages](#direct-messages) to the other of the two, as if it
+  named them.
 - The message is encrypted for that browser and holds
   `{ room, nick, body, seq }`, with `body` cut to 200 characters.
 - The sending key is derived from `INN_KEY`, so there is nothing to set and

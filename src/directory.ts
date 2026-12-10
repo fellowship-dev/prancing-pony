@@ -22,11 +22,12 @@ type Friend = { name: string; since: number };
 type FriendAsk = { name: string; at: number };
 const ASKED = "asked";
 const FRIENDS = "friends";
-const DMS_WHEN_NEVER_SET = "friends";
+const DMS_WHERE_THE_INN_SETS_NO_DEFAULT = "friends";
 type DmRoom = { name: string; nick_a: string; nick_b: string; holder_a: string; holder_b: string };
 const HELD_BY_NOBODY_NOW = "";
 const DMS_OPEN = "open";
 const DMS_CLOSED = "closed";
+const dmsOfANameThatNeverChose = (env: Env): string => (env.DM_DEFAULT === DMS_OPEN ? DMS_OPEN : DMS_WHERE_THE_INN_SETS_NO_DEFAULT);
 export const DM_ROOM_PREFIX = "dm-";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
 export const isOneOfTheTwo = (holder: string, room: RoomRow): boolean => !!room.dm && room.dm.holders.includes(holder);
@@ -742,7 +743,7 @@ export class Directory extends DurableObject {
 
   dmSettingOf(nick: string): string {
     const row: { setting: string } | undefined = this.sql.exec("SELECT setting FROM dm_settings WHERE nick = ?", nick).toArray()[0];
-    return row ? row.setting : DMS_WHEN_NEVER_SET;
+    return row ? row.setting : dmsOfANameThatNeverChose(this.env);
   }
 
   setDmSetting({ nick, setting }: { nick: string; setting: string }): void {
