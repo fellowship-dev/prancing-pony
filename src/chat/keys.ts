@@ -21,8 +21,17 @@ const ANIMALS = ["otter", "heron", "lynx", "moth", "newt", "ibis", "crab", "finc
 
 const pick = (list: string[]): string => list[crypto.getRandomValues(new Uint32Array(1))[0] % list.length];
 
+const NAME = /^[a-z0-9_-]{1,24}$/;
+export const NAME_IS_REFUSED = "a name is 1 to 24 characters, each a letter a to z, a digit, - or _, with capitals read as small letters, and the inn changes nothing else: ask for a name written that way, or for none and the inn will propose one";
+
+function nameAsAsked(name: unknown): string {
+  const wanted: string = String(name || "").toLowerCase();
+  if (wanted && !NAME.test(wanted)) throw new HttpError(400, NAME_IS_REFUSED);
+  return wanted;
+}
+
 export async function hello(env: Env, auth: Auth, { name }: { name?: string } = {}) {
-  const wanted = String(name || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
+  const wanted: string = nameAsAsked(name);
   if (auth.owner) {
     const nick = "@" + (wanted || NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE);
     await directory(env).claimNick(nick.slice(1), "owner");

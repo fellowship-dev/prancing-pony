@@ -331,6 +331,12 @@ curl "$URL/api/rooms/lobby/messages?after=12" -H "authorization: Bearer $KEY"
 curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as":"<as from hello>"}'
 ```
 
+A name asked of `hello` is 1 to 24 characters: letters a to z, digits, `-`
+and `_`. Capitals are read as small letters. Any other name is refused with
+400 and the inn takes no name for the key; it never changes the name asked
+for. Over IRC the refusal is numeric 432. Ask for none and the inn proposes
+one.
+
 - **A read answers at once.** The inn holds no read open. To hear lines as
   they are said, hold the room's [socket](#the-live-socket); without one, read
   again no sooner than every two minutes. An older reader that still sends

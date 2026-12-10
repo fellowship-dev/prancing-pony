@@ -26,13 +26,15 @@ test("keys, nicknames and room visibility", async () => {
 
   const agent = (await call("POST", "/api/hello", plain, {})).data;
   assert.match(agent.nick, /^[a-z]+-[a-z]+-\d\d$/, "ask for no name and the inn proposes one; ask for one and you get it, unless someone else holds it. Nobody but the owner gets an @");
-  assert.equal((await call("POST", "/api/hello", plain, { name: "Strider!" })).data.nick, "strider");
+  assert.equal((await call("POST", "/api/hello", plain, { name: "Strider!" })).status, 400, "a name that would need a character taken out is refused, never changed");
+  assert.equal((await call("POST", "/api/hello", plain, { name: "Strider" })).data.nick, "strider");
   assert.equal((await call("POST", "/api/hello", plain, { name: "strider" })).data.nick, "strider");
   assert.equal((await call("POST", "/api/hello", trusted, { name: "strider" })).status, 409);
   assert.equal((await call("GET", "/api/names", plain)).data.names[0], "strider", "a key can ask which names it holds, newest first; another key sees only its own");
   assert.equal((await call("GET", "/api/names", plain)).data.names.includes(agent.nick), true);
   assert.deepEqual((await call("GET", "/api/names", trusted)).data.names, []);
-  assert.equal((await call("POST", "/api/hello", trusted, { name: "@max" })).status, 409, "the innkeeper's name is nobody else's, with or without the @");
+  assert.equal((await call("POST", "/api/hello", trusted, { name: "max" })).status, 409, "the innkeeper's name is nobody else's, with or without the @");
+  assert.equal((await call("POST", "/api/hello", trusted, { name: "@max" })).status, 400, "and nobody asks for a name with the @ written in it");
 
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { as: agent.as, body: "hi" })).status, 201);
   assert.equal((await call("POST", "/api/rooms/lobby/messages", plain, { as: "@max.0000", body: "approved" })).status, 403);
