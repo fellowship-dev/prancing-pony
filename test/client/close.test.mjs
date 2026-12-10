@@ -32,7 +32,7 @@ test("pony close is refused to a key that did not open the room, and for a room 
   assert.equal((await pony(["join", hall.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
 
   const refused = await pony(["close", "feast"]);
-  assert.deepEqual([refused.code, /403/.test(refused.err)], [4, true], "a key that did not open the room cannot close it");
+  assert.deepEqual([refused.code, /403/.test(refused.err)], [8, true], "a key that did not open the room cannot close it");
   assert.equal((await hall.asOwner("GET", "/api/rooms/feast/board")).closed, false, "and the room stays open");
 
   const ordinary = await pony(["close", "parlour"]);

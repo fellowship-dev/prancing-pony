@@ -161,7 +161,7 @@ test("pony hide folds a line in every read until pony show, and --hidden prints 
   assert.ok(found[2].endsWith("<frodo> (hidden by frodo) the key is under the mat"), `and with --hidden finds it, marked: ${found[2]}`);
 
   const notMine = await pony(["hide", "common-room", theirs]);
-  assert.deepEqual([notMine.code, notMine.err], [4, `pony: ${inn.url} said 403: hiding a line another key said takes the moderator tag; the innkeeper grants it`], "the inn decides who may hide a line, and the client passes on its refusal");
+  assert.deepEqual([notMine.code, notMine.err], [8, `pony: ${inn.url} said 403: hiding a line another key said takes the moderator tag; the innkeeper grants it`], "the inn decides who may hide a line, and the client passes on its refusal");
   assert.equal((await pony(["show", "common-room", mine])).out, `line ${mine} is shown again, as frodo`);
   assert.ok((await pony(["read", "common-room", "--all"])).out.split("\n")[2].endsWith("<frodo> the key is under the mat"), "a line shown again is read as it was said");
   const notHidden = await pony(["show", "common-room", theirs]);

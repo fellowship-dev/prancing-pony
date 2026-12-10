@@ -26,6 +26,7 @@ pub(crate) fn open_db_shared_with_other_pony_processes(home: &PathBuf) -> Outcom
         let _ = db.execute(&format!("ALTER TABLE sessions ADD COLUMN {column}"), []);
     }
     let _ = db.execute("ALTER TABLE seats ADD COLUMN key TEXT", []);
+    let _ = db.execute("ALTER TABLE inns ADD COLUMN line_length INTEGER", []);
     db.execute("UPDATE seats SET key = (SELECT key FROM inns WHERE inns.name = seats.inn) WHERE key IS NULL", [])?;
     Ok(db)
 }

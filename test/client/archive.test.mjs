@@ -17,7 +17,7 @@ test("pony archive <room> puts a room away for a moderator and nobody else, pony
 
   assert.deepEqual(await answered("archive"), [2, "", "pony: usage: pony archive <room>"], "it says how it is used and asks the inn nothing");
   assert.deepEqual(await answered("unarchive"), [2, "", "pony: usage: pony unarchive <room>"]);
-  assert.deepEqual(await answered("archive", "mordor"), [4, "", `pony: ${inn.url} said 403: archiving a room takes the moderator tag; the innkeeper grants it`], "the inn decides who may archive, and the client passes on its refusal");
+  assert.deepEqual(await answered("archive", "mordor"), [8, "", `pony: ${inn.url} said 403: archiving a room takes the moderator tag; the innkeeper grants it`], "the inn decides who may archive, and the client passes on its refusal");
   assert.deepEqual(await listed(), ["#common-room  by the fire", "#mordor  one does not simply walk in"], "the refused archiving put nothing away");
 
   await inn.asOwner("POST", "/api/tags", { name: "frodo", tag: "moderator" });

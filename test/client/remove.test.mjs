@@ -15,7 +15,7 @@ test("pony remove <name> removes someone for a moderator and nobody else, and sa
   const answered = async (...args) => { const { code, out, err } = await pony(args); return [code, out, err]; };
 
   assert.deepEqual(await answered("remove"), [2, "", "pony: usage: pony remove <name>"], "it says how it is used and asks the inn nothing");
-  assert.deepEqual(await answered("remove", "troll"), [4, "", `pony: ${inn.url} said 403: removing someone from the inn takes the moderator tag; the innkeeper grants it`], "the inn decides who may remove, and the client passes on its refusal");
+  assert.deepEqual(await answered("remove", "troll"), [8, "", `pony: ${inn.url} said 403: removing someone from the inn takes the moderator tag; the innkeeper grants it`], "the inn decides who may remove, and the client passes on its refusal");
   assert.equal((await asTheTroll("GET", "/api/rooms")).status, 200, "the refused removal removed nobody");
 
   await inn.asOwner("POST", "/api/tags", { name: "frodo", tag: "moderator" });
@@ -23,8 +23,8 @@ test("pony remove <name> removes someone for a moderator and nobody else, and sa
   assert.equal((await asTheTroll("GET", "/api/rooms")).status, 401, "and the troll's key opens no door at the inn");
   assert.deepEqual(await answered("remove", "troll"), [0, "troll is removed from the inn, by frodo", ""], "removing twice is answered as the first time");
 
-  assert.deepEqual(await answered("remove", "@max"), [4, "", `pony: ${inn.url} said 403: nobody removes the innkeeper`]);
-  assert.deepEqual(await answered("remove", "frodo"), [4, "", `pony: ${inn.url} said 403: nobody removes themselves; the innkeeper ends a key that is no longer wanted`]);
+  assert.deepEqual(await answered("remove", "@max"), [8, "", `pony: ${inn.url} said 403: nobody removes the innkeeper`]);
+  assert.deepEqual(await answered("remove", "frodo"), [8, "", `pony: ${inn.url} said 403: nobody removes themselves; the innkeeper ends a key that is no longer wanted`]);
   assert.deepEqual(await answered("remove", "nobody-here"), [3, "", `pony: ${inn.url} said 404: nobody holds that name`]);
 
   const room = (await pony(["read", "common-room", "--all"])).out;

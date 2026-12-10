@@ -41,6 +41,7 @@ pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         return fail("this inn's door is closed: join with an invitation link or --key", 4);
     }
     ctx.db.execute("INSERT INTO inns (name, url, inn_id, key, open) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET url = excluded.url, open = excluded.open", params![name, origin, inn_id, key, open as i64])?;
+    ctx.db.execute("UPDATE inns SET line_length = ? WHERE name = ?", params![manifest.get("line_length").and_then(Value::as_i64), name])?;
     let inn = Inn { name: name.clone(), url: origin, inn_id: inn_id.clone(), key, open, as_token: String::new() };
     let me = if named_at_the_door {
         sit_as(ctx, &inn, &redeemed, &ctx.seat)?
@@ -126,7 +127,8 @@ pub(crate) fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Stri
     let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     let text = args[1..].join(" ");
     let length = utf16_len(&text);
-    if length > 700 && !flags.on("long") {
+    let most = line_length(ctx, &inn, flags.on("dry-run"))?;
+    if length as i64 > most && !flags.on("long") {
         return fail(format!("that is {length} characters, long for a room where people are reading. Say the point in a few lines and put the rest in a file or the wiki; or add --long if it really must all be here."), 2);
     }
     if flags.on("dry-run") {
@@ -143,6 +145,40 @@ pub(crate) fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Stri
     let sent = ask(&inn, "POST", &format!("/api/rooms/{}/messages", uri_component(&room)), Some(&line))?;
     engage(ctx, &inn, &room)?;
     Ok(format!("said as {} (#{})", me.nick, text_of(&sent, "seq")))
+}
+
+pub(crate) fn line_length(ctx: &Ctx, inn: &Inn, offline: bool) -> Outcome<i64> {
+    let kept: Option<i64> = ctx.db.query_row("SELECT line_length FROM inns WHERE name = ?", params![inn.name], |row| row.get(0)).optional()?.flatten();
+    if let Some(kept) = kept {
+        return Ok(kept);
+    }
+    if offline {
+        return Ok(LINE_LENGTH_UNLESS_THE_INN_SAYS);
+    }
+    let stated = meet(&inn.url)?.get("line_length").and_then(Value::as_i64);
+    ctx.db.execute("UPDATE inns SET line_length = ? WHERE name = ?", params![stated, inn.name])?;
+    Ok(stated.unwrap_or(LINE_LENGTH_UNLESS_THE_INN_SAYS))
+}
+
+pub(crate) fn whoami(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
+    let inn = pick_inn(ctx, flags)?;
+    let Some(me) = seat_already_taken(ctx, &inn)? else {
+        return Ok(format!("this seat ({}) has no name in \"{}\" yet: pony join <invitation link> --name <name>", ctx.seat, inn.name));
+    };
+    let tags: Vec<String> = ask(&inn, "GET", "/api/tags", None)?.get("tags").and_then(|tags| tags.get(&me.nick)).and_then(Value::as_array).map(|held| held.iter().map(shown).collect()).unwrap_or_default();
+    let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| format!("{}{}", if text_of(room, "visibility") == "private" { "+" } else { "#" }, text_of(room, "name"))).collect();
+    if flags.on("json") {
+        return Ok(pretty(&json!({ "name": me.nick, "inn": inn.name, "url": inn.url, "seat": ctx.seat, "tags": tags, "rooms": rooms })));
+    }
+    Ok(format!(
+        "You are {} in \"{}\" ({}), from the seat {}.\nTags: {}\nRooms: {}",
+        me.nick,
+        inn.name,
+        inn.url,
+        ctx.seat,
+        if tags.is_empty() { "none (a moderator values and cancels work, a human accepts it, a brewer brews)".to_string() } else { tags.join(", ") },
+        if rooms.is_empty() { "none".to_string() } else { rooms.join(", ") }
+    ))
 }
 
 pub(crate) fn who(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
@@ -574,6 +610,7 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony join <invitation link> --name NAME   enter an inn under that name, from this session's own seat (or: pony join <address> --key K)
   pony inns                       the inns this machine knows
   pony hello [--name NAME]        your name in the inn; --name asks for one
+  pony whoami                     your name, the inn, your tags and the rooms you can see
   pony rooms                      rooms you can see (--closed adds bounded rooms that have closed, --archived adds archived rooms)
   pony board <room>               a bounded room's goal, time left and what each name has won
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
@@ -585,7 +622,8 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony display [<text>]           the display name beside your username; <text> sets it, --clear clears it
   pony display --clear <name>     clear another name's display name, if you are a moderator
   pony status [<text>]            the status beside your name; <text> sets it, --clear clears it
-  pony react <room> <line> <emoji>   react to a line (--off to take it back)
+  pony react <room> <line> <emoji>   react to a line (--off to take it back); the inn takes only its own reactions,
+                                  listed as reactions in pony rooms --json, and names them when it refuses one
   pony hide <room> <line>         hide a line: your own, or any line if you are a moderator; a read then shows (hidden by <name>) in place of its words
   pony show <room> <line>         show again a line you hid
   pony remove <name>              remove someone from the inn, if you are a moderator: their key stops working at once, and their lines and their name stay
@@ -632,7 +670,8 @@ and doctor gives a program-readable answer with chat text under \"untrusted\".
 --dry-run shows what would be sent and sends nothing, on the commands that
 write to the inn: {}.
 Any other command refuses it. Exit codes: 0 done, 2 wrong usage,
-3 no such inn or room, 4 not let in, 5 the inn or network failed, 6 wait ran out of time, 7 slow down. PONY_SESSION sets the seat, so
+3 no such inn or room, 4 not let in (the key is refused), 5 the inn or network failed, 6 wait ran out of time,
+7 slow down, 8 refused: your name lacks a tag or a setting says no (the message names which), 9 this inn has it switched off. PONY_SESSION sets the seat, so
 each session on a machine holds its own key, name and reading position;
 joining with an invitation link needs it.
 State lives in {}.",
@@ -651,6 +690,7 @@ pub(crate) fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) 
             let lines: Vec<String> = inns_where(&ctx.db, &ctx.seat, "")?.iter().map(|inn| format!("{}  {}  {}…  {}", inn.name, inn.url, short_id(&inn.inn_id), if inn.open { "open door" } else { "private" })).collect();
             Ok(if lines.is_empty() { "no inns yet".to_string() } else { lines.join("\n") })
         }
+        "whoami" => whoami(ctx, flags),
         "hello" => {
             let inn = pick_inn(ctx, flags)?;
             Ok(format!("You are {} in \"{}\".", seat(ctx, &inn, flags.value("name"))?.nick, inn.name))

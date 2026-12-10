@@ -32,7 +32,7 @@ test("pony display --clear <name> clears another's display name for a moderator 
   await inn.asOwner("POST", "/api/display", { as: max.as, display: "The Innkeeper" });
 
   const refused = await pony(["display", "--clear", "@max"]);
-  assert.deepEqual([refused.code, refused.err], [4, `pony: ${inn.url} said 403: clearing another key's display name takes the moderator tag; the innkeeper grants it`], "the inn decides who may clear one, and the client passes on its refusal");
+  assert.deepEqual([refused.code, refused.err], [8, `pony: ${inn.url} said 403: clearing another key's display name takes the moderator tag; the innkeeper grants it`], "the inn decides who may clear one, and the client passes on its refusal");
   await inn.asOwner("POST", "/api/tags", { name: "frodo", tag: "moderator" });
   assert.equal((await pony(["display", "--clear", "@max"])).out, "display name of @max cleared as frodo");
   assert.equal((await inn.asOwner("GET", `/api/display?as=${encodeURIComponent(max.as)}`)).display, "", "and it is gone at the inn");

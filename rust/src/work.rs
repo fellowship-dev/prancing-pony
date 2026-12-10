@@ -91,11 +91,14 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         let Some(job) = job else {
             return fail(WORK_USAGE, 2);
         };
+        if flags.on("dry-run") && matches!(step, "value" | "cancel") {
+            let worth = if step == "value" { format!(" at {}", args.get(3).map(String::as_str).unwrap_or("")) } else { String::new() };
+            return Ok(format!("would ask to {step} contract {job}{worth} in #{room} of \"{}\" as {}; only a moderator may, and a dry run asks the inn nothing, so it cannot know whether {} holds that tag (pony whoami says)", inn.name, me.nick, me.nick));
+        }
         if flags.on("dry-run") {
             let told = match step {
                 "claim" => flags.filled("at").unwrap_or("").to_string(),
                 "prove" | "reject" => words,
-                "value" => args.get(3).cloned().unwrap_or_default(),
                 _ => String::new(),
             };
             return Ok(format!("would {step} contract {job} in #{room} of \"{}\" as {}{}", inn.name, me.nick, if told.is_empty() { String::new() } else { format!(":\n{told}") }));
@@ -136,13 +139,14 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
                         flatten_so_it_cannot_forge_a_line(&text_of(c, "title")),
                         if takers.is_empty() { String::new() } else { format!("  (taken by {})", takers.join(", ")) },
                         how_long_ago(c)
-                    )
+                    ) + &if text_of(c, "proof").is_empty() { String::new() } else { format!("\n    proof: {}", flatten_so_it_cannot_forge_a_line(&text_of(c, "proof"))) }
                 })
                 .collect()
         })
         .unwrap_or_default();
     let nothing = if flags.on("mine") || flags.filled("state").is_some() { "no work like that" } else { "nothing on offer" };
-    Ok(if lines.is_empty() { nothing.to_string() } else { format!("Titles are {WRITTEN_BY_OTHERS}\n{}", lines.join("\n")) })
+    let proven = list.as_array().is_some_and(|contracts| contracts.iter().any(|c| !text_of(c, "proof").is_empty()));
+    Ok(if lines.is_empty() { nothing.to_string() } else { format!("{} {WRITTEN_BY_OTHERS}\n{}", if proven { "Titles and proofs are" } else { "Titles are" }, lines.join("\n")) })
 }
 
 pub(crate) fn how_long_ago(c: &Value) -> String {
@@ -165,6 +169,13 @@ pub(crate) fn how_long_ago(c: &Value) -> String {
 }
 
 pub(crate) fn pints(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    match pints_poured(ctx, args, flags) {
+        Err(error) if error.code == 3 && pick_inn(ctx, flags).and_then(|inn| ask(&inn, "GET", "/api/rooms", None)).is_ok_and(|listing| listing.get("pints").is_some_and(Value::is_null)) => Err(Fail { code: SWITCHED_OFF_HERE, ..error }),
+        answered => answered,
+    }
+}
+
+fn pints_poured(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let inn = pick_inn(ctx, flags)?;
     let word = |at: usize| args.get(at).map(String::as_str).filter(|word| !word.is_empty());
     match word(0) {

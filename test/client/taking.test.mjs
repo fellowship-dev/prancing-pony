@@ -12,7 +12,7 @@ test("pony taking shows how work is taken in a room, and a moderator turns one t
 
   assert.equal((await pony(["taking", "forge"])).out, "#forge: several may take one piece of work and share it");
   const refused = await pony(["taking", "forge", "one"]);
-  assert.equal(refused.code, 4, "a plain key is refused, and the client reports it as not allowed");
+  assert.equal(refused.code, 8, "a plain key is refused for want of a tag, and the client reports it so");
   assert.match(refused.err, /changing how a room's work is taken takes the moderator tag/);
 
   await inn.asOwner("POST", "/api/tags", { name: "frodo", tag: "moderator" });
