@@ -731,7 +731,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         return run(`(async () => { for (let i = 0; i < 40 && !document.querySelector('#sheet .work.aim'); i++) await new Promise((later) => setTimeout(later, 150)); const aimed = document.querySelector('#sheet .work.aim'); return { address: location.search, room: current, title: document.getElementById('roomTitle').textContent, sheet: !document.getElementById('sheet').hidden, kind: document.getElementById('sheet').dataset.kind || '', ref: aimed ? aimed.querySelector('.ref').textContent : '', work: aimed ? aimed.querySelector('h4').dataset.full : '', open: aimed ? aimed.closest('details').open : false, itsLines: [...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(pointer)}) }; })()`);
       };
       const cold = await openedCold(code);
-      check(size.name, "an address ending ?room= and &job= with the job's code, opened cold, lands in that room with Work open on that job, whichever room was open last", cold.address === `?room=${room}&job=${code}` && cold.room === room && cold.title === room && cold.itsLines && cold.sheet && cold.kind === "work" && cold.ref === "#" + code && cold.work === work && cold.open, JSON.stringify(cold));
+      check(size.name, "an address ending ?room= and &job= with the job's code, opened cold, lands in that room with Work open on that job, whichever room was open last, and the address is made plain once read", cold.address === "" && cold.room === room && cold.title === room && cold.itsLines && cold.sheet && cold.kind === "work" && cold.ref === "#" + code && cold.work === work && cold.open, JSON.stringify(cold));
       const coldByNumber = await openedCold(n);
       check(size.name, "an address ending &job= with the job's number, opened cold, still opens Work on that job", coldByNumber.address === `?room=${room}&job=${n}` && coldByNumber.room === room && coldByNumber.sheet && coldByNumber.kind === "work" && coldByNumber.work === work && coldByNumber.open, JSON.stringify(coldByNumber));
       await run("closeSheet(); history.replaceState(null, '', location.pathname)");
@@ -1840,21 +1840,37 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const backFromTheGate = await soon(`!document.getElementById('app').hidden && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, 15000);
     check(size.name, "a page that leaves its room to take an invitation shuts its socket, reads no more on its timer and shows no status while the invitation is asked for, and is back in its room once the invitation is refused", heldAtTheDoor && atTheGate && goneAtTheDoor.socket && goneAtTheDoor.read && goneAtTheDoor.noStatus && backFromTheGate, JSON.stringify({ held: heldAtTheDoor, atTheGate, ...goneAtTheDoor, backFromTheGate }));
 
-    const innsNow = `(() => { let kept = []; try { kept = JSON.parse(localStorage.getItem('pony.inns')) || []; } catch {} const rail = document.getElementById('inns'), panel = document.getElementById('rooms'), head = panel.querySelector('.head'); const badges = rail ? [...rail.querySelectorAll('.inn:not(.add)')] : []; const r = rail ? rail.getBoundingClientRect() : null, p = panel.getBoundingClientRect(), h = head.getBoundingClientRect(); return { kept: kept.map((one) => ({ base: one.base, name: one.name, keyKept: one.key === ${JSON.stringify(key)} })), base: localStorage.getItem('pony.base'), keyKept: localStorage.getItem('pony.key') === ${JSON.stringify(key)}, at: base, room: current, lines: document.querySelectorAll('#log .msg').length, name: inn && inn.name, badges: badges.map((b) => ({ on: b.classList.contains('on'), dot: !!b.querySelector('.news'), label: b.getAttribute('aria-label') || '' })), add: !!(rail && rail.querySelector('.inn.add')), keyShown: !!rail && rail.outerHTML.includes(${JSON.stringify(key)}), seen: !!r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.bottom <= innerHeight + 1, beside: !!r && Math.round(r.right) <= Math.round(p.left) + 1 && r.left === 0 && r.height >= innerHeight - 1, atTheTop: !!r && r.left >= p.left - 1 && r.right <= p.right + 1 && r.bottom <= h.top + 1, wide: document.documentElement.scrollWidth > innerWidth }; })()`;
+    const innHost = new URL(innBase).hostname;
+    const secondBase = innHost === "127.0.0.1" ? innBase.replace("127.0.0.1", "localhost") : innHost === "localhost" ? innBase.replace("localhost", "127.0.0.1") : "";
+    const secondKey = ownerKey ? (await knock(ownerKey, "/api/keys", { label: "walk-second-" + size.name })).data.key || "" : "";
+    const secondMe = secondKey ? (await knock(secondKey, "/api/hello", { name: "walk-second-" + size.name })).data : null;
+    const whose = (held) => `(${held} === ${JSON.stringify(key)} ? 'first' : ${secondKey ? `${held} === ${JSON.stringify(secondKey)} ? 'second' : ` : ""}'other')`;
+    const innsNow = `(() => { let kept = []; try { kept = JSON.parse(localStorage.getItem('pony.inns')) || []; } catch {} const rail = document.getElementById('inns'), panel = document.getElementById('rooms'), head = panel.querySelector('.head'), add = rail && rail.querySelector('.inn.add'); const badges = rail ? [...rail.querySelectorAll('.inn:not(.add)')] : []; const r = rail ? rail.getBoundingClientRect() : null, p = panel.getBoundingClientRect(), h = head.getBoundingClientRect(), a = add ? add.getBoundingClientRect() : null; const of = (part) => Object.fromEntries(kept.map((one) => [one.id, localStorage.getItem('pony.' + part + '.' + one.id)])); const seqs = shown.map((line) => line.seq).filter(Boolean); return { kept: kept.map((one) => ({ id: one.id, base: one.base, name: one.name, root: !!one.root, holds: ${whose("one.key")} })), roomOf: of('room'), seenOf: of('seen'), nameOf: of('name'), stored: localStorage.getItem('pony.base'), storedHolds: ${whose("localStorage.getItem('pony.key')")}, at: base, holds: ${whose("key")}, nick: me && me.nick, room: current, lines: document.querySelectorAll('#log .msg').length, twice: seqs.length - new Set(seqs).size, timers: timers.length, name: inn && inn.name, badges: badges.map((b) => ({ on: b.classList.contains('on'), dot: !!b.querySelector('.news') })), add: !!add, keyShown: !!rail && (rail.outerHTML.includes(${JSON.stringify(key)})${secondKey ? ` || rail.outerHTML.includes(${JSON.stringify(secondKey)})` : ""}), seen: !!r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.bottom <= innerHeight + 1, addInside: !!a && a.left >= r.left && a.right <= r.right + 1 && a.right <= innerWidth, beside: !!r && Math.round(r.right) <= Math.round(p.left) + 1 && r.left === 0 && r.height >= innerHeight - 1, atTheTop: !!r && r.left >= p.left - 1 && r.right <= p.right + 1 && r.bottom <= h.top + 1, wide: document.documentElement.scrollWidth > innerWidth }; })()`;
     const showInns = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+    const olderState = await run(`({ room: localStorage.getItem('pony.room.' + ${JSON.stringify(innId)}), seen: localStorage.getItem('pony.seen.' + ${JSON.stringify(innId)}), name: localStorage.getItem('pony.name.' + ${JSON.stringify(innId)}) })`);
     await run("localStorage.removeItem('pony.inns')");
     await cdp("Page.reload");
     await until("!document.getElementById('app').hidden && current !== null && document.querySelectorAll('#log .msg').length > 0", "back in the room after the reload");
     await showInns(true);
     const upgraded = await run(innsNow);
     await shot(`${size.name}-inns-one`);
-    check(size.name, "a browser that held one inn before the rail keeps it: its address, key and name become the first inn, the key stays where it was, and it lands in its room", upgraded.kept.length === 1 && upgraded.kept[0].base === innBase && upgraded.kept[0].keyKept && upgraded.kept[0].name === upgraded.name && upgraded.base === innBase && upgraded.keyKept && upgraded.room === room && upgraded.lines > 0, JSON.stringify(upgraded));
-    check(size.name, size.mobile ? "the inns sit in a row at the top of the drawer, one badge for this inn and a button to add one" : "the inns sit in a rail at the left edge, one badge for this inn and a button to add one", upgraded.badges.length === 1 && upgraded.badges[0].on && upgraded.add && upgraded.seen && (size.mobile ? upgraded.atTheTop : upgraded.beside) && !upgraded.wide, JSON.stringify(upgraded));
+    const firstId = upgraded.kept[0] ? upgraded.kept[0].id : "";
+    check(size.name, "a browser that held one inn before the rail keeps it: its address, key and name become the first inn, the key stays where it was, and it lands in its room", upgraded.kept.length === 1 && upgraded.kept[0].base === innBase && upgraded.kept[0].holds === "first" && upgraded.kept[0].root && upgraded.kept[0].name === upgraded.name && upgraded.stored === innBase && upgraded.storedHolds === "first" && upgraded.room === room && upgraded.lines > 0, JSON.stringify(upgraded));
+    check(size.name, "the room, the read places and the name the browser kept for that inn move to the first inn's own entry", !!firstId && olderState.room !== null && upgraded.roomOf[firstId] !== null && upgraded.nameOf[firstId] === olderState.name && upgraded.seenOf[firstId] !== null, JSON.stringify({ older: olderState, room: upgraded.roomOf[firstId], name: upgraded.nameOf[firstId], seen: !!upgraded.seenOf[firstId] }));
+    check(size.name, size.mobile ? "the inns sit in a row at the top of the drawer, one badge for this inn and a button to add one" : "the inns sit in a rail at the left edge, one badge for this inn and a button to add one", upgraded.badges.length === 1 && upgraded.badges[0].on && upgraded.add && upgraded.addInside && upgraded.seen && (size.mobile ? upgraded.atTheTop : upgraded.beside) && !upgraded.wide, JSON.stringify(upgraded));
     check(size.name, "the rail shows no key", !upgraded.keyShown);
+    if (size.mobile) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
+      await sleep(500);
+      await showInns(true);
+      const narrow = await run(innsNow);
+      await shot(`${size.name}-inns-320`);
+      check(size.name, "at 320 wide the row of inns still sits at the top of the drawer with its add button inside it, and nothing scrolls sideways", narrow.seen && narrow.atTheTop && narrow.addInside && !narrow.wide, JSON.stringify({ seen: narrow.seen, atTheTop: narrow.atTheTop, addInside: narrow.addInside, wide: narrow.wide }));
+      await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: size.mobile });
+      await sleep(500);
+    }
 
-    const innHost = new URL(innBase).hostname;
-    const secondBase = innHost === "127.0.0.1" ? innBase.replace("127.0.0.1", "localhost") : innHost === "localhost" ? innBase.replace("localhost", "127.0.0.1") : "";
-    if (secondBase) {
+    if (secondBase && secondKey) {
       const addInn = async (where, secret) => {
         await showInns(true);
         await run("document.querySelector('#inns .inn.add').click()");
@@ -1862,45 +1878,79 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         return run(`(() => { const [where, secret] = document.querySelectorAll('#sheet input.field'); const hidden = secret.type === 'password'; where.value = ${JSON.stringify(where)}; secret.value = ${JSON.stringify(secret)}; document.querySelector('#sheet .acts .go').click(); return { hidden }; })()`);
       };
       const socketsTo = (address) => requested.filter((one) => one.address.startsWith(address.replace(/^http/, "ws") + "/")).length;
-      await holdsNow();
+      const holdSocket = () => run("(() => { window.walkHeld = socket; return { sockets, held: !!socket }; })()");
+      const letSocketGo = async (holding) => { const shut = await run("!!window.walkHeld && window.walkHeld.readyState > 1"); return { ...holding, shut, fair: holding.sockets ? holding.held && shut : !holding.held }; };
+      const inside = (address, holder) => `base === ${JSON.stringify(address)} && ${whose("key")} === ${JSON.stringify(holder)} && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`;
+      const badge = (n) => `document.querySelectorAll('#inns .inn:not(.add)')[${n}]`;
+
+      const fromFirst = await holdSocket();
       const toSecondBefore = socketsTo(secondBase);
       const keyBox = await addInn(secondBase, key);
-      await until(`base === ${JSON.stringify(secondBase)} && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the second inn opens", 20000);
+      await until(inside(secondBase, "first"), "the inn at its second address opens", 20000);
       await sleep(800);
       await showInns(true);
-      const second = await run(innsNow);
-      const firstShut = await run("!window.walkHeld || window.walkHeld.readyState > 1");
+      const atSecond = await run(innsNow);
+      const leftFirst = await letSocketGo(fromFirst);
       await shot(`${size.name}-inns-two`);
-      check(size.name, "adding an inn by its address and key asks for the key in a hidden field, puts the inn on the rail beside the first and opens it", keyBox.hidden && second.kept.length === 2 && second.kept.every((one) => one.keyKept) && second.kept[0].base === innBase && second.kept[1].base === secondBase && second.badges.length === 2 && !second.badges[0].on && second.badges[1].on && second.lines > 0, JSON.stringify(second));
-      check(size.name, "switching inns shuts the first inn's socket and opens one to the second", firstShut && socketsTo(secondBase) > toSecondBefore, JSON.stringify({ firstShut, sockets: socketsTo(secondBase) - toSecondBefore }));
+      check(size.name, "adding an inn by its address and key asks for the key in a hidden field, puts the inn on the rail beside the first and opens it", keyBox.hidden && atSecond.kept.length === 2 && atSecond.kept.every((one) => one.holds === "first") && atSecond.kept[0].base === innBase && atSecond.kept[1].base === secondBase && !atSecond.kept[1].root && atSecond.badges.length === 2 && !atSecond.badges[0].on && atSecond.badges[1].on && atSecond.lines > 0, JSON.stringify(atSecond));
+      check(size.name, "switching inns shuts the first inn's socket, which was open, and opens one to the second; without sockets there was none to shut", leftFirst.fair && socketsTo(secondBase) > toSecondBefore, JSON.stringify({ ...leftFirst, opened: socketsTo(secondBase) - toSecondBefore }));
+      const secondId = atSecond.kept[1] ? atSecond.kept[1].id : "";
 
       await cdp("Page.reload");
       await until("!document.getElementById('app').hidden && current !== null && document.querySelectorAll('#log .msg').length > 0", "a room after the reload");
       const remembered = await run(innsNow);
-      check(size.name, "the inn open last is the one the page opens again", remembered.at === secondBase && remembered.base === secondBase && remembered.keyKept && remembered.kept.length === 2, JSON.stringify({ at: remembered.at, kept: remembered.kept.length }));
+      check(size.name, "the inn open last is the one the page opens again", remembered.at === secondBase && remembered.stored === secondBase && remembered.storedHolds === "first" && remembered.kept.length === 2, JSON.stringify({ at: remembered.at, kept: remembered.kept.length }));
 
-      await holdsNow();
+      const fromSecond = await holdSocket();
       const toFirstBefore = socketsTo(innBase);
       await showInns(true);
-      await run("document.querySelectorAll('#inns .inn:not(.add)')[0].click()");
-      await until(`base === ${JSON.stringify(innBase)} && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "back in the first inn", 20000);
+      await run(`${badge(0)}.click()`);
+      await until(inside(innBase, "first"), "back in the first inn", 20000);
       await sleep(800);
       const back = await run(innsNow);
-      const secondShut = await run("!window.walkHeld || window.walkHeld.readyState > 1");
-      check(size.name, "a tap on the first badge takes the page back to the first inn, its socket and its room", secondShut && socketsTo(innBase) > toFirstBefore && back.badges[0].on && !back.badges[1].on && back.base === innBase && back.keyKept && (!size.mobile || back.badges.length === 2), JSON.stringify({ secondShut, back }));
+      const leftSecond = await letSocketGo(fromSecond);
+      check(size.name, "a tap on the first badge takes the page back to the first inn, its socket and its room", leftSecond.fair && socketsTo(innBase) > toFirstBefore && back.badges[0].on && !back.badges[1].on && back.stored === innBase && back.storedHolds === "first", JSON.stringify({ ...leftSecond, back }));
 
-      const marked = await run("(async () => { const held = JSON.stringify(seen); store.set('seen.' + inn.inn, '{}'); try { await checkInns(); } finally { store.set('seen.' + inn.inn, held); } return [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); })()");
+      await addInn(innBase, secondKey);
+      await until(inside(innBase, "second"), "the same inn under a second key opens", 20000);
+      await sleep(800);
+      const third = await run(innsNow);
+      const thirdId = third.kept[2] ? third.kept[2].id : "";
+      check(size.name, "a second key at the same inn is a third inn on the rail: both keys are kept and the page talks as that key's own name", third.kept.length === 3 && third.kept.map((one) => one.holds).join() === "first,first,second" && third.kept[2].base === innBase && third.badges[2].on && third.nick === secondMe.nick && third.storedHolds === "second", JSON.stringify({ kept: third.kept, nick: third.nick, wanted: secondMe.nick }));
+      const heardUnderSecond = `walk ${size.name} heard under the second key ${Date.now()} (test line)`;
+      await knock(secondKey, `/api/rooms/${room}/messages`, { as: secondMe.as, body: heardUnderSecond });
+      await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(heardUnderSecond)})`, "a line arrives under the second key");
+      await sleep(600);
+      const apart = await run(innsNow);
+      check(size.name, "each key keeps its own room and read places: what the second key reads is kept under it, and the first key's are left as they were", !!thirdId && apart.roomOf[thirdId] === room && apart.seenOf[thirdId] !== null && apart.seenOf[firstId] === third.seenOf[firstId] && apart.roomOf[firstId] === third.roomOf[firstId] && apart.seenOf[thirdId] !== apart.seenOf[firstId], JSON.stringify({ first: [apart.roomOf[firstId], apart.seenOf[firstId]], second: [apart.roomOf[thirdId], apart.seenOf[thirdId]] }));
+
+      const steady = (await run(innsNow)).timers;
+      const secondKept = { room: apart.roomOf[secondId], seen: apart.seenOf[secondId] };
+      await run(`(() => { const real = window.fetch; window.walkSlowFetch = real; window.fetch = async (asked, how) => { if (String(asked).startsWith(${JSON.stringify(secondBase + "/api/info")})) await new Promise((later) => setTimeout(later, 2000)); return real(asked, how); }; })()`);
+      await showInns(true);
+      await run(`(() => { ${badge(1)}.click(); ${badge(0)}.click(); })()`);
+      await until(inside(innBase, "first"), "the inn tapped last opens", 20000);
+      await sleep(3500);
+      await run("window.fetch = window.walkSlowFetch");
+      const raced = await run(innsNow);
+      await shot(`${size.name}-inns-raced`);
+      check(size.name, "two badges tapped back to back end in the inn tapped last, once: one set of timers, no line drawn twice, its badge alone marked, and the inn passed over keeps its room and read places", raced.at === innBase && raced.holds === "first" && raced.stored === innBase && raced.storedHolds === "first" && raced.timers === steady && raced.twice === 0 && raced.lines > 0 && raced.badges.map((b) => b.on).join() === "true,false,false" && raced.kept.length === 3 && raced.roomOf[secondId] === secondKept.room && raced.seenOf[secondId] === secondKept.seen, JSON.stringify({ at: raced.at, holds: raced.holds, timers: [steady, raced.timers], twice: raced.twice, badges: raced.badges, kept: raced.kept.length, second: [raced.roomOf[secondId] === secondKept.room, raced.seenOf[secondId] === secondKept.seen] }));
+
+      const quiet = await run(`(async () => { const all = {}; rooms.forEach((r) => { all[r.name] = 1e12; }); all[current] = lastSeq; const was = localStorage.getItem('pony.seen.' + ${JSON.stringify(secondId)}); localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, JSON.stringify(all)); window.walkSeenWas = was; await checkInns(); return [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); })()`);
+      await knock(secondKey, `/api/rooms/${room}/messages`, { as: secondMe.as, body: `walk ${size.name} news for the inn passed over ${Date.now()} (test line)` });
+      await sleep(800);
+      const marked = await run(`(async () => { await checkInns(); const marks = [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); if (window.walkSeenWas === null) localStorage.removeItem('pony.seen.' + ${JSON.stringify(secondId)}); else localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, window.walkSeenWas); return marks; })()`);
       await shot(`${size.name}-inns-unread`);
-      check(size.name, "an inn with lines not yet read gets a dot on its badge, and the inn open now does not", marked.length === 2 && !marked[0] && marked[1], JSON.stringify(marked));
+      check(size.name, "an inn whose own read places are at the newest line has no dot; a line said after them gives it one, and the inn open now never has one", quiet.length === 3 && !quiet[0] && !quiet[1] && marked.length === 3 && !marked[0] && marked[1], JSON.stringify({ quiet, marked }));
 
       await addInn("http://127.0.0.1:9", "not-a-key");
       await until("!document.getElementById('sheet').hidden && document.querySelector('#sheet .go') && !document.querySelector('#sheet .go').disabled && document.getElementById('sheet').textContent.includes('Could not reach')", "the refusal of an inn that is not there", 20000);
       const stayed = await run(innsNow);
       await shot(`${size.name}-inns-unreachable`);
-      check(size.name, "an address with no inn behind it is refused in the box, and the page stays in the inn it was in", stayed.at === innBase && stayed.room === room && stayed.lines > 0 && stayed.kept.length === 2 && stayed.keyKept, JSON.stringify({ at: stayed.at, room: stayed.room, kept: stayed.kept.length }));
+      check(size.name, "an address with no inn behind it is refused in the box, and the page stays in the inn it was in", stayed.at === innBase && stayed.holds === "first" && stayed.room === room && stayed.lines > 0 && stayed.kept.length === 3 && stayed.storedHolds === "first", JSON.stringify({ at: stayed.at, room: stayed.room, kept: stayed.kept.length }));
       await run("closeSheet()");
 
-      const forget = "(() => { const badge = document.querySelectorAll('#inns .inn:not(.add)')[1]; badge.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); })()";
+      const forget = `${badge(1)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`;
       await showInns(true);
       const askedBefore = asked.length;
       sayNoOnce = true;
@@ -1911,9 +1961,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(600);
       const forgotten = await run(innsNow);
       const forgetAsked = asked.slice(askedBefore);
-      check(size.name, "removing an inn from the rail asks first; no keeps it, yes forgets it on this device only and leaves the page in the inn it was in", forgetAsked.length === 2 && !forgetAsked.some((one) => one.includes(key)) && kept.kept.length === 2 && forgotten.kept.length === 1 && forgotten.kept[0].base === innBase && forgotten.kept[0].keyKept && forgotten.badges.length === 1 && forgotten.at === innBase && forgotten.room === room, JSON.stringify({ asked: forgetAsked, kept: kept.kept.length, after: forgotten.kept }));
+      check(size.name, "removing an inn from the rail asks first; no keeps it, yes forgets it on this device only and leaves the page in the inn it was in", forgetAsked.length === 2 && !forgetAsked.some((one) => one.includes(key) || one.includes(secondKey)) && kept.kept.length === 3 && forgotten.kept.map((one) => one.holds).join() === "first,second" && forgotten.kept.every((one) => one.id !== secondId) && forgotten.badges.length === 2 && forgotten.at === innBase && forgotten.holds === "first" && forgotten.room === room, JSON.stringify({ asked: forgetAsked, kept: kept.kept.length, after: forgotten.kept }));
       await showInns(false);
-    } else console.log(`note ${size.name}: the inn is not at 127.0.0.1 or localhost, so a second address for it was not walked`);
+    } else console.log(`note ${size.name}: the inn is not at 127.0.0.1 or localhost, or no owner key was given, so a second address and a second key were not walked`);
     const waitingReads = requested.slice(sizeFrom).filter((one) => one.address.includes("wait="));
     check(size.name, "in the whole walk the page asked the inn to hold no read: no request carries wait=", waitingReads.length === 0, waitingReads.length ? `${waitingReads.length} such requests, the first ${waitingReads[0].address.replace(/as=[^&]*/, "as=…")}` : "");
     try { await run(`fetch(base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
