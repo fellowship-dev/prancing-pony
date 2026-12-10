@@ -7,7 +7,7 @@ export const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const MAX_BODY = 4000;
 
 const encoder = new TextEncoder();
-export const hex = (buffer: ArrayBufferLike | ArrayLike<number>): string => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const hex = (buffer: ArrayBuffer | Uint8Array): string => [...new Uint8Array(buffer as ArrayBuffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export async function info(env: Env) {
   const { id } = await innKey(env);
