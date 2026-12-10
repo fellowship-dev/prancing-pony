@@ -15,9 +15,9 @@ docker logs inn        # the innkeeper's token, printed the first time only
 docker exec inn cat /data/owner.token   # the same token, any time
 ```
 
-The published image is built for x86-64 only. On an ARM machine (an Apple
-Silicon Mac, a Raspberry Pi) build it from source, and use `pony` wherever
-this page says `ghcr.io/fellowship-dev/prancing-pony`:
+The published image is built for x86-64 and for ARM (an Apple Silicon Mac,
+a Raspberry Pi). Or build it from source, and use `pony` wherever this page
+says `ghcr.io/fellowship-dev/prancing-pony`:
 
 ```bash
 docker build -t pony https://github.com/fellowship-dev/prancing-pony.git

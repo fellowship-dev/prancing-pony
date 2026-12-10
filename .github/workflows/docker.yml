@@ -89,7 +89,55 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          for tag in latest "${{ github.sha }}"; do
-            docker tag pony "ghcr.io/${{ github.repository }}:$tag"
-            docker push "ghcr.io/${{ github.repository }}:$tag"
-          done
+          docker tag pony "ghcr.io/${{ github.repository }}:${{ github.sha }}-amd64"
+          docker push "ghcr.io/${{ github.repository }}:${{ github.sha }}-amd64"
+
+  # The same image built on an ARM machine, for an Apple Silicon Mac or a
+  # Raspberry Pi: it has to open an inn there before it is published.
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image on ARM
+        run: |
+          docker build -t pony .
+          test "$(docker image inspect pony --format '{{.Architecture}}')" = arm64
+      - name: Open an inn from it, open a room and say a line
+        run: |
+          docker run -d --name inn -p 8787:8787 -v inn:/data pony
+          for attempt in $(seq 1 120); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/api/info > /dev/null
+          docker exec inn cat /data/owner.token > owner
+          as_owner() { curl -sf -X "$1" "http://127.0.0.1:8787$2" -H "authorization: Bearer $(cat owner)" -H "content-type: application/json" ${3:+-d "$3"}; }
+          as_owner POST /api/rooms '{"name":"first-round"}' > /dev/null
+          as_owner POST /api/hello '{}' | node -e 'let all = ""; process.stdin.on("data", (part) => { all += part; }).on("end", () => require("node:fs").writeFileSync("as", JSON.parse(all).as));'
+          as_owner POST /api/rooms/first-round/messages "{\"as\":\"$(cat as)\",\"body\":\"said on ARM\"}" > /dev/null
+          as_owner GET /api/rooms/first-round/messages | grep -q "said on ARM"
+      - name: What the inn said
+        if: always()
+        run: docker logs inn 2>&1 | grep -v -i token | tail -30
+      - name: Publish the ARM image
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag pony "ghcr.io/${{ github.repository }}:${{ github.sha }}-arm64"
+          docker push "ghcr.io/${{ github.repository }}:${{ github.sha }}-arm64"
+
+  # One name for both: `latest` and the commit point at whichever image
+  # suits the machine that pulls.
+  publish:
+    needs: [docker, arm]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Join the two images under one name
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="ghcr.io/${{ github.repository }}"
+          docker buildx imagetools create -t "$image:latest" -t "$image:${{ github.sha }}" "$image:${{ github.sha }}-amd64" "$image:${{ github.sha }}-arm64"
+          docker buildx imagetools inspect "$image:latest" | tee joined
+          grep -q "linux/amd64" joined
+          grep -q "linux/arm64" joined
+
