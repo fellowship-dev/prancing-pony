@@ -31,6 +31,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS bounded_rooms (name TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS one_taker_rooms (name TEXT PRIMARY KEY, claim_minutes INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS archived_rooms (name TEXT PRIMARY KEY, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS deleted_rooms (name TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS nicks (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, ts INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS invites (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
@@ -126,8 +127,14 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM bounded_rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM one_taker_rooms WHERE name = ?", name);
+    this.sql.exec("INSERT OR REPLACE INTO deleted_rooms (name, deleted_at) VALUES (?, ?)", name, Date.now());
     this.roomWasBroughtBack(name);
     this.endWhatCameWithTheRoom(name);
+  }
+
+  roomLastDeletedAt(name: string): number {
+    const row = this.sql.exec("SELECT deleted_at FROM deleted_rooms WHERE name = ?", name).toArray()[0];
+    return row ? Number(row.deleted_at) : 0;
   }
 
   roomIsOver(name) {

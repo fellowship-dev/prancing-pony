@@ -172,6 +172,11 @@ room portable:
 - A room that is archived or has closed takes carried records from the
   innkeeper only. Any other key is answered 409 with the same words a new
   line gets there.
+- A room opened again under a name the innkeeper deleted on this host takes
+  no record made up to that deletion: the deleted room's lines and work do
+  not come back from anyone's copy. Such a record is counted in `rejected`
+  like an altered one, and the answer is still 200. A host that never
+  deleted a room of that name takes records of any age.
 
 What this version does not do yet:
 

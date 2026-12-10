@@ -134,9 +134,10 @@ export async function importRecords(env: Env, auth: Auth, { room, records }: Roo
   const found = await findRoom(env, auth, room);
   if (!auth.owner) orRefuse((await roomStub(env, found.name).whyItTakesNoNewLines()) || {});
   if (!Array.isArray(records) || records.length > 500) throw new HttpError(400, "send up to 500 records at a time");
+  const lastDeletedAt: number = await directory(env).roomLastDeletedAt(found.name);
   const innSigned: InnSignedLine[] = [];
   for (const record of records) {
-    if (await verifyRecord(env, found.name, record)) innSigned.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig, kind: record.kind, ref: record.ref });
+    if ((await verifyRecord(env, found.name, record)) && record.ts > lastDeletedAt) innSigned.push({ id: record.id, ts: record.ts, nick: record.nick, body: record.body, sig: record.sig, kind: record.kind, ref: record.ref });
   }
   const { added, pintsFreed, judgedElsewhere, spokeUnder } = await roomStub(env, found.name).importVerifiedRecords(innSigned);
   if (spokeUnder.length) await directory(env).namesSpokeOnAnotherHost(spokeUnder);
