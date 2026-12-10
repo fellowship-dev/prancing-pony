@@ -273,7 +273,115 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "on an inn that serves no socket, a page come back to the front tries the socket once more, stays on waiting reads and never says it is reconnecting", quiet.tried === 1 && !quiet.sockets && quiet.statusShown === 0, JSON.stringify(quiet));
       const after = requested.length;
       const once = await heardOnce(`no-socket-${size.name}-${Date.now()}: said after a socket try that failed`);
-      check(size.name, "on an inn that serves no socket, a line said by someone else after that try is shown exactly once, by waiting reads", once && waitingReadsSince(after) > 0, `${waitingReadsSince(after)} waiting reads`);
+      const statusShownLater = await run("window.walkStatusShown");
+      check(size.name, "on an inn that serves no socket, a line said by someone else after that try is shown exactly once, by waiting reads, and the page still has not said it is reconnecting", once && waitingReadsSince(after) > 0 && statusShownLater === 0, `${waitingReadsSince(after)} waiting reads, status shown ${statusShownLater} times`);
+    }
+
+    const shownTimes = (text) => run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent.includes(${JSON.stringify(text)})).length`);
+    const backInTheRoom = async () => {
+      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room is open again");
+      if (await run("sockets")) await until("socket && socket.readyState === 1", "and the page is on its socket again");
+    };
+    if (await run("sockets && !!socket")) {
+      await run("(() => { window.walkRealSocket = window.WebSocket; window.WebSocket = function () { const dead = { readyState: 3, close() {} }; setTimeout(() => dead.onclose && dead.onclose(), 0); return dead; }; socket.close(); })()");
+      const fellBack = await soon("!sockets", 25000);
+      await run("window.WebSocket = window.walkRealSocket");
+      check(size.name, "a tab on a socket whose socket drops and then never opens again ends up on waiting reads", fellBack);
+      const from = requested.length;
+      const once = await heardOnce(`socket-gone-${size.name}-${Date.now()}: said after the socket kept failing`);
+      const byReads = waitingReadsSince(from), saysReconnecting = await run("!document.getElementById('status').hidden");
+      check(size.name, "once its socket has kept failing, a line said by someone else is shown exactly once, by waiting reads, and the page does not go on saying it is reconnecting", fellBack && once && byReads > 0 && !saysReconnecting, `${byReads} waiting reads, says reconnecting: ${saysReconnecting}`);
+      await run("document.dispatchEvent(new Event('visibilitychange'))");
+      const again = await soon("sockets && socket && socket.readyState === 1", 8000);
+      check(size.name, "left on waiting reads because its socket kept failing, the tab is on a socket again once it comes back to the front", fellBack && again);
+      if (!again) { await run("sockets = true; retry = 0; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
+
+      const before = `between-${size.name}-${Date.now()}: said before the socket attached`;
+      const afterwards = `attached-${size.name}-${Date.now()}: said after the socket attached`;
+      await run(`(() => {
+        const real = window.fetch, RealSocket = window.WebSocket, gate = (window.walkGate = { reads: 0, caughtUp: 0 });
+        const served = new Promise((serve) => { gate.serve = serve; }), over = new Promise((end) => { gate.end = end; });
+        gate.restore = () => { window.fetch = real; window.WebSocket = RealSocket; gate.serve(); gate.end(); };
+        window.fetch = async (...asked) => {
+          const address = String(asked[0]), waits = address.includes("wait="), catchesUp = !waits && !address.includes("limit=") && address.includes(${JSON.stringify(`/rooms/${encodeURIComponent(room)}/messages?after=`)});
+          if (waits) gate.reads += 1;
+          const answer = await real(...asked);
+          if (waits) await over;
+          if (catchesUp && !gate.caughtUp++) await served;
+          return answer;
+        };
+        gate.holdSocket = () => { window.WebSocket = function (...how) { window.WebSocket = RealSocket; const shell = { readyState: 0, close() { shell.readyState = 3; if (shell.real) shell.real.close(); } }; gate.attach = () => { const ws = (shell.real = new RealSocket(...how)); ws.onopen = (event) => { shell.readyState = 1; if (shell.onopen) shell.onopen(event); }; ws.onmessage = (event) => { if (shell.onmessage) shell.onmessage(event); }; ws.onclose = (event) => { shell.readyState = 3; if (shell.onclose) shell.onclose(event); }; }; return shell; }; };
+        window.WebSocket = function () { window.WebSocket = RealSocket; const dead = { readyState: 3, close() {} }; setTimeout(() => dead.onclose && dead.onclose(), 0); return dead; };
+        window.dispatchEvent(new Event('online'));
+      })()`);
+      await until("!sockets && window.walkGate.reads > 0", "the page is on waiting reads whose answers the walk holds");
+      await run("(() => { window.walkGate.holdSocket(); document.dispatchEvent(new Event('visibilitychange')); })()");
+      await until("window.walkGate.caughtUp > 0 && typeof window.walkGate.attach === 'function'", "the catch-up is answered before the next line is said, and the socket try waits");
+      await say(before, outside.as);
+      await sleep(700);
+      const shownEarly = await shownTimes(before);
+      await run("window.walkGate.attach()");
+      const promoted = await soon("sockets && socket && socket.readyState === 1", 8000);
+      await say(afterwards, outside.as);
+      await sleep(1000);
+      await run("window.walkGate.serve()");
+      await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(before)}))`, 8000);
+      await sleep(700);
+      const overlap = await run(`(() => { const said = [...document.querySelectorAll('#log .body')].map((b) => b.textContent); const times = (text) => said.filter((t) => t.includes(text)).length; return { before: times(${JSON.stringify(before)}), afterwards: times(${JSON.stringify(afterwards)}), inOrder: said.findIndex((t) => t.includes(${JSON.stringify(before)})) < said.findIndex((t) => t.includes(${JSON.stringify(afterwards)})) }; })()`);
+      await run("(() => { window.walkGate.restore(); window.dispatchEvent(new Event('online')); })()");
+      await until("sockets && socket && socket.readyState === 1", "the page is on a plain socket again after the held answers");
+      check(size.name, "a line said before the socket attached, whose waiting read was dropped when the socket took over, is still shown, once and before the line said after, when the catch-up asked earlier is answered late", shownEarly === 0 && promoted && overlap.before === 1 && overlap.afterwards === 1 && overlap.inOrder, JSON.stringify({ shownEarly, promoted, ...overlap }));
+    }
+
+    const aside = `${room}-aside`;
+    await fetch(innBase + "/api/rooms", { method: "POST", headers: asWalk, body: JSON.stringify({ name: aside }) });
+    await run("loadRooms()");
+    if (await run(`rooms.some((one) => one.name === ${JSON.stringify(aside)})`)) {
+      const sinceSwitch = problems.length;
+      const late = `switched-${size.name}-${Date.now()}: said in the room switched to while its catch-up was out`;
+      await run(`(() => {
+        const real = window.fetch, gate = (window.walkGate = { answered: {}, serve: {} });
+        gate.restore = () => { window.fetch = real; Object.values(gate.serve).forEach((serve) => serve()); };
+        window.fetch = async (...asked) => {
+          const answer = await real(...asked), address = String(asked[0]), at = address.indexOf("/messages?after=");
+          if (at < 0 || address.includes("wait=") || address.includes("limit=")) return answer;
+          const name = decodeURIComponent(address.slice(address.lastIndexOf("/", at - 1) + 1, at));
+          if (gate.answered[name]) return answer;
+          gate.answered[name] = true;
+          await new Promise((serve) => { gate.serve[name] = serve; });
+          return answer;
+        };
+        document.dispatchEvent(new Event('visibilitychange'));
+      })()`);
+      await until(`window.walkGate.answered[${JSON.stringify(room)}]`, "a catch-up of the first room is out");
+      await run(`openRoom(${JSON.stringify(aside)})`);
+      if (!(await run("sockets"))) await run("document.dispatchEvent(new Event('visibilitychange'))");
+      await until(`current === ${JSON.stringify(aside)} && window.walkGate.answered[${JSON.stringify(aside)}]`, "a catch-up of the room switched to is out too");
+      await send(`/api/rooms/${aside}/messages`, { as: outside.as, body: late });
+      await sleep(1000);
+      await run(`window.walkGate.serve[${JSON.stringify(room)}]()`);
+      await sleep(300);
+      await run(`window.walkGate.serve[${JSON.stringify(aside)}]()`);
+      await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(late)}))`, 8000);
+      await sleep(700);
+      const switched = { shown: await shownTimes(late), thrown: problems.slice(sinceSwitch).filter((problem) => problem.startsWith("page error")) };
+      await run("window.walkGate.restore()");
+      check(size.name, "a room opened while the room before it was still catching up shows a line said in it exactly once, and the page throws nothing when both catch-ups are answered", switched.shown === 1 && switched.thrown.length === 0, JSON.stringify(switched));
+      await run(`openRoom(${JSON.stringify(room)})`);
+      await backInTheRoom();
+    } else check(size.name, "the walk has a second room to switch to", false, `${aside} is not on the room list`);
+
+    const holdsNow = () => run("(() => { window.walkHeld = { ws: socket, read: waitingRead }; return !!socket || !!waitingRead; })()");
+    const letGo = () => run("(() => { const { ws, read } = window.walkHeld; return { socket: !ws || ws.readyState > 1, read: !read || read.signal.aborted }; })()");
+    for (const [what, door, tap] of [["archived", "/archive", "(() => { document.getElementById('archiveBtn').click(); document.querySelector('#sheet .go').click(); })()"], ["closed", "/delete", "document.getElementById('closeBtn').click()"]]) {
+      const held = await holdsNow();
+      await run(`(() => { const real = window.fetch; window.walkLastRoomFetch = real; window.fetch = async (asked, how = {}) => { const address = String(asked); if (how.method === "POST" && address.endsWith(${JSON.stringify(door)})) return new Response("{}", { status: 200, headers: { "content-type": "application/json" } }); const answer = await real(asked, how); if (how.method !== "GET" || !address.endsWith("/api/rooms")) return answer; return new Response(JSON.stringify({ ...(await answer.json()), rooms: [] })); }; })()`);
+      await run(tap);
+      const emptied = await soon("current === null && !!document.getElementById('empty')", 10000);
+      const gone = await letGo();
+      await run(`(async () => { window.fetch = window.walkLastRoomFetch; closeSheet(); await loadRooms(); await openRoom(${JSON.stringify(room)}); })()`);
+      await backInTheRoom();
+      check(size.name, `once the last room on the list is ${what} from the page, its socket is shut and its waiting read is dropped`, held && emptied && gone.socket && gone.read, JSON.stringify({ held, emptied, ...gone }));
     }
 
     if (args["owner-file"] && (await run("!!currency"))) {
@@ -1102,6 +1210,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run(`(() => { const was = window.walkNotify.was; if (was.permission) Object.defineProperty(Notification, 'permission', was.permission); else delete Notification.permission; Notification.requestPermission = was.request; pushOn = was.pushOn; pushOff = was.pushOff; if (was.kept === null) store.drop('notify'); else store.set('notify', was.kept); drawNotify(); })()`);
       await showRooms(false);
     } else check(size.name, "this browser has notifications, so the notify row can be walked", false, "Notification is not in window here");
+    const heldAtTheDoor = await holdsNow();
+    await run(`(() => { const real = window.fetch; window.fetch = (asked, how) => (String(asked).endsWith("/api/invites/redeem") ? new Promise((answer) => { window.walkRedeem = () => { window.fetch = real; answer(real(asked, how)); }; }) : real(asked, how)); location.hash = ${JSON.stringify("#" + innBase + "/join/" + "0".repeat(32))}; })()`);
+    const atTheGate = await soon("!document.getElementById('gate').hidden && current === null && typeof window.walkRedeem === 'function'", 10000);
+    const goneAtTheDoor = await letGo();
+    if (atTheGate) await run("window.walkRedeem()");
+    await soon(`!document.getElementById('app').hidden && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, 15000);
+    check(size.name, "a page that leaves its room to take an invitation shuts its socket and drops its waiting read while the invitation is asked for", heldAtTheDoor && atTheGate && goneAtTheDoor.socket && goneAtTheDoor.read, JSON.stringify({ held: heldAtTheDoor, atTheGate, ...goneAtTheDoor }));
     try { await run(`fetch(base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
   } catch (error) {
     check(size.name, "walk completed", false, error.message);
