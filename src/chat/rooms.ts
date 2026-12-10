@@ -86,32 +86,47 @@ async function mustHaveOpenedItOrModerate(env: Env, auth: Auth, found: RoomRow, 
   if (!openedIt) await mustHold(env, auth, [MODERATOR], what);
 }
 
+const isAllowed = (check: Promise<void>): Promise<boolean> => check.then(() => true, (refusal: unknown) => {
+  if (refusal instanceof HttpError) return false;
+  throw refusal;
+});
+
 const MAX_NOTE = 1000;
+
+async function mustBeAllowedToReplaceNote(env: Env, auth: Auth, found: RoomRow): Promise<void> {
+  if (auth.guest) throw new HttpError(403, "guests cannot set a room's note; ask the innkeeper for a key");
+  await mustHaveOpenedItOrModerate(env, auth, found, "replacing a room's note");
+}
 
 export async function roomNote(env: Env, auth: Auth, { room }: RoomAsked = {}) {
   const found = await findRoom(env, auth, room);
-  return roomStub(env, found.name).note();
+  const held = roomStub(env, found.name);
+  const takesNewLines = !(await held.whyItTakesNoNewLines());
+  return { ...(await held.note()), may_change: takesNewLines && (await isAllowed(mustBeAllowedToReplaceNote(env, auth, found))) };
 }
 
 export async function setRoomNote(env: Env, auth: Auth, { room, as, body }: RoomAndNickAsked & { body?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
-  if (auth.guest) throw new HttpError(403, "guests cannot set a room's note; ask the innkeeper for a key");
+  await mustBeAllowedToReplaceNote(env, auth, found);
   const nick = await nickFrom(env, auth, as);
-  await mustHaveOpenedItOrModerate(env, auth, found, "replacing a room's note");
   const note = String(body || "").trim();
   if (note.length > MAX_NOTE) throw new HttpError(400, `keep a room's note within ${MAX_NOTE} characters`);
   return orRefuse(await roomStub(env, found.name).setNote({ room: found.name, nick, note, ...rateLimitFor(auth, nick) }));
 }
 
+async function mustBeAllowedToChangeTaking(env: Env, auth: Auth, found: RoomRow): Promise<void> {
+  await mustHaveOpenedItOrModerate(env, auth, found, "changing how a room's work is taken");
+  await mustNotBeArchived(env, found.name);
+}
+
 export async function roomTaking(env: Env, auth: Auth, { room }: RoomAsked) {
   const found = await findRoom(env, auth, room);
-  return { room: found.name, one_taker: !!found.one_taker, claim_minutes: found.claim_minutes || 0 };
+  return { room: found.name, one_taker: !!found.one_taker, claim_minutes: found.claim_minutes || 0, may_change: await isAllowed(mustBeAllowedToChangeTaking(env, auth, found)) };
 }
 
 export async function setRoomTaking(env: Env, auth: Auth, { room, one_taker, claim_minutes }: RoomAsked & { one_taker?: unknown; claim_minutes?: unknown }) {
   const found = await findRoom(env, auth, room);
-  await mustHaveOpenedItOrModerate(env, auth, found, "changing how a room's work is taken");
-  await mustNotBeArchived(env, found.name);
+  await mustBeAllowedToChangeTaking(env, auth, found);
   if (typeof one_taker !== "boolean") throw new HttpError(400, "say one_taker as true or false");
   const minutes = one_taker ? Number(claim_minutes ?? 0) : 0;
   if (!Number.isInteger(minutes) || minutes < 0 || minutes > WEEK_OF_MINUTES) {

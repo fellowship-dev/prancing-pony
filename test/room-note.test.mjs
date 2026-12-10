@@ -21,12 +21,12 @@ async function innWithARoom(extra = {}) {
 
 test("a room has one note, and any moderator may replace it", async () => {
   const { call, sam, pip, note, setNote, records } = await innWithARoom();
-  assert.deepEqual(await note(), { note: "", by: "", at: 0 }, "a room nobody has written a note for has an empty one");
+  assert.deepEqual(await note(), { note: "", by: "", at: 0, may_change: true }, "a room nobody has written a note for has an empty one");
 
   const set = await setNote(sam, "  Deploys go out on Fridays.\nAsk @max first.  ");
   assert.equal(set.status, 200);
   assert.deepEqual([set.data.note, set.data.by], ["Deploys go out on Fridays.\nAsk @max first.", "samwise"], "the answer to setting the note is the note as the room now holds it, and who set it");
-  assert.deepEqual(await note(pip.key), set.data, "everyone who can see the room reads the same note");
+  assert.deepEqual(await note(pip.key), { ...set.data, may_change: true }, "everyone who can see the room reads the same note");
 
   const kept = (await records()).at(-1);
   assert.deepEqual([kept.kind, kept.nick, kept.ts, JSON.parse(kept.ref).note], ["note", "samwise", set.data.at, set.data.note], "the note is kept as a signed record of its own kind, and its time is that record's");

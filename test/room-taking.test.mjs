@@ -30,9 +30,9 @@ async function innWithTwoRooms(extra = {}) {
 
 test("one taker a piece is a room's setting: with two rooms and one of them set, a second claim is refused only there", async () => {
   const { call, sam, pip, nob, taking, set, work, claim, listed } = await innWithTwoRooms();
-  assert.deepEqual([await taking("forge"), await taking("kitchen")], [{ room: "forge", ...SHARED }, { room: "kitchen", ...SHARED }], "a room shares its work until someone says otherwise");
+  assert.deepEqual([await taking("forge"), await taking("kitchen")], [{ room: "forge", ...SHARED, may_change: false }, { room: "kitchen", ...SHARED, may_change: false }], "a room shares its work until someone says otherwise");
   assert.deepEqual((await set("forge", nob, { one_taker: true })).data, { room: "forge", one_taker: true, claim_minutes: 0 });
-  assert.deepEqual([await taking("forge", pip), await taking("kitchen", pip)], [{ room: "forge", one_taker: true, claim_minutes: 0 }, { room: "kitchen", ...SHARED }], "anyone who sees the room sees how its work is taken");
+  assert.deepEqual([await taking("forge", pip), await taking("kitchen", pip)], [{ room: "forge", one_taker: true, claim_minutes: 0, may_change: false }, { room: "kitchen", ...SHARED, may_change: false }], "anyone who sees the room sees how its work is taken");
 
   const [inForge, inKitchen] = [await work("forge"), await work("kitchen")];
   assert.equal((await claim("forge", sam, inForge)).status, 200);
@@ -51,7 +51,7 @@ test("one taker a piece is a room's setting: with two rooms and one of them set,
 
 test("no setting of the inn gives work one taker", async () => {
   const { sam, pip, work, claim, taking } = await innWithTwoRooms({ ONE_TAKER: "true", CLAIM_MINUTES: "30" });
-  assert.deepEqual(await taking("forge"), { room: "forge", ...SHARED });
+  assert.deepEqual(await taking("forge"), { room: "forge", ...SHARED, may_change: false });
   const n = await work("forge");
   await claim("forge", sam, n);
   assert.equal((await claim("forge", pip, n)).status, 200, "the inn's old switches are read by nothing");
@@ -86,17 +86,17 @@ test("whoever opened a bounded room, a moderator or the innkeeper says how its w
   assert.match(refused.data.error, /changing how a room's work is taken takes the moderator tag/);
   assert.equal((await set("hunt", pip, { one_taker: true })).status, 403, "a plain key in a bounded room another opened");
   assert.equal((await set("den", sam, { one_taker: true })).status, 403, "opening a plain room gives no more say here than over its note");
-  assert.deepEqual([await taking("forge"), await taking("hunt"), await taking("den")], [{ room: "forge", ...SHARED }, { room: "hunt", ...SHARED }, { room: "den", ...SHARED }], "a refusal changes nothing");
+  assert.deepEqual([await taking("forge"), await taking("hunt"), await taking("den")], [{ room: "forge", ...SHARED, may_change: false }, { room: "hunt", ...SHARED, may_change: true }, { room: "den", ...SHARED, may_change: false }], "a refusal changes nothing");
 
   assert.equal((await set("hunt", sam, { one_taker: true, claim_minutes: 5 })).status, 200, "the key that opened the bounded room");
   assert.equal((await set("den", nob, { one_taker: true })).status, 200, "a moderator, in any room");
   assert.equal((await set("forge", { key: OWNER }, { one_taker: true })).status, 200, "the innkeeper");
-  assert.deepEqual(await taking("hunt", pip), { room: "hunt", one_taker: true, claim_minutes: 5 });
+  assert.deepEqual(await taking("hunt", pip), { room: "hunt", one_taker: true, claim_minutes: 5, may_change: false });
 
   for (const unclear of [{}, { one_taker: "yes" }, { one_taker: 1 }, { claim_minutes: 30 }]) {
     assert.equal((await set("den", nob, unclear)).status, 400, `on or off is said as true or false: ${JSON.stringify(unclear)}`);
   }
-  assert.deepEqual(await taking("den"), { room: "den", one_taker: true, claim_minutes: 0 });
+  assert.deepEqual(await taking("den"), { room: "den", one_taker: true, claim_minutes: 0, may_change: false });
   assert.equal((await call("GET", "/api/rooms/nowhere/taking", sam.key)).status, 404);
   assert.equal((await set("nowhere", nob, { one_taker: true })).status, 404);
 });
@@ -104,7 +104,7 @@ test("whoever opened a bounded room, a moderator or the innkeeper says how its w
 test("the guest of an open door reads how work is taken and does not change it", async () => {
   const { call, nob, set } = await innWithTwoRooms({ OPEN_DOOR: "true" });
   await set("forge", nob, { one_taker: true, claim_minutes: 30 });
-  assert.deepEqual((await call("GET", "/api/rooms/forge/taking", null)).data, { room: "forge", one_taker: true, claim_minutes: 30 });
+  assert.deepEqual((await call("GET", "/api/rooms/forge/taking", null)).data, { room: "forge", one_taker: true, claim_minutes: 30, may_change: false });
   assert.equal((await call("POST", "/api/rooms/forge/taking", null, { one_taker: false })).status, 403);
 });
 
@@ -113,20 +113,20 @@ test("a room deleted and opened again under the same name shares its work again"
   await set("forge", nob, { one_taker: true, claim_minutes: 30 });
   assert.equal((await call("POST", "/api/rooms/forge/delete", OWNER, {})).status, 200);
   assert.equal((await call("POST", "/api/rooms", OWNER, { name: "forge" })).status, 201);
-  assert.deepEqual(await taking("forge"), { room: "forge", ...SHARED });
+  assert.deepEqual(await taking("forge"), { room: "forge", ...SHARED, may_change: false });
 });
 
 test("the MCP room_taking tool shows and changes it as HTTP does, for the same callers", async () => {
   const { sam, pip, nob, taking, work, claim, tool } = await innWithTwoRooms();
   const facts = (result) => JSON.parse(result.content[0].text);
-  assert.deepEqual(facts(await tool(sam, { room: "#forge" })), { room: "forge", ...SHARED });
+  assert.deepEqual(facts(await tool(sam, { room: "#forge" })), { room: "forge", ...SHARED, may_change: false });
   const refused = await tool(sam, { room: "forge", one_taker: true });
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /changing how a room's work is taken takes the moderator tag/);
   assert.deepEqual(facts(await tool(nob, { room: "forge", one_taker: true, claim_minutes: 45 })), { room: "forge", one_taker: true, claim_minutes: 45 });
-  assert.deepEqual(await taking("forge"), { room: "forge", one_taker: true, claim_minutes: 45 }, "what the tool set is what HTTP reads");
-  assert.deepEqual(facts(await tool(pip, { room: "forge" })), { room: "forge", one_taker: true, claim_minutes: 45 });
-  assert.deepEqual(facts(await tool(pip, { room: "kitchen" })), { room: "kitchen", ...SHARED });
+  assert.deepEqual(await taking("forge"), { room: "forge", one_taker: true, claim_minutes: 45, may_change: false }, "what the tool set is what HTTP reads");
+  assert.deepEqual(facts(await tool(pip, { room: "forge" })), { room: "forge", one_taker: true, claim_minutes: 45, may_change: false });
+  assert.deepEqual(facts(await tool(pip, { room: "kitchen" })), { room: "kitchen", ...SHARED, may_change: false });
 
   const n = await work("forge");
   await claim("forge", sam, n);

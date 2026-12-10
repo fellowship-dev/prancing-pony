@@ -64,7 +64,7 @@ test("how work is taken in an archived room is changed by nobody, the innkeeper 
   await refused(setTaking(nob, "lobby", { one_taker: false }), 409, ARCHIVED, "a moderator");
   await refused(setTaking(max, "lobby", { one_taker: false }), 409, ARCHIVED, "the innkeeper");
   await refused(setTaking(sam, "hunt", { one_taker: true }), 409, ARCHIVED, "whoever opened a bounded room");
-  assert.deepEqual([await taking("lobby"), await taking("hunt")], [{ room: "lobby", one_taker: true, claim_minutes: 30 }, { room: "hunt", one_taker: false, claim_minutes: 0 }], "the setting stands as it stood and is still read");
+  assert.deepEqual([await taking("lobby"), await taking("hunt")], [{ room: "lobby", one_taker: true, claim_minutes: 30, may_change: false }, { room: "hunt", one_taker: false, claim_minutes: 0, may_change: false }], "the setting stands as it stood and is still read");
 
   assert.equal((await at(nob, "lobby", "/unarchive")).status, 200);
   assert.deepEqual((await setTaking(max, "lobby", { one_taker: false })).data, { room: "lobby", one_taker: false, claim_minutes: 0 }, "brought back, the room's setting is changed again");

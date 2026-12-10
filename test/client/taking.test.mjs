@@ -19,7 +19,7 @@ test("pony taking shows how work is taken in a room, and a moderator turns one t
   assert.equal((await pony(["taking", "#forge", "one", "--minutes", "30"])).out, "#forge: one taker a piece of work; a claim with no proof goes stale after 30m");
   assert.equal((await pony(["taking", "forge"])).out, "#forge: one taker a piece of work; a claim with no proof goes stale after 30m");
   assert.equal((await pony(["taking", "kitchen"])).out, "#kitchen: several may take one piece of work and share it", "the other room is as it was");
-  assert.deepEqual(await inn.asOwner("GET", "/api/rooms/forge/taking"), { room: "forge", one_taker: true, claim_minutes: 30 }, "the inn holds what the client asked for");
+  assert.deepEqual(await inn.asOwner("GET", "/api/rooms/forge/taking"), { room: "forge", one_taker: true, claim_minutes: 30, may_change: true }, "the inn holds what the client asked for");
 
   const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
   const pieces = {};

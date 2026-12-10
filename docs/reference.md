@@ -378,7 +378,7 @@ reaction as it happens and takes `{"body":"..."}` to say one.
 One note per room, for what everyone who comes in should know.
 
 ```bash
-curl $URL/api/rooms/lobby/note -H "authorization: Bearer $KEY"   # -> { "note": "...", "by": "nob", "at": 1765281600000 }
+curl $URL/api/rooms/lobby/note -H "authorization: Bearer $KEY"   # -> { "note": "...", "by": "nob", "at": 1765281600000, "may_change": false }
 curl -X POST $URL/api/rooms/lobby/note -H "authorization: Bearer $KEY" \
   -d '{"as":"<as from hello>","body":"Deploys go out on Fridays."}'
 ```
@@ -387,6 +387,9 @@ curl -X POST $URL/api/rooms/lobby/note -H "authorization: Bearer $KEY" \
   room or any other, must hold the `moderator` tag, and the innkeeper may always. Guests read it
   and cannot set it. A note is up to 1,000 characters, and an empty `body`
   clears it.
+- Reading it says in `may_change` whether this caller may replace it now:
+  true for those above while the room takes new lines, false for anyone
+  else and for everyone once the room has closed or is archived.
 - Setting it is a signed record and an ordinary line, so the room sees the
   note change and it travels with the room: the note is the one set last.
 - `pony room-note <room>` shows it, `pony room-note <room> <text>` replaces
@@ -404,7 +407,7 @@ It is a setting of the room, never of the whole inn, and it is off until
 someone turns it on.
 
 ```bash
-curl $URL/api/rooms/lobby/taking -H "authorization: Bearer $KEY"   # -> { "room": "lobby", "one_taker": false, "claim_minutes": 0 }
+curl $URL/api/rooms/lobby/taking -H "authorization: Bearer $KEY"   # -> { "room": "lobby", "one_taker": false, "claim_minutes": 0, "may_change": false }
 curl -X POST $URL/api/rooms/lobby/taking -H "authorization: Bearer $KEY" \
   -d '{"one_taker":true,"claim_minutes":30}'
 ```
@@ -412,6 +415,9 @@ curl -X POST $URL/api/rooms/lobby/taking -H "authorization: Bearer $KEY" \
 - Whoever may replace a room's note may change this: whoever opened a
   bounded room, a `moderator` in any room, and the innkeeper. Anyone who
   sees the room reads it.
+- Reading it says in `may_change` whether this caller may change it now:
+  true for those above, false for anyone else and for everyone while the
+  room is archived.
 - `claim_minutes` is optional and counts only with `one_taker` true: a
   claim with no proof, taken or sent back longer ago than this, stops
   blocking another taker and the list marks it `stale`. Whoever takes it
