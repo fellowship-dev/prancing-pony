@@ -2,7 +2,7 @@ import * as chat from "./chat.ts";
 import * as files from "./files.ts";
 import * as speech from "./speech.ts";
 
-type Run = (env: any, auth: any, input: any, origin?: string, request?: Request) => any;
+type Run = (env: Env, auth: Auth, input: any, origin?: string, request?: Request) => any;
 
 interface Door {
   method: string;
@@ -28,7 +28,7 @@ interface Action {
   run?: Run;
 }
 
-export const switchedOff =(setting) => /^(false|0|off|no)$/i.test(String(setting ?? "").trim());
+export const switchedOff = (setting) => /^(false|0|off|no)$/i.test(String(setting ?? "").trim());
 export const offersSockets = (env) => !switchedOff(env.SOCKETS);
 
 const text = { type: "string" };
@@ -435,7 +435,7 @@ export function doorFor(method, path) {
   for (const door of DOORS) {
     if (!door.anyMethod && door.method !== method) continue;
     const found = path.match(door.pattern);
-    if (found) return { door, given: Object.fromEntries(door.parameters.map((name, at) => [name, name === "room" ? decodeURIComponent(found[at + 1]) : found[at + 1]])) };
+    if (found) return { door, given: Object.fromEntries(door.parameters.map((name, at) => [name, found[at + 1]])) };
   }
   return null;
 }

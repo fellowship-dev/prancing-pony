@@ -47,7 +47,7 @@ async function openSocket(request, env, ip, room, as) {
   const { key, answers } = keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request);
   if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
   const auth = await chat.authenticate(env, key, ip);
-  const entry = await chat.enter(env, auth, { room, as });
+  const entry = await chat.enter(env, auth, { room: decodeURIComponent(room), as });
   const headers = new Headers(request.headers);
   headers.delete("sec-websocket-protocol");
   headers.set("x-pony-room", entry.room);
@@ -89,7 +89,7 @@ async function route(request, env) {
     if (!found) return Response.json({ error: "not found" }, { status: 404 });
     const { door, given } = found;
     const body = method === "POST" && !door.rawBody ? await request.json().catch(() => ({})) : {};
-    const answer = await door.run(env, auth, { ...(method === "POST" ? body : query), ...given }, url.origin, request);
+    const answer = await door.run(env, auth, { ...(method === "POST" ? body : query), ...given, ...(given.room == null ? {} : { room: decodeURIComponent(given.room) }) }, url.origin, request);
     return Response.json(answer, { status: door.status || 200, ...(door.noStore ? { headers: NEVER_KEPT } : {}) });
   } catch (error) {
     const status = error instanceof chat.HttpError ? error.status : 500;
