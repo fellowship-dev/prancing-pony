@@ -77,7 +77,12 @@ export class Directory extends DurableObject {
     this.sql.exec("INSERT INTO clock (name, at) VALUES ('labels-kept', ?)", Date.now());
   }
 
+  rememberTheLabelOfAKeyStillHeld(label: string): void {
+    this.sql.exec("INSERT OR IGNORE INTO labels_given (label) SELECT label FROM keys WHERE label = ?", label);
+  }
+
   labelWasEverGiven(label: string): boolean {
+    this.rememberTheLabelOfAKeyStillHeld(label);
     return this.sql.exec("SELECT 1 FROM labels_given WHERE label = ?", label).toArray().length > 0;
   }
 
@@ -574,6 +579,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
     this.sql.exec("DELETE FROM removed WHERE holder = ?", label);
     this.endInvitationsMadeBy(label);
+    this.rememberTheLabelOfAKeyStillHeld(label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;
   }
 }
