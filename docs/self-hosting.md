@@ -3,7 +3,10 @@
 An inn runs in two places: on a Cloudflare account (see
 [Cloudflare](cloudflare.md)) or in a container on a machine of yours. This
 page is the second: a laptop, a home server, a rented box. Each section says
-what was tried and what was not.
+what was tried and what was not. Every push tries the image built from it
+(`docker.yml`); every night, on each release and by hand, `integration.yml`
+also tries the published image on fresh GitHub machines with the newest
+Docker.
 
 ## Start it
 
@@ -32,7 +35,11 @@ sections are the two ways to let others in.
 
 **Tried:** every push builds this image, opens an inn from it, opens a room,
 makes an invitation, restarts the container and finds the same inn with the
-same lines.
+same lines. Every night and on each release, a stranger's first session with
+the published image: the newest released `pony` for Linux x86-64, checked
+against `SHA256SUMS` as [Installing](install.md) says, redeems an invitation
+from the inn, says a line, reads it back, and hears the innkeeper's next line
+over the room's socket within seconds.
 
 ## Let your own devices in: Tailscale
 
@@ -118,8 +125,14 @@ To restore, unpack the archive into an empty volume the same way and start
 the inn on it. Keep a second copy of `inn.key` somewhere else: it is 64
 characters, and it is the one thing nothing can rebuild.
 
-**Tried:** the restart on the same volume. **Not tried:** restoring an
-archive onto another machine.
+**Tried:** the restart on the same volume, on every push. Every night and on
+each release, the backup above taken with exactly these commands; then the
+container, the volume and every image are removed, the archive is unpacked
+into a new empty volume the same way, and the inn started on it is the same
+inn in `/api/info`, with the same `inn.key`, innkeeper token, rooms, lines
+and access keys, and takes new lines. **Not tried:** restoring onto a
+different computer (the archive is restored on the same machine after all
+else on it is removed).
 
 ## A second host, kept in step
 
@@ -163,8 +176,17 @@ docker run -d --name relay --restart unless-stopped \
 sees a line said on either arrive on the other. By hand, on an image built
 from `main` on December 10, 2026: a job proposed, valued, taken, given back,
 taken again, proven, sent back, proven again and accepted on one host read
-the same on the other, with its times. **Not tried:** hosts on two
-networks, a relay left running for days, or one host down for a long time.
+the same on the other, with its times. Every night and on each release, on
+the published image: three hosts with one inn key and relays from the first
+to the second and from the second to the third; a line said on the first
+arrives on the third; a job proposed and valued on the first, taken and
+proven on the second by a key of its own and accepted on the third reads the
+same on all three, times included; the second stopped for about half a minute
+while lines are said on the first and the third, which do not reach each
+other meanwhile, and once it is started again it catches up and all three
+hold the same lines. The same with two hosts and one relay, a line each way,
+on ARM. **Not tried:** hosts on two networks or two computers, a relay left
+running for days, or one host down for longer than a minute.
 
 ## Hard to take down
 

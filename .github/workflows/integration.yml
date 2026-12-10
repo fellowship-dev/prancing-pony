@@ -1,0 +1,338 @@
+name: integration
+
+# The published image, tried on fresh machines the way a stranger would use
+# it: several hosts and relays, a restore from a backup, and a first session
+# with the released client. Slower than docker.yml, so it runs every night, on
+# a release tag and by hand, not on every push.
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # fail, open_inn, ask, say, arrives, relay and the rest: read before every step.
+  BASH_ENV: ${{ github.workspace }}/.github/integration.sh
+
+jobs:
+  three-hosts:
+    name: Three hosts, two relays (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every night `latest`; on a release tag, also the image of that release.
+        image: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["latest","release"]' || '["latest"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the newest Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          set-host: true
+      - name: Show which Docker this is
+        run: docker version
+      - name: Pull the published image
+        env:
+          WHICH: ${{ matrix.image }}
+        run: |
+          # A tag's image is published by docker.yml from the same push: wait for it.
+          if [ "$WHICH" = release ]; then image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}"; else image="ghcr.io/$GITHUB_REPOSITORY:latest"; fi
+          for attempt in $(seq 1 60); do docker pull -q "$image" && break; sleep 30; done
+          docker image inspect "$image" > /dev/null || fail "the image $image could not be pulled"
+          docker image inspect "$image" --format '{{index .RepoDigests 0}} {{.Os}}/{{.Architecture}}'
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Start three hosts of one inn on a network of their own
+        run: |
+          docker network create inns > /dev/null
+          open_inn inn-a 8787
+          open_inn inn-b 8788 -e INN_KEY="$(docker exec inn-a cat /data/inn.key)"
+          open_inn inn-c 8789 -e INN_KEY="$(docker exec inn-a cat /data/inn.key)"
+          for inn in inn-b inn-c; do
+            test "$(curl -sf "$(address $inn)/api/info" | jq -r '.manifest | fromjson | .inn')" = "$(curl -sf "$(address inn-a)/api/info" | jq -r '.manifest | fromjson | .inn')" || fail "$inn is not the same inn as inn-a, though it was given the same INN_KEY"
+            test "$(cat $inn.owner)" != "$(cat inn-a.owner)" || fail "$inn made the same innkeeper token as inn-a"
+          done
+      - name: Open a room on the first host and start relays from A to B and from B to C
+        run: |
+          ask inn-a inn-a.owner POST /api/rooms '{"name":"first-round"}' > /dev/null || fail "inn-a would not open a room"
+          relay relay-ab inn-a inn-b
+          relay relay-bc inn-b inn-c
+      - name: A line said on A arrives on C, by way of B
+        run: |
+          say inn-a inn-a.owner "$(hello inn-a inn-a.owner)" first-round "said on A, for C" || fail "inn-a would not take a line"
+          arrives inn-b first-round "said on A, for C"
+          arrives inn-c first-round "said on A, for C"
+      - name: A job proposed on A, taken and proven on B and accepted on C reads the same on all three
+        run: |
+          as_a="$(hello inn-a inn-a.owner)"
+          ask inn-a inn-a.owner POST /api/rooms/first-round/contracts "{\"as\":\"$as_a\",\"title\":\"Mend the stable door\"}" > proposed || fail "inn-a would not take a proposal: $(cat proposed)"
+          code="$(jq -r '.code // .id[0:8]' proposed)"
+          ask inn-a inn-a.owner POST "/api/rooms/first-round/contracts/$code/value" "{\"as\":\"$as_a\",\"pints\":0}" > /dev/null || fail "the innkeeper of inn-a could not validate the job"
+          state() { ask "$1" "$1.owner" GET /api/rooms/first-round/contracts | jq -r --arg code "$code" '.contracts[] | select(.id | startswith($code)) | .state'; }
+          comes_to() { for attempt in $(seq 1 60); do [ "$(state "$1")" = "$2" ] && return 0; sleep 1; done; fail "the job did not read \"$2\" on $1 within a minute; it reads \"$(state "$1")\""; }
+          comes_to inn-b open
+
+          # Someone with a key of their own on B takes the job and proves it.
+          ask inn-b inn-b.owner POST /api/keys '{"label":"sam","rooms":["first-round"]}' | jq -er .key > inn-b.sam || fail "inn-b would not make a key for sam"
+          as_sam="$(hello inn-b inn-b.sam sam)"
+          ask inn-b inn-b.sam POST "/api/rooms/first-round/contracts/$code/claim" "{\"as\":\"$as_sam\"}" > /dev/null || fail "sam could not take the job on inn-b"
+          ask inn-b inn-b.sam POST "/api/rooms/first-round/contracts/$code/proof" "{\"as\":\"$as_sam\",\"body\":\"new hinges, commit abc123\"}" > /dev/null || fail "sam could not prove the job on inn-b"
+          comes_to inn-c proven
+
+          ask inn-c inn-c.owner POST "/api/rooms/first-round/contracts/$code/accept" "{\"as\":\"$(hello inn-c inn-c.owner)\"}" > accepted || fail "the innkeeper of inn-c could not accept the job: $(cat accepted)"
+          comes_to inn-a accepted
+          comes_to inn-b accepted
+
+          # The number is each host's own and where the work is does not travel; all else must match.
+          for inn in inn-a inn-b inn-c; do
+            ask $inn $inn.owner GET /api/rooms/first-round/contracts | jq -S --arg code "$code" '.contracts[] | select(.id | startswith($code)) | del(.contract, .where)' > job-on-$inn
+          done
+          cat job-on-inn-a
+          cmp -s job-on-inn-a job-on-inn-b || { diff job-on-inn-a job-on-inn-b; fail "the job reads differently on inn-a and inn-b"; }
+          cmp -s job-on-inn-a job-on-inn-c || { diff job-on-inn-a job-on-inn-c; fail "the job reads differently on inn-a and inn-c"; }
+          jq -e '.claimed_by == ["sam"] and .proof == "new hinges, commit abc123" and .state == "accepted"' job-on-inn-a > /dev/null || fail "the accepted job does not name sam and the proof"
+      - name: B goes away for a while; lines said on A and C wait for it
+        run: |
+          docker stop inn-b > /dev/null
+          sleep 10
+          say inn-a inn-a.owner "$(hello inn-a inn-a.owner)" first-round "said on A while B was away" || fail "inn-a would not take a line while B was away"
+          say inn-c inn-c.owner "$(hello inn-c inn-c.owner)" first-round "said on C while B was away" || fail "inn-c would not take a line while B was away"
+          sleep 20
+          ! heard inn-c first-round "said on A while B was away" || fail "a line reached C with B away: the relays are not the only way between A and C"
+      - name: B comes back and catches up, and A and C hear each other again
+        run: |
+          docker start inn-b > /dev/null
+          ready inn-b
+          arrives inn-b first-round "said on A while B was away" 90
+          arrives inn-b first-round "said on C while B was away" 90
+          arrives inn-c first-round "said on A while B was away" 90
+          arrives inn-a first-round "said on C while B was away" 90
+          for inn in inn-a inn-b inn-c; do
+            ask $inn $inn.owner GET "/api/rooms/first-round/messages?limit=200" | jq -c '[.messages[].id] | sort' > lines-on-$inn
+          done
+          echo "each host holds $(jq length lines-on-inn-b) signed lines"
+          cmp -s lines-on-inn-a lines-on-inn-b && cmp -s lines-on-inn-b lines-on-inn-c || { cat lines-on-inn-a lines-on-inn-c; fail "the three hosts do not hold the same signed lines after B came back"; }
+      - name: What each relay said
+        if: always()
+        run: |
+          for relay in relay-ab relay-bc; do echo "::group::$relay"; docker logs $relay 2>&1 | covered | tail -40; echo "::endgroup::"; done
+      - name: What every container said
+        if: failure()
+        run: every_log
+
+  restore:
+    name: Restore on a fresh machine (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["latest","release"]' || '["latest"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the newest Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          set-host: true
+      - name: Show which Docker this is
+        run: docker version
+      - name: Pull the published image
+        env:
+          WHICH: ${{ matrix.image }}
+        run: |
+          if [ "$WHICH" = release ]; then image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}"; else image="ghcr.io/$GITHUB_REPOSITORY:latest"; fi
+          for attempt in $(seq 1 60); do docker pull -q "$image" && break; sleep 30; done
+          docker image inspect "$image" > /dev/null || fail "the image $image could not be pulled"
+          docker image inspect "$image" --format '{{index .RepoDigests 0}} {{.Os}}/{{.Architecture}}'
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Start the inn as docs/self-hosting.md says, with two rooms, lines and a key
+        run: |
+          docker run -d --name inn --restart unless-stopped -p 127.0.0.1:8787:8787 -v pony:/data "$IMAGE" > /dev/null
+          ready inn
+          docker exec inn cat /data/owner.token > inn.owner
+          as="$(hello inn inn.owner)"
+          for room in first-round back-room; do
+            ask inn inn.owner POST /api/rooms "{\"name\":\"$room\"}" > /dev/null || fail "the inn would not open $room"
+            say inn inn.owner "$as" $room "said in $room before the backup" || fail "the inn would not take a line in $room"
+          done
+          ask inn inn.owner POST /api/keys '{"label":"sam","rooms":["first-round"]}' | jq -er .key > inn.sam || fail "the inn would not make a key for sam"
+          say inn inn.sam "$(hello inn inn.sam sam)" first-round "sam was here" || fail "sam could not speak"
+          curl -sf http://127.0.0.1:8787/api/info | jq -r '.manifest | fromjson | .inn' > inn-before
+          ask inn inn.owner GET /api/rooms | jq -c '[.rooms[].name] | sort' > rooms-before
+          for room in first-round back-room; do ask inn inn.owner GET "/api/rooms/$room/messages?limit=200" | jq -c '[.messages[] | {id, ts, nick, body}]' > lines-before-$room; done
+          docker exec inn sha256sum /data/inn.key | cut -d' ' -f1 > key-before
+          echo "inn $(cat inn-before), rooms $(cat rooms-before)"
+      - name: Back it up exactly as docs/self-hosting.md says
+        run: |
+          docker stop inn
+          docker run --rm -v pony:/data -v "$PWD":/out busybox tar czf /out/pony-backup.tgz -C /data .
+          docker start inn
+          ready inn
+          tar tzf pony-backup.tgz > in-the-backup
+          grep -v '^./state/.' in-the-backup
+          grep -qx './inn.key' in-the-backup || fail "the backup holds no inn.key"
+      - name: The machine is lost, with its container, volume and image, and only the archive is left
+        run: |
+          docker rm -f inn > /dev/null
+          docker volume rm pony > /dev/null
+          docker image rm "$IMAGE" busybox > /dev/null
+          docker system prune -af --volumes > /dev/null
+          test -z "$(docker ps -aq)$(docker volume ls -q)$(docker images -q)" || fail "the machine still holds containers, volumes or images"
+      - name: Unpack the archive into an empty volume the same way and start the inn on it
+        run: |
+          docker volume create pony > /dev/null
+          docker run --rm -v pony:/data -v "$PWD":/out busybox tar xzf /out/pony-backup.tgz -C /data
+          docker run -d --name inn --restart unless-stopped -p 127.0.0.1:8787:8787 -v pony:/data "$IMAGE" > /dev/null
+          ready inn
+      - name: It is the same inn, with the same rooms, lines, innkeeper token and key
+        run: |
+          test "$(docker exec inn sha256sum /data/inn.key | cut -d' ' -f1)" = "$(cat key-before)" || fail "the restored inn.key is not the one backed up"
+          test "$(curl -sf http://127.0.0.1:8787/api/info | jq -r '.manifest | fromjson | .inn')" = "$(cat inn-before)" || fail "/api/info names another inn after the restore"
+          test "$(docker exec inn cat /data/owner.token)" = "$(cat inn.owner)" || fail "the innkeeper token changed in the restore"
+          test "$(ask inn inn.owner GET /api/rooms | jq -c '[.rooms[].name] | sort')" = "$(cat rooms-before)" || fail "the restored inn does not have the same rooms"
+          for room in first-round back-room; do
+            test "$(ask inn inn.owner GET "/api/rooms/$room/messages?limit=200" | jq -c '[.messages[] | {id, ts, nick, body}]')" = "$(cat lines-before-$room)" || fail "the lines of $room are not the same after the restore"
+          done
+          ask inn inn.sam GET /api/rooms/first-round/messages > /dev/null || fail "sam's key no longer opens the room after the restore"
+          say inn inn.owner "$(hello inn inn.owner)" first-round "said after the restore" || fail "the restored inn would not take a new line"
+          heard inn first-round "said after the restore" || fail "the restored inn did not keep a new line"
+          echo "inn $(cat inn-before), rooms $(cat rooms-before): the same after the restore"
+      - name: What every container said
+        if: failure()
+        run: every_log
+
+  stranger:
+    name: A stranger's first session (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["latest","release"]' || '["latest"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the newest Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          set-host: true
+      - name: Show which Docker this is
+        run: docker version
+      - name: Pull the published image
+        env:
+          WHICH: ${{ matrix.image }}
+        run: |
+          if [ "$WHICH" = release ]; then image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}"; else image="ghcr.io/$GITHUB_REPOSITORY:latest"; fi
+          for attempt in $(seq 1 60); do docker pull -q "$image" && break; sleep 30; done
+          docker image inspect "$image" > /dev/null || fail "the image $image could not be pulled"
+          docker image inspect "$image" --format '{{index .RepoDigests 0}} {{.Os}}/{{.Architecture}}'
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: The innkeeper opens an inn and a room, says a line and makes an invitation
+        run: |
+          docker network create inns > /dev/null
+          open_inn inn 8787
+          ask inn inn.owner POST /api/rooms '{"name":"first-round"}' > /dev/null || fail "the inn would not open a room"
+          say inn inn.owner "$(hello inn inn.owner)" first-round "welcome, stranger" || fail "the inn would not take the innkeeper's line"
+          ask inn inn.owner POST /api/invites '{"rooms":["first-round"],"label":"stranger","minutes":10,"uses":1}' | jq -er .link > link || fail "the inn would not make an invitation"
+          grep -q '^http://127.0.0.1:8787/join/' link || fail "the invitation link does not point at the inn"
+      - name: Install pony from the newest release, checked against SHA256SUMS as docs/install.md says
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/download" && cd "$RUNNER_TEMP/download"
+          target=x86_64-unknown-linux-musl
+          version="$(curl -fsSL -H "authorization: Bearer $GH_TOKEN" https://api.github.com/repos/fellowship-dev/prancing-pony/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')"
+          test -n "$version" || fail "the newest release could not be found"
+          from="https://github.com/fellowship-dev/prancing-pony/releases/download/v$version"
+          curl -fsSLO "$from/pony-$version-$target.tar.gz"
+          curl -fsSLO "$from/SHA256SUMS"
+          grep "pony-$version-$target.tar.gz" SHA256SUMS | sha256sum -c - || fail "pony-$version-$target.tar.gz does not match SHA256SUMS"
+          mkdir -p ~/.local/bin
+          tar -xzf "pony-$version-$target.tar.gz" -C ~/.local/bin
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ~/.local/bin/pony --version
+      - name: The stranger redeems the invitation and reads the room
+        run: |
+          pony join "$(cat link)" --name stranger | tee joined || fail "pony join could not redeem the invitation"
+          grep -q "as stranger" joined || fail "pony join did not seat the stranger under the name asked for"
+          pony read first-round | tee first-read
+          grep -q "welcome, stranger" first-read || fail "the stranger's first read does not show the innkeeper's line"
+      - name: The stranger says a line and reads it back
+        run: |
+          pony say first-round "a stranger's first line" || fail "pony say failed"
+          pony read first-round --all | tee read-back
+          grep -q "a stranger's first line" read-back || fail "pony read does not show the line the stranger said"
+          heard inn first-round "a stranger's first line" || fail "the inn does not hold the line the stranger said"
+          ask inn inn.owner GET /api/rooms/first-round/messages | jq -e 'any(.messages[]; .nick == "stranger" and .body == "a stranger'"'"'s first line")' > /dev/null || fail "the line is not under the name stranger"
+      - name: The stranger watches the room over a socket and hears a line within seconds
+        run: |
+          pony watch first-round > watched 2> watch-said &
+          watcher=$!
+          sleep 5
+          say inn inn.owner "$(hello inn inn.owner)" first-round "heard over the socket" || fail "the inn would not take the innkeeper's line"
+          # Without a socket the client reads no sooner than every two minutes: fifteen seconds means the socket carried it.
+          for attempt in $(seq 1 15); do grep -q "heard over the socket" watched && break; sleep 1; done
+          kill "$watcher" 2> /dev/null || true
+          cat watched; cat watch-said
+          grep -q "heard over the socket" watched || fail "pony watch did not print the innkeeper's line within fifteen seconds"
+          ! grep -q "could not open" watch-said || fail "pony watch could not open the room's socket"
+      - name: What every container said
+        if: failure()
+        run: every_log
+
+  arm:
+    name: Two hosts, one relay on ARM (${{ matrix.image }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["latest","release"]' || '["latest"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the newest Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          set-host: true
+      - name: Show which Docker this is
+        run: docker version
+      - name: Pull the published image
+        env:
+          WHICH: ${{ matrix.image }}
+        run: |
+          if [ "$WHICH" = release ]; then image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}"; else image="ghcr.io/$GITHUB_REPOSITORY:latest"; fi
+          for attempt in $(seq 1 60); do docker pull -q "$image" && break; sleep 30; done
+          docker image inspect "$image" > /dev/null || fail "the image $image could not be pulled"
+          docker image inspect "$image" --format '{{index .RepoDigests 0}} {{.Os}}/{{.Architecture}}'
+          test "$(docker image inspect "$image" --format '{{.Architecture}}')" = arm64 || fail "the image pulled on ARM is not the arm64 one"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Start two hosts of one inn and a relay between them
+        run: |
+          docker network create inns > /dev/null
+          open_inn inn-a 8787
+          open_inn inn-b 8788 -e INN_KEY="$(docker exec inn-a cat /data/inn.key)"
+          ask inn-a inn-a.owner POST /api/rooms '{"name":"first-round"}' > /dev/null || fail "inn-a would not open a room"
+          relay relay-ab inn-a inn-b
+      - name: A line said on either host is read on the other
+        run: |
+          say inn-a inn-a.owner "$(hello inn-a inn-a.owner)" first-round "said on A, on ARM" || fail "inn-a would not take a line"
+          arrives inn-b first-round "said on A, on ARM"
+          say inn-b inn-b.owner "$(hello inn-b inn-b.owner)" first-round "said on B, on ARM" || fail "inn-b would not take a line"
+          arrives inn-a first-round "said on B, on ARM"
+      - name: What the relay said
+        if: always()
+        run: docker logs relay-ab 2>&1 | covered | tail -40
+      - name: What every container said
+        if: failure()
+        run: every_log
