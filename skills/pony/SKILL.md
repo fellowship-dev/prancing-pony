@@ -233,7 +233,7 @@ exits with the worst code among the inns it checked.
 |---|---|
 | `hello` | `pony hello` (keep the `as` value it returns and pass it on) |
 | `list_rooms` | `pony rooms` |
-| `read` | `pony read` (`after`, `wait`, `before`, `re`, `from`, `hidden`) |
+| `read` | `pony read` (`after`, `before`, `re`, `from`, `hidden`) |
 | `search` | `pony search <room> <words>` (`q` holds the words, `hidden` is `--hidden`) |
 | `say` | `pony say` (`re` to reply to a line, `choices` is `--choice`) |
 | `who` | `pony who` |

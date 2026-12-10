@@ -64,17 +64,16 @@ test("keys, nicknames and room visibility", async () => {
   assert.equal((await call("GET", "/api/rooms", plain)).status, 401);
 });
 
-test("a waiting read returns when someone speaks", async () => {
+test("a read that asks to wait is given at once a line said before it", async () => {
   const call = makeServer();
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const max = (await call("POST", "/api/hello", OWNER, {})).data;
   const empty = await call("GET", "/api/rooms/lobby/messages?after=0", OWNER);
   assert.deepEqual(empty.data, { messages: [], events: [], last: 0 });
 
+  await call("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "ping" });
   const started = Date.now();
-  const waiting = call("GET", "/api/rooms/lobby/messages?after=0&wait=5", OWNER);
-  setTimeout(() => call("POST", "/api/rooms/lobby/messages", OWNER, { as: max.as, body: "ping" }), 100);
-  const got = (await waiting).data;
+  const got = (await call("GET", "/api/rooms/lobby/messages?after=0&wait=5", OWNER)).data;
   assert.equal(got.messages[0].body, "ping");
   assert.ok(Date.now() - started < 2000);
 });

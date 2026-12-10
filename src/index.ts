@@ -44,7 +44,7 @@ function keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request) {
 }
 
 async function openSocket(request, env, ip, room, as) {
-  if (!offersSockets(env)) return Response.json({ error: "this inn offers no live socket; read with wait instead" }, { status: 404 });
+  if (!offersSockets(env)) return Response.json({ error: "this inn offers no live socket; a read answers at once, so read again no sooner than every two minutes" }, { status: 404 });
   const { key, answers } = keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request);
   if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
   const auth = await chat.authenticate(env, key, ip);

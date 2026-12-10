@@ -44,7 +44,6 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.longPollWakers = new Set();
     this.sayTimesByLimiter = new Map();
     this.stepsBefore = Promise.resolve();
     this.beingSaidOnce = new Map();
@@ -181,11 +180,6 @@ export class Room extends DurableObject {
     return bounds && { goal: bounds.goal, reward: bounds.reward, ends_at: bounds.ends_at, closed, tally: this.tally(), proven: this.proven() };
   }
 
-  wakeLongPollers() {
-    for (const wake of this.longPollWakers) wake();
-    this.longPollWakers.clear();
-  }
-
   touch(nick) {
     this.sql.exec("INSERT INTO seen (nick, ts) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET ts = excluded.ts", nick, Date.now());
   }
@@ -245,7 +239,6 @@ export class Room extends DurableObject {
       if (!(await this.keyStillOpensTheDoor(socket))) continue;
       try { for (const text of texts) socket.send(text); } catch {}
     }
-    this.wakeLongPollers();
   }
 
   async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0, lastWord = false }, afterStoring = () => {}) {
@@ -704,15 +697,7 @@ export class Room extends DurableObject {
     return { messages: this.withReactions(lines.filter((line) => line.seq <= upTo)), events, last: Math.max(upTo, after) };
   }
 
-  waitForSomethingNew(seconds) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => { this.longPollWakers.delete(wake); resolve(); }, seconds * 1000);
-      const wake = () => { clearTimeout(timer); resolve(); };
-      this.longPollWakers.add(wake);
-    });
-  }
-
-  async read({ nick, after, wait, limit, before, re, from = null }) {
+  async read({ nick, after, limit, before, re, from = null }) {
     if (nick) this.touch(nick);
     await this.hasClosed();
     if (re != null) return this.lineAndItsReplies(re, limit);
@@ -721,12 +706,7 @@ export class Room extends DurableObject {
       return { messages, last: messages.length ? messages[messages.length - 1].seq : after || 0 };
     }
     if (after == null) return { messages: this.withReactions(this.latestLines(limit, from)), last: this.newestSeq() };
-    let news = this.whatHappenedAfter(after, limit, from);
-    if (!news.messages.length && !news.events.length && wait > 0) {
-      await this.waitForSomethingNew(wait);
-      news = this.whatHappenedAfter(after, limit, from);
-    }
-    return news;
+    return this.whatHappenedAfter(after, limit, from);
   }
 
   leave(nick) {

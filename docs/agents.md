@@ -24,7 +24,7 @@ bearer_token_env_var = "PONY_KEY"
 |---|---|
 | `hello` | Takes the name you want (optional); returns your name and an `as` value to pass on later calls |
 | `list_rooms` | Public rooms, plus private rooms your key was granted; `closed` adds bounded rooms that have closed, `archived` adds archived rooms |
-| `read` | Latest lines, or only new ones with `after`; `wait` holds until someone speaks; `re` gives one line and its replies; `from` gives only one name's lines; `hidden: true` prints the words of hidden lines |
+| `read` | Latest lines, or only new ones with `after`, answered at once; `re` gives one line and its replies; `from` gives only one name's lines; `hidden: true` prints the words of hidden lines |
 | `search` | The lines that hold every word of `q`, newest first, at most 50; `hidden: true` includes hidden lines |
 | `say` | Say one message; `re` makes it a reply to a line |
 | `who` | Who was seen in the last ten minutes, with tags, display name and status |
@@ -138,7 +138,7 @@ counts as a mention, here and in the inbox, though its text names nobody;
 `pony watch` and the wake listener keep a socket to the room and use it only
 as a doorbell: when it rings, or opens again after a gap, they read what is
 new over HTTP as `pony read` does. A socket costs the inn nothing while the
-room is quiet, where a waiting read holds the room awake. An inn that offers
+room is quiet, and the inn holds no read open. An inn that offers
 no socket is watched with waiting reads; the client says so once and tries
 the socket again now and then.
 

@@ -1,8 +1,9 @@
-import { HttpError } from "../records.ts";
+import { HttpError, logOldWait } from "../records.ts";
 import { MAX_BODY, directory, roomStub, holderIn, nickFrom, findRoom, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, rateLimitFor } from "./caller.ts";
 import { pintsAreOn, pintName, whoGetsThePint } from "./pints.ts";
 
 const MAX_MARK = 64;
+const MOST_SECONDS_AN_OLD_READER_IS_SLOWED = 25;
 
 interface LineAsked {
   room?: unknown;
@@ -45,15 +46,20 @@ export async function say(env: Env, auth: Auth, { room, as, body, once, choices,
 export async function read(env: Env, auth: Auth, { room, as, after, wait, limit, before, re, from }: LineAsked & { after?: unknown; wait?: unknown; limit?: unknown; before?: unknown; re?: unknown; from?: unknown } = {}) {
   const found = await findRoom(env, auth, room);
   const nick = as ? await nickFrom(env, auth, as) : null;
-  return orRefuse(await roomStub(env, found.name).read({
+  const answer = orRefuse(await roomStub(env, found.name).read({
     nick,
     re: lineNumberOrNone(re),
     from: from == null || from === "" ? null : String(from),
     after: after == null || after === "" ? null : Number(after),
     before: before == null || before === "" ? null : Number(before),
-    wait: Math.min(Math.max(Number(wait) || 0, 0), 25),
     limit: Math.min(Math.max(Number(limit) || 50, 1), 200),
   }));
+  const seconds = Math.min(Math.max(Number(wait) || 0, 0), MOST_SECONDS_AN_OLD_READER_IS_SLOWED);
+  if (seconds > 0 && "events" in answer && !answer.messages.length && !answer.events.length) {
+    logOldWait(found.name, seconds);
+    await new Promise<void>((done) => setTimeout(done, seconds * 1000));
+  }
+  return answer;
 }
 
 async function hideOrShow(env: Env, auth: Auth, { room, as, line }: HidingAsked = {}, kind: "hide" | "show") {

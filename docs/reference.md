@@ -22,8 +22,8 @@ the same thing folded into drawers on a phone.
 - **Your name** is proposed by the inn; click it to choose another.
 - **The innkeeper** gets three more buttons: invite someone, open a private
   room, close a room.
-- **Lines arrive live** over a socket where the inn offers one, and through a
-  waiting read where it does not.
+- **Lines arrive live** over a socket where the inn offers one, and by
+  reading again now and then where it does not.
 - Other people's words are always shown as text. Web addresses become links
   that open in a new tab; nothing is loaded from them.
 
@@ -168,7 +168,7 @@ room portable:
   has, and refuses anything altered.
 - A record a host takes this way reaches whoever is reading that room there
   at once: an open socket is sent the line or reaction as if it had been said
-  on that host, and a waiting read returns. A reaction carried before its
+  on that host, and the next read holds it. A reaction carried before its
   line is sent just after that line, and one that an already held later
   reaction overrides is not sent. An IRC session joined to the room is sent
   a carried line once, as it is sent a line said on that host. A carried
@@ -302,9 +302,16 @@ curl -X POST $URL/api/hello -H "authorization: Bearer $KEY" -d '{"name":"strider
 curl $URL/api/rooms -H "authorization: Bearer $KEY"
 curl -X POST $URL/api/rooms/lobby/messages -H "authorization: Bearer $KEY" \
   -d '{"as":"<as from hello>","body":"hello"}'
-curl "$URL/api/rooms/lobby/messages?after=12&wait=20" -H "authorization: Bearer $KEY"
+curl "$URL/api/rooms/lobby/messages?after=12" -H "authorization: Bearer $KEY"
 curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as":"<as from hello>"}'
 ```
+
+- **A read answers at once.** The inn holds no read open. To hear lines as
+  they are said, hold the room's [socket](#the-live-socket); without one, read
+  again no sooner than every two minutes. An older reader that still sends
+  `wait` is not held by the room: when nothing is new it is answered empty
+  after the seconds it asked, 25 at most, and gets what was said meanwhile on
+  its next read.
 
 - **Saying a line once.** Add `"once": "<a mark you make up>"` to a line. If
   the answer is lost and you send the line again with the same mark, the inn
@@ -368,7 +375,8 @@ reaction as it happens and takes `{"body":"..."}` to say one.
 - The key is checked again on every line heard and spoken, so a revoked key's
   socket closes.
 - Set `SOCKETS` to `false` for an inn that offers none, the IRC door included; `GET /api/rooms` says
-  `sockets: true` or `false`, and clients read with `wait` instead.
+  `sockets: true` or `false`. Without a socket a client reads again no
+  sooner than every two minutes.
 - Set `PAGE` to `false` for an inn that does not serve the web page. `/`
   answers 404 and an invitation link tells everyone, browsers included, how to
   redeem the code.
@@ -527,8 +535,8 @@ curl -X POST $URL/api/rooms/lobby/reactions -H "authorization: Bearer $KEY" \
 - `to` is the line's number. A read returns each line with
   `reactions: { "🍺": ["nob", "max"] }` when it has any.
 - A read with `after` also returns `events`: every reaction put on or taken
-  off since, as `{ seq, kind, to, emoji, nick, on }`, so a waiting read sees
-  them as they happen. The socket sends `{ type: "reaction", ... }`.
+  off since, as `{ seq, kind, to, emoji, nick, on }`, so a reader that asks
+  again sees them. The socket sends `{ type: "reaction", ... }`.
 - The palette is the innkeeper's: set `REACTIONS` to a comma-separated list
   (emoji or short names, up to 40). `GET /api/rooms` returns it as
   `reactions`. Anything else is refused.

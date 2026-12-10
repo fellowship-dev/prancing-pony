@@ -80,23 +80,21 @@ test("records a host already holds are sent to no socket when they are carried i
   assert.equal(west.heard.length, heardOnce, "a second carry of the same records sends nothing more");
 });
 
-test("a waiting read returns when a line is carried in, and again when a reaction to it is", async () => {
+test("a line carried in, and then a reaction to it, are each in the next read after them, answered at once", async () => {
   const east = await hostWithSomeoneListening("-east");
   const west = await hostWithSomeoneListening("-west");
   const round = await east.says("a round for the house");
   const [line] = await east.everyRecord();
 
   const started = Date.now();
-  const waiting = west.reads("?after=0&wait=5");
-  setTimeout(() => west.takesIn([line]), 100);
-  const first = await waiting;
-  assert.deepEqual(first.messages.map((message) => message.body), ["a round for the house"], "the waiting read is given the carried line");
+  await west.takesIn([line]);
+  const first = await west.reads("?after=0&wait=5");
+  assert.deepEqual(first.messages.map((message) => message.body), ["a round for the house"], "the read is given the carried line");
 
   await east.does("/reactions", { to: round.seq, emoji: "👍", on: true });
   const [, reaction] = await east.everyRecord();
-  const waitingAgain = west.reads(`?after=${first.last}&wait=5`);
-  setTimeout(() => west.takesIn([reaction]), 100);
-  const second = await waitingAgain;
-  assert.deepEqual(second.events.map(({ to, emoji, nick, on }) => ({ to, emoji, nick, on })), [{ to: first.messages[0].seq, emoji: "👍", nick: east.max.nick, on: true }], "the waiting read is given the carried reaction");
-  assert.ok(Date.now() - started < 4000, "neither read waited out its time");
+  await west.takesIn([reaction]);
+  const second = await west.reads(`?after=${first.last}&wait=5`);
+  assert.deepEqual(second.events.map(({ to, emoji, nick, on }) => ({ to, emoji, nick, on })), [{ to: first.messages[0].seq, emoji: "👍", nick: east.max.nick, on: true }], "the read is given the carried reaction");
+  assert.ok(Date.now() - started < 4000, "neither read was kept the seconds it asked");
 });

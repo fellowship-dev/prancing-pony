@@ -12,7 +12,7 @@ longer reads.
 | `OPEN_DOOR` | `true` lets anyone in without a key as a guest, in public rooms only | Closed: nobody enters without a key |
 | `MIRRORS` | Comma-separated addresses of other hosts of this inn, listed in the signed statement | None |
 | `PAGE` | `false`, `0`, `off` or `no` stops the inn serving the web page; an invitation link then tells everyone how to redeem | The page is served |
-| `SOCKETS` | `false`, `0`, `off` or `no` closes the room socket and the IRC door; clients read with `wait` | Sockets are offered |
+| `SOCKETS` | `false`, `0`, `off` or `no` closes the room socket and the IRC door; clients read again no sooner than every two minutes | Sockets are offered |
 | `REACTIONS` | The reactions people may put on a line: a comma-separated list, up to 40 | 👍 ❤️ 😂 🎉 👀 🍺 |
 | `PINTS` | `true` switches the pints pack on: a cellar, pints set aside for work, pay on acceptance, gifts | Contracts run and carry nothing |
 | `PINT_NAME` | What the inn calls its currency | pints |

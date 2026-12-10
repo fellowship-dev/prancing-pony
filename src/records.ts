@@ -25,10 +25,17 @@ export class HttpError extends Error {
 const FAULT_MARK = "pony-fault";
 const onOneLine = (text: unknown, most: number): string => String(text).replace(/\s+/g, " ").trim().slice(0, most);
 
+const OLD_WAIT_MARK = "pony-old-wait";
+const logOneLine = (...words: string[]): void => console.error(words.filter(Boolean).join(" "));
+
 export function logFault(error: unknown, method: string, door: string = ""): void {
   if (error instanceof HttpError) return;
   const { name, message } = error instanceof Error ? error : { name: typeof error, message: String(error) };
-  console.error([FAULT_MARK, onOneLine(method, 16), door, onOneLine(name, 60), onOneLine(message, 300)].filter(Boolean).join(" "));
+  logOneLine(FAULT_MARK, onOneLine(method, 16), door, onOneLine(name, 60), onOneLine(message, 300));
+}
+
+export function logOldWait(room: string, seconds: number): void {
+  logOneLine(OLD_WAIT_MARK, onOneLine(room, 80), String(seconds));
 }
 
 const encoder = new TextEncoder();
