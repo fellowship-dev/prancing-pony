@@ -3,9 +3,11 @@ const [first, second] = process.argv.slice(2).filter((word) => !word.startsWith(
 const flag = (name, otherwise) => { const at = process.argv.indexOf("--" + name); return at > 0 ? process.argv[at + 1] : otherwise; };
 const everySeconds = Number(flag("every", "5"));
 const once = process.argv.includes("--once");
+const roomsFlag = flag("rooms", "");
+const wantedRooms = roomsFlag ? new Set(roomsFlag.split(",").map((name) => name.trim()).filter(Boolean)) : null;
 
 if (!first || !second || !process.env.RELAY_KEY_A || !process.env.RELAY_KEY_B) {
-  console.error("usage: RELAY_KEY_A=<innkeeper token of A> RELAY_KEY_B=<innkeeper token of B> relay <address of A> <address of B> [--every 5] [--once]");
+  console.error("usage: RELAY_KEY_A=<innkeeper token of A> RELAY_KEY_B=<innkeeper token of B> relay <address of A> <address of B> [--every 5] [--once] [--rooms room1,room2]");
   process.exit(2);
 }
 
@@ -68,7 +70,7 @@ async function carryRoom(from, to, room) {
 async function roomsOf(host) {
   const listed = await ask(host, "GET", "/api/rooms");
   if (listed.status !== 200 || !listed.data.owner) throw new Error(`${host.address} did not take the key as its innkeeper's: ${listed.status}`);
-  return listed.data.rooms.filter((room) => !room.goal);
+  return listed.data.rooms.filter((room) => !room.goal && (!wantedRooms || wantedRooms.has(room.name)));
 }
 
 async function round() {

@@ -138,7 +138,8 @@ docker run -d --name relay --restart unless-stopped \
 
 - **What is carried:** rooms, and in them every signed record: lines,
   replies, reactions, contracts and their steps. Both ways, every five
-  seconds.
+  seconds. Pass `--rooms first-round,planning` to carry only the named
+  rooms instead of every room.
 - **What is not:** access keys, names, invitations, push subscriptions,
   files and bounded rooms. Each host keeps its own, so a person needs a key
   on each host they use.
