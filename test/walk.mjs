@@ -309,18 +309,19 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await readsEvery(READS_HURRIED_EVERY_MS);
       await run("document.dispatchEvent(new Event('visibilitychange'))");
       await sleep(1500);
-      const timed = requested.length;
+      const timed = requested.length, timedAt = Date.now();
       const onTimer = `no-socket-timer-${size.name}-${Date.now()}: said while the page was left in front`;
       const heardOnTimer = await heardOnce(onTimer);
-      const timerReads = readsSince(timed), timerWaits = waitingReadsSince(timed);
+      const timerReads = readsSince(timed), timerWaits = waitingReadsSince(timed), timerReadsAtMost = (Date.now() - timedAt) / READS_HURRIED_EVERY_MS + 1;
       await run(goesToTheBackground);
       await sleep(1500);
       const behind = requested.length;
+      await run("window.dispatchEvent(new Event('online'))");
       await sleep(3000);
       const readsBehind = readsSince(behind), triesBehind = socketsTriedSince(behind);
       await run(comesToTheFront);
       await sleep(1000);
-      check(size.name, "on an inn that serves no socket, with the time between reads made short, a page left in front reads again on its timer and shows a line said by someone else exactly once, and a page in the background reads nothing and tries no socket", heardOnTimer && timerReads > 0 && timerWaits === 0 && readsBehind === 0 && triesBehind === 0, JSON.stringify({ heardOnTimer, timerReads, timerWaits, readsBehind, triesBehind }));
+      check(size.name, "on an inn that serves no socket, with the time between reads made short, a page left in front reads again on its timer, no oftener than that time allows, and shows a line said by someone else exactly once, and a page in the background reads nothing and tries no socket, even when it hears it is online", heardOnTimer && timerReads > 0 && timerReads <= timerReadsAtMost && timerWaits === 0 && readsBehind === 0 && triesBehind === 0, JSON.stringify({ heardOnTimer, timerReads, timerReadsAtMost, timerWaits, readsBehind, triesBehind }));
     }
 
     const backInTheRoom = async () => {
@@ -372,6 +373,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "left in front with nothing to tell it so, a tab without a socket because its socket kept failing is on a socket again once the inn's socket works, a line said then is shown exactly once, and it no longer says it has no live connection", fellBack && heardThen && again && saysOnSocket === "", JSON.stringify({ fellBack, heardThen, again, saysOnSocket }));
       if (!again) { await run("sockets = true; retry = 0; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
 
+      await run(`(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); window.dispatchEvent(new Event('offline')); window.WebSocket = function () { return ${deadSocket}; }; socket.close(); })()`);
+      const fellBackOffline = await soon("!sockets", 25000);
+      await sleep(1000);
+      const saysOffline = await statusSays();
+      await run("(() => { delete navigator.onLine; window.WebSocket = window.walkRealSocket; window.dispatchEvent(new Event('online')); })()");
+      const backOnline = await soon("sockets && socket && socket.readyState === 1", 8000);
+      const saysBackOnline = await statusSays();
+      check(size.name, "a page that is offline when its socket gives way goes on saying it seems to be offline, not that new lines show every two minutes, and says neither once it is online and on a socket again", fellBackOffline && saysOffline === "You seem to be offline…" && backOnline && saysBackOnline === "", JSON.stringify({ fellBackOffline, saysOffline, backOnline, saysBackOnline }));
+      if (!backOnline) { await run("sockets = true; retry = 0; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
+
       const notHere = async () => { await sleep(1000); for (let i = 0; i < 15; i++) { if (!(await whoHas(mine0))) return true; await sleep(300); } return false; };
       await run(goesToTheBackground);
       const steppedOut = await notHere();
@@ -379,11 +390,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const reopened = await soon("socket && socket !== window.walkCutSocket && socket.readyState === 1", 10000);
       const outAfterReconnect = await notHere();
       check(size.name, "a tab in the background whose socket drops and opens again is still not listed as here by the inn", steppedOut && reopened && outAfterReconnect, JSON.stringify({ steppedOut, reopened, outAfterReconnect }));
+      const behindFrom = requested.length;
       await run(`(() => { const real = window.WebSocket; window.WebSocket = function () { window.WebSocket = real; return ${deadSocket}; }; window.dispatchEvent(new Event('online')); })()`);
       await until("!sockets", "the tab in the background is without a socket");
       await hurrySocketTries();
       await sleep(1500);
-      const behindFrom = requested.length;
       const saidBehind = `behind-${size.name}-${Date.now()}: said while the page was in the background`;
       await say(saidBehind, outside.as);
       await sleep(3000);
@@ -392,7 +403,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run(comesToTheFront);
       const promotedInFront = await soon("sockets && socket && socket.readyState === 1", 8000);
       const heardInFront = (await soon(isShown(saidBehind), 8000)) && (await sleep(1500), (await shownTimes(saidBehind)) === 1);
-      check(size.name, "a tab in the background without a socket reads nothing and tries no socket however short its waits, and once it comes to the front it is on a socket again and a line said meanwhile is shown exactly once", quietBehind.reads === 0 && quietBehind.tried === 0 && quietBehind.shown === 0 && !quietBehind.sockets && promotedInFront && heardInFront, JSON.stringify({ ...quietBehind, promotedInFront, heardInFront }));
+      check(size.name, "a tab in the background that hears it is online and finds no socket reads nothing, then or later, and tries no socket however short its waits, and once it comes to the front it is on a socket again and a line said meanwhile is shown exactly once", quietBehind.reads === 0 && quietBehind.tried === 0 && quietBehind.shown === 0 && !quietBehind.sockets && promotedInFront && heardInFront, JSON.stringify({ ...quietBehind, promotedInFront, heardInFront }));
       if (!promotedInFront) await run("sockets = true; retry = 0; connect(current)");
       await until("sockets && socket && socket.readyState === 1", "the page is in front and on its socket again");
       for (let i = 0; i < 15 && !(await whoHas(mine0)); i++) await sleep(300);
@@ -485,7 +496,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
 
     const holdsNow = () => run("(() => { window.walkHeld = socket; return !sockets || !!socket; })()");
-    const letGo = async () => { const from = requested.length; await sleep(1500); return { socket: await run("!window.walkHeld || window.walkHeld.readyState > 1"), read: readsSince(from) === 0 }; };
+    const letGo = async () => { const from = requested.length; await sleep(1500); return { socket: await run("!window.walkHeld || window.walkHeld.readyState > 1"), read: readsSince(from) === 0, noStatus: await run("document.getElementById('status').offsetParent === null") }; };
     for (const [what, door, tap] of [["archived", "/archive", "(() => { document.getElementById('archiveBtn').click(); document.querySelector('#sheet .go').click(); })()"], ["closed", "/delete", "document.getElementById('closeBtn').click()"]]) {
       const held = await holdsNow();
       await run(`(() => { const real = window.fetch; window.walkLastRoomFetch = real; window.fetch = async (asked, how = {}) => { const address = String(asked); if (how.method && how.method !== "GET") return address.endsWith(${JSON.stringify(door)}) ? new Response("{}", { status: 200, headers: { "content-type": "application/json" } }) : new Response(JSON.stringify({ error: "the walk lets nothing but reads through while it archives and closes" }), { status: 403, headers: { "content-type": "application/json" } }); const answer = await real(asked, how); if (how.method !== "GET" || !address.endsWith("/api/rooms")) return answer; return new Response(JSON.stringify({ ...(await answer.json()), rooms: [] })); }; })()`);
@@ -494,7 +505,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const gone = await letGo();
       await run(`(async () => { window.fetch = window.walkLastRoomFetch; closeSheet(); await loadRooms(); await openRoom(${JSON.stringify(room)}); })()`);
       await backInTheRoom();
-      check(size.name, `once the last room on the list is ${what} from the page, its socket is shut and it reads no more on its timer`, held && emptied && gone.socket && gone.read, JSON.stringify({ held, emptied, ...gone }));
+      check(size.name, `once the last room on the list is ${what} from the page, its socket is shut, it reads no more on its timer and it shows no status`, held && emptied && gone.socket && gone.read && gone.noStatus, JSON.stringify({ held, emptied, ...gone }));
     }
 
     if (args["owner-file"] && (await run("!!currency"))) {
@@ -1507,7 +1518,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const goneAtTheDoor = await letGo();
     if (atTheGate) await run("window.walkRedeem()");
     const backFromTheGate = await soon(`!document.getElementById('app').hidden && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, 15000);
-    check(size.name, "a page that leaves its room to take an invitation shuts its socket and reads no more on its timer while the invitation is asked for, and is back in its room once the invitation is refused", heldAtTheDoor && atTheGate && goneAtTheDoor.socket && goneAtTheDoor.read && backFromTheGate, JSON.stringify({ held: heldAtTheDoor, atTheGate, ...goneAtTheDoor, backFromTheGate }));
+    check(size.name, "a page that leaves its room to take an invitation shuts its socket, reads no more on its timer and shows no status while the invitation is asked for, and is back in its room once the invitation is refused", heldAtTheDoor && atTheGate && goneAtTheDoor.socket && goneAtTheDoor.read && goneAtTheDoor.noStatus && backFromTheGate, JSON.stringify({ held: heldAtTheDoor, atTheGate, ...goneAtTheDoor, backFromTheGate }));
     const waitingReads = requested.slice(sizeFrom).filter((one) => one.address.includes("wait="));
     check(size.name, "in the whole walk the page asked the inn to hold no read: no request carries wait=", waitingReads.length === 0, waitingReads.length ? `${waitingReads.length} such requests, the first ${waitingReads[0].address.replace(/as=[^&]*/, "as=…")}` : "");
     try { await run(`fetch(base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
