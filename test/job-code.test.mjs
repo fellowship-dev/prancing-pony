@@ -226,3 +226,61 @@ test("work judged on another host and carried in clears the wait kept here under
   assert.equal((await west.job(door.id)).state, "cancelled");
   assert.deepEqual(waiting(), [], "the wait is cleared by the id the carry gave");
 });
+
+const MAY_TAKE = (inn) => [[inn.nob, "value"], [inn.sam, "claim"], [inn.sam, "release"], [inn.sam, "proof"], [inn.butterbur, "accept"], [inn.butterbur, "reject"], [inn.nob, "cancel"]];
+const NO_SUCH = { refused: "no such contract" };
+const numberedAs = async (inn, found, number) => {
+  inn.room.sql.exec("UPDATE contracts SET seq = ? WHERE seq = ?", number, found.contract);
+  const now = await inn.job(found.id);
+  assert.equal(now.contract, number);
+  return now;
+};
+
+test("a JSON number of 8 digits or more through the MCP door is read as a code: with no job whose id starts so it is no such job, though a job here has that number", async () => {
+  const inn = await innWithWork();
+  const numbered = await numberedAs(inn, await inn.proposes("Mend the stable door"), 12345678);
+  const yard = await inn.proposes("Sweep the yard");
+  assert.equal((await inn.tool(inn.nob, "value", { contract: yard.code, pints: 2 })).state, "open");
+  const before = await inn.jobs();
+  assert.deepEqual(await inn.tool(inn.sam, "claim", { contract: "abcdefab" }), NO_SUCH, "what an unknown code is told");
+  for (const named of [12345678, 123456789012, 1e21]) {
+    for (const [who, step] of MAY_TAKE(inn)) {
+      assert.deepEqual([named, step, await inn.tool(who, TOOL_OF[step], { contract: named, pints: 2, body: "x" })], [named, step, NO_SUCH]);
+    }
+  }
+  assert.deepEqual(await inn.tool(inn.sam, "claim", { contract: "12345678" }), NO_SUCH, "and the same digits as text");
+  assert.equal((await inn.at(inn.sam, "/12345678/claim")).status, 404, "and in an address");
+  assert.deepEqual(await inn.jobs(), before, "no job changed, not the one numbered 12345678 nor any other");
+
+  const coded = await inn.renamed(yard, idStarting("12345678", "e"));
+  assert.equal((await inn.tool(inn.sam, "claim", { contract: 12345678 })).id, coded.id, "once a job's id starts with those digits, the number names that job");
+  assert.deepEqual([(await inn.job(numbered.id)).claimed_by, (await inn.job(coded.id)).claimed_by], [[], ["samwise"]], "and still not the job numbered 12345678");
+});
+
+test("a JSON number of 1 to 7 digits through the MCP door names the job with that number, and never a job whose id starts with those digits", async () => {
+  const inn = await innWithWork();
+  const door = await inn.proposes("Mend the stable door");
+  assert.equal((await inn.tool(inn.sam, "claim", { contract: door.contract })).id, door.id, "the number the inn gave it");
+  const yard = await numberedAs(inn, await inn.proposes("Sweep the yard"), 1234567);
+  assert.equal((await inn.tool(inn.sam, "claim", { contract: 1234567 })).id, yard.id, "seven digits");
+  assert.equal((await inn.tool(inn.sam, "release", { contract: "1234567" })).id, yard.id, "seven digits as text");
+  assert.equal((await inn.at(inn.sam, "/1234567/claim")).data.id, yard.id, "and in an address");
+
+  const ponies = await inn.renamed(await inn.proposes("Feed the ponies"), idStarting("76543210", "e"));
+  assert.equal(ponies.code, "76543210");
+  assert.deepEqual(await inn.tool(inn.sam, "claim", { contract: 7654321 }), NO_SUCH, "seven digits that start a job's id are a number no job has");
+  assert.deepEqual([(await inn.job(door.id)).claimed_by, (await inn.job(yard.id)).claimed_by, (await inn.job(ponies.id)).claimed_by], [["samwise"], ["samwise"], []]);
+});
+
+test("zero, a negative number and a number that is not whole are no job's name through the MCP door, at any step", async () => {
+  const inn = await innWithWork();
+  const door = await inn.proposes("Mend the stable door");
+  assert.equal((await inn.tool(inn.nob, "value", { contract: door.code, pints: 2 })).state, "open");
+  const before = await inn.jobs();
+  for (const named of [0, -1, -door.contract, door.contract + 0.5, -12345678]) {
+    for (const [who, step] of MAY_TAKE(inn)) {
+      assert.deepEqual([named, step, await inn.tool(who, TOOL_OF[step], { contract: named, pints: 2, body: "x" })], [named, step, NO_SUCH]);
+    }
+  }
+  assert.deepEqual(await inn.jobs(), before, "no job changed");
+});
