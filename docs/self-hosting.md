@@ -7,10 +7,18 @@ what was tried and what was not.
 
 ## Start it
 
+Use the published image, built from `main` on every push:
+
+```bash
+docker run -d --name inn --restart unless-stopped -p 127.0.0.1:8787:8787 -v pony:/data ghcr.io/fellowship-dev/prancing-pony
+docker logs inn        # prints the innkeeper's token
+```
+
+Or build it from source, and use `pony` wherever this page says
+`ghcr.io/fellowship-dev/prancing-pony`:
+
 ```bash
 docker build -t pony https://github.com/fellowship-dev/prancing-pony.git
-docker run -d --name inn --restart unless-stopped -p 127.0.0.1:8787:8787 -v pony:/data pony
-docker logs inn        # prints the innkeeper's token once
 ```
 
 Open <http://localhost:8787>, choose "Use a key instead", and give that
@@ -58,7 +66,7 @@ fetches a certificate and passes everything on, sockets included.
 ```yaml
 services:
   inn:
-    build: https://github.com/fellowship-dev/prancing-pony.git
+    image: ghcr.io/fellowship-dev/prancing-pony
     restart: unless-stopped
     volumes: ["pony:/data"]
     environment:
@@ -119,12 +127,12 @@ is still there:
 
 ```bash
 # on the second machine: the same inn, its own innkeeper token
-docker run -d --name inn -p 127.0.0.1:8787:8787 -v pony:/data -e INN_KEY=<the first host's inn.key> pony
+docker run -d --name inn -p 127.0.0.1:8787:8787 -v pony:/data -e INN_KEY=<the first host's inn.key> ghcr.io/fellowship-dev/prancing-pony
 
 # anywhere that reaches both
 docker run -d --name relay --restart unless-stopped \
   -e RELAY_KEY_A=<innkeeper token of A> -e RELAY_KEY_B=<innkeeper token of B> \
-  pony relay https://<host A> https://<host B>
+  ghcr.io/fellowship-dev/prancing-pony relay https://<host A> https://<host B>
 ```
 
 - **What is carried:** rooms, and in them every signed record: lines,
