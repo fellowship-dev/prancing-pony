@@ -1011,7 +1011,11 @@ function arrive(message) {
 
 let sockets = true, watch = 0, socketTried = null, waitingRead = null;
 const SOCKET_TRIES_BEFORE_WAITING = 3;
-let socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedAt = 0, socketDue = false;
+let socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedNoSoonerThanMs = 15000, socketTriedAt = 0, socketDue = false;
+
+function stepOut() {
+  try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
+}
 
 function shut(ws) { if (ws) { ws.onclose = null; ws.close(); } }
 
@@ -1046,8 +1050,8 @@ function listen(name, turn, quietly) {
       socketTried = null; turn = ++watch; hangUp(); socket = ws; sockets = true;
     }
     opened = true; $("status").hidden = true;
-    await catchUp(name);
-    retry = 0;
+    if (document.hidden) stepOut();
+    try { await catchUp(name); } finally { retry = 0; }
   };
   ws.onmessage = (event) => {
     let data; try { data = JSON.parse(event.data); } catch (error) { return; }
@@ -1096,7 +1100,7 @@ async function wait(name, turn) {
       data.messages.forEach(arrive);
       (data.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
       failures = 0; $("status").hidden = true;
-      if (socketDue || Date.now() - socketTriedAt >= socketTriedAgainEveryMs) { socketDue = false; socketAgain(true); }
+      if (Date.now() - socketTriedAt >= (socketDue ? socketTriedNoSoonerThanMs : socketTriedAgainEveryMs)) { socketDue = false; socketAgain(true); }
     } catch (error) {
       if (current !== name || turn !== watch) return;
       socketDue = true;
@@ -1751,9 +1755,7 @@ addEventListener("online", () => {
 addEventListener("offline", () => { $("status").textContent = "You seem to be offline…"; $("status").hidden = false; });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && current && me) {
-    try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
-  }
+  if (document.hidden && current && me) stepOut();
   if (!document.hidden && inn) refreshRooms();
   if (document.hidden || !current) return;
   socketAgain();
