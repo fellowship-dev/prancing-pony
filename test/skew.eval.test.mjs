@@ -37,6 +37,7 @@ function innOf({ classes = NEWER, doors = worker, side = "" } = {}) {
   inn.at = (who, path, body = {}) => inn.call("POST", `/api/rooms/${WORKS}/contracts${path}`, who.key, { as: who.as, ...body });
   inn.says = (who, body) => inn.call("POST", `/api/rooms/${WORKS}/messages`, who.key, { as: who.as, body });
   inn.fault = (door, said) => inn.answers.push({ door, status: "fault", said });
+  inn.named = (job) => (inn.doors === worker ? job.contract : job.contract ?? job.code);
   return inn;
 }
 
@@ -50,7 +51,7 @@ function factsIn(text) {
 const faultsOf = (inn) => inn.answers.filter((answer) => !(typeof answer.status === "number" && answer.status < 300) && !REFUSALS_ALLOWED.some((allowed) => allowed.door === answer.door && allowed.status === answer.status));
 
 async function firstHalf(inn) {
-  const { call, tool, at, says, side } = inn;
+  const { call, tool, at, says, side, named } = inn;
   await call("POST", "/api/rooms", OWNER, { name: WORKS });
   const seat = async (label, name, tags = []) => {
     const key = (await call("POST", "/api/keys", OWNER, { label: label + side })).data.key;
@@ -78,49 +79,49 @@ async function firstHalf(inn) {
   await call("POST", "/api/status", sam.key, { as: sam.as, status: "at the stable" });
 
   const door = (await at(sam, "", { title: `Mend the stable door${side}` })).data;
-  await at(nob, `/${door.contract}/value`, { pints: 4 });
-  await at(sam, `/${door.contract}/claim`, { at: "branch stable-door" });
-  await at(sam, `/${door.contract}/release`);
-  await at(sam, `/${door.contract}/claim`);
-  await at(pip, `/${door.contract}/claim`);
-  await at(sam, `/${door.contract}/proof`, { body: "new hinges" });
+  await at(nob, `/${named(door)}/value`, { pints: 4 });
+  await at(sam, `/${named(door)}/claim`, { at: "branch stable-door" });
+  await at(sam, `/${named(door)}/release`);
+  await at(sam, `/${named(door)}/claim`);
+  await at(pip, `/${named(door)}/claim`);
+  await at(sam, `/${named(door)}/proof`, { body: "new hinges" });
 
   const well = (await at(sam, "", { title: `Dig a second well${side}` })).data;
-  await at(nob, `/${well.contract}/value`, { pints: 3 });
-  await at(pip, `/${well.contract}/claim`);
+  await at(nob, `/${named(well)}/value`, { pints: 3 });
+  await at(pip, `/${named(well)}/claim`);
 
   const yard = await tool(sam, "propose", { title: `Sweep the yard${side}` });
-  await tool(nob, "value", { contract: yard.contract, pints: 2 });
-  await tool(pip, "claim", { contract: yard.contract });
-  await tool(pip, "prove", { contract: yard.contract, body: "swept, see the yard" });
-  await tool(butterbur, "accept", { contract: yard.contract });
+  await tool(nob, "value", { contract: named(yard), pints: 2 });
+  await tool(pip, "claim", { contract: named(yard) });
+  await tool(pip, "prove", { contract: named(yard), body: "swept, see the yard" });
+  await tool(butterbur, "accept", { contract: named(yard) });
   Object.assign(inn.jobs, { door, well, yard });
 }
 
 async function secondHalf(inn, carried) {
-  const { call, tool, at, says, side } = inn;
+  const { call, tool, at, says, side, named } = inn;
   const { nob, butterbur, sam, pip } = inn.seats;
   const { door, well } = inn.jobs;
-  await at(butterbur, `/${door.contract}/reject`, { body: "the latch" });
-  await at(sam, `/${door.contract}/proof`, { body: "latch and hinges" });
-  await at(butterbur, `/${door.contract}/accept`);
-  await at(pip, `/${well.contract}/release`);
-  await at(nob, `/${well.contract}/cancel`, { body: "no water there" });
+  await at(butterbur, `/${named(door)}/reject`, { body: "the latch" });
+  await at(sam, `/${named(door)}/proof`, { body: "latch and hinges" });
+  await at(butterbur, `/${named(door)}/accept`);
+  await at(pip, `/${named(well)}/release`);
+  await at(nob, `/${named(well)}/cancel`, { body: "no water there" });
 
   const gate = (await at(pip, "", { title: `Oil the gate${side}` })).data;
-  await at(nob, `/${gate.contract}/value`, { pints: 5 });
-  await at(sam, `/${gate.contract}/claim`);
-  await at(sam, `/${gate.contract}/proof`, { body: "it swings quietly" });
-  await at(butterbur, `/${gate.contract}/accept`);
+  await at(nob, `/${named(gate)}/value`, { pints: 5 });
+  await at(sam, `/${named(gate)}/claim`);
+  await at(sam, `/${named(gate)}/proof`, { body: "it swings quietly" });
+  await at(butterbur, `/${named(gate)}/accept`);
 
   const roof = await tool(sam, "propose", { title: `Patch the roof${side}` });
-  await tool(nob, "value", { contract: roof.contract, pints: 1 });
-  await tool(sam, "claim", { contract: roof.contract });
-  await tool(sam, "release", { contract: roof.contract });
-  await tool(sam, "claim", { contract: roof.contract });
-  await tool(sam, "prove", { contract: roof.contract, body: "one slate" });
-  await tool(butterbur, "reject", { contract: roof.contract, body: "it still drips" });
-  await tool(nob, "cancel", { contract: roof.contract, body: "the thatcher comes" });
+  await tool(nob, "value", { contract: named(roof), pints: 1 });
+  await tool(sam, "claim", { contract: named(roof) });
+  await tool(sam, "release", { contract: named(roof) });
+  await tool(sam, "claim", { contract: named(roof) });
+  await tool(sam, "prove", { contract: named(roof), body: "one slate" });
+  await tool(butterbur, "reject", { contract: named(roof), body: "it still drips" });
+  await tool(nob, "cancel", { contract: named(roof), body: "the thatcher comes" });
   await tool(sam, "contracts");
   await tool(sam, "read", { after: 0, limit: 20 });
   const said = await tool(sam, "say", { body: `the gate is oiled${side}` });
@@ -203,6 +204,16 @@ const SKEWS = [
 for (const [when, classes] of SKEWS) {
   test(`this commit's doors answer every step with no 500 and no refusal while ${when}, and the inn ends as one that is all of this commit`, { skip: withoutOlder }, async () => {
     const inn = await walked(innOf({ classes: classes() }), CARRIED);
+    assert.deepEqual(faultsOf(inn), []);
+    assert.deepEqual(asItEnds(inn.read), asItEnds(allNew.read));
+  });
+}
+
+const OLDER_DOORS_OVER = [["the room and the directory are both of this commit", () => NEWER], ...SKEWS.slice(1)];
+
+for (const [when, classes] of OLDER_DOORS_OVER) {
+  test(`the older commit's doors answer every step with no 500 and no refusal while ${when}, and the inn's jobs with their state, worth, takers and split, its tally of pints and the number of its lines end as in one that is all of this commit`, { skip: withoutOlder }, async () => {
+    const inn = await walked(innOf({ classes: classes(), doors: older.default }), CARRIED);
     assert.deepEqual(faultsOf(inn), []);
     assert.deepEqual(asItEnds(inn.read), asItEnds(allNew.read));
   });
