@@ -104,6 +104,11 @@ const innId = JSON.parse((await (await fetch(innBase + "/api/info", { headers: {
 const outside = await (await fetch(innBase + "/api/hello", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ name: "walk-outside" }) })).json();
 
 const leaver = await (await fetch(innBase + "/api/hello", { method: "POST", headers: asWalk, body: JSON.stringify({ name: "walk-gone" }) })).json();
+const ownerKey = args["owner-file"] ? readFileSync(args["owner-file"], "utf8").trim() : "";
+const knock = async (as, path, body) => { const answered = await fetch(innBase + path, { method: body ? "POST" : "GET", headers: { ...asWalk, authorization: "Bearer " + as }, body: body ? JSON.stringify(body) : undefined }); return { status: answered.status, data: await answered.json().catch(() => ({})) }; };
+const jobAnswersAre = (reshaped) => run(`(() => { const real = window.walkJobsFetch || window.fetch; window.walkJobsFetch = real; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method !== "GET" || !String(asked).endsWith("/contracts")) return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, contracts: data.contracts.map(${reshaped}) })); }; })()`);
+const jobAnswersAreTheInns = () => run("window.fetch = window.walkJobsFetch");
+const pickOne = (await knock(key, "/api/hello", { name: "pick-one" })).data, pickTwo = (await knock(key, "/api/hello", { name: "pick-two" })).data;
 
 await say("walk: a line so the room has history (test line)", outside.as);
 
@@ -393,7 +398,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
 
     if (args["owner-file"]) {
-      const asOwner = { ...asWalk, authorization: "Bearer " + readFileSync(args["owner-file"], "utf8").trim() };
+      const asOwner = { ...asWalk, authorization: "Bearer " + ownerKey };
       const aside = `${room}-aside-${size.name}-${Date.now() % 1000000}`;
       const opened = await fetch(innBase + "/api/rooms", { method: "POST", headers: asOwner, body: JSON.stringify({ name: aside }) });
       if (!opened.ok) check(size.name, "a room opened while the room before it was still catching up shows a line said in it exactly once, and the page throws nothing when both catch-ups are answered", false, `opening ${aside} answered ${opened.status}`);
@@ -440,7 +445,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
 
     if (args["owner-file"] && (await run("!!currency"))) {
-      const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
       const ask = async (as, method, path, body) => {
         const answered = await fetch(innBase + path, { method, headers: { authorization: "Bearer " + as, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: body ? JSON.stringify(body) : undefined });
         const data = await answered.json().catch(() => ({}));
@@ -471,8 +475,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const tap = (title, label) => run(`(() => { const card = ${cardOf(title)}; const button = card && [...card.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(label)}); if (button) button.click(); return !!button; })()`);
       const reads = (title, state) => soon(`(() => { const card = ${cardOf(title)}; return !!card && card.querySelector('.meta').textContent.startsWith(${JSON.stringify(state)}); })()`);
       const jumpsIn = (words) => `[...([...document.querySelectorAll('#log .body')].reverse().find((b) => b.textContent === ${JSON.stringify(words)}) || document.createElement('i')).querySelectorAll('a.jump')]`;
-      const jobAnswersAre = (reshaped) => run(`(() => { const real = window.walkJobsFetch || window.fetch; window.walkJobsFetch = real; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method !== "GET" || !String(asked).endsWith("/contracts")) return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, contracts: data.contracts.map(${reshaped}) })); }; })()`);
-      const jobAnswersAreTheInns = () => run("window.fetch = window.walkJobsFetch");
       const sinceWorkWalk = requested.length;
       const held = async () => (await ask(key, "GET", "/api/pints")).balances[taker.nick] || 0;
       const listsTheWork = `[...document.querySelectorAll('#sheet .work h4')].some((h) => h.dataset.full === ${JSON.stringify(work)})`;
@@ -624,8 +626,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-5c-people-all`);
     if (size.mobile) { await run("document.getElementById('shade').click()"); await sleep(350); }
     if (args["owner-file"]) {
-      const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
-      const knock = async (as, path, body) => { const answered = await fetch(innBase + path, { method: body ? "POST" : "GET", headers: { ...asWalk, authorization: "Bearer " + as }, body: body ? JSON.stringify(body) : undefined }); return { status: answered.status, data: await answered.json().catch(() => ({})) }; };
       const seat = async (label, name) => { const held = (await knock(ownerKey, "/api/keys", { label })).data.key; return { key: held, ...(await knock(held, "/api/hello", { name })).data }; };
       const speaks = (who, body) => knock(who.key, `/api/rooms/${room}/messages`, { as: who.as, body });
       const made = Date.now() % 1000000;
@@ -923,8 +923,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
 
     if (args["owner-file"]) {
-      const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
-      const knock = async (as, path, body) => { const answered = await fetch(innBase + path, { method: body ? "POST" : "GET", headers: { ...asWalk, authorization: "Bearer " + as }, body: body ? JSON.stringify(body) : undefined }); return { status: answered.status, data: await answered.json().catch(() => ({})) }; };
       const made = Date.now() % 1000000;
       const oneRoom = `taking-${made}`, soleLabel = `sole-${size.name}-${made}`, takingDoor = `/api/rooms/${oneRoom}/taking`, jobsDoor = `/api/rooms/${oneRoom}/contracts`;
       const heldWork = `Work someone holds, ${made}`, freeWork = `Work nobody holds, ${made}`;
@@ -940,7 +938,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const free = (await knock(ownerKey, jobsDoor, { as: keeper.as, title: freeWork })).data;
         const tookHeld = await knock(soleKey, `${jobsDoor}/${held.id}/claim`, { as: sole.as });
         if (!held.id || !free.id || tookHeld.status >= 300) throw new Error(`setting up work in ${oneRoom} answered ${tookHeld.status}`);
-        const INN_SAYS_HELD = `${sole.nick} has taken it; here one piece of work has one taker, until they let it go`;
+        const PAGE_SAYS_HELD = `${sole.nick} holds it; one taker a job here`;
         const INN_SAYS_MINUTES = "claim_minutes is a whole number of minutes up to 10080, or 0 for a claim that stands until let go";
         const SHARED = "Several may take one job here and share it", ONE_FOR_30 = "One taker a job here: a claim with no proof goes stale after 30 minutes";
         await knock(ownerKey, "/api/tags/revoke", { name: myName, tag: "moderator" });
@@ -950,7 +948,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const listsBoth = `!document.getElementById('sheet').hidden && document.getElementById('sheet').dataset.kind === 'work' && [${JSON.stringify(heldWork)}, ${JSON.stringify(freeWork)}].every((title) => [...document.querySelectorAll('#sheet .work h4')].some((h) => h.dataset.full === title))`;
         const openWorkPanel = async () => { await run("closeSheet(); document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click()"); return soon(listsBoth); };
         const lookAtWork = () => run(`(() => { const says = document.querySelector('#sheet .taking'), sheet = document.getElementById('sheet'); const card = (title) => { const found = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === title); return found ? { buttons: [...found.querySelectorAll('button')].map((b) => b.textContent), words: found.textContent } : { buttons: [], words: '' }; }; return { says: says ? says.firstChild.textContent : '', change: !!says && [...says.querySelectorAll('button')].some((b) => b.textContent === 'Change'), held: card(${JSON.stringify(heldWork)}), free: card(${JSON.stringify(freeWork)}), wide: sheet.scrollWidth > sheet.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth }; })()`);
-        const tapChange = () => run(`(() => { const change = [...document.querySelectorAll('#sheet .taking button')].find((b) => b.textContent === 'Change'); if (change) change.click(); const sheet = document.getElementById('sheet'), tick = sheet.querySelector('input[type=checkbox]'), minutes = sheet.querySelector('input.field'), box = sheet.getBoundingClientRect(); return { kind: sheet.dataset.kind, title: (sheet.querySelector('h3') || {}).textContent || '', ticked: tick ? tick.checked : null, minutes: minutes ? minutes.value : null, save: [...sheet.querySelectorAll('.acts .go')].map((b) => b.textContent).join(), fits: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && sheet.scrollWidth <= sheet.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth }; })()`);
+        const tapChange = () => run(`(() => { const change = [...document.querySelectorAll('#sheet .taking button')].find((b) => b.textContent === 'Change'); if (change) change.click(); const sheet = document.getElementById('sheet'), tick = sheet.querySelector('input[type=checkbox]'), minutes = sheet.querySelector('input.field'), box = sheet.getBoundingClientRect(); return { kind: sheet.dataset.kind, title: (sheet.querySelector('h3') || {}).textContent || '', ticked: tick ? tick.checked : null, minutes: minutes ? minutes.value : null, longest: minutes ? minutes.maxLength : null, save: [...sheet.querySelectorAll('.acts .go')].map((b) => b.textContent).join(), fits: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && sheet.scrollWidth <= sheet.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth }; })()`);
         const saveInBox = (ticked, minutes) => run(`(() => { const sheet = document.getElementById('sheet'); if (sheet.dataset.kind !== 'taking') return false; const tick = sheet.querySelector('input[type=checkbox]'), field = sheet.querySelector('input.field'), save = sheet.querySelector('.acts .go'); if (!tick || !field || !save) return false; tick.checked = ${ticked}; field.value = ${JSON.stringify(minutes)}; save.click(); return true; })()`);
         const workSays = (words) => soon(`document.getElementById('sheet').dataset.kind === 'work' && ((document.querySelector('#sheet .taking') || {}).textContent || '').startsWith(${JSON.stringify(words)})`);
         const atTheInn = async () => (await knock(key, takingDoor)).data;
@@ -972,29 +970,29 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const sentThirty = await saveInBox(true, "30");
         const saysThirty = await workSays(ONE_FOR_30);
         const afterSave = await atTheInn();
-        check(size.name, "Change opens a box holding the setting as it is; minutes the inn refuses leave the box open with the inn's words and what was typed, and change nothing; saving one taker with 30 minutes sets both at the inn and brings Work back saying so", box.kind === "taking" && box.title === "How work is taken in #" + oneRoom && box.ticked === false && box.minutes === "" && box.save === "Save" && box.fits && sentTooMany && refusedInBox && keptTyped === "99999" && afterRefusal.one_taker === false && sentThirty && saysThirty && afterSave.one_taker === true && afterSave.claim_minutes === 30, JSON.stringify({ box, sentTooMany, refusedInBox, keptTyped, afterRefusal, sentThirty, saysThirty, afterSave }));
+        check(size.name, "Change opens a box holding the setting as it is; minutes the inn refuses leave the box open with the inn's words and what was typed, and change nothing; saving one taker with 30 minutes sets both at the inn and brings Work back saying so", box.kind === "taking" && box.title === "How work is taken in #" + oneRoom && box.ticked === false && box.minutes === "" && box.longest < 0 && box.save === "Save" && box.fits && sentTooMany && refusedInBox && keptTyped === "99999" && afterRefusal.one_taker === false && sentThirty && saysThirty && afterSave.one_taker === true && afterSave.claim_minutes === 30, JSON.stringify({ box, sentTooMany, refusedInBox, keptTyped, afterRefusal, sentThirty, saysThirty, afterSave }));
         if (!afterSave.one_taker) await knock(ownerKey, takingDoor, { one_taker: true, claim_minutes: 30 });
 
         const listedOne = await openWorkPanel();
         const one = await lookAtWork();
         await shot(`${size.name}-taking-work`);
-        check(size.name, "where a job has one taker, a job someone else holds offers no Take it and says who holds it in the inn's words, and a job nobody holds still offers Take it", listedOne && one.says.startsWith(ONE_FOR_30) && !one.held.buttons.includes("Take it") && one.held.words.includes(INN_SAYS_HELD) && one.free.buttons.includes("Take it") && !one.free.words.includes("has taken it") && !one.wide, JSON.stringify({ listedOne, one }));
+        check(size.name, "where a job has one taker, a job someone else holds offers no Take it and says who holds it, and a job nobody holds still offers Take it", listedOne && one.says.startsWith(ONE_FOR_30) && !one.held.buttons.includes("Take it") && one.held.words.includes(PAGE_SAYS_HELD) && one.free.buttons.includes("Take it") && !one.free.words.includes("holds it") && !one.wide, JSON.stringify({ listedOne, one }));
 
-        await run(`(() => { const real = window.fetch; window.walkStaleFetch = real; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method !== "GET" || !String(asked).endsWith("/contracts")) return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, contracts: data.contracts.map((c) => (c.id === ${JSON.stringify(held.id)} ? { ...c, stale: true } : c)) }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
+        await jobAnswersAre(`(c) => (c.id === ${JSON.stringify(held.id)} ? { ...c, stale: true } : c)`);
         const listedStale = await openWorkPanel();
         const stale = await lookAtWork();
-        await run("window.fetch = window.walkStaleFetch; window.walkStaleFetch = null");
-        check(size.name, "a job whose claim the inn marks stale says the claim went stale and offers Take it again", listedStale && stale.held.buttons.includes("Take it") && stale.held.words.includes("whose claim went stale") && !stale.held.words.includes("has taken it"), JSON.stringify({ listedStale, stale }));
+        await jobAnswersAreTheInns();
+        check(size.name, "a job whose claim the inn marks stale says the claim went stale and offers Take it again", listedStale && stale.held.buttons.includes("Take it") && stale.held.words.includes("whose claim went stale") && !stale.held.words.includes("holds it"), JSON.stringify({ listedStale, stale }));
 
         const listedBeforeRace = await openWorkPanel();
         await run("document.getElementById('sheet').dataset.kind = 'work-held-still'");
         const tookFree = await knock(soleKey, `${jobsDoor}/${free.id}/claim`, { as: sole.as });
-        await sleep(600);
         asked.length = 0;
-        const tappedFree = await run(`(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(freeWork)}); const take = card && [...card.querySelectorAll('button')].find((b) => b.textContent === 'Take it'); if (take) take.click(); return !!take; })()`);
-        await sleep(1500);
+        const tappedFree = await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method === "POST" && String(asked).endsWith("/claim")) { window.fetch = real; window.walkTakeAnswered = { status: answer.status, error: (await answer.clone().json().catch(() => ({}))).error || '' }; } return answer; }; window.walkTakeAnswered = null; const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(freeWork)}); const take = card && [...card.querySelectorAll('button')].find((b) => b.textContent === 'Take it'); if (take) take.click(); else window.fetch = real; return !!take; })()`);
+        for (const giveUpAt = Date.now() + 8000; !asked.length && Date.now() < giveUpAt; ) await sleep(100);
+        const innAnswered = (await run("window.walkTakeAnswered")) || { status: 0, error: "" };
         const freeTakenBy = ((await knock(key, jobsDoor)).data.contracts || []).find((c) => c.id === free.id).claimed_by;
-        check(size.name, "a take the inn refuses because someone else took the job since the page last looked is told in the inn's words and takes nothing", listedBeforeRace && tookFree.status < 300 && tappedFree && asked.length === 1 && asked[0] === INN_SAYS_HELD && freeTakenBy.join() === sole.nick, JSON.stringify({ listedBeforeRace, tookFree: tookFree.status, tappedFree, asked, freeTakenBy }));
+        check(size.name, "a take the inn refuses because someone else took the job since the page last looked is told in the words the inn answered, and takes nothing", listedBeforeRace && tookFree.status < 300 && tappedFree && innAnswered.status === 409 && innAnswered.error.startsWith(sole.nick + " ") && asked.length === 1 && asked[0] === innAnswered.error && freeTakenBy.join() === sole.nick, JSON.stringify({ listedBeforeRace, tookFree: tookFree.status, tappedFree, innAnswered, asked, freeTakenBy }));
 
         const listedAgain = await openWorkPanel();
         const boxAgain = await tapChange();
@@ -1002,15 +1000,18 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const saysShared = await workSays(SHARED);
         const afterShared = await atTheInn();
         const shared = await lookAtWork();
-        check(size.name, "the box opened again holds one taker and its 30 minutes; unticking it makes the room shared again at the inn, and Take it is back on a job someone else has taken", listedAgain && boxAgain.kind === "taking" && boxAgain.ticked === true && boxAgain.minutes === "30" && sentShared && saysShared && afterShared.one_taker === false && afterShared.claim_minutes === 0 && shared.held.buttons.includes("Take it") && !shared.held.words.includes("has taken it"), JSON.stringify({ listedAgain, boxAgain, sentShared, saysShared, afterShared, shared }));
+        check(size.name, "the box opened again holds one taker and its 30 minutes; unticking it makes the room shared again at the inn, and Take it is back on a job someone else has taken", listedAgain && boxAgain.kind === "taking" && boxAgain.ticked === true && boxAgain.minutes === "30" && sentShared && saysShared && afterShared.one_taker === false && afterShared.claim_minutes === 0 && shared.held.buttons.includes("Take it") && !shared.held.words.includes("holds it"), JSON.stringify({ listedAgain, boxAgain, sentShared, saysShared, afterShared, shared }));
       } catch (error) {
         check(size.name, "how work is taken in a room is walked to its end", false, error.message);
       } finally {
-        await run("if (window.walkStaleFetch) { window.fetch = window.walkStaleFetch; window.walkStaleFetch = null; }");
+        const leftAtTheInn = [];
+        const orSay = async (what, knocked) => { try { const { status } = await knocked(); if (status >= 300) leftAtTheInn.push(`${what} answered ${status}`); } catch (error) { leftAtTheInn.push(`${what}: ${error.message}`); } };
+        if (openedOne.status === 201) await orSay(`closing ${oneRoom}`, () => knock(ownerKey, `/api/rooms/${oneRoom}/delete`, {}));
+        await orSay(`revoking the key ${soleLabel}`, () => knock(ownerKey, "/api/keys/revoke", { label: soleLabel }));
+        await orSay(`putting the moderator tag of ${myName} back`, () => knock(ownerKey, wasModerator ? "/api/tags" : "/api/tags/revoke", { name: myName, tag: "moderator" }));
+        slowed.push(...leftAtTheInn);
+        await run("if (window.walkJobsFetch) window.fetch = window.walkJobsFetch");
         await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
-        await knock(ownerKey, `/api/rooms/${oneRoom}/delete`, {});
-        await knock(ownerKey, "/api/keys/revoke", { label: soleLabel });
-        await knock(ownerKey, wasModerator ? "/api/tags" : "/api/tags/revoke", { name: myName, tag: "moderator" });
         await run("loadRooms()");
       }
       await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the taking checks");
@@ -1024,17 +1025,46 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "a line shows its author's display name with the @username beside it, on lines already in the room too", byline.who === shownAs && byline.nick === "walk-outside" && byline.handle === "@walk-outside" && byline.markup === 0 && byline.older > 1 && byline.olderRenamed && !byline.overflowX, JSON.stringify(byline));
     const offeredNamed = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = '@walk-o'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const row = [...document.querySelectorAll('#suggest .row')].find((r) => r.querySelector('.name').textContent === '@walk-outside'); const hint = row && row.querySelector('.hint'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); const got = { hint: hint ? hint.textContent : '', value: box.value }; box.value = ''; box.dispatchEvent(new Event('input')); return got; })()`);
     check(size.name, "typing @ offers the display name beside the username, and still completes the username", offeredNamed.hint === shownAs && offeredNamed.value === "@walk-outside ", JSON.stringify(offeredNamed));
-    const typedAfterAt = (text) => run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify(text)}; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); return list.hidden ? [] : [...list.querySelectorAll('.row')].map((r) => ({ name: r.querySelector('.name').textContent, hint: (r.querySelector('.hint') || {}).textContent || '' })); })()`);
+    const MARKED = " (test line)";
+    const typedAfterAt = (text) => run(`(() => { const box = document.getElementById('text'), typed = ${JSON.stringify(text)}; box.focus(); box.value = typed ? typed + ${JSON.stringify(MARKED)} : ''; box.selectionStart = box.selectionEnd = typed.length; box.dispatchEvent(new Event('input')); const list = document.getElementById('suggest'); return list.hidden ? [] : [...list.querySelectorAll('.row')].map((r) => ({ name: r.querySelector('.name').textContent, hint: (r.querySelector('.hint') || {}).textContent || '' })); })()`);
+    const enterInBox = () => run(`(() => { const box = document.getElementById('text'); if (document.getElementById('suggest').hidden) return 'nothing was offered'; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return box.value; })()`);
     const offersOutside = (rows) => rows.some((row) => row.name === "@walk-outside" && row.hint === shownAs);
-    const byOneWord = await typedAfterAt("hello @Walker");
-    await shot(`${size.name}-mention-by-display-name`);
-    const pickerFits = await run(`(() => { const list = document.getElementById('suggest'); if (list.hidden) return false; const box = list.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`);
-    const byTwoWords = await typedAfterAt("hello @walker <b>outs");
-    const completed = await run(`(() => { const box = document.getElementById('text'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return box.value; })()`);
-    const afterAUsername = await typedAfterAt("hello @walk-outside <b>outs");
-    const atAlone = await typedAfterAt("walk with me @ walker");
-    await typedAfterAt("");
-    check(size.name, "typing @ and the start of someone's display name, one word or more and in any capitals, finds them, shows the display name beside the username and completes the username; words after a finished username and an @ standing alone offer nobody", offersOutside(byOneWord) && pickerFits && offersOutside(byTwoWords) && completed === "hello @walk-outside " && afterAUsername.length === 0 && atAlone.length === 0, JSON.stringify({ byOneWord, pickerFits, byTwoWords, completed, afterAUsername, atAlone }));
+    const namesOf = (rows) => rows.map((row) => row.name).join();
+    try {
+      const byOneWord = await typedAfterAt("hello @Walker");
+      await shot(`${size.name}-mention-by-display-name`);
+      const pickerFits = await run(`(() => { const list = document.getElementById('suggest'); if (list.hidden) return false; const box = list.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`);
+      const byTwoWords = await typedAfterAt("hello @walker <b>outs");
+      const completed = await enterInBox();
+      const afterAUsername = await typedAfterAt("hello @walk-outside <b>outs");
+      const atAlone = await typedAfterAt("walk with me @ walker");
+      check(size.name, "typing @ and the start of someone's display name, one word or more and in any capitals, finds them, shows the display name beside the username and completes the username; words after a finished username and an @ standing alone offer nobody", offersOutside(byOneWord) && pickerFits && offersOutside(byTwoWords) && completed === "hello @walk-outside " + MARKED && afterAUsername.length === 0 && atAlone.length === 0, JSON.stringify({ byOneWord, pickerFits, byTwoWords, completed, afterAUsername, atAlone }));
+
+      const shownAsOne = "Pick-two all day", shownAsTwo = "Pick-one of the walk";
+      await send("/api/display", { as: pickOne.as, display: shownAsOne });
+      await send("/api/display", { as: pickTwo.as, display: shownAsTwo });
+      await say(`pick-one is in the room, ${size.name}${MARKED}`, pickOne.as);
+      await say(`pick-two is in the room, ${size.name}${MARKED}`, pickTwo.as);
+      await run("loadPeople()");
+      const bothShown = await soon(`displayOf["pick-one"] === ${JSON.stringify(shownAsOne)} && displayOf["pick-two"] === ${JSON.stringify(shownAsTwo)} && ["pick-one", "pick-two"].every((name) => roomPeople().some((person) => person.nick === name))`);
+      const wholeOne = await typedAfterAt("to @pick-one");
+      const enteredOne = await enterInBox();
+      const wholeTwo = await typedAfterAt("to @pick-two");
+      const enteredTwo = await enterInBox();
+      const everybody = {};
+      for (const word of ["all", "everyone", "here"]) { const rows = await typedAfterAt("to @" + word); everybody[word] = { rows: namesOf(rows), entered: await enterInBox() }; }
+      const started = await typedAfterAt("to @pick-");
+      check(size.name, "a username typed in full comes first in the picker and Enter writes it, though someone else's display name starts with it and whichever of the two is listed first; all, everyone or here typed whole offers only that, though a display name holds the word; a start two usernames share lists both before anyone found by display name", bothShown && wholeOne.length === 2 && wholeOne[0].name === "@pick-one" && enteredOne === "to @pick-one " + MARKED && wholeTwo.length === 2 && wholeTwo[0].name === "@pick-two" && enteredTwo === "to @pick-two " + MARKED && ["all", "everyone", "here"].every((word) => everybody[word].rows === "@" + word && everybody[word].entered === "to @" + word + " " + MARKED) && namesOf(started.slice(0, 2).sort((one, other) => one.name.localeCompare(other.name))) === "@pick-one,@pick-two", JSON.stringify({ bothShown, wholeOne, enteredOne, wholeTwo, enteredTwo, everybody, started }));
+      const secondWord = await typedAfterAt("to @pick-one of");
+      const enteredSecondWord = await enterInBox();
+      const noSuchDisplay = await typedAfterAt("to @pick-one is");
+      check(size.name, "words after a username still find the person whose display name starts with all that was typed, and offer nobody when no display name does", bothShown && namesOf(secondWord) === "@pick-two" && secondWord[0].hint === shownAsTwo && enteredSecondWord === "to @pick-two " + MARKED && noSuchDisplay.length === 0, JSON.stringify({ bothShown, secondWord, enteredSecondWord, noSuchDisplay }));
+    } finally {
+      await typedAfterAt("");
+      await send("/api/display", { as: pickOne.as, display: "" });
+      await send("/api/display", { as: pickTwo.as, display: "" });
+      await run("loadPeople()");
+    }
     const stamp = Date.now() % 100000;
     const myDisplay = `Walker of the ${size.name} ${stamp}`.padEnd(40, "w");
     const myStatus = `walking the ${size.name} with the edit box ${stamp}`.padEnd(80, "z");
@@ -1072,7 +1102,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "with the keyboard taking the lower part of the screen, the status input being typed in and Save stay in what is left", typing);
     }
     if (args["owner-file"]) {
-      await fetch(innBase + "/api/hello", { method: "POST", headers: { ...asWalk, authorization: "Bearer " + readFileSync(args["owner-file"], "utf8").trim() }, body: JSON.stringify({ name: "walkkeeper" }) });
+      await fetch(innBase + "/api/hello", { method: "POST", headers: { ...asWalk, authorization: "Bearer " + ownerKey }, body: JSON.stringify({ name: "walkkeeper" }) });
       const copied = await saveInEditBox({ "Display name": "Walk Keeper" });
       check(size.name, "a display name that copies someone else's username is refused in the inn's own words under its own input, the box stays open with what was typed, and the old one stays", copied.box && !copied.shut && /someone else's username/.test(copied.reason) && copied.under.startsWith("Display name") && copied.kept["Display name"] === "Walk Keeper" && (await displayKept(meAs)) === myDisplay, JSON.stringify(copied));
       const taken = await saveInEditBox({ Username: "walkkeeper" });
