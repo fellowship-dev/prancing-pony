@@ -16,6 +16,14 @@ const A_REMOVED_NAME_STAYS_HELD = true;
 type JobOnThisHost = { room: string; id: string; line?: number; contract?: number };
 const numberOnThisHost = (job: JobOnThisHost): number | undefined => job.line ?? job.contract;
 type Taker = { nick: string; holder: string };
+type Person = { name: string; holder: string };
+type Friendship = { nick_a: string; nick_b: string; state: string; asked_by: string; ts: number };
+type Friend = { name: string; since: number };
+type FriendAsk = { name: string; at: number };
+const ASKED = "asked";
+const FRIENDS = "friends";
+const DMS_WHEN_NEVER_SET = "friends";
+const inOrder = (one: string, other: string): [string, string] => (one < other ? [one, other] : [other, one]);
 
 export function sobrietyOf(env) {
   const everyHours = Number(env.SOBER_EVERY_HOURS);
@@ -67,6 +75,8 @@ export class Directory extends DurableObject {
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
       p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, endpoint))`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS labels_given (label TEXT PRIMARY KEY)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS friends (nick_a TEXT NOT NULL, nick_b TEXT NOT NULL, state TEXT NOT NULL, asked_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick_a, nick_b))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS dm_settings (nick TEXT PRIMARY KEY, setting TEXT NOT NULL)");
     this.rememberLabelsGivenBeforeTheyWereKept();
   }
 
@@ -216,6 +226,7 @@ export class Directory extends DurableObject {
     const removal = { by, at: Date.now(), names };
     this.sql.exec("INSERT INTO removed (holder, removed_by, removed_at) VALUES (?, ?, ?)", holder, removal.by, removal.at);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", holder);
+    for (const name of names) this.forgetThePersonNamed(name);
     if (!A_REMOVED_NAME_STAYS_HELD) this.sql.exec("DELETE FROM nicks WHERE holder = ?", holder);
     return removal;
   }
@@ -326,6 +337,7 @@ export class Directory extends DurableObject {
     this.sql.exec("UPDATE display_names SET holder = ? WHERE nick = ?", to, nick);
     this.clearDisplayNamesOfOthersThatReadAs(nick, to);
     this.sql.exec("UPDATE pushes SET holder = ? WHERE nick = ?", to, nick);
+    this.forgetThePersonNamed(nick);
     return from;
   }
 
@@ -570,11 +582,95 @@ export class Directory extends DurableObject {
     return Object.fromEntries(this.sql.exec("SELECT nick, display FROM display_names").toArray().map((row) => [row.nick, row.display]));
   }
 
+  personNamed(name: string): Person | null {
+    const username: string = name.replace(/^@/, "");
+    const holder: string | null = this.holderOf(username);
+    return holder ? { name: holder === INNKEEPER_HOLDER ? "@" + username : username, holder } : null;
+  }
+
+  whyTheyAreNoPersonOfTheInn(holder: string): Refusable | null {
+    if (holder === GUEST_HOLDER) return { error: "guests share one key, so that name is nobody in particular; they need a key of their own first", status: 400 };
+    if (this.sql.exec("SELECT 1 FROM room_keys WHERE label = ?", holder).toArray().length) return { error: "that name came with a room and lasts only as long as it does", status: 400 };
+    if (this.removalOf(holder)) return { error: "that name was removed from the inn", status: 409 };
+    return null;
+  }
+
+  whatStandsBetween(one: string, other: string): Friendship | null {
+    const [first, second] = inOrder(one, other);
+    const row: Friendship | undefined = this.sql.exec("SELECT nick_a, nick_b, state, asked_by, ts FROM friends WHERE nick_a = ? AND nick_b = ?", first, second).toArray()[0];
+    return row ?? null;
+  }
+
+  areFriends(one: string, other: string): boolean {
+    return this.whatStandsBetween(one, other)?.state === FRIENDS;
+  }
+
+  friendsOf(nick: string): { friends: Friend[]; asked_you: FriendAsk[]; you_asked: FriendAsk[] } {
+    const rows: Friendship[] = this.sql.exec("SELECT nick_a, nick_b, state, asked_by, ts FROM friends WHERE nick_a = ? OR nick_b = ? ORDER BY ts, rowid", nick, nick).toArray();
+    const theOther = (row: Friendship): string => (row.nick_a === nick ? row.nick_b : row.nick_a);
+    const asks = (byMe: boolean): FriendAsk[] => rows.filter((row: Friendship): boolean => row.state === ASKED && (row.asked_by === nick) === byMe).map((row: Friendship): FriendAsk => ({ name: theOther(row), at: row.ts }));
+    return {
+      friends: rows.filter((row: Friendship): boolean => row.state === FRIENDS).map((row: Friendship): Friend => ({ name: theOther(row), since: row.ts })),
+      asked_you: asks(false),
+      you_asked: asks(true),
+    };
+  }
+
+  askToBeFriends({ nick, name }: { nick: string; name: string }): Refusable {
+    const person: Person | null = this.personNamed(name);
+    if (!person) return { error: "nobody holds that name", status: 404 };
+    if (person.name === nick) return { error: "that is your own name; a friend is someone else", status: 400 };
+    const refusal: Refusable | null = this.whyTheyAreNoPersonOfTheInn(person.holder);
+    if (refusal) return refusal;
+    const [first, second] = inOrder(nick, person.name);
+    const stood: Friendship | null = this.whatStandsBetween(nick, person.name);
+    if (!stood) this.sql.exec("INSERT INTO friends (nick_a, nick_b, state, asked_by, ts) VALUES (?, ?, ?, ?, ?)", first, second, ASKED, nick, Date.now());
+    else if (stood.state === ASKED && stood.asked_by !== nick) this.sql.exec("UPDATE friends SET state = ?, ts = ? WHERE nick_a = ? AND nick_b = ?", FRIENDS, Date.now(), first, second);
+    const stands: Friendship = this.whatStandsBetween(nick, person.name);
+    return stands.state === FRIENDS ? { name: person.name, friends: true, since: stands.ts } : { name: person.name, friends: false, asked_at: stands.ts };
+  }
+
+  answerFriendAsk({ nick, name, accept }: { nick: string; name: string; accept: boolean }): Refusable {
+    const asker: string = this.personNamed(name)?.name ?? name;
+    const stood: Friendship | null = this.whatStandsBetween(nick, asker);
+    if (!stood || stood.state !== ASKED || stood.asked_by !== asker) return { error: "that name has not asked to be your friend", status: 404 };
+    const [first, second] = inOrder(nick, asker);
+    if (!accept) {
+      this.sql.exec("DELETE FROM friends WHERE nick_a = ? AND nick_b = ?", first, second);
+      return { name: asker, friends: false };
+    }
+    const since: number = Date.now();
+    this.sql.exec("UPDATE friends SET state = ?, ts = ? WHERE nick_a = ? AND nick_b = ?", FRIENDS, since, first, second);
+    return { name: asker, friends: true, since };
+  }
+
+  removeFriend({ nick, name }: { nick: string; name: string }): Refusable {
+    const other: string = this.personNamed(name)?.name ?? name;
+    const [first, second] = inOrder(nick, other);
+    const dropped: boolean = this.sql.exec("DELETE FROM friends WHERE nick_a = ? AND nick_b = ?", first, second).rowsWritten > 0;
+    return dropped ? { name: other, removed: true } : { error: "nothing stands between you and that name: no friendship and no ask", status: 404 };
+  }
+
+  dmSettingOf(nick: string): string {
+    const row: { setting: string } | undefined = this.sql.exec("SELECT setting FROM dm_settings WHERE nick = ?", nick).toArray()[0];
+    return row ? row.setting : DMS_WHEN_NEVER_SET;
+  }
+
+  setDmSetting({ nick, setting }: { nick: string; setting: string }): void {
+    this.sql.exec("INSERT INTO dm_settings (nick, setting) VALUES (?, ?) ON CONFLICT(nick) DO UPDATE SET setting = excluded.setting", nick, setting);
+  }
+
+  forgetThePersonNamed(nick: string): void {
+    this.sql.exec("DELETE FROM friends WHERE nick_a = ? OR nick_b = ?", nick, nick);
+    this.sql.exec("DELETE FROM dm_settings WHERE nick = ?", nick);
+  }
+
   revokeKey(label) {
     this.sql.exec("DELETE FROM statuses WHERE holder = ?", label);
     this.sql.exec("DELETE FROM display_names WHERE holder = ?", label);
     if (this.balanceOf(label) > 0) this.movePints({ kind: "left-behind", from: label, to: CELLAR, pints: this.balanceOf(label), note: label });
     this.sql.exec("DELETE FROM sober WHERE holder = ?", label);
+    for (const name of this.everyNameOf(label)) this.forgetThePersonNamed(name);
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
     this.sql.exec("DELETE FROM tags WHERE holder = ?", label);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);

@@ -61,6 +61,7 @@ async function anInnMidEvening() {
   await call("POST", "/api/rooms", OWNER, { name: "attic" });
   await call("POST", "/api/rooms/attic/archive", OWNER, { as: max.as });
   const { code } = await call("POST", "/api/invites", OWNER, { uses: 5 });
+  await call("POST", "/api/friends", nob.key, { as: nob.as, name: "samwise" });
   env.ROOMS.get("stable").fetch = async () => new Response("the room would upgrade here");
   return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code };
 }
@@ -137,6 +138,12 @@ const KNOCKS = {
   "POST /api/people/remove": asYourself("/api/people/remove", () => ({ name: "nob" })),
   "POST /api/rooms/:room/archive": asYourself(`${STABLE}/archive`),
   "POST /api/rooms/:room/unarchive": asYourself("/api/rooms/attic/unarchive"),
+  "GET /api/friends": { at: (inn, who) => "/api/friends" + named(who) },
+  "POST /api/friends": asYourself("/api/friends", (inn, who) => ({ name: who.nick === "samwise" ? "nob" : "samwise" })),
+  "POST /api/friends/answer": asYourself("/api/friends/answer", (inn, who) => ({ name: who.nick === "samwise" ? "nob" : "samwise", accept: true })),
+  "POST /api/friends/remove": asYourself("/api/friends/remove", (inn, who) => ({ name: who.nick === "samwise" ? "nob" : "samwise" })),
+  "GET /api/dm/setting": { at: (inn, who) => "/api/dm/setting" + named(who) },
+  "POST /api/dm/setting": asYourself("/api/dm/setting", () => ({ dms: "open" })),
 };
 
 const CALLERS = { anyone: "sam", samwise: "sam", innkeeper: "max" };

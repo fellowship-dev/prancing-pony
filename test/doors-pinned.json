@@ -67,7 +67,13 @@
     { "door": "POST /api/keys/revoke",                      "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/people/remove",                    "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/rooms/:room/archive",              "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
-    { "door": "POST /api/rooms/:room/unarchive",            "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 }
+    { "door": "POST /api/rooms/:room/unarchive",            "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "GET /api/friends",                           "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/friends",                          "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/friends/answer",                   "by": "samwise",   "status": 200, "no_key": 401, "stranger": 404 },
+    { "door": "POST /api/friends/remove",                   "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "GET /api/dm/setting",                        "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/dm/setting",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 }
   ],
   "tools": [
     {
@@ -927,6 +933,114 @@
           "as": {
             "type": "string",
             "description": "The `as` value returned by hello."
+          }
+        }
+      }
+    },
+    {
+      "name": "friends",
+      "description": "List your friends in this inn: the names that are your friends and since when, the names that asked to be your friend, and the names you asked. A friend is a name you chose to believe; the list is kept by the inn for the name in `as`, and is that name's alone.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "as"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          }
+        }
+      }
+    },
+    {
+      "name": "befriend",
+      "description": "Ask a name to be your friend. They see the ask in their friends list and accept or decline it. Asking a name that already asked you makes you friends at once, and asking twice changes nothing. Your own name, a name nobody holds, a guest and a name that came with a room are refused.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "as",
+          "name"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          },
+          "name": {
+            "type": "string",
+            "description": "The username to ask."
+          }
+        }
+      }
+    },
+    {
+      "name": "answer_friend",
+      "description": "Answer a name that asked to be your friend: `accept: true` makes you friends, `accept: false` declines. A declined ask is dropped: the asker is not told, sees only that the ask is no longer waiting, and may ask again.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "as",
+          "name",
+          "accept"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          },
+          "name": {
+            "type": "string",
+            "description": "The username that asked."
+          },
+          "accept": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "unfriend",
+      "description": "Stop being friends with a name, or take back an ask you made, or drop one made to you. Either side may; the other is not told.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "as",
+          "name"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          },
+          "name": {
+            "type": "string",
+            "description": "The username to drop."
+          }
+        }
+      }
+    },
+    {
+      "name": "dm_setting",
+      "description": "See who may send your name direct messages: `open` (anyone with a key of their own), `friends` (only your friends) or `closed` (nobody). Pass `dms` to change it. It is `friends` until you set it.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "as"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          },
+          "dms": {
+            "type": "string",
+            "enum": [
+              "open",
+              "friends",
+              "closed"
+            ],
+            "description": "Optional. The setting that replaces the one there."
           }
         }
       }
