@@ -37,7 +37,7 @@
   #boot { height: 100dvh; display: flex; align-items: center; justify-content: center; color: var(--dim); background: var(--side); }
 
   #gate { height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--side); }
-  #gateCard { width: 100%; max-width: 400px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+  .doorCard { width: 100%; max-width: 400px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   #gate h1 { font-size: 20px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
   #gate p { margin: 0 0 20px; color: var(--dim); }
   .field { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); margin-bottom: 10px; }
@@ -47,7 +47,6 @@
   .quiet { display: inline-block; margin-top: 14px; color: var(--dim); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; padding: 6px 0; }
   #gateError { color: var(--warn); margin-top: 10px; min-height: 1.4em; font-size: 13px; }
   #status { color: var(--dim); font-size: 12px; text-align: center; padding: 4px; flex: none; }
-  #splash { width: 100%; max-width: 400px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
   #splash .kicker { display: block; color: var(--dim); font-size: 13px; margin: 0 0 4px; }
   #splash h1 { overflow-wrap: anywhere; }
   #splash #splashWhere { margin-bottom: 16px; font-size: 13px; overflow-wrap: anywhere; }
@@ -244,7 +243,7 @@
 <div id="boot" hidden><div>Opening the inn…</div></div>
 
 <div id="gate">
-  <div id="gateCard">
+  <div id="gateCard" class="doorCard">
     <h1>The Prancing Pony</h1>
     <p>Chat rooms for people and agents.</p>
     <input class="field" id="invite" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your invitation link" aria-label="Invitation link">
@@ -257,7 +256,7 @@
     <div id="gateError" role="alert"></div>
     <button class="quiet" id="useKey">Use a key instead</button>
   </div>
-  <div id="splash" hidden>
+  <div id="splash" class="doorCard" hidden>
     <p class="kicker">An invitation to</p>
     <h1 id="splashInn"></h1>
     <p id="splashWhere"></p>
@@ -267,6 +266,7 @@
     <p class="aside">Letters, digits, - and _. Leave it empty and the inn picks one.</p>
     <button class="primary" id="comeIn">Come in</button>
     <div id="splashError" role="alert"></div>
+    <button class="quiet" id="stayBtn" type="button" hidden></button>
     <p class="aside">You get a key of your own, kept on this device. No account.</p>
   </div>
 </div>
@@ -405,12 +405,13 @@ async function enterWith(value, keep) {
   gateError("");
   value = String(value || "").trim();
   busy(true);
+  let met = null;
   try {
     if (value.includes("/join/")) {
       const link = new URL(value.startsWith("http") ? value : "https://" + value);
       base = link.origin === location.origin ? "" : link.origin;
       const code = link.pathname.split("/join/")[1] || "";
-      try { await invitedIn(code.split("/")[0]); }
+      try { met = await invitedIn(code.split("/")[0], keep ? (me ? me.nick.replace("@", "") : "") : null); }
       catch (error) {
         if (!keep) throw error;
         base = keep.base; key = keep.key;
@@ -425,7 +426,7 @@ async function enterWith(value, keep) {
     } else {
       throw new Error("That does not look like an invitation link. It contains /join/.");
     }
-    await open();
+    await open(met);
   } catch (error) { $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; gateError(error.message); }
   busy(false);
 }
@@ -443,18 +444,23 @@ async function redeem(code, name) {
 }
 
 const NAME_REFUSED_BEFORE_USE = [400, 409];
+const INVITATION_CODE = /^[0-9a-f]{32}$/;
 
-async function invitedIn(code) {
+async function invitedIn(code, stayAs) {
+  if (!INVITATION_CODE.test(code)) throw new Error("That invitation link is not complete. Ask for it again.");
   const invited = await meetInn();
   $("boot").hidden = true; $("gate").hidden = false; $("gateCard").hidden = true; $("splash").hidden = false;
   $("splashInn").textContent = invited.name;
   $("splashWhere").textContent = new URL(base || location.origin).host;
   $("splashInside").hidden = true; $("splashError").textContent = ""; $("splashName").value = "";
+  $("stayBtn").hidden = stayAs == null;
+  $("stayBtn").textContent = stayAs ? "Stay as " + stayAs : "Stay where you were";
   if (invited.open) splashInside();
   if (!touch) $("splashName").focus();
   try {
     await new Promise((cameIn, turnedAway) => {
       $("splashName").onkeydown = (event) => { if (event.key === "Enter") $("comeIn").click(); };
+      $("stayBtn").onclick = () => turnedAway(new Error("Stayed where you were."));
       $("comeIn").onclick = async () => {
         $("splashError").textContent = "";
         $("comeIn").disabled = true; $("comeIn").textContent = "Coming in…";
@@ -470,6 +476,7 @@ async function invitedIn(code) {
       };
     });
   } finally { $("splash").hidden = true; $("gateCard").hidden = false; }
+  return invited;
 }
 
 const SPLASH_ROOMS_ASKED = 6;
@@ -485,8 +492,8 @@ async function splashInside() {
   } catch (error) {}
 }
 
-async function open() {
-  inn = await meetInn();
+async function open(met) {
+  inn = met || (await meetInn());
   let wanted = store.get("name." + inn.inn) || "";
   if (!wanted && key) { try { wanted = (await api("GET", "/api/names")).names[0] || ""; } catch (error) {} }
   try { me = await api("POST", "/api/hello", wanted ? { name: wanted } : {}); }
