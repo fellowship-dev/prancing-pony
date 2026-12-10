@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { SAY, makeRecord } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash } from "./chat.ts";
-import { holderFor } from "./chat/caller.ts";
+import { directory as theDirectory, holderFor } from "./chat/caller.ts";
 import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
@@ -21,7 +21,6 @@ const NOTE = "note";
 const ASK = "ask";
 const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
-const theDirectory = (env) => env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
 const HIDE = "hide";
 const REMOVE = "remove";
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });

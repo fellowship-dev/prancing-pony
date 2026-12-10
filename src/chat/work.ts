@@ -9,7 +9,7 @@ export const whoMayAccept = (env) => (env.ACCEPT_BY === MODERATOR ? MODERATOR : 
 
 const callerOf = (auth) => ({ holder: holderIn(auth) });
 
-const claimGoesStaleAfterMs =(room) => (room.one_taker ? (room.claim_minutes || 0) * 60_000 : 0);
+const claimGoesStaleAfterMs = (room) => (room.one_taker ? (room.claim_minutes || 0) * 60_000 : 0);
 
 async function contractSeat(env, auth, { room, as }) {
   if (auth.guest) throw new HttpError(403, "guests cannot take part in contracts; ask the innkeeper for a key");
