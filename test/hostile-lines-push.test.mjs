@@ -15,7 +15,6 @@ async function hkdf(salt, secret, info, bytes) {
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, material, bytes * 8));
 }
 
-// RFC 8291 from the receiving end: what the phone does with what the inn posted to its endpoint.
 async function opened(sealed, { pair, publicKey, auth }) {
   const bytes = new Uint8Array(sealed);
   const salt = bytes.slice(0, 16);

@@ -1,53 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { worker, OWNER, makeEnv } from "./inn.mjs";
+import { OWNER } from "./inn.mjs";
+import { openInn, machine } from "./client-helpers.mjs";
 
-const NODE_CLIENT = [process.execPath, fileURLToPath(new URL("../bin/pony.mjs", import.meta.url))];
-const PONY = process.env.PONY_BIN ? [process.env.PONY_BIN] : NODE_CLIENT;
-
-async function inn(t) {
-  const env = makeEnv();
-  let url;
-  const server = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const headers = { "cf-connecting-ip": "203.0.113.1" };
-    for (const name of ["authorization", "content-type"]) if (req.headers[name]) headers[name] = req.headers[name];
-    const response = await worker.fetch(new Request(url + req.url, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined }), env);
-    res.writeHead(response.status, { "content-type": response.headers.get("content-type") || "text/plain" });
-    res.end(Buffer.from(await response.arrayBuffer()));
-  });
-  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-  url = `http://127.0.0.1:${server.address().port}`;
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  const asOwner = async (method, path, body) => {
-    const response = await fetch(url + path, { method, headers: { authorization: "Bearer " + OWNER, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    assert.ok(response.ok, `${method} ${path} answered ${response.status}`);
-    return response.json();
-  };
-  return { url, asOwner };
-}
-
-function machine(t) {
-  const home = mkdtempSync(join(tmpdir(), "pony-close-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const pony = (args) => new Promise((done) => {
-    const child = spawn(PONY[0], [...PONY.slice(1), ...args], { env: { PATH: process.env.PATH, PONY_HOME: home } });
-    let out = "", err = "";
-    child.stdout.on("data", (chunk) => { out += chunk; });
-    child.stderr.on("data", (chunk) => { err += chunk; });
-    const stuck = setTimeout(() => child.kill(), 15000);
-    child.on("close", (code, signal) => { clearTimeout(stuck); done({ code: signal ? "did not exit by itself" : code, out: out.trim(), err: err.trim() }); });
-    child.stdin.end();
-  });
-  return { pony };
-}
+const inn = (t) => openInn(t, undefined, { sockets: false });
 
 test("pony close ends a bounded room early for whoever opened it, and says how it is used", async (t) => {
   const hall = await inn(t);

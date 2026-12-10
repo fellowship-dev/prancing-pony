@@ -13,8 +13,6 @@ async function innWithMax() {
 
 const answers = (status) => status === 201 || status === 409;
 
-// One person at two inns: the same name saying the same words in the same millisecond makes the same
-// record id at both. A line carried in from the other inn may arrive while this inn is still making its own.
 for (const order of ["carried first", "said first"]) {
   test(`one name saying one thing at the same instant at two inns: ${order}, each inn answers 201 or a clear 409, never 500`, async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });

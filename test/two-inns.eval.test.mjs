@@ -5,8 +5,6 @@ import { OWNER, dice, makeEnv, serverOn } from "./inn.mjs";
 const SEEDS = [1, 2, 3, 5, 8, 13];
 const STEPS_A_SEED = 300;
 
-// Each inn has people of its own: a record's id is made of its room, name, words and moment,
-// so one name saying one thing in one millisecond at two inns would be one record.
 async function innWithRegulars(of) {
   const call = serverOn(makeEnv({ PINTS: "true" }));
   await call("POST", "/api/rooms", OWNER, { name: "works" });
@@ -61,7 +59,6 @@ test("two inns that carry one room back and forth each keep their own pints stra
       proof: async (inn) => { const found = await someContract(inn, "claimed"); return onContract(inn, inn.regulars.find((who) => found.claimed_by.includes(who.nick)) || oneOf(inn.regulars), found.contract, "proof", { body: "done, see the yard" }); },
       accept: async (inn) => onContract(inn, person(inn), (await someContract(inn, "proven")).contract, "accept"),
       cancel: async (inn) => onContract(inn, judge(inn), (await someContract(inn, "proposed", "open", "claimed", "proven")).contract, "cancel", { body: "no longer wanted" }),
-      // Anyone who can read a room may carry it, a page at a time, in either direction.
       carry: async (inn) => {
         const from = inns[1 - inns.indexOf(inn)];
         const carrier = oneOf(inn.regulars);
@@ -86,7 +83,6 @@ test("two inns that carry one room back and forth each keep their own pints stra
     };
 
     for (let step = 0; step < STEPS_A_SEED; step++) {
-      // One step in six, two things happen at the same moment: news from elsewhere may land in the middle of a step taken here.
       const together = next() < 1 / 6;
       const answers = together ? await Promise.all([oneMove(), oneMove()]) : [await oneMove()];
       if (together) letThrough.together = (letThrough.together || 0) + 1;
