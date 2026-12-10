@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DURATION_QUERY, GRAPHQL_ADDRESS, REQUESTS_QUERY, ROWS_ONE_QUERY_RETURNS, WRANGLER_VERSION_WITHOUT_A_LOCKFILE, main, namespacesAddress } from "../bin/workspace.mjs";
+import { DURATION_QUERY, GRAPHQL_ADDRESS, REQUESTS_QUERY, ROWS_ONE_QUERY_RETURNS, WAITS_FOR_A_NEW_INN_MS, WRANGLER_VERSION_WITHOUT_A_LOCKFILE, main, namespacesAddress } from "../bin/workspace.mjs";
 
 const HEAD = "1111111111111111111111111111111111111111";
 const LATER_HEAD = "2222222222222222222222222222222222222222";
@@ -32,12 +32,13 @@ const PUT_OWNER_TOKEN = [WRANGLER, "secret", "put", "OWNER_TOKEN", "--name", "po
 
 const answering = (status, data) => ({ status, json: async () => data });
 
-function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answering(200, { data: null }), extraEnv = {}, lockfile = () => { throw new Error("no such file"); } } = {}) {
+function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answering(200, { data: null }), inn = () => undefined, extraEnv = {}, lockfile = () => { throw new Error("no such file"); } } = {}) {
   const world = {
     dir,
     ran: [],
     asked: [],
     printed: [],
+    slept: [],
     modeOfKeysAtEachRun: [],
     randomCalls: 0,
     env: { ...(dir ? { PONY_WORKSPACES_DIR: dir } : {}), ...CLOUDFLARE, ...extraEnv },
@@ -53,6 +54,8 @@ function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answ
       world.asked.push({ address, options });
       if (address === GRAPHQL_ADDRESS) return graphql(JSON.parse(options.body));
       if (address === namespacesAddress(ACCOUNT, 1)) return answering(200, { success: true, result: NAMESPACES_CLOUDFLARE_LISTS });
+      const made = await inn(address, options);
+      if (made) return made;
       if (address.endsWith("/api/info")) return answering(200, { manifest: JSON.stringify({ inn: INN_ID }) });
       if (address.endsWith("/api/invites")) return answering(201, { link: INVITATION });
       return answering(404, {});
@@ -60,7 +63,7 @@ function worldIn(dir, { failing = () => false, head = HEAD, graphql = () => answ
     lockfile,
     now: () => NOON,
     randomBytes: (length) => Buffer.alloc(length, ++world.randomCalls),
-    sleep: async () => {},
+    sleep: async (ms) => { world.slept.push(ms); },
     print: (text) => world.printed.push(text),
     complain: (text) => world.printed.push(text),
   };
@@ -220,6 +223,114 @@ test("a failure at the second secret keeps the keys and says where it stopped, a
   assert.equal(second.ran.find(({ command }) => command === "npx").stdin, kept.OWNER_TOKEN);
   assert.deepEqual(registerIn(dir).map(({ slug, state, inn, plan, name }) => ({ slug, state, inn, plan, name })), [{ slug: "acme", state: "open", inn: INN_ID, plan: "small", name: "Acme Inn" }]);
   secretsAreNowhereBut(second, dir);
+});
+
+const timesAsked = (world, path) => world.asked.filter(({ address }) => address === ADDRESS + path).length;
+
+function answeringAtFirst(path, early) {
+  const left = [...early];
+  return (address) => {
+    if (!address.endsWith(path) || !left.length) return undefined;
+    const next = left.shift();
+    if (next instanceof Error) throw next;
+    return answering(next, {});
+  };
+}
+
+test("an invitation refused with 500 twice, the secret not yet at the Worker, is asked again after the waits and open finishes with one deploy and the same keys", async () => {
+  const dir = aFolder();
+  const world = worldIn(dir, { inn: answeringAtFirst("/api/invites", [500, 500]) });
+  assert.equal(await openAcme(world), 0);
+  assert.deepEqual(wranglerRuns(world), [DEPLOY, PUT_INN_KEY, PUT_OWNER_TOKEN]);
+  assert.equal(timesAsked(world, "/api/invites"), 3);
+  assert.equal(timesAsked(world, "/api/info"), 1);
+  assert.deepEqual(world.slept, WAITS_FOR_A_NEW_INN_MS.slice(0, 2));
+  assert.equal(world.randomCalls, 2);
+  const { OWNER_TOKEN } = secretsAreNowhereBut(world, dir);
+  assert.ok(world.asked.filter(({ address }) => address === ADDRESS + "/api/invites").every(({ options }) => options.headers.authorization === "Bearer " + OWNER_TOKEN));
+  assert.equal(registerIn(dir)[0].state, "open");
+  assert.deepEqual(world.printed, ["address: " + ADDRESS, "invitation: " + INVITATION]);
+
+  const unreachedThen503 = worldIn(aFolder(), { inn: answeringAtFirst("/api/info", [new Error("connection refused"), 503]) });
+  assert.equal(await openAcme(unreachedThen503), 0);
+  assert.equal(timesAsked(unreachedThen503, "/api/info"), 3);
+  assert.equal(timesAsked(unreachedThen503, "/api/invites"), 1);
+  assert.deepEqual(unreachedThen503.slept, WAITS_FOR_A_NEW_INN_MS.slice(0, 2));
+  assert.deepEqual(wranglerRuns(unreachedThen503), [DEPLOY, PUT_INN_KEY, PUT_OWNER_TOKEN]);
+});
+
+test("an invitation or an info refused with 401, 403 or 404 fails at once, with no wait and no second asking", async () => {
+  for (const [path, step] of [["/api/invites", "invitation"], ["/api/info", "info"]]) {
+    for (const status of [401, 403, 404]) {
+      const dir = aFolder();
+      const world = worldIn(dir, { inn: (address) => (address.endsWith(path) ? answering(status, {}) : undefined) });
+      assert.equal(await openAcme(world), 1, path + " " + status);
+      assert.equal(timesAsked(world, path), 1);
+      assert.deepEqual(world.slept, []);
+      assert.equal(registerIn(dir)[0].state, "failed at " + step);
+      assert.ok(world.printed.join("\n").includes(`open acme failed at ${step}: ${ADDRESS}${path} answered ${status}\n`));
+      assert.ok(!world.printed.join("\n").includes("gave up"));
+    }
+  }
+});
+
+test("an invitation refused with 500 every time gives up after the bounded tries, says so, and open again goes on from that step with no deploy", async () => {
+  const dir = aFolder();
+  const first = worldIn(dir, { inn: (address) => (address.endsWith("/api/invites") ? answering(500, {}) : undefined) });
+  assert.equal(await openAcme(first), 1);
+  assert.deepEqual(WAITS_FOR_A_NEW_INN_MS, [1000, 2000, 4000, 8000, 15000]);
+  assert.deepEqual(first.slept, WAITS_FOR_A_NEW_INN_MS);
+  assert.equal(first.slept.reduce((sum, ms) => sum + ms, 0), 30000);
+  assert.equal(timesAsked(first, "/api/invites"), 6);
+  assert.deepEqual(wranglerRuns(first), [DEPLOY, PUT_INN_KEY, PUT_OWNER_TOKEN]);
+  assert.deepEqual(first.printed, [`open acme failed at invitation: ${ADDRESS}/api/invites answered 500 on the last of 6 tries over 30 seconds, and the script gave up: a secret just put can take a moment to reach the Worker.\nThe keys are kept in ${join(dir, "acme.keys.json")}. Run open acme again to go on from this step with the same keys.`]);
+  assert.deepEqual(registerIn(dir).map(({ state, address, inn }) => ({ state, address, inn })), [{ state: "failed at invitation", address: ADDRESS, inn: INN_ID }]);
+  const kept = secretsAreNowhereBut(first, dir);
+
+  const second = worldIn(dir);
+  assert.equal(await main(["open", "acme"], second), 0);
+  assert.deepEqual(wranglerRuns(second), []);
+  assert.equal(second.randomCalls, 0);
+  assert.deepEqual(second.slept, []);
+  assert.deepEqual(keysIn(dir), { slug: "acme", ...kept });
+  assert.deepEqual(second.asked.map(({ address }) => address), [ADDRESS + "/api/invites", namespacesAddress(ACCOUNT, 1)]);
+  assert.equal(second.asked[0].options.headers.authorization, "Bearer " + kept.OWNER_TOKEN);
+  assert.equal(registerIn(dir)[0].state, "open");
+  assert.deepEqual(second.printed, ["address: " + ADDRESS, "invitation: " + INVITATION]);
+
+  const unreached = worldIn(aFolder(), { inn: (address) => { if (address.endsWith("/api/info")) throw new Error("connection refused"); } });
+  assert.equal(await openAcme(unreached), 1);
+  assert.deepEqual(unreached.slept, WAITS_FOR_A_NEW_INN_MS);
+  assert.match(unreached.printed.join("\n"), /failed at info: .*\/api\/info could not be reached \(connection refused\) on the last of 6 tries over 30 seconds, and the script gave up/);
+});
+
+test("upgrade asks the inn again after a 503, gives up on 500 for ever saying it is safe to repeat, and takes any answer from a paused inn at once", async () => {
+  const dir = aFolder();
+  assert.equal(await openAcme(worldIn(dir)), 0);
+
+  const slow = worldIn(dir, { head: LATER_HEAD, inn: answeringAtFirst("/api/info", [503, 500]) });
+  assert.equal(await main(["upgrade", "acme"], slow), 0);
+  assert.equal(timesAsked(slow, "/api/info"), 3);
+  assert.deepEqual(slow.slept, WAITS_FOR_A_NEW_INN_MS.slice(0, 2));
+  assert.deepEqual(wranglerRuns(slow), [DEPLOY, PUT_INN_KEY, PUT_OWNER_TOKEN]);
+  assert.equal(registerIn(dir)[0].commit, LATER_HEAD);
+
+  const never = worldIn(dir, { head: HEAD, inn: (address) => (address.endsWith("/api/info") ? answering(500, {}) : undefined) });
+  assert.equal(await main(["upgrade", "acme"], never), 1);
+  assert.deepEqual(never.slept, WAITS_FOR_A_NEW_INN_MS);
+  assert.equal(registerIn(dir)[0].commit, LATER_HEAD);
+  assert.deepEqual(never.printed, [`upgrade acme failed at info: ${ADDRESS}/api/info answered 500 on the last of 6 tries over 30 seconds, and the script gave up: a secret just put can take a moment to reach the Worker.\nStopped there. Run it again: it is safe to repeat.`]);
+
+  const refused = worldIn(dir, { head: HEAD, inn: (address) => (address.endsWith("/api/info") ? answering(401, {}) : undefined) });
+  assert.equal(await main(["upgrade", "acme"], refused), 1);
+  assert.deepEqual(refused.slept, []);
+  assert.equal(timesAsked(refused, "/api/info"), 1);
+
+  assert.equal(await main(["pause", "acme"], worldIn(dir, { head: LATER_HEAD })), 0);
+  const paused = worldIn(dir, { head: LATER_HEAD, inn: (address) => (address.endsWith("/api/info") ? answering(503, {}) : undefined) });
+  assert.equal(await main(["upgrade", "acme"], paused), 0);
+  assert.deepEqual(paused.slept, []);
+  assert.equal(timesAsked(paused, "/api/info"), 1);
 });
 
 test("pause and resume deploy every setting again with and without PAUSED, put both secrets back, and record the state", async () => {

@@ -21,6 +21,9 @@ it.
   `CLOUDFLARE_ACCOUNT_ID`, and a `CLOUDFLARE_API_TOKEN` that may read
   Workers scripts and Account Analytics. Wrangler uses the same variable
   when it is set, so that token must then also be allowed to deploy.
+  `wrangler login` alone is not enough for this: wrangler documents no
+  command that lists Durable Object namespaces, so the script asks
+  Cloudflare's API itself and needs the token.
 
 Every wrangler call runs one exact version, as `npx wrangler@<version>`,
 so a workspace is never deployed by whatever version `^4` happens to
@@ -76,6 +79,13 @@ Run `open <slug>` again: it goes on from that step with the same keys and
 never makes new ones. If wrangler's output names no address, give it with
 `--address https://...`. `--commit <sha>` refuses unless the checkout is at
 that commit; `--plan <word>` is a word of your own kept in the register.
+
+A secret just put takes a moment to reach the Worker, and until it has the
+new inn can answer 500. So steps 4 and 5, and the `/api/info` check in
+`upgrade`, ask again when the inn answers 500 or 503 or cannot be reached:
+six tries, waiting 1, 2, 4, 8 and 15 seconds between them, 30 seconds in
+all. Any other answer, a 401 or a 404 say, fails at once. If the script
+gives up it says so; run the same command again.
 
 Step 6 does not stop an open. Without the token, or if Cloudflare refuses,
 the script says the namespaces were not learned; `upgrade <slug>` learns

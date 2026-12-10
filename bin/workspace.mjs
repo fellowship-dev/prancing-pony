@@ -24,6 +24,8 @@ export const DURATION_QUERY = `query ($account: string!, $from: Time!, $to: Time
 export const NAMESPACES_ON_A_PAGE = 100;
 export const namespacesAddress = (account, page) => `https://api.cloudflare.com/client/v4/accounts/${account}/workers/durable_objects/namespaces?per_page=${NAMESPACES_ON_A_PAGE}&page=${page}`;
 
+export const WAITS_FOR_A_NEW_INN_MS = [1000, 2000, 4000, 8000, 15000];
+
 export const WRANGLER_VERSION_WITHOUT_A_LOCKFILE = "4.151.1";
 const AN_EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const SLUG = /^[a-z0-9-]{3,32}$/;
@@ -34,8 +36,7 @@ const SECRET_NAMES = ["INN_KEY", "OWNER_TOKEN"];
 const FLAGS_WITH_A_VALUE = new Set(["name", "plan", "commit", "address", "month"]);
 const FLAGS_WITHOUT = new Set(["dry-run", "all"]);
 const HIDDEN = "<hidden>";
-const INFO_TRIES = 30;
-const INFO_WAIT_MS = 2000;
+const NOT_READY_YET = [500, 503];
 const INVITATION_MINUTES = 7 * 24 * 60;
 const ONLY_THE_OWNER = 0o600;
 const OPEN_TO_OTHERS = 0o077;
@@ -177,22 +178,31 @@ async function checkoutCommit(world, wanted) {
   return head;
 }
 
-async function innAnswering(world, address, { anyAnswerWillDo = false } = {}) {
-  for (let tried = 0; tried < INFO_TRIES; tried++) {
+async function askedOfTheNewInn(world, address, options, { anyAnswerWillDo = false } = {}) {
+  let trouble = "";
+  for (const wait of [...WAITS_FOR_A_NEW_INN_MS, 0]) {
     try {
-      const answer = await world.fetch(address + "/api/info");
-      if (answer.status === 200) return JSON.parse((await answer.json()).manifest).inn;
-      if (anyAnswerWillDo) return null;
-    } catch (notYet) {
-      if (tried === INFO_TRIES - 1) throw new Error(`${address}/api/info could not be reached: ${notYet.message}`);
+      const answer = await world.fetch(address, options);
+      if (anyAnswerWillDo || !NOT_READY_YET.includes(answer.status)) return answer;
+      trouble = "answered " + answer.status;
+    } catch (unreached) {
+      trouble = "could not be reached (" + unreached.message + ")";
     }
-    await world.sleep(INFO_WAIT_MS);
+    if (wait) await world.sleep(wait);
   }
-  throw new Error(`${address}/api/info did not answer in ${(INFO_TRIES * INFO_WAIT_MS) / 1000} seconds`);
+  const waited = WAITS_FOR_A_NEW_INN_MS.reduce((sum, wait) => sum + wait, 0) / A_SECOND_MS;
+  throw new Error(`${address} ${trouble} on the last of ${WAITS_FOR_A_NEW_INN_MS.length + 1} tries over ${waited} seconds, and the script gave up: a secret just put can take a moment to reach the Worker.`);
+}
+
+async function innAnswering(world, address, { anyAnswerWillDo = false } = {}) {
+  const answer = await askedOfTheNewInn(world, address + "/api/info", undefined, { anyAnswerWillDo });
+  if (answer.status === 200) return JSON.parse((await answer.json()).manifest).inn;
+  if (anyAnswerWillDo) return null;
+  throw new Error(`${address}/api/info answered ${answer.status}`);
 }
 
 async function invitationFrom(world, address, ownerToken) {
-  const answer = await world.fetch(address + "/api/invites", {
+  const answer = await askedOfTheNewInn(world, address + "/api/invites", {
     method: "POST",
     headers: { authorization: "Bearer " + ownerToken, "content-type": "application/json" },
     body: JSON.stringify({ label: "first", minutes: INVITATION_MINUTES, uses: 1 }),
@@ -398,7 +408,7 @@ export async function upgrade(world, { slug, all = false, commit, dryRun = false
       await innAnswering(world, entry.address, { anyAnswerWillDo: entry.state === "paused" });
     } catch (trouble) {
       const notReached = chosen.slice(at + 1).map((left) => left.slug);
-      voice.complain(`upgrade ${entry.slug} failed at ${step}: ${trouble.message}\nStopped there.${notReached.length ? " Not reached: " + notReached.join(", ") + "." : ""}`);
+      voice.complain(`upgrade ${entry.slug} failed at ${step}: ${trouble.message}\nStopped there.${notReached.length ? " Not reached: " + notReached.join(", ") + "." : ""} Run it again: it is safe to repeat.`);
       return 1;
     }
     record(dir, { ...entry, namespaces: await namespacesLearned(world, voice, entry), commit: head });
