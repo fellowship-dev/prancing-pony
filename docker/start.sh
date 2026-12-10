@@ -36,4 +36,10 @@ for name in $settings; do
   fi
 done
 
-exec npx wrangler dev --ip 0.0.0.0 --port "${PORT:-8787}" --persist-to "$data/state"
+if [ -n "${PUBLIC_URL:-}" ]; then
+  set -- --upstream-protocol "${PUBLIC_URL%%://*}" --host "${PUBLIC_URL#*://}"
+else
+  set --
+fi
+
+exec npx wrangler dev --ip 0.0.0.0 --port "${PORT:-8787}" --persist-to "$data/state" "$@"

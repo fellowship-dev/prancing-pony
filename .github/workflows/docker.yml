@@ -66,16 +66,22 @@ jobs:
       - name: What the relay said
         if: always()
         run: docker logs relay 2>&1 | tail -20
-      - name: The first host behind an HTTPS proxy
+      - name: An inn behind an HTTPS proxy, told its public address
         run: |
-          docker run -d --name caddy --network host caddy:2 caddy reverse-proxy --from https://localhost:8443 --to 127.0.0.1:8787 --internal-certs
-          for attempt in $(seq 1 60); do curl -skf https://localhost:8443/api/info > /dev/null && break; sleep 1; done
+          docker run -d --name inn-proxied -p 8789:8787 -v inn-proxied:/data -e PUBLIC_URL=https://localhost:8443 pony
+          docker run -d --name caddy --network host caddy:2 caddy reverse-proxy --from https://localhost:8443 --to 127.0.0.1:8789 --internal-certs
+          for attempt in $(seq 1 120); do curl -skf https://localhost:8443/api/info > /dev/null && break; sleep 1; done
           curl -skf https://localhost:8443/api/info > /dev/null
+          docker exec inn-proxied cat /data/owner.token > owner-proxied
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/)" = 200
-          curl -skf -X POST https://localhost:8443/api/invites -H "authorization: Bearer $(cat owner)" -H "content-type: application/json" -d '{"rooms":["first-round"],"label":"proxied","minutes":5,"uses":1}' > proxied-invite
-          cat proxied-invite | sed -E 's#/join/[0-9a-f]+#/join/<code>#; s#"code":"[^"]+"#"code":"<code>"#'
+          curl -skf -X POST https://localhost:8443/api/rooms -H "authorization: Bearer $(cat owner-proxied)" -H "content-type: application/json" -d '{"name":"first-round"}' > /dev/null
+          curl -skf -X POST https://localhost:8443/api/invites -H "authorization: Bearer $(cat owner-proxied)" -H "content-type: application/json" -d '{"rooms":["first-round"],"label":"proxied","minutes":5,"uses":1}' > proxied-invite
+          sed -E 's#/join/[0-9a-zA-Z_-]+#/join/<code>#; s#"code":"[^"]+"#"code":"<code>"#' proxied-invite
           grep -q '"link":"https://localhost:8443/join/' proxied-invite
           test "$(curl -sk --http1.1 --max-time 5 -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGVzdHRlc3R0ZXN0dGVzdA==' -H 'Sec-WebSocket-Protocol: text.ircv3.net' https://localhost:8443/irc)" = 101
+      - name: What the proxied inn said
+        if: always()
+        run: docker logs inn-proxied 2>&1 | sed -E 's/[0-9a-f]{64}/<hidden>/g' | tail -25
       - name: What the inn said
         if: always()
         run: docker logs inn 2>&1 | sed -E 's/[0-9a-f]{64}/<hidden>/g' | tail -60
