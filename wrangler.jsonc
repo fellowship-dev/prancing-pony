@@ -27,8 +27,8 @@
       "name": "prancing-pony-pilot",
       "workers_dev": true,
       "preview_urls": false,
-      "observability": { "enabled": true },
-      "vars": { "OPEN_DOOR": "false", "PAGE": "false", "SOCKETS": "false", "MIRRORS": "", "PINTS": "true", "ROOM_INVITES": "true" },
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "vars": { "OPEN_DOOR": "false", "PAGE": "false", "SOCKETS": "true", "MIRRORS": "", "PINTS": "true", "ROOM_INVITES": "true" },
       "durable_objects": {
         "bindings": [
           { "name": "DIRECTORY", "class_name": "Directory" },
