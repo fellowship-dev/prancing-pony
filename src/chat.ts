@@ -7,4 +7,5 @@ export { who, myStatus, setStatus, myDisplayName, setDisplayName, listTags, gran
 export { hello, nameGivenAtSignIn, names, gravestones, invitationText, createKey, moveName, roomsBringInvitations, createInvite, redeemInvite, listKeys, revokeKey } from "./chat/keys.ts";
 export { inbox } from "./chat/inbox.ts";
 export { importOldLines } from "./chat/old-lines.ts";
+export { roomRecords, namesToTakeAlong } from "./chat/export.ts";
 export { listFriends, askFriend, answerFriend, removeFriend, dmSetting, setDmSetting, openDm } from "./chat/friends.ts";

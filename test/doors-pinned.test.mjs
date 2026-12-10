@@ -120,6 +120,8 @@ const KNOCKS = {
   "POST /api/rooms/:room/leave": asYourself(`${STABLE}/leave`),
   "POST /api/rooms/:room/import": plainly(`${STABLE}/import`, { records: [] }),
   "POST /api/rooms/:room/old-lines": plainly(`${STABLE}/old-lines`, { source: "slack", lines: [{ key: "C1:1", ts: 1700000000000, nick: "ana", body: "the notes are found" }] }),
+  "GET /api/rooms/:room/records": plainly(`${STABLE}/records`),
+  "GET /api/export/names": plainly("/api/export/names"),
   "POST /api/rooms/:room/close": plainly(`${HUNT}/close`, {}),
   "POST /api/rooms/:room/delete": plainly(`${STABLE}/delete`, {}),
   "GET /api/rooms/:room/contracts": plainly(`${STABLE}/contracts`),

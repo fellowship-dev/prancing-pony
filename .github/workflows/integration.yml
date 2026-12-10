@@ -213,6 +213,75 @@ jobs:
         if: failure()
         run: every_log
 
+  export:
+    name: An inn into a folder and back (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["latest","release"]' || '["latest"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the newest Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          set-host: true
+      - name: Pull the published image
+        env:
+          WHICH: ${{ matrix.image }}
+        run: |
+          if [ "$WHICH" = release ]; then image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}"; else image="ghcr.io/$GITHUB_REPOSITORY:latest"; fi
+          for attempt in $(seq 1 60); do docker pull -q "$image" && break; sleep 30; done
+          docker image inspect "$image" > /dev/null || fail "the image $image could not be pulled"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Start an inn with rooms, lines, a hidden line, a closed bounded room and an archived one, a second host of it, and another inn
+        run: |
+          docker network create inns > /dev/null
+          open_inn inn-a 8787
+          open_inn inn-b 8788 -e INN_KEY="$(docker exec inn-a cat /data/inn.key)"
+          open_inn inn-c 8789 -e IMPORT=true
+          as="$(hello inn-a inn-a.owner max)"
+          ask inn-a inn-a.owner POST /api/rooms '{"name":"first-round","topic":"ale and news"}' > /dev/null || fail "inn-a would not open first-round"
+          ask inn-a inn-a.owner POST /api/rooms '{"name":"back-room","visibility":"private"}' > /dev/null || fail "inn-a would not open back-room"
+          ask inn-a inn-a.owner POST /api/rooms '{"name":"hunt","goal":"Feed the camp","minutes":30,"reward":"meat"}' > /dev/null || fail "inn-a would not open a bounded room"
+          ask inn-a inn-a.owner POST /api/rooms '{"name":"attic"}' > /dev/null || fail "inn-a would not open attic"
+          for room in first-round back-room hunt attic; do say inn-a inn-a.owner "$as" $room "said in $room before the export" || fail "inn-a would not take a line in $room"; done
+          ask inn-a inn-a.owner POST /api/keys '{"label":"sam"}' | jq -er .key > inn-a.sam || fail "inn-a would not make a key for sam"
+          as_sam="$(hello inn-a inn-a.sam sam)"
+          seq="$(ask inn-a inn-a.sam POST /api/rooms/first-round/messages "$(jq -nc --arg as "$as_sam" '{as: $as, body: "said in haste"}')" | jq -er .seq)" || fail "sam could not speak"
+          ask inn-a inn-a.sam POST "/api/rooms/first-round/messages/$seq/hide" "$(jq -nc --arg as "$as_sam" '{as: $as}')" > /dev/null || fail "sam could not hide a line"
+          ask inn-a inn-a.owner POST /api/rooms/hunt/close '{}' > /dev/null || fail "inn-a would not close the bounded room"
+          ask inn-a inn-a.owner POST /api/rooms/attic/archive "$(jq -nc --arg as "$as" '{as: $as}')" > /dev/null || fail "inn-a would not archive attic"
+      - name: The innkeeper takes the inn into a folder, which holds no token or key
+        run: |
+          PONY_OWNER_TOKEN_FILE=inn-a.owner node bin/export.mjs "$(address inn-a)" taken | tee export-said || fail "the export failed"
+          test -f taken/inn.json || fail "the folder holds no inn.json"
+          for room in first-round back-room hunt attic; do test -s "taken/rooms/$room.jsonl" || fail "the folder holds no records of $room"; done
+          for secret in inn-a.owner inn-a.sam; do ! grep -rqF "$(cat $secret)" taken export-said || fail "the folder or what the export said holds the key in $secret"; done
+          ! grep -rqF "$(docker exec inn-a cat /data/inn.key)" taken || fail "the folder holds the inn key"
+      - name: Restored into a second host of the inn, every room holds the same signed records and stands as it did
+        run: |
+          PONY_OWNER_TOKEN_FILE=inn-b.owner node bin/export.mjs restore taken "$(address inn-b)" || fail "the restore into inn-b failed"
+          signed() { ask "$1" "$1.owner" GET "/api/rooms/$2/records?after=0" | jq -c '[.records[] | {id, ts, nick, body, sig, kind, ref}] | sort_by(.id)'; }
+          for room in first-round back-room; do test "$(signed inn-b $room)" = "$(signed inn-a $room)" || fail "$room does not hold the same signed records on inn-b"; done
+          standing() { ask "$1" "$1.owner" GET "/api/rooms?closed=1&archived=1" | jq -c '[.rooms[] | {name, visibility, topic, reward, closed: (.closed // false), archived: (.archived != null)}] | sort_by(.name)'; }
+          test "$(standing inn-b)" = "$(standing inn-a)" || { standing inn-a; standing inn-b; fail "the rooms do not stand on inn-b as they did on inn-a"; }
+          PONY_OWNER_TOKEN_FILE=inn-b.owner node bin/export.mjs restore taken "$(address inn-b)" | tee again || fail "restoring again failed"
+          grep -qx "0 records put back." again || fail "restoring the same folder again added records"
+      - name: Restored into another inn, the lines come in as old lines, without the hidden one
+        run: |
+          PONY_OWNER_TOKEN_FILE=inn-c.owner node bin/export.mjs restore taken "$(address inn-c)" || fail "the restore into inn-c failed"
+          heard inn-c first-round "said in first-round before the export" || fail "a line did not come into the other inn"
+          ! heard inn-c first-round "said in haste" || fail "a hidden line was said again in the other inn"
+          ask inn-c inn-c.owner GET "/api/rooms/first-round/messages?limit=200" | jq -e 'all(.messages[]; .imported == "export")' > /dev/null || fail "a line in the other inn is not marked as brought in"
+      - name: What every container said
+        if: failure()
+        run: every_log
+
   stranger:
     name: A stranger's first session (${{ matrix.image }})
     runs-on: ubuntu-latest

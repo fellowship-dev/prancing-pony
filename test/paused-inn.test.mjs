@@ -29,6 +29,8 @@ const DOORS_THAT_ONLY_READ = [
   "GET /api/dm/setting",
   "GET /api/inbox",
   "GET /api/rooms/:room/hooks",
+  "GET /api/rooms/:room/records",
+  "GET /api/export/names",
 ];
 
 const TOOLS_THAT_ONLY_READ = ["list_rooms", "read", "search", "contracts", "pints", "who", "names", "gravestones", "board", "friends", "inbox"];

@@ -74,7 +74,7 @@ export const ACTIONS: Action[] = [
       path: "/api/rooms",
       run: async (env, auth, input) => ({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth, input), ...(auth.only ? { only: auth.only, your_key: await chat.roomOfYourKey(env, auth) } : {}), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null }),
     }],
-    run: async (env, auth, input) => ({ rooms: await chat.listRooms(env, auth, input) }),
+    run: async (env, auth, input) => ({ rooms: await chat.listRooms(env, auth, { as: input?.as, closed: input?.closed, archived: input?.archived }) }),
   },
   {
     name: "read",
@@ -420,6 +420,18 @@ export const ACTIONS: Action[] = [
     none: "what a line said before it was edited is the innkeeper's alone to read",
     doors: [{ method: "GET", path: "/api/rooms/:room/messages/:line/history" }],
     run: (env, auth, input) => chat.lineHistory(env, auth, input),
+  },
+  {
+    name: "records",
+    none: "a page of a room's raw signed records is how the innkeeper takes a whole inn away, from a command line and never through a tool",
+    doors: [{ method: "GET", path: "/api/rooms/:room/records" }],
+    run: (env, auth, input) => chat.roomRecords(env, auth, input),
+  },
+  {
+    name: "export_names",
+    none: "every name of the inn with its tags goes with the innkeeper who takes a whole inn away, from a command line and never through a tool",
+    doors: [{ method: "GET", path: "/api/export/names" }],
+    run: (env, auth) => chat.namesToTakeAlong(env, auth),
   },
   {
     name: "delete_room",

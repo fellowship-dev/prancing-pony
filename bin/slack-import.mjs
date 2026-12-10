@@ -36,21 +36,21 @@ const EMOJI = {
   sweat_smile: "😅", sob: "😭", "100": "💯", star: "⭐", sparkles: "✨", warning: "⚠️", heart_eyes: "😍", cry: "😢", party_popper: "🎉",
 };
 
-class Refusal extends Error {}
+export class Refusal extends Error {}
 
-const counted = (count, one, many = one + "s") => `${count} ${count === 1 ? one : many}`;
+export const counted = (count, one, many = one + "s") => `${count} ${count === 1 ? one : many}`;
 const quotedForAShell = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
 
-function parse(argv) {
+export function parse(argv, flagsWithAValue = FLAGS_WITH_A_VALUE, flagsWithout = FLAGS_WITHOUT, usage = USAGE) {
   const words = [];
   const flags = {};
   for (let at = 0; at < argv.length; at++) {
     const word = argv[at];
     if (!word.startsWith("--")) { words.push(word); continue; }
     const flag = word.slice(2);
-    if (FLAGS_WITHOUT.has(flag)) flags[flag] = true;
-    else if (FLAGS_WITH_A_VALUE.has(flag) && at + 1 < argv.length) flags[flag] = argv[++at];
-    else throw new Refusal(`unknown or empty flag ${word}\n${USAGE}`);
+    if (flagsWithout.has(flag)) flags[flag] = true;
+    else if (flagsWithAValue.has(flag) && at + 1 < argv.length) flags[flag] = argv[++at];
+    else throw new Refusal(`unknown or empty flag ${word}\n${usage}`);
   }
   return { words, flags };
 }
@@ -205,7 +205,7 @@ const fromAFile = (path) => {
   return { token: readFileSync(path, "utf8").trim(), inACommand: `$(cat ${quotedForAShell(resolve(path))})` };
 };
 
-function tokenFrom(env, flags) {
+export function tokenFrom(env, flags) {
   if (flags["token-file"]) return fromAFile(flags["token-file"]);
   if (env.PONY_OWNER_TOKEN) return { token: String(env.PONY_OWNER_TOKEN).trim(), inACommand: "$PONY_OWNER_TOKEN" };
   if (env.PONY_OWNER_TOKEN_FILE) return fromAFile(env.PONY_OWNER_TOKEN_FILE);
@@ -221,15 +221,33 @@ function describe(world, plan, palette) {
   for (const [why, count] of plan.left) world.print(`left out: ${count} ${why}`);
 }
 
-async function ask(world, inn, token, method, path, body) {
+export async function ask(world, inn, token, method, path, body) {
   const answer = await world.fetch(inn + path, { method, headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: answer.status, data: await answer.json().catch(() => ({})) };
 }
 
-async function bringIn(world, inn, { token, inACommand }, plan, map, invite) {
-  const listed = await ask(world, inn, token, "GET", "/api/rooms?closed=1&archived=1");
+export async function roomsTheInnkeeperSees(world, inn, token, alsoAsked = "") {
+  const listed = await ask(world, inn, token, "GET", "/api/rooms?closed=1&archived=1" + alsoAsked);
   if (listed.status !== 200 || !listed.data.owner) throw new Refusal(`${inn} did not take the token as its innkeeper's: ${listed.status}`);
-  const there = new Map(listed.data.rooms.map((room) => [room.name, room]));
+  return new Map(listed.data.rooms.map((room) => [room.name, room]));
+}
+
+export async function bringOldLines(world, inn, token, room, source, samePeople, waiting) {
+  const counts = { added: 0, already: 0, older: 0 };
+  for (let from = 0; from < room.lines.length; from += LINES_IN_A_BATCH) {
+    const taken = await ask(world, inn, token, "POST", `/api/rooms/${room.room}/old-lines`, { source, lines: room.lines.slice(from, from + LINES_IN_A_BATCH), same_people: samePeople });
+    if (taken.status !== 200) throw new Refusal(`#${room.room} took lines up to ${from} and then refused: ${taken.status} ${taken.data.error || ""}`);
+    counts.added += taken.data.added;
+    counts.already += taken.data.skipped.already;
+    counts.older += taken.data.skipped.older_than_the_room;
+    for (const name of taken.data.names_waiting) waiting.add(name);
+  }
+  world.print(`#${room.room}: ${counted(counts.added, "line")} brought in${counts.already ? `, ${counted(counts.already, "was", "were")} here already` : ""}${counts.older ? `, ${counts.older} skipped as older than the room's newest line` : ""}`);
+  return counts;
+}
+
+async function bringIn(world, inn, { token, inACommand }, plan, map, invite) {
+  const there = await roomsTheInnkeeperSees(world, inn, token);
   const waiting = new Set();
   const skippedIn = [];
   let added = 0;
@@ -240,31 +258,23 @@ async function bringIn(world, inn, { token, inACommand }, plan, map, invite) {
     } else if ((there.get(room.room).visibility === "private") !== room.private) {
       world.complain(`#${room.room} is already here and is ${there.get(room.room).visibility}; its lines go into it as it is`);
     }
-    const counts = { added: 0, already: 0, older: 0 };
-    for (let from = 0; from < room.lines.length; from += LINES_IN_A_BATCH) {
-      const taken = await ask(world, inn, token, "POST", `/api/rooms/${room.room}/old-lines`, { source: "slack", lines: room.lines.slice(from, from + LINES_IN_A_BATCH), same_people: map.same_people || [] });
-      if (taken.status !== 200) throw new Refusal(`#${room.room} took lines up to ${from} and then refused: ${taken.status} ${taken.data.error || ""}`);
-      counts.added += taken.data.added;
-      counts.already += taken.data.skipped.already;
-      counts.older += taken.data.skipped.older_than_the_room;
-      for (const name of taken.data.names_waiting) waiting.add(name);
-    }
+    const counts = await bringOldLines(world, inn, token, room, "slack", map.same_people || [], waiting);
     added += counts.added;
     if (counts.older) skippedIn.push(`#${room.room} (${counted(counts.older, "line")})`);
-    world.print(`#${room.room}: ${counted(counts.added, "line")} brought in${counts.already ? `, ${counted(counts.already, "was", "were")} here already` : ""}${counts.older ? `, ${counts.older} skipped as older than the room's newest line` : ""}`);
   }
   world.print(`${counted(added, "line")} brought in.`);
   const toInvite = plan.people.filter((person) => waiting.has(person.name) && !person.bot && !person.deactivated);
   const keptOnly = plan.people.filter((person) => waiting.has(person.name) && (person.bot || person.deactivated)).map((person) => person.name);
   if (keptOnly.length) world.print(`Kept for nobody until you invite someone to them: ${keptOnly.join(", ")} (bots and people deactivated in Slack).`);
-  if (toInvite.length) await invitationsFor(world, inn, { token, inACommand }, plan, toInvite, invite);
+  await inviteEachToTheirName(world, inn, { token, inACommand }, toInvite, (name) => plan.rooms.some((room) => room.room === name && room.private), invite);
   return skippedIn;
 }
 
-async function invitationsFor(world, inn, { token, inACommand }, plan, toInvite, invite) {
+export async function inviteEachToTheirName(world, inn, { token, inACommand }, toInvite, isPrivate, invite) {
+  if (!toInvite.length) return;
   world.print(invite ? "Invitations, one for each person, each good for one use within a week:" : "Each of these names waits for its person. Invite each one to their name (add --invite to make these now):");
   for (const person of toInvite) {
-    const body = { name: person.name, label: person.name, rooms: [...person.rooms].filter((name) => plan.rooms.some((room) => room.room === name && room.private)), minutes: INVITATION_MINUTES };
+    const body = { name: person.name, label: person.name, rooms: [...person.rooms].filter(isPrivate), minutes: INVITATION_MINUTES, ...(person.tags?.length ? { tags: person.tags } : {}) };
     if (!invite) { world.print(`  ${person.name}${person.real ? ` (${person.real})` : ""}: curl -X POST ${inn}/api/invites -H "authorization: Bearer ${inACommand}" -H "content-type: application/json" -d '${JSON.stringify(body)}'`); continue; }
     const made = await ask(world, inn, token, "POST", "/api/invites", body);
     world.print(made.status === 201 ? `  ${person.name}${person.real ? ` (${person.real})` : ""}: ${made.data.link}` : `  ${person.name}: not invited: ${made.status} ${made.data.error || ""}`);
@@ -313,7 +323,7 @@ export async function main(argv, world) {
   }
 }
 
-const theRealWorld = () => ({
+export const theRealWorld = () => ({
   env: process.env,
   fetch: (address, options) => fetch(address, options),
   print: (text) => console.log(text),

@@ -277,13 +277,61 @@ room portable:
 What this version does not do yet:
 
 - Nothing copies rooms between hosts on its own. Someone has to read from
-  one and import into the other; a client that does this for you is next.
+  one and import into the other, or take the whole inn into a folder and
+  put it back, as [an inn in a folder](#an-inn-in-a-folder) says.
 - Closing a room erases it on that host only. Copies elsewhere stay.
 - Access keys and the list of rooms belong to each host.
 - New lines need a host that holds the inn key. If every key holder is gone,
   the archive can still be read and checked, but the inn is closed.
 - It runs on Cloudflare Workers only. The storage is the one part tied to
   Cloudflare; a host on another provider needs that part written.
+
+### An inn in a folder
+
+The innkeeper takes a whole inn into a folder, and puts a folder back, with
+`bin/export.mjs`. The token is read from `PONY_OWNER_TOKEN`, or from the file
+named in `PONY_OWNER_TOKEN_FILE`, and never from the command line.
+
+```bash
+PONY_OWNER_TOKEN=... node bin/export.mjs https://<inn> ./bree-tonight
+PONY_OWNER_TOKEN=... node bin/export.mjs restore ./bree-tonight https://<host>
+```
+
+- The folder holds `inn.json` and one file of records for each room,
+  `rooms/<room>.jsonl`. Each record is the one the inn signed: lines, hidden
+  lines with their words, reactions, notes, job steps and webhook lines.
+- `inn.json` holds the inn id, every room with its topic, whether it is
+  private, its goal, reward, end and whether it closed, one taker a piece,
+  and who archived it; every name with its display name and tags, and
+  whether a person holds it; and the tally of pints: the cellar, what is set
+  aside and each balance. `--no-pints` leaves the tally out.
+- Direct messages are left out unless `--dms` is given. With it, the
+  innkeeper's token is handed each direct-message room's records, and
+  nobody else's ever is.
+- `restore` into a host of the same inn hands every record back through
+  `POST /api/rooms/<room>/import`, as it was signed. Into another inn the
+  lines go in as [old lines](#old-lines-from-elsewhere), marked
+  `"imported": "export"`, which that inn takes with `IMPORT` set to `true`.
+  Hidden lines stay in the folder, and job steps come in as plain lines.
+- A room `restore` opens stands as it did: a bounded room keeps its goal and
+  reward and runs for the minutes it had left, a closed one is closed, one
+  taker a piece is kept, and an archived room is archived again. Closing and
+  archiving each add their line once more. A room already there is left as
+  it is, and running `restore` again adds nothing.
+- Direct messages are never put back: the innkeeper reads them and changes
+  nothing in them, so they stay in the folder.
+- Each person comes back through an invitation to their name, with their
+  tags. `--invite` makes the invitations and prints the links.
+
+A folder does not hold, and `restore` does not put back:
+
+- access keys, invitations, push subscriptions and webhook addresses;
+- the bytes of uploaded files: a line keeps its link, which points at the
+  bucket of the host it came from;
+- the ledger of pints. The tally is in `inn.json`, and `restore` never pours
+  it back, so no pint is counted twice. Its report lists each name's balance for the innkeeper
+  to brew and give by hand once that person holds their name again;
+- friends, statuses, who may send whom direct messages, and display names.
 
 ## Rules and responsibility
 

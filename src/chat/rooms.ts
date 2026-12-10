@@ -36,9 +36,10 @@ interface InnSignedLine {
   ref?: string;
 }
 
-export async function listRooms(env: Env, auth: Auth, { closed, archived, as }: { closed?: unknown; archived?: unknown; as?: unknown } = {}): Promise<RoomRow[]> {
-  const nick: string | null = await nameAsking(env, auth, as);
-  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1", archivedToo: archived === true || archived === "1" })).filter((room: RoomRow) => isListedFor(auth, room, nick));
+export async function listRooms(env: Env, auth: Auth, { closed, archived, as, dms }: { closed?: unknown; archived?: unknown; as?: unknown; dms?: unknown } = {}): Promise<RoomRow[]> {
+  const everyDmToo: boolean = auth.owner && (dms === true || dms === "1");
+  const nick: string | null = everyDmToo ? null : await nameAsking(env, auth, as);
+  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1", archivedToo: archived === true || archived === "1" })).filter((room: RoomRow) => everyDmToo || isListedFor(auth, room, nick));
 }
 
 export async function roomOfYourKey(env: Env, auth: Auth) {

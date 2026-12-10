@@ -17,6 +17,7 @@ type JobOnThisHost = { room: string; id: string; line?: number; contract?: numbe
 const numberOnThisHost = (job: JobOnThisHost): number | undefined => job.line ?? job.contract;
 type Taker = { nick: string; holder: string };
 type Person = { name: string; holder: string };
+export type NameTakenAlong = { name: string; display?: string; tags: string[]; held: boolean; removed?: boolean; hook?: boolean };
 type Friendship = { nick_a: string; nick_b: string; state: string; asked_by: string; ts: number };
 type Friend = { name: string; since: number };
 type FriendAsk = { name: string; at: number };
@@ -861,6 +862,20 @@ export class Directory extends DurableObject {
 
   displayNamesByNick() {
     return Object.fromEntries(this.sql.exec("SELECT nick, display FROM display_names").toArray().map((row) => [row.nick, row.display]));
+  }
+
+  everyNameAndWhatItHolds(): NameTakenAlong[] {
+    const displays: Record<string, string> = this.displayNamesByNick();
+    const held: { nick: string; holder: string }[] = this.sql.exec("SELECT nick, holder FROM nicks ORDER BY nick").toArray();
+    const onlySpoke: { nick: string }[] = this.sql.exec("SELECT nick FROM names_that_spoke_on_another_host WHERE nick NOT IN (SELECT nick FROM nicks) ORDER BY nick").toArray();
+    const isAHooks = (holder: string): boolean => this.sql.exec("SELECT 1 FROM hooks WHERE label = ?", holder).toArray().length > 0;
+    return [
+      ...held.map(({ nick, holder }): NameTakenAlong => {
+        const name: string = holder === INNKEEPER_HOLDER ? "@" + nick : nick;
+        return { name, ...(displays[name] ? { display: displays[name] } : {}), tags: this.tagsOf(holder), held: this.keyIsAlive(holder) && !this.whyTheyAreNoPersonOfTheInn(holder), ...(this.removalOf(holder) ? { removed: true } : {}), ...(isAHooks(holder) ? { hook: true } : {}) };
+      }),
+      ...onlySpoke.map(({ nick }): NameTakenAlong => ({ name: nick, tags: [], held: false })),
+    ];
   }
 
   personNamed(name: string): Person | null {
