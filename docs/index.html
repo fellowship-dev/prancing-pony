@@ -1011,6 +1011,7 @@ function arrive(message) {
 
 let sockets = true, watch = 0, socketTried = null, waitingRead = null;
 const SOCKET_TRIES_BEFORE_WAITING = 3;
+let socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedAt = 0, socketDue = false;
 
 function shut(ws) { if (ws) { ws.onclose = null; ws.close(); } }
 
@@ -1027,9 +1028,10 @@ function connect(name) {
   listen(name, turn, false);
 }
 
-function socketAgain() {
-  if (sockets || document.hidden || !current || !me) return;
+function socketAgain(evenHidden) {
+  if (sockets || (document.hidden && !evenHidden) || !current || !me) return;
   shut(socketTried);
+  socketTriedAt = Date.now();
   listen(current, watch, true);
 }
 
@@ -1057,8 +1059,8 @@ function listen(name, turn, quietly) {
     if (socketTried === ws) socketTried = null;
     if (quietly && !opened) return;
     if (current !== name || turn !== watch) return;
-    if (!opened && retry >= SOCKET_TRIES_BEFORE_WAITING) { retry = 0; $("status").hidden = true; }
-    if (!opened && !retry) { sockets = false; socket = null; return wait(name, turn); }
+    if (!opened && retry >= SOCKET_TRIES_BEFORE_WAITING) retry = 0;
+    if (!opened && !retry) { sockets = false; socket = null; socketDue = true; return wait(name, turn); }
     retry += 1; $("status").hidden = false;
     setTimeout(() => { if (current === name && turn === watch) connect(name); }, Math.min(15000, 1000 * retry));
   };
@@ -1070,16 +1072,17 @@ let catching = null;
 async function catchUp(name) {
   if (catching && catching.name === name) { catching.again = true; return; }
   const mine = (catching = { name, held: [], again: true });
-  while (mine.again) {
-    mine.again = false;
-    let notYetShown = [];
-    try { notYetShown = (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages; } catch (error) {}
-    if (catching !== mine) return;
-    if (current !== name) break;
-    if (mine.again) notYetShown.forEach(arrive);
-    else { catching = null; [...notYetShown, ...mine.held].forEach(arrive); }
-  }
-  if (catching === mine) catching = null;
+  try {
+    while (mine.again) {
+      mine.again = false;
+      let notYetShown = [];
+      try { notYetShown = (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages; } catch (error) {}
+      if (catching !== mine) return;
+      if (current !== name) break;
+      if (mine.again) notYetShown.forEach(arrive);
+      else { catching = null; [...notYetShown, ...mine.held].forEach(arrive); }
+    }
+  } finally { if (catching === mine) catching = null; }
 }
 
 async function wait(name, turn) {
@@ -1093,8 +1096,10 @@ async function wait(name, turn) {
       data.messages.forEach(arrive);
       (data.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
       failures = 0; $("status").hidden = true;
+      if (socketDue || Date.now() - socketTriedAt >= socketTriedAgainEveryMs) { socketDue = false; socketAgain(true); }
     } catch (error) {
       if (current !== name || turn !== watch) return;
+      socketDue = true;
       failures += 1; if (failures > 1) $("status").hidden = false;
       await new Promise((done) => setTimeout(done, Math.min(15000, 1000 * failures)));
     }
