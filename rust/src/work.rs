@@ -47,7 +47,7 @@ pub(crate) fn work(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         return fail(WORK_USAGE, 2);
     };
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     let path = format!("/api/rooms/{}/contracts", uri_component(&room));
     let step = args.get(1).map(String::as_str).filter(|step| !step.is_empty());
     let n = args.get(2).map(String::as_str).filter(|n| !n.is_empty());
@@ -170,7 +170,7 @@ pub(crate) fn pints(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
             let (Some(to), Some(n)) = (word(1), word(2)) else {
                 return fail(PINTS_USAGE, 2);
             };
-            let me = seat(ctx, &inn, None)?;
+            let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
             if flags.on("dry-run") {
                 return Ok(format!("would give {} to {to} in \"{}\" as {}", show_number(js_number(n)), inn.name, me.nick));
             }

@@ -1,6 +1,7 @@
 use super::*;
 
 pub(crate) const ENGAGED_MS: i64 = 10 * 60 * 1000;
+pub(crate) const NO_NAME_YET: &str = "a seat with no name yet";
 
 pub(crate) fn open_db_shared_with_other_pony_processes(home: &PathBuf) -> Outcome<Connection> {
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(home).map_err(|error| Fail { message: format!("state: {error}"), code: INTERNAL })?;
@@ -68,13 +69,24 @@ pub(crate) fn sit_as(ctx: &Ctx, inn: &Inn, got: &Value, seat_name: &str) -> Outc
     Ok(me)
 }
 
+pub(crate) fn seat_already_taken(ctx: &Ctx, inn: &Inn) -> Outcome<Option<Me>> {
+    Ok(ctx.db.query_row("SELECT nick, as_token FROM seats WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat], |row| Ok(Me { nick: row.get(0)?, as_token: row.get(1)? })).optional()?)
+}
+
 pub(crate) fn seat(ctx: &Ctx, inn: &Inn, wanted: Option<&str>) -> Outcome<Me> {
     let wanted = wanted.filter(|name| !name.is_empty());
-    let row = ctx.db.query_row("SELECT nick, as_token FROM seats WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat], |row| Ok(Me { nick: row.get(0)?, as_token: row.get(1)? })).optional()?;
-    if let (Some(me), None) = (row, wanted) {
+    if let (Some(me), None) = (seat_already_taken(ctx, inn)?, wanted) {
         return Ok(me);
     }
     say_hello(ctx, inn, wanted, &ctx.seat)
+}
+
+pub(crate) fn seat_that_sends_nothing_on_a_dry_run(ctx: &Ctx, inn: &Inn, flags: &Flags) -> Outcome<Me> {
+    match seat_already_taken(ctx, inn)? {
+        Some(me) => Ok(me),
+        None if flags.on("dry-run") => Ok(Me { nick: NO_NAME_YET.to_string(), as_token: String::new() }),
+        None => say_hello(ctx, inn, None, &ctx.seat),
+    }
 }
 
 pub(crate) fn sit_again_under_this_key(ctx: &Ctx, inn: &Inn, seat_name: &str, kept_nick: &str) -> Outcome<Me> {

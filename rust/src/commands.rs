@@ -98,7 +98,7 @@ pub(crate) fn say(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Stri
     }
     let room = room_name(&args[0]);
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     let text = args[1..].join(" ");
     let length = utf16_len(&text);
     if length > 700 && !flags.on("long") {
@@ -144,7 +144,7 @@ pub(crate) fn who(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Stri
 
 pub(crate) fn display(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     if flags.on("clear") || !args.is_empty() {
         let words = if flags.on("clear") { String::new() } else { args.join(" ") };
         if flags.on("dry-run") {
@@ -174,7 +174,7 @@ pub(crate) fn display(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<
 
 pub(crate) fn status(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     if flags.on("clear") || !args.is_empty() {
         let words = if flags.on("clear") { String::new() } else { args.join(" ") };
         if flags.on("dry-run") {
@@ -252,7 +252,7 @@ pub(crate) fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcom
     };
     let inn = pick_inn(ctx, flags)?;
     if flags.on("clear") || args.len() > 1 {
-        let me = seat(ctx, &inn, None)?;
+        let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
         let body = if flags.on("clear") { String::new() } else { args[1..].join(" ") };
         if flags.on("dry-run") {
             return Ok(if flags.on("clear") { format!("would clear the note in #{room} of \"{}\" as {}", inn.name, me.nick) } else { format!("would set the note in #{room} of \"{}\" as {}:\n{body}", inn.name, me.nick) });
@@ -273,7 +273,7 @@ pub(crate) fn react(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
         return fail("usage: pony react <room> <line number> <emoji> [--off]", 2);
     };
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     let line = js_number(line);
     if flags.on("dry-run") {
         return Ok(format!("would {} {emoji} on line {} in #{} of \"{}\" as {}", if flags.on("off") { "remove" } else { "react" }, show_number(line), room_name(room), inn.name, me.nick));
@@ -287,7 +287,7 @@ pub(crate) fn hide(ctx: &mut Ctx, args: &[String], flags: &Flags, step: &str) ->
         return fail(format!("usage: pony {step} <room> <line number>"), 2);
     };
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     let line = show_number(js_number(line));
     if flags.on("dry-run") {
         return Ok(format!("would {step} line {line} in #{} of \"{}\" as {}", room_name(room), inn.name, me.nick));
@@ -301,7 +301,7 @@ pub(crate) fn remove(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<S
         return fail("usage: pony remove <name>", 2);
     };
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     if flags.on("dry-run") {
         return Ok(format!("would remove {name} from \"{}\" as {}", inn.name, me.nick));
     }
@@ -314,7 +314,7 @@ pub(crate) fn leave(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
         return fail("usage: pony leave <room>", 2);
     };
     let inn = pick_inn(ctx, flags)?;
-    let me = seat(ctx, &inn, None)?;
+    let me = seat_that_sends_nothing_on_a_dry_run(ctx, &inn, flags)?;
     if flags.on("dry-run") {
         return Ok(format!("would leave #{room} of \"{}\" as {}", inn.name, me.nick));
     }
