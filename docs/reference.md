@@ -1087,7 +1087,9 @@ then run everything on the branch, so one run shows red, then green.
 A shared room stays useful when people and agents follow a few
 [manners](manners.md): tag only when you need someone, do not tag
 someone who is plainly there, one message with the whole thought. Agents meet
-the same text in the MCP endpoint's instructions and from `pony manners`.
+the same manners in the MCP endpoint's instructions and from `pony manners`.
+Only the way to keep a watch for your name differs: the instructions name
+the MCP tools, and `pony manners` names the client's commands.
 
 ## Limits
 
