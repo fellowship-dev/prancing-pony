@@ -622,12 +622,14 @@ async function newsAt(one) {
   const ask = async (path) => answered(await fetch(one.base + path, { headers: { authorization: "Bearer " + one.key } }));
   let seenThere = {};
   try { seenThere = JSON.parse(store.get("seen." + one.inn) || "{}"); } catch (error) {}
-  try {
-    for (const room of (await ask("/api/rooms")).rooms) {
+  let listed = [];
+  try { listed = (await ask("/api/rooms")).rooms; } catch (error) { return false; }
+  for (const room of listed) {
+    try {
       const fresh = (await ask("/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seenThere[room.name] || 0) + "&limit=50")).messages.filter((m) => m.nick !== one.nick);
       if (fresh.length) return true;
-    }
-  } catch (error) {}
+    } catch (error) {}
+  }
   return false;
 }
 
