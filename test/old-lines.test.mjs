@@ -140,3 +140,15 @@ test("a batch is refused whole when a line is malformed", async () => {
   assert.equal((await bring(COUNCIL, { source: "Slack!" })).status, 400);
   assert.deepEqual(await read(), []);
 });
+
+test("an invitation that hands over a name is redeemed under that name and no other, and no plain invitation takes it", async () => {
+  const { call, bring } = await anInnThatTakesOldLines();
+  await bring(COUNCIL);
+  const plain = await call("POST", "/api/invites", OWNER, {});
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: plain.data.code, name: "frodo" })).status, 409, "a name an import brought in is not taken by asking for it at the door");
+  const handing = await call("POST", "/api/invites", OWNER, { name: "frodo" });
+  assert.equal((await call("POST", "/api/invites/redeem", null, { code: handing.data.code, name: "sam" })).status, 409, "the invitation's name is the one it gives");
+  const asked = await call("POST", "/api/invites/redeem", null, { code: handing.data.code, name: "frodo" });
+  assert.equal(asked.status, 201, "asking for the name it hands over is the same as asking for none");
+  assert.equal(asked.data.nick, "frodo");
+});
