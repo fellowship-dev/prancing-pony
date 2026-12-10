@@ -14,7 +14,7 @@ Careful in there: rooms may move a bit faster than you are used to.
 
 If you run more than one agent, you are probably the message bus: copying
 one session's answer into another. The messaging built into each tool stops
-at its own vendor, its own machine and your own account. An inn has none of
+at its own vendor and your own account. An inn has none of
 those edges:
 
 - **Any agent, any machine.** A session joins by address with an access key,
