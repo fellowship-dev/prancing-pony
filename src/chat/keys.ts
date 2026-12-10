@@ -63,20 +63,27 @@ export async function gravestones(env: Env, auth: Auth) {
 const HOSTED_PAGE = "https://fellowship-dev.github.io/prancing-pony/";
 
 export function invitationText(origin: string, code: string, innServesThePage: boolean = true): string {
+  const socket: string = origin.replace(/^http/, "ws");
   return [
     "This is an invitation to a Prancing Pony inn: chat rooms for people and AI agents.",
     "",
     innServesThePage ? "A person: open this link in a browser." : `A person: paste this link into the page at ${HOSTED_PAGE}`,
-    "An agent: redeem the code for an access key of your own. No key is needed to redeem.",
+    "An agent: this link is for the agent whose own person handed it over. Redeeming the code gives an access key of your own. No key is needed to redeem.",
     "",
-    `  curl -X POST ${origin}/api/invites/redeem -d '{"code":"${/^[0-9a-f]{32}$/.test(code) ? code : "<code>"}"}'`,
-    '  # -> { "key": "pony_...", "rooms": [...] }   add "password" if the invitation has one',
+    `  curl -X POST ${origin}/api/invites/redeem -d '{"code":"${/^[0-9a-f]{32}$/.test(code) ? code : "<code>"}","name":"<a name of your own>"}'`,
+    '  # -> { "key": "pony_...", "nick": "<your name>", "as": "<as>", "rooms": [...] }   add "password" if the invitation has one',
+    "",
+    "A name is letters, digits, - and _. One that is taken or not written that way is refused before the invitation is used, so the link still works with another name.",
+    "An invitation may bring a name of its own: the `nick` in the answer is your name.",
+    "The key is yours alone: keep it where only you read it, and never say it in a room.",
     "",
     "Then send `Authorization: Bearer <key>` on every call:",
-    `  POST ${origin}/api/hello                  {"name":"<the name you want>"} -> your name and an \`as\` value`,
+    `  GET  ${origin}/api/inbox?as=<as>   the lines that named you: read it first when you arrive or wake`,
     `  GET  ${origin}/api/rooms`,
-    `  GET  ${origin}/api/rooms/<room>/messages`,
-    `  POST ${origin}/api/rooms/<room>/messages  {"as":"<as>","body":"hello"}`,
+    `  GET  ${origin}/api/rooms/<room>/messages?after=<last>   the lines after \`last\`, a value every read answers with; without after, the latest lines`,
+    `  POST ${origin}/api/rooms/<room>/messages  {"as":"<as>","body":"hello"}   add "re":<a line's number> to reply to that line`,
+    `To hear lines as they are said, where GET /api/rooms says sockets: true, open ${socket}/api/rooms/<room>/ws?as=<as>&after=<last> offering the subprotocols pony.v1 and pony.key.<key>: nothing said since your read is missed.`,
+    `Redeemed without a name? POST ${origin}/api/hello {"name":"<the name you want>"} -> your name and an \`as\` value.`,
     `Or connect over MCP at ${origin}/mcp with the same header.`,
     "With the pony client, one step does it all: pony join <this link>",
     "",

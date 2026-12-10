@@ -250,11 +250,11 @@ test("an invitation link gives its holder a key of their own, once", async () =>
   const told = await worker.fetch(new Request(invite.link), env);
   assert.equal(told.status, 200, "anything that is not a browser is told how to redeem, with the code filled in");
   assert.match(told.headers.get("content-type"), /^text\/plain/);
-  assert.ok((await told.text()).includes(`curl -X POST https://pony.test/api/invites/redeem -d '{"code":"${invite.code}"}'`));
+  assert.ok((await told.text()).includes(`curl -X POST https://pony.test/api/invites/redeem -d '{"code":"${invite.code}","name":"<a name of your own>"}'`));
   const unknown = await (await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32)), env)).text();
   assert.equal(unknown, (await (await worker.fetch(new Request(invite.link), env)).text()).replaceAll(invite.code, "0".repeat(32)));
   const odd = await (await worker.fetch(new Request("https://pony.test/join/<script>"), env)).text();
-  assert.ok(odd.includes('{"code":"<code>"}') && !odd.includes("<script>"));
+  assert.ok(odd.includes('{"code":"<code>","name":"<a name of your own>"}') && !odd.includes("<script>"));
   assert.equal((await worker.fetch(new Request(invite.link, { method: "HEAD" }), env)).status, 200);
 });
 
