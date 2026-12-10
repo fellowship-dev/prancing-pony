@@ -42,8 +42,8 @@ const signingSecretOf = (env: Env, secret: string): Promise<string> => hmacHex(i
 export async function createHook(env: Env, auth: Auth, body: { room?: unknown; name?: unknown; kind?: unknown; mentions?: unknown; signed?: unknown } = {}, origin: string = "") {
   const found = await roomItsManagerSees(env, auth, body.room, "making a webhook");
   if (isADmRoomName(found.name)) throw new HttpError(400, "direct messages take no webhooks");
-  const name = String(body.name || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
-  if (!name) throw new HttpError(400, "give the hook the name it speaks under: letters, digits, - and _, up to 24 characters");
+  const name = String(body.name || "").toLowerCase();
+  if (!/^[a-z0-9_-]{1,24}$/.test(name)) throw new HttpError(400, "give the hook the name it speaks under: letters, digits, - and _, up to 24 characters");
   const kind = String(body.kind || "plain");
   if (!KINDS.includes(kind)) throw new HttpError(400, `a hook's kind is ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}`);
   const signed = body.signed === true;
