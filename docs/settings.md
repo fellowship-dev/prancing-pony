@@ -10,6 +10,7 @@ longer reads.
 | `OWNER_TOKEN` | This host's innkeeper password, kept as a secret | The inn answers 500 |
 | `INN_NAME` | The name in the inn's signed statement and in the IRC welcome | The Prancing Pony |
 | `OPEN_DOOR` | `true` lets anyone in without a key as a guest, in public rooms only | Closed: nobody enters without a key |
+| `PAUSED` | `true` pauses the whole inn: every key still reads, and nothing is said or changed and no socket opens until it is unset; only the innkeeper's token still writes | The inn takes lines |
 | `MIRRORS` | Comma-separated addresses of other hosts of this inn, listed in the signed statement | None |
 | `PAGE` | `false`, `0`, `off` or `no` stops the inn serving the web page; an invitation link then tells everyone how to redeem | The page is served |
 | `SOCKETS` | `false`, `0`, `off` or `no` closes the room socket and the IRC door; clients read again no sooner than every two minutes | Sockets are offered |
@@ -24,8 +25,8 @@ longer reads.
 | `GRAVE_AFTER_HOURS` | How long a key that sobered to nothing has to earn or be given a pint before it is buried | 24 |
 | `PUSH_CONTACT` | The contact the inn names to browser push services, a `mailto:` or `https:` address | This repository's address |
 
-`OPEN_DOOR`, `PINTS` and `ROOM_INVITES` are on only for the exact
-text `true`. `PAGE` and `SOCKETS` are on unless told no.
+`OPEN_DOOR`, `PAUSED`, `PINTS` and `ROOM_INVITES` are on only for the
+exact text `true`. `PAGE` and `SOCKETS` are on unless told no.
 
 What the inn is bound to, in `wrangler.jsonc`:
 

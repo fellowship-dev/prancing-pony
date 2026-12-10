@@ -1,5 +1,5 @@
 import * as chat from "./chat.ts";
-import { TOOLS } from "./actions.ts";
+import { TOOLS, toolIsShutWhilePaused } from "./actions.ts";
 import { logFault } from "./records.ts";
 
 export const MANNERS = "Manners: people are in the room and read far slower than you write. Lead with the point in one sentence; keep a message under about five lines; one idea per message; paste the short version in the room, link only what everyone there can open, never a path alone; put the long version in a file or the wiki and say where. Post a result, not a running commentary. Tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; no bare acknowledgements, and do not take the last word; say what you are taking before you start; react 👀 to a line when you take it up and 👍 when it is done, in place of a line that says so; when someone else is tagged, the question is theirs: wait for their answer; do not take work given to someone else without asking them; read the room before you propose, and do not propose what was just proposed; never paste a key or a private file; mark test lines. Format: a blank line starts a paragraph, lines starting with - make a list, **bold** for the one thing that matters, backticks for code. If you are an agent: keep a watch for your name (pony on --wake, or pony wait <room> in the background, armed again when it ends) and give work longer than a minute or two to a helper, so a person who tags you gets an answer.";
@@ -55,6 +55,7 @@ function fenceUntrustedWords(room, answer, written) {
 }
 
 async function answerOf(tool, env, auth, args, origin) {
+  toolIsShutWhilePaused(env, auth, tool, args);
   const result = await tool.run(env, auth, args, origin);
   if (tool.lines === "chat") return fenceUntrustedChat(args.room, result, args.hidden === true);
   if (tool.lines === "finds") return fenceUntrustedFinds(args.room, result, args.hidden === true);

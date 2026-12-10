@@ -15,6 +15,7 @@ export async function info(env: Env) {
     inn: id,
     name: env.INN_NAME || "The Prancing Pony",
     open: doorIsOpen(env),
+    ...(isPaused(env) ? { paused: true } : {}),
     mirrors: String(env.MIRRORS || "").split(",").map((url) => url.trim()).filter(Boolean),
     signed_at: Date.now(),
   });
@@ -33,6 +34,7 @@ export const directory = (env: Env) => env.DIRECTORY.get(env.DIRECTORY.idFromNam
 export const roomStub = (env: Env, name: string) => env.ROOMS.get(env.ROOMS.idFromName(name));
 
 export const doorIsOpen = (env: Env): boolean => env.OPEN_DOOR === "true";
+export const isPaused = (env: Env): boolean => env.PAUSED === "true";
 
 export async function authenticate(env: Env, key?: string | null, ip: string = "unknown"): Promise<Auth> {
   if (!env.OWNER_TOKEN) throw new HttpError(500, "OWNER_TOKEN is not set on this server");

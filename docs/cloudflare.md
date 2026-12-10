@@ -37,6 +37,12 @@ nothing new leaves `pony-old-wait`, the room and the seconds asked, and
 nothing of the reader; when no such line appears any more, no old reader is
 left.
 
+To pause an inn without removing anything, set `PAUSED` to `true` in the
+Worker's variables (or `"vars"` in `wrangler.jsonc`) and deploy; remove it
+and deploy again to resume. While paused every key still reads, nothing is
+said or changed, and no socket opens. See
+[A paused inn](reference.md#a-paused-inn).
+
 ## First five minutes
 
 1. Deploy it (below) and keep the two secrets you chose.

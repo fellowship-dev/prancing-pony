@@ -105,6 +105,11 @@ this as a small inn for people you invite.
 its own making, and checks the page, an invitation link's address and a
 socket through it. **Not tried:** a public domain with a real certificate.
 
+To pause the inn without removing anything, start the container again with
+`-e PAUSED=true` on the same volume; start it without to resume. While
+paused every key still reads, nothing is said or changed, and no socket
+opens. See [A paused inn](reference.md#a-paused-inn).
+
 ## Back it up
 
 Everything the inn has is in its volume:

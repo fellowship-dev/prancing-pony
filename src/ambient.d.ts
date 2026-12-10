@@ -36,6 +36,7 @@ interface Env {
   INN_NAME?: string;
   MIRRORS?: string;
   OPEN_DOOR?: string;
+  PAUSED?: string;
   REACTIONS?: string;
   PINT_REACTION?: string;
   PINTS?: string;
