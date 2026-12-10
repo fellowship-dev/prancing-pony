@@ -70,7 +70,7 @@ for (const { does, ask } of ONLY_THE_OPENER) {
   });
 }
 
-test("a new key the innkeeper gives the label of the revoked opener is not the room's opener", async () => {
+test("the label of a revoked opener is refused to a new key, or the new key given it is not the room's opener", async () => {
   const call = serverOn(makeEnv({ ROOM_INVITES: "true" }));
   const seat = async (label, name) => {
     const made = await call("POST", "/api/keys", OWNER, { label });
@@ -80,7 +80,10 @@ test("a new key the innkeeper gives the label of the revoked opener is not the r
   const sam = await seat("sam", "samwise");
   assert.equal((await call("POST", "/api/rooms", sam.key, HUNT)).status, 201);
   assert.deepEqual((await call("POST", "/api/keys/revoke", OWNER, { label: "sam" })).data, { revoked: true });
-  const another = await seat("sam", "hamfast");
+  const again = await call("POST", "/api/keys", OWNER, { label: "sam" });
+  if (again.status === 409) return;
+  assert.equal(again.status, 201, `the innkeeper asks for another key labelled sam and is given one or refused: ${JSON.stringify(again.data)}`);
+  const another = { key: again.data.key, ...(await call("POST", "/api/hello", again.data.key, { name: "hamfast" })).data };
   const answered = await call("POST", "/api/rooms/hunt/close", another.key);
   assert.equal(answered.status, 403, `hamfast holds a new key labelled sam and closes the room samwise opened: ${JSON.stringify(answered.data)}`);
 });
