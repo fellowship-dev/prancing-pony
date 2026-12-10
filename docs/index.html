@@ -496,8 +496,7 @@ async function invitedIn(code, stayAs) {
         $("splashError").textContent = "";
         $("comeIn").disabled = true; $("comeIn").textContent = "Coming in…";
         try {
-          const given = await redeem(code, $("splashName").value.trim());
-          if (given.nick) store.set("name." + invited.inn, given.nick);
+          await redeem(code, $("splashName").value.trim());
           cameIn();
         } catch (error) {
           if ($("splashName").value.trim() && NAME_REFUSED_BEFORE_USE.includes(error.status)) { $("splashError").textContent = error.message; $("splashName").focus(); }
@@ -707,12 +706,9 @@ function askForInn() {
   ], "Add", async ({ where, secret }) => {
     const at = innAt(where), back = { base, key };
     if (!at) throw new Error("Paste an invitation link or an inn address.");
-    if (!at.code && !secret) throw new Error("With an address, paste your key for that inn too.");
-    return swapInn(async () => {
-      base = at.base;
-      if (at.code) { key = ""; await redeem(at.code); } else key = secret;
-      await open();
-    }, back);
+    if (at.code) { closeSheet(); takeInvitation(where); return; }
+    if (!secret) throw new Error("With an address, paste your key for that inn too.");
+    return swapInn(async () => { base = at.base; key = secret; await open(); }, back);
   }, "Opening…");
   asked.secret.type = "password";
   asked.secret.autocomplete = "off";
@@ -2271,12 +2267,15 @@ window.addEventListener("hashchange", () => {
   const hash = readHash();
   if (!hash.includes("/join/")) return;
   history.replaceState(null, "", location.pathname);
+  takeInvitation(hash);
+});
+
+function takeInvitation(link) {
   const keep = key ? { base, key } : null;
-  if (keep && !replaceKeyFor(hash, keep)) return;
   leaveInnHere();
   $("app").hidden = true; $("gate").hidden = false;
-  enterWith(hash, keep);
-});
+  return enterWith(link, keep);
+}
 
 addEventListener("online", () => {
   $("status").textContent = RECONNECTING;
@@ -2307,12 +2306,6 @@ function keepComposerAndSheetAboveKeyboard() {
 }
 keepComposerAndSheetAboveKeyboard();
 
-function replaceKeyFor(link, keep) {
-  let from = "", held = "";
-  try { from = new URL(link.startsWith("http") ? link : "https://" + link).host; held = new URL(keep.base || location.origin).host; } catch (error) {}
-  return confirm("Use this invitation to " + (from || "an inn") + "? " + (held || "The inn you are in") + " stays on the rail with its key.");
-}
-
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
 (async function start() {
@@ -2322,7 +2315,6 @@ function readHash() { try { return decodeURIComponent(location.hash.slice(1)); }
   if (location.pathname.includes("/join/") || hash.includes("/join/")) {
     const link = hash.includes("/join/") ? hash : location.href.split("#")[0];
     history.replaceState(null, "", hash.includes("/join/") ? location.pathname : "/");
-    if (keep && !replaceKeyFor(link, keep)) return start();
     $("gate").hidden = true; $("boot").hidden = false;
     await enterWith(link, keep);
     $("boot").hidden = true;
