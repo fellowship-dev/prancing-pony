@@ -929,6 +929,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const myName = await run("me.nick");
       const wasModerator = (((await knock(ownerKey, "/api/tags")).data.tags || {})[myName] || []).includes("moderator");
       const openedOne = await knock(ownerKey, "/api/rooms", { name: oneRoom });
+      const ownRoom = `opened-${made}`, othersRoom = `others-${made}`, openedBounded = [];
       try {
         if (openedOne.status !== 201) throw new Error(`opening ${oneRoom} answered ${openedOne.status}`);
         const keeper = (await knock(ownerKey, "/api/hello", {})).data;
@@ -1001,12 +1002,34 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const afterShared = await atTheInn();
         const shared = await lookAtWork();
         check(size.name, "the box opened again holds one taker and its 30 minutes; unticking it makes the room shared again at the inn, and Take it is back on a job someone else has taken", listedAgain && boxAgain.kind === "taking" && boxAgain.ticked === true && boxAgain.minutes === "30" && sentShared && saysShared && afterShared.one_taker === false && afterShared.claim_minutes === 0 && shared.held.buttons.includes("Take it") && !shared.held.words.includes("holds it"), JSON.stringify({ listedAgain, boxAgain, sentShared, saysShared, afterShared, shared }));
+
+        const HUNT = { goal: "Walk who may change a room", minutes: 30, reward: "meat" };
+        await knock(ownerKey, "/api/tags/revoke", { name: myName, tag: "moderator" });
+        for (const [name, opener] of [[ownRoom, key], [othersRoom, soleKey]]) {
+          const opened = await knock(opener, "/api/rooms", { name, ...HUNT });
+          if (opened.status !== 201) throw new Error(`opening the bounded room ${name} answered ${opened.status}`);
+          openedBounded.push(name);
+        }
+        const offeredIn = async (name) => {
+          await run("loadRooms()");
+          await run(`openRoom(${JSON.stringify(name)})`);
+          await until(`current === ${JSON.stringify(name)}`, `the bounded room ${name} opens`);
+          await run("Promise.all([loadPeople(), loadNote(current)])");
+          await run("closeSheet(); document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click()");
+          const workShown = await soon("!document.getElementById('sheet').hidden && document.getElementById('sheet').dataset.kind === 'work' && !!document.querySelector('#sheet .taking')");
+          return run(`(() => { const change = [...document.querySelectorAll('#sheet .taking button')].some((b) => b.textContent === 'Change'); closeSheet(); const row = !document.getElementById('noteBtn').hidden; document.getElementById('noteBtn').onclick(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; closeSheet(); return { workShown: ${workShown}, moderates: moderates(), change, row, edits }; })()`);
+        };
+        const own = await offeredIn(ownRoom);
+        const others = await offeredIn(othersRoom);
+        check(size.name, "someone with no moderator tag who opened a bounded room is offered Change beside how work is taken there, and is not offered it in a bounded room someone else opened", own.workShown && others.workShown && !own.moderates && !others.moderates && own.change && !others.change, JSON.stringify({ own, others }));
+        check(size.name, "someone with no moderator tag who opened a bounded room is offered Room note there and a box to write it in, and is offered neither in a bounded room someone else opened", !own.moderates && !others.moderates && own.row && own.edits && !others.row && !others.edits, JSON.stringify({ own, others }));
       } catch (error) {
         check(size.name, "how work is taken in a room is walked to its end", false, error.message);
       } finally {
         const leftAtTheInn = [];
         const orSay = async (what, knocked) => { try { const { status } = await knocked(); if (status >= 300) leftAtTheInn.push(`${what} answered ${status}`); } catch (error) { leftAtTheInn.push(`${what}: ${error.message}`); } };
         if (openedOne.status === 201) await orSay(`closing ${oneRoom}`, () => knock(ownerKey, `/api/rooms/${oneRoom}/delete`, {}));
+        for (const name of openedBounded) await orSay(`closing ${name}`, () => knock(ownerKey, `/api/rooms/${name}/delete`, {}));
         await orSay(`revoking the key ${soleLabel}`, () => knock(ownerKey, "/api/keys/revoke", { label: soleLabel }));
         await orSay(`putting the moderator tag of ${myName} back`, () => knock(ownerKey, wasModerator ? "/api/tags" : "/api/tags/revoke", { name: myName, tag: "moderator" }));
         slowed.push(...leftAtTheInn);
