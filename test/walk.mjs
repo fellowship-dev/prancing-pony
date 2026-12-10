@@ -921,6 +921,100 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await knock(ownerKey, `/api/rooms/${shelved}/delete`, {});
       await run("loadRooms()");
     }
+
+    if (args["owner-file"]) {
+      const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
+      const knock = async (as, path, body) => { const answered = await fetch(innBase + path, { method: body ? "POST" : "GET", headers: { ...asWalk, authorization: "Bearer " + as }, body: body ? JSON.stringify(body) : undefined }); return { status: answered.status, data: await answered.json().catch(() => ({})) }; };
+      const made = Date.now() % 1000000;
+      const oneRoom = `taking-${made}`, soleLabel = `sole-${size.name}-${made}`, takingDoor = `/api/rooms/${oneRoom}/taking`, jobsDoor = `/api/rooms/${oneRoom}/contracts`;
+      const heldWork = `Work someone holds, ${made}`, freeWork = `Work nobody holds, ${made}`;
+      const myName = await run("me.nick");
+      const wasModerator = (((await knock(ownerKey, "/api/tags")).data.tags || {})[myName] || []).includes("moderator");
+      const openedOne = await knock(ownerKey, "/api/rooms", { name: oneRoom });
+      try {
+        if (openedOne.status !== 201) throw new Error(`opening ${oneRoom} answered ${openedOne.status}`);
+        const keeper = (await knock(ownerKey, "/api/hello", {})).data;
+        const soleKey = (await knock(ownerKey, "/api/keys", { label: soleLabel })).data.key;
+        const sole = (await knock(soleKey, "/api/hello", { name: `sole-${made}` })).data;
+        const held = (await knock(ownerKey, jobsDoor, { as: keeper.as, title: heldWork })).data;
+        const free = (await knock(ownerKey, jobsDoor, { as: keeper.as, title: freeWork })).data;
+        const tookHeld = await knock(soleKey, `${jobsDoor}/${held.id}/claim`, { as: sole.as });
+        if (!held.id || !free.id || tookHeld.status >= 300) throw new Error(`setting up work in ${oneRoom} answered ${tookHeld.status}`);
+        const INN_SAYS_HELD = `${sole.nick} has taken it; here one piece of work has one taker, until they let it go`;
+        const INN_SAYS_MINUTES = "claim_minutes is a whole number of minutes up to 10080, or 0 for a claim that stands until let go";
+        const SHARED = "Several may take one job here and share it", ONE_FOR_30 = "One taker a job here: a claim with no proof goes stale after 30 minutes";
+        await knock(ownerKey, "/api/tags/revoke", { name: myName, tag: "moderator" });
+        await run("loadRooms()");
+        await run(`openRoom(${JSON.stringify(oneRoom)})`);
+        await until(`current === ${JSON.stringify(oneRoom)}`, "the room whose taking is walked opens");
+        const listsBoth = `!document.getElementById('sheet').hidden && document.getElementById('sheet').dataset.kind === 'work' && [${JSON.stringify(heldWork)}, ${JSON.stringify(freeWork)}].every((title) => [...document.querySelectorAll('#sheet .work h4')].some((h) => h.dataset.full === title))`;
+        const openWorkPanel = async () => { await run("closeSheet(); document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click()"); return soon(listsBoth); };
+        const lookAtWork = () => run(`(() => { const says = document.querySelector('#sheet .taking'), sheet = document.getElementById('sheet'); const card = (title) => { const found = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === title); return found ? { buttons: [...found.querySelectorAll('button')].map((b) => b.textContent), words: found.textContent } : { buttons: [], words: '' }; }; return { says: says ? says.firstChild.textContent : '', change: !!says && [...says.querySelectorAll('button')].some((b) => b.textContent === 'Change'), held: card(${JSON.stringify(heldWork)}), free: card(${JSON.stringify(freeWork)}), wide: sheet.scrollWidth > sheet.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth }; })()`);
+        const tapChange = () => run(`(() => { const change = [...document.querySelectorAll('#sheet .taking button')].find((b) => b.textContent === 'Change'); if (change) change.click(); const sheet = document.getElementById('sheet'), tick = sheet.querySelector('input[type=checkbox]'), minutes = sheet.querySelector('input.field'), box = sheet.getBoundingClientRect(); return { kind: sheet.dataset.kind, title: (sheet.querySelector('h3') || {}).textContent || '', ticked: tick ? tick.checked : null, minutes: minutes ? minutes.value : null, save: [...sheet.querySelectorAll('.acts .go')].map((b) => b.textContent).join(), fits: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && sheet.scrollWidth <= sheet.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth }; })()`);
+        const saveInBox = (ticked, minutes) => run(`(() => { const sheet = document.getElementById('sheet'); if (sheet.dataset.kind !== 'taking') return false; const tick = sheet.querySelector('input[type=checkbox]'), field = sheet.querySelector('input.field'), save = sheet.querySelector('.acts .go'); if (!tick || !field || !save) return false; tick.checked = ${ticked}; field.value = ${JSON.stringify(minutes)}; save.click(); return true; })()`);
+        const workSays = (words) => soon(`document.getElementById('sheet').dataset.kind === 'work' && ((document.querySelector('#sheet .taking') || {}).textContent || '').startsWith(${JSON.stringify(words)})`);
+        const atTheInn = async () => (await knock(key, takingDoor)).data;
+
+        const listedPlain = await openWorkPanel();
+        const plain = await lookAtWork();
+        await knock(ownerKey, "/api/tags", { name: myName, tag: "moderator" });
+        const listedTagged = await openWorkPanel();
+        const tagged = await lookAtWork();
+        check(size.name, "Work says to everyone how work is taken in the room, here shared by several, and only a moderator or the innkeeper is offered Change beside it", listedPlain && listedTagged && plain.says.startsWith(SHARED) && !plain.change && tagged.says.startsWith(SHARED) && tagged.change && plain.held.buttons.includes("Take it") && !plain.wide && !tagged.wide, JSON.stringify({ listedPlain, listedTagged, plain, tagged }));
+
+        const box = await tapChange();
+        await shot(`${size.name}-taking-box`);
+        const sentTooMany = await saveInBox(true, "99999");
+        const refusedInBox = await soon(`document.getElementById('sheet').dataset.kind === 'taking' && document.getElementById('sheet').textContent.includes(${JSON.stringify(INN_SAYS_MINUTES)})`);
+        const keptTyped = await run(`(document.querySelector('#sheet input.field') || {}).value || ''`);
+        await shot(`${size.name}-taking-refused`);
+        const afterRefusal = await atTheInn();
+        const sentThirty = await saveInBox(true, "30");
+        const saysThirty = await workSays(ONE_FOR_30);
+        const afterSave = await atTheInn();
+        check(size.name, "Change opens a box holding the setting as it is; minutes the inn refuses leave the box open with the inn's words and what was typed, and change nothing; saving one taker with 30 minutes sets both at the inn and brings Work back saying so", box.kind === "taking" && box.title === "How work is taken in #" + oneRoom && box.ticked === false && box.minutes === "" && box.save === "Save" && box.fits && sentTooMany && refusedInBox && keptTyped === "99999" && afterRefusal.one_taker === false && sentThirty && saysThirty && afterSave.one_taker === true && afterSave.claim_minutes === 30, JSON.stringify({ box, sentTooMany, refusedInBox, keptTyped, afterRefusal, sentThirty, saysThirty, afterSave }));
+        if (!afterSave.one_taker) await knock(ownerKey, takingDoor, { one_taker: true, claim_minutes: 30 });
+
+        const listedOne = await openWorkPanel();
+        const one = await lookAtWork();
+        await shot(`${size.name}-taking-work`);
+        check(size.name, "where a job has one taker, a job someone else holds offers no Take it and says who holds it in the inn's words, and a job nobody holds still offers Take it", listedOne && one.says.startsWith(ONE_FOR_30) && !one.held.buttons.includes("Take it") && one.held.words.includes(INN_SAYS_HELD) && one.free.buttons.includes("Take it") && !one.free.words.includes("has taken it") && !one.wide, JSON.stringify({ listedOne, one }));
+
+        await run(`(() => { const real = window.fetch; window.walkStaleFetch = real; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method !== "GET" || !String(asked).endsWith("/contracts")) return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, contracts: data.contracts.map((c) => (c.id === ${JSON.stringify(held.id)} ? { ...c, stale: true } : c)) }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
+        const listedStale = await openWorkPanel();
+        const stale = await lookAtWork();
+        await run("window.fetch = window.walkStaleFetch; window.walkStaleFetch = null");
+        check(size.name, "a job whose claim the inn marks stale says the claim went stale and offers Take it again", listedStale && stale.held.buttons.includes("Take it") && stale.held.words.includes("whose claim went stale") && !stale.held.words.includes("has taken it"), JSON.stringify({ listedStale, stale }));
+
+        const listedBeforeRace = await openWorkPanel();
+        await run("document.getElementById('sheet').dataset.kind = 'work-held-still'");
+        const tookFree = await knock(soleKey, `${jobsDoor}/${free.id}/claim`, { as: sole.as });
+        await sleep(600);
+        asked.length = 0;
+        const tappedFree = await run(`(() => { const card = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === ${JSON.stringify(freeWork)}); const take = card && [...card.querySelectorAll('button')].find((b) => b.textContent === 'Take it'); if (take) take.click(); return !!take; })()`);
+        await sleep(1500);
+        const freeTakenBy = ((await knock(key, jobsDoor)).data.contracts || []).find((c) => c.id === free.id).claimed_by;
+        check(size.name, "a take the inn refuses because someone else took the job since the page last looked is told in the inn's words and takes nothing", listedBeforeRace && tookFree.status < 300 && tappedFree && asked.length === 1 && asked[0] === INN_SAYS_HELD && freeTakenBy.join() === sole.nick, JSON.stringify({ listedBeforeRace, tookFree: tookFree.status, tappedFree, asked, freeTakenBy }));
+
+        const listedAgain = await openWorkPanel();
+        const boxAgain = await tapChange();
+        const sentShared = await saveInBox(false, "30");
+        const saysShared = await workSays(SHARED);
+        const afterShared = await atTheInn();
+        const shared = await lookAtWork();
+        check(size.name, "the box opened again holds one taker and its 30 minutes; unticking it makes the room shared again at the inn, and Take it is back on a job someone else has taken", listedAgain && boxAgain.kind === "taking" && boxAgain.ticked === true && boxAgain.minutes === "30" && sentShared && saysShared && afterShared.one_taker === false && afterShared.claim_minutes === 0 && shared.held.buttons.includes("Take it") && !shared.held.words.includes("has taken it"), JSON.stringify({ listedAgain, boxAgain, sentShared, saysShared, afterShared, shared }));
+      } catch (error) {
+        check(size.name, "how work is taken in a room is walked to its end", false, error.message);
+      } finally {
+        await run("if (window.walkStaleFetch) { window.fetch = window.walkStaleFetch; window.walkStaleFetch = null; }");
+        await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
+        await knock(ownerKey, `/api/rooms/${oneRoom}/delete`, {});
+        await knock(ownerKey, "/api/keys/revoke", { label: soleLabel });
+        await knock(ownerKey, wasModerator ? "/api/tags" : "/api/tags/revoke", { name: myName, tag: "moderator" });
+        await run("loadRooms()");
+      }
+      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the taking checks");
+    } else console.log(`skip ${size.name} how work is taken in a room: no --owner-file, so no room, key or tag can be made for it`);
     const named = `named-${size.name}-${Date.now()}`;
     await typeAndSend(`mine ${named} (test line)`);
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`mine ${named} (test line)`)})`, "the page's line before the named one appears");
