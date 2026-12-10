@@ -25,7 +25,7 @@ self.addEventListener("notificationclick", (event) => {
   const room = (event.notification.data && event.notification.data.room) || "";
   event.waitUntil((async () => {
     const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (pages.length) { pages[0].postMessage({ openRoom: room }); return pages[0].focus(); }
-    return self.clients.openWindow("./" + (room ? "?room=" + encodeURIComponent(room) : ""));
+    if (pages.length) { pages[0].postMessage({ openRoom: room, scope: self.registration.scope }); return pages[0].focus(); }
+    return self.clients.openWindow("./?" + (room ? "room=" + encodeURIComponent(room) + "&" : "") + "from=" + encodeURIComponent(self.registration.scope));
   })());
 });

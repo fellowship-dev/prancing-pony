@@ -56,7 +56,7 @@
   #splashError { color: var(--warn); margin-top: 10px; font-size: 13px; overflow-wrap: anywhere; }
   #splashError:empty { display: none; }
 
-  #app { height: 100dvh; display: grid; grid-template-columns: 256px minmax(0, 1fr) 232px; }
+  #app { height: 100dvh; display: grid; grid-template-columns: 64px 256px minmax(0, 1fr) 232px; }
   #rooms { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   #people { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
@@ -218,8 +218,15 @@
   #peopleList [role="button"] { cursor: pointer; }
   #sheet .choice { margin-bottom: 4px; }
 
+  #inns { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0; min-height: 0; overflow-y: auto; background: var(--side); border-right: 1px solid var(--line); }
+  .inn { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 15px; font-weight: 600; text-transform: uppercase; }
+  .inn.on { box-shadow: 0 0 0 2px var(--side), 0 0 0 4px var(--primary); }
+  .inn.add { color: var(--dim); border: 1.5px dashed var(--ring); }
+  .inn.add:hover { color: var(--text); border-color: var(--text); }
+  .inn .news { position: absolute; top: -2px; right: -2px; width: 11px; height: 11px; border-radius: 50%; background: var(--link); box-shadow: 0 0 0 2px var(--side); }
+
   @media (max-width: 1100px) {
-    #app { grid-template-columns: 256px minmax(0, 1fr); }
+    #app { grid-template-columns: 64px 256px minmax(0, 1fr); }
     #people { position: fixed; z-index: 25; top: 0; right: 0; bottom: 0; width: min(280px, 85vw); transform: translateX(100%); transition: transform .15s; }
     #people.open { transform: none; }
     #peopleBtn { display: flex; }
@@ -241,6 +248,11 @@
     #friendList .act { font-size: 13px; padding: 10px 4px; }
     #sheet .work .acts:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
     #sheet .work .acts:has(> :nth-child(4)) button { text-align: center; white-space: nowrap; padding: 0 6px; }
+  }
+  @media (max-width: 760px) {
+    #inns { position: fixed; z-index: 26; top: 0; left: 0; width: min(300px, 85vw); height: 64px; flex-direction: row; padding: 0 14px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--line); transform: translateX(-100%); transition: transform .15s; }
+    #rooms.open ~ #inns { transform: none; }
+    #rooms { padding-top: 64px; }
   }
 </style>
 </head>
@@ -307,6 +319,7 @@
       <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
     </div>
   </nav>
+  <nav id="inns" aria-label="Your inns"></nav>
 
   <main>
     <div class="head">
@@ -360,6 +373,7 @@ const SHAPES = {
   hash: ["M5 9h14", "M5 15h14", "M10 4 8 20", "M16 4l-2 16"],
   lock: ["M7 11V8a5 5 0 0 1 10 0v3", "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"],
   person: ["M20 21a8 8 0 0 0-16 0", "M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"],
+  plus: ["M12 5v14", "M5 12h14"],
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -527,6 +541,7 @@ async function open(met) {
   $("innName").dataset.checked = inn.checked ? "yes" : "no";
   $("me").textContent = me.nick;
   await loadRooms();
+  keepInn();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
   const last = asked || store.get("room." + inn.inn);
@@ -535,13 +550,152 @@ async function open(met) {
   if (!toOpen && asked) { await loadArchived(); toOpen = archived.find((room) => room.name === asked); }
   if (toOpen) await openRoom(toOpen.name); else await openFirstRoom();
   if (toOpen && asked === toOpen.name && askedJob()) openWork(askedJob());
-  timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS));
-  checkUnread();
+  timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS), setInterval(checkInns, INNS_CHECKED_EVERY_MS));
+  checkUnread(); checkInns();
 }
 
 function leave() {
   store.drop("key"); store.drop("base");
   location.hash = ""; location.reload();
+}
+
+const INNS_CHECKED_EVERY_MS = 2 * 60 * 1000;
+const innNews = new Map();
+const isHere = (one) => one.base === base && one.key === key;
+const slotOf = (one) => (one.id || "") + "@" + one.base;
+const hostOf = (one) => { try { return new URL(one.base || location.origin).host; } catch (error) { return one.base; } };
+const pushScopeOf = (one) => new URL(one && one.id ? "inns/" + one.id + "/" : "./", location.href).href;
+function innsKept() {
+  try { const list = JSON.parse(store.get("inns") || "[]"); return Array.isArray(list) ? list.filter((one) => one && typeof one.key === "string" && typeof one.base === "string") : []; }
+  catch (error) { return []; }
+}
+function keepInns(list) { store.set("inns", JSON.stringify(list)); }
+
+function upgradeToInns() {
+  if (store.get("inns") !== null || store.get("key") === null) return;
+  keepInns([{ base: store.get("base") || "", key: store.get("key"), name: "" }]);
+}
+
+function innFromPush() {
+  const from = new URLSearchParams(location.search).get("from");
+  const one = from && innsKept().find((kept) => pushScopeOf(kept) === from);
+  if (one) { store.set("base", one.base); store.set("key", one.key); }
+}
+
+function keepInn() {
+  const list = innsKept();
+  let here = list.find(isHere);
+  if (!here) { here = { id: list.some((one) => !one.id) ? newMark() : "", base, key }; list.push(here); }
+  Object.assign(here, { name: inn.name, inn: inn.inn, nick: me.nick });
+  keepInns(list);
+  drawInns();
+}
+
+function drawInns() {
+  const badges = innsKept().map((one) => {
+    const named = one.name || hostOf(one), news = !isHere(one) && innNews.get(slotOf(one));
+    const badge = el("button", "inn" + (isHere(one) ? " on" : ""), named.replace(/^the\s+/i, "").slice(0, 1));
+    badge.type = "button";
+    badge.title = named + " · " + hostOf(one);
+    badge.style.background = colour(one.inn || one.base);
+    badge.setAttribute("aria-label", named + (news ? ", unread lines" : ""));
+    if (isHere(one)) badge.setAttribute("aria-current", "true");
+    if (news) badge.append(el("span", "news"));
+    badge.onclick = () => { if (!isHere(one)) switchInn(one); };
+    badge.oncontextmenu = (event) => { event.preventDefault(); forgetInn(one); };
+    return badge;
+  });
+  const add = el("button", "inn add");
+  add.type = "button"; add.title = "Add an inn"; add.setAttribute("aria-label", "Add an inn");
+  add.append(icon("plus"));
+  add.onclick = askForInn;
+  $("inns").replaceChildren(...badges, add);
+}
+
+async function checkInns() {
+  if (document.hidden) return;
+  for (const one of innsKept()) if (!isHere(one) && one.inn) innNews.set(slotOf(one), await newsAt(one));
+  drawInns();
+}
+
+async function newsAt(one) {
+  const ask = async (path) => answered(await fetch(one.base + path, { headers: { authorization: "Bearer " + one.key } }));
+  let seenThere = {};
+  try { seenThere = JSON.parse(store.get("seen." + one.inn) || "{}"); } catch (error) {}
+  try {
+    for (const room of (await ask("/api/rooms")).rooms) {
+      const fresh = (await ask("/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seenThere[room.name] || 0) + "&limit=50")).messages.filter((m) => m.nick !== one.nick);
+      if (fresh.length) return true;
+    }
+  } catch (error) {}
+  return false;
+}
+
+function leaveInnHere() {
+  if (current && me) stepOut();
+  timers.forEach(clearInterval); timers = []; watch += 1; current = null; hangUp();
+  closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
+  rooms = []; archived = []; archivedWord = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
+  unread.clear(); mentioned.clear(); forgetKeptFiles();
+  sockets = true; retry = 0; socketDue = false; $("status").hidden = true;
+}
+
+async function swapInn(enter, back) {
+  leaveInnHere();
+  try { await enter(); }
+  catch (error) {
+    leaveInnHere();
+    if (!back) { store.drop("key"); store.drop("base"); $("app").hidden = true; $("gate").hidden = false; gateError(error.message); return; }
+    base = back.base; key = back.key;
+    try { await open(); } catch (again) { $("app").hidden = true; $("gate").hidden = false; gateError(again.message); }
+    throw error;
+  }
+}
+
+async function switchInn(one, room, back = { base, key }) {
+  try {
+    await swapInn(async () => { base = one.base; key = one.key; await open(); }, back);
+    if (room && current !== room && rooms.some((r) => r.name === room)) await openRoom(room);
+  } catch (error) { note(error.message); }
+}
+
+function askForInn() {
+  const asked = sheet("Add an inn", [
+    { type: "note", label: "Paste an invitation link, or an inn's address and your key there. The inns you are in stay on the rail." },
+    { type: "text", name: "where", label: "Invitation link or inn address" },
+    { type: "text", name: "secret", label: "Key, with an address" },
+  ], "Add", async ({ where, secret }) => {
+    const back = { base, key };
+    if (where.includes("/join/")) {
+      const link = new URL(where.split("#").pop().startsWith("http") ? where.split("#").pop() : "https://" + where.split("#").pop());
+      return swapInn(async () => { base = link.origin === location.origin ? "" : link.origin; key = ""; await redeem((link.pathname.split("/join/")[1] || "").split("/")[0]); await open(); }, back);
+    }
+    let address = where;
+    while (address.endsWith("/")) address = address.slice(0, -1);
+    if (!address) throw new Error("Paste an invitation link or an inn address.");
+    if (!address.startsWith("http")) address = "https://" + address;
+    if (!secret) throw new Error("With an address, paste your key for that inn too.");
+    return swapInn(async () => { base = address === location.origin ? "" : address; key = secret; await open(); }, back);
+  }, "Opening…");
+  asked.secret.type = "password";
+  asked.secret.autocomplete = "off";
+}
+
+async function forgetInn(one) {
+  if (!confirm("Forget " + (one.name || hostOf(one)) + " on this device? The inn is not told. To come back you need your key or a new invitation.")) return;
+  const left = innsKept().filter((other) => !(other.base === one.base && other.key === one.key));
+  keepInns(left); innNews.delete(slotOf(one));
+  forgetPushesOf(one);
+  if (!isHere(one)) return drawInns();
+  if (!left.length) return leave();
+  await switchInn(left[0], null, null);
+}
+
+async function forgetPushesOf(one) {
+  try {
+    const registration = await navigator.serviceWorker.getRegistration(pushScopeOf(one));
+    if (registration && registration.scope === pushScopeOf(one)) await registration.unregister();
+  } catch (error) {}
 }
 
 async function loadRooms() {
@@ -657,7 +811,7 @@ async function openRoom(name) {
 
 async function clearNotices(room) {
   try {
-    const registration = "serviceWorker" in navigator && (await navigator.serviceWorker.getRegistration());
+    const registration = await pushesHere();
     if (!registration || !registration.getNotifications) return;
     for (const notice of await registration.getNotifications({ tag: "pony-" + room })) notice.close();
   } catch (error) {}
@@ -1819,7 +1973,7 @@ $("shade").onclick = () => { closeSheet(); closeDrawers(); };
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeSheet(); closeDrawers(); } });
 $("pill").onclick = () => { toBottom(); markSeen(lastSeq); };
 $("log").onscroll = () => { if (pinned() && !$("pill").hidden) { $("pill").hidden = true; missed = 0; markSeen(lastSeq); } };
-$("leaveBtn").onclick = () => { if (confirm("Leave this inn on this device? You will need a new invitation or your key to come back.")) leave(); };
+$("leaveBtn").onclick = () => forgetInn(innsKept().find(isHere) || { base, key, name: inn ? inn.name : "" });
 
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
@@ -1969,8 +2123,8 @@ async function pushOn() {
   let info;
   try { info = await api("GET", "/api/push/key"); } catch (error) { return false; }
   try {
-    const registration = await navigator.serviceWorker.register("sw.js");
-    await navigator.serviceWorker.ready;
+    const registration = await navigator.serviceWorker.register("sw.js", { scope: pushScopeOf(innsKept().find(isHere)) });
+    await working(registration);
     const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64url(info.key) });
     await api("POST", "/api/push/subscribe", { as: me.as, subscription: subscription.toJSON() });
     return true;
@@ -1979,12 +2133,34 @@ async function pushOn() {
 
 async function pushOff() {
   try {
-    const registration = await navigator.serviceWorker.getRegistration();
+    const registration = await pushesHere();
     const subscription = registration && (await registration.pushManager.getSubscription());
-    if (!subscription) return;
-    try { await api("POST", "/api/push/unsubscribe", { as: me.as, endpoint: subscription.endpoint }); } catch (error) {}
-    await subscription.unsubscribe();
+    if (subscription) try { await api("POST", "/api/push/unsubscribe", { as: me.as, endpoint: subscription.endpoint }); } catch (error) {}
+    for (const other of await navigator.serviceWorker.getRegistrations()) {
+      const held = await other.pushManager.getSubscription();
+      if (held) await held.unsubscribe();
+    }
   } catch (error) {}
+}
+
+async function pushesHere() {
+  try {
+    const scope = pushScopeOf(innsKept().find(isHere));
+    const registration = await navigator.serviceWorker.getRegistration(scope);
+    return registration && registration.scope === scope ? registration : null;
+  } catch (error) { return null; }
+}
+
+function working(registration) {
+  const coming = registration.installing || registration.waiting;
+  if (registration.active || !coming) return Promise.resolve();
+  return new Promise((done) => coming.addEventListener("statechange", () => { if (coming.state === "activated") done(); }));
+}
+
+function openPushed({ openRoom: room, scope }) {
+  const one = scope && innsKept().find((kept) => pushScopeOf(kept) === scope);
+  if (one && !isHere(one)) return switchInn(one, room);
+  if (room && inn && rooms.some((r) => r.name === room)) openRoom(room);
 }
 
 const notifying = () => ["push", "on"].includes(store.get("notify")) && "Notification" in window && Notification.permission === "granted";
@@ -2001,7 +2177,7 @@ $("notifyBtn").onclick = async () => {
   drawNotify();
 };
 drawNotify();
-if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (event) => { const room = event.data && event.data.openRoom; if (room && inn && rooms.some((r) => r.name === room)) openRoom(room); });
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (event) => openPushed(event.data || {}));
 
 $("keyBtn").onclick = () => {
   const address = base || location.origin;
@@ -2053,7 +2229,7 @@ window.addEventListener("hashchange", () => {
   history.replaceState(null, "", location.pathname);
   const keep = key ? { base, key } : null;
   if (keep && !replaceKeyFor(hash, keep)) return;
-  timers.forEach(clearInterval); timers = []; watch += 1; current = null; hangUp();
+  leaveInnHere();
   $("app").hidden = true; $("gate").hidden = false;
   enterWith(hash, keep);
 });
@@ -2090,12 +2266,13 @@ keepComposerAndSheetAboveKeyboard();
 function replaceKeyFor(link, keep) {
   let from = "", held = "";
   try { from = new URL(link.startsWith("http") ? link : "https://" + link).host; held = new URL(keep.base || location.origin).host; } catch (error) {}
-  return confirm("Use this invitation to " + (from || "an inn") + "? It replaces the key this device holds for " + (held || "the inn you are in") + ". Save that key first if you want to come back.");
+  return confirm("Use this invitation to " + (from || "an inn") + "? " + (held || "The inn you are in") + " stays on the rail with its key.");
 }
 
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
 (async function start() {
+  upgradeToInns(); innFromPush();
   const hash = readHash();
   const keep = store.get("key") !== null ? { base: store.get("base") || "", key: store.get("key") } : null;
   if (location.pathname.includes("/join/") || hash.includes("/join/")) {
