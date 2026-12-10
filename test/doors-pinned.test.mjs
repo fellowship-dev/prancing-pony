@@ -58,6 +58,8 @@ async function anInnMidEvening() {
   const proven = await work("Thatch the roof", [max, "value", { pints: 2 }], [sam, "claim"], [sam, "proof", { body: "thatched, see the roof" }]);
   await work("Feed the ponies", [max, "value", { pints: 2 }], [sam, "claim"], [sam, "proof", { body: "fed and watered" }], [max, "accept"]);
   const file = (await call("POST", "/api/files?room=stable&name=door.png", sam.key, "a picture of the door")).url;
+  await call("POST", "/api/rooms", OWNER, { name: "attic" });
+  await call("POST", "/api/rooms/attic/archive", OWNER, { as: max.as });
   const { code } = await call("POST", "/api/invites", OWNER, { uses: 5 });
   env.ROOMS.get("stable").fetch = async () => new Response("the room would upgrade here");
   return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code };
@@ -133,6 +135,8 @@ const KNOCKS = {
   "POST /api/keys": plainly("/api/keys", { label: "merry" }),
   "POST /api/keys/revoke": plainly("/api/keys/revoke", { label: "nob" }),
   "POST /api/people/remove": asYourself("/api/people/remove", () => ({ name: "nob" })),
+  "POST /api/rooms/:room/archive": asYourself(`${STABLE}/archive`),
+  "POST /api/rooms/:room/unarchive": asYourself("/api/rooms/attic/unarchive"),
 };
 
 const CALLERS = { anyone: "sam", samwise: "sam", innkeeper: "max" };

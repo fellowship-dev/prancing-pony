@@ -44,6 +44,7 @@ test("a key that came with a room is met by the wall on every HTTP route that na
       ["GET", `${base}/taking`], ["POST", `${base}/taking`, { one_taker: true }],
       ["GET", `${base}/who`], ["GET", `${base}/board`], ["POST", `${base}/leave`, { as }],
       ["POST", `${base}/import`, { records: [] }], ["POST", `${base}/delete`, {}],
+      ["POST", `${base}/archive`, { as }], ["POST", `${base}/unarchive`, { as }],
       ["POST", `${base}/messages/${line}/hide`, { as }], ["POST", `${base}/messages/${line}/show`, { as }],
       ["GET", `${base}/contracts`], ["POST", `${base}/contracts`, { as, title: "work for the wrong room" }],
       ...["value", "claim", "release", "proof", "accept", "reject", "cancel"].map((step) => ["POST", `${base}/contracts/${contract}/${step}`, { as, pints: 1, body: "x" }]),
@@ -85,7 +86,7 @@ test("a key that came with a room is met by the wall in every MCP tool that name
       ["hide_line", { ...w, line }], ["show_line", { ...w, line }], ["contracts", { room }], ["propose", { ...w, title: "work" }],
       ["claim", { ...w, contract }], ["release", { ...w, contract }], ["prove", { ...w, contract, body: "done" }], ["value", { ...w, contract, pints: 1 }],
       ["accept", { ...w, contract }], ["reject", { ...w, contract, body: "no" }], ["cancel", { ...w, contract }],
-      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["room_taking", { room }], ["room_taking", { room, one_taker: true }], ["board", { room }], ["close_room", { room }], ["invite", { room }],
+      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["room_taking", { room }], ["room_taking", { room, one_taker: true }], ["board", { room }], ["close_room", { room }], ["invite", { room }], ["archive_room", w], ["unarchive_room", w],
     ]) await refused(name, args);
   }
   await refused("create_room", { name: "den" });

@@ -23,6 +23,9 @@ const THE_BOARD = "#board";
 const ROOM_HAS_CLOSED = { error: "this room has closed: its work is finished or its time is up; it can still be read", status: 409 };
 const HIDE = "hide";
 const REMOVE = "remove";
+const ARCHIVE = "archive";
+const UNARCHIVE = "unarchive";
+const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
 export class Room extends DurableObject {
@@ -56,6 +59,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("contracts", "step_times TEXT NOT NULL DEFAULT '{}'");
     this.addColumnToRoomsMadeBeforeIt("contracts", "work_is_at TEXT NOT NULL DEFAULT '{}'");
     this.sql.exec("CREATE TABLE IF NOT EXISTS bounds (room TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS archived (room TEXT PRIMARY KEY, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL)");
   }
 
   addColumnToRoomsMadeBeforeIt(table, column) {
@@ -88,6 +92,39 @@ export class Room extends DurableObject {
     return this.hasClosed();
   }
 
+  archival() {
+    const row = this.sql.exec("SELECT archived_by, archived_at FROM archived").toArray()[0];
+    return row ? { by: row.archived_by, at: row.archived_at } : null;
+  }
+
+  async whyItTakesNoNewLines() {
+    return this.archival() ? ROOM_IS_ARCHIVED : (await this.hasClosed()) ? ROOM_HAS_CLOSED : null;
+  }
+
+  archive({ room, nick }: { room: string; nick: string }) {
+    return this.inItsTurn(async () => {
+      if (!this.archival()) {
+        this.sql.exec("INSERT INTO archived (room, archived_by, archived_at) VALUES (?, ?, ?)", room, nick, Date.now());
+        await this.writeLine({ room, nick, body: "📦 archives this room: it leaves the room list and takes no new lines, and it can still be read", kind: ARCHIVE, limiter: "", lastWord: true });
+      }
+      const { by, at } = this.archival();
+      await theDirectory(this.env).roomWasArchived({ name: room, by, at });
+      return { archived: room, by, at };
+    });
+  }
+
+  unarchive({ room, nick }: { room: string; nick: string }) {
+    return this.inItsTurn(async () => {
+      const wasArchived = !!this.archival();
+      this.sql.exec("DELETE FROM archived");
+      await theDirectory(this.env).roomWasBroughtBack(room);
+      if (!wasArchived) return { error: "this room is not archived", status: 409 };
+      const at = Date.now();
+      await this.writeLine({ room, nick, body: "📂 brings this room back from the archive", kind: UNARCHIVE, limiter: "", lastWord: true });
+      return { unarchived: room, by: nick, at };
+    });
+  }
+
   tally() {
     const scores = {};
     for (const contract of this.contracts().contracts.filter((c) => c.state === "accepted")) {
@@ -107,6 +144,7 @@ export class Room extends DurableObject {
   async hasClosed({ early = false } = {}) {
     const bounds = this.bounds();
     if (!bounds || bounds.closed_at) return !!bounds;
+    if (this.archival()) return Date.now() >= bounds.ends_at;
     const work = this.contracts().contracts;
     const workIsFinished = work.length > 0 && work.every(isFinished);
     if (!early && !workIsFinished && Date.now() < bounds.ends_at) return false;
@@ -159,7 +197,7 @@ export class Room extends DurableObject {
   async storedOfItsOwn(room, nick, body, kind, ref, lastWord = false) {
     for (let tries = 1; ; tries++) {
       const record = await this.recordOfItsOwn(room, nick, body, kind, ref);
-      if (!lastWord && this.bounds()?.closed_at) return null;
+      if (!lastWord && (this.bounds()?.closed_at || this.archival())) return null;
       try {
         return { record, seq: this.store(record) };
       } catch (error) {
@@ -194,11 +232,12 @@ export class Room extends DurableObject {
   }
 
   async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0, lastWord = false }, afterStoring = () => {}) {
-    if (!lastWord && (await this.hasClosed())) return ROOM_HAS_CLOSED;
+    const shut = lastWord ? null : await this.whyItTakesNoNewLines();
+    if (shut) return shut;
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
     const stored = await this.storedOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref, lastWord);
-    if (!stored) return ROOM_HAS_CLOSED;
+    if (!stored) return this.archival() ? ROOM_IS_ARCHIVED : ROOM_HAS_CLOSED;
     const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, re_nick: re == null ? null : this.authorOf(re), seq: stored.seq, ...stored.record });
     afterStoring(message);
     if (!lastWord) this.touch(nick);
@@ -298,7 +337,8 @@ export class Room extends DurableObject {
   }
 
   async contractStepInItsTurn({ contract, kind, step = {}, say, check, rule = async (found) => null, undo = async (found) => {}, answer = (after) => after, ...line }) {
-    if (await this.hasClosed()) return ROOM_HAS_CLOSED;
+    const shut = await this.whyItTakesNoNewLines();
+    if (shut) return shut;
     const found = this.contractRow(contract);
     if (!found) return { error: "no such contract", status: 404 };
     if (isFinished(found)) return { error: "that contract is finished", status: 409 };
@@ -458,7 +498,8 @@ export class Room extends DurableObject {
   }
 
   async reactInItsTurn({ room, nick, to, emoji, on = true, limiter = nick, perMinute = 30, keyLimiter = "", keyPerMinute = 0 }) {
-    if (await this.hasClosed()) return ROOM_HAS_CLOSED;
+    const shut = await this.whyItTakesNoNewLines();
+    if (shut) return shut;
     const line = this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, to).toArray()[0];
     if (!line) return { error: "no such line", status: 404 };
     const reaction = { to, emoji, nick, on };

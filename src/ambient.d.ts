@@ -65,6 +65,7 @@ interface RoomRow {
   closed?: number | boolean;
   one_taker?: number | boolean;
   claim_minutes?: number;
+  archived?: { by: string; at: number };
   [field: string]: unknown;
 }
 

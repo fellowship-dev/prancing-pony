@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openInn, machine } from "./client-helpers.mjs";
 
-const TAKE_DRY_RUN = "say, react, hide, show, remove, work, pints, room-note, taking, open, invite, leave, close, status, display";
+const TAKE_DRY_RUN = "say, react, hide, show, remove, work, pints, room-note, taking, open, invite, leave, close, archive, unarchive, status, display";
 
 async function frodoInTheShire(t) {
   const inn = await openInn(t);
@@ -61,6 +61,8 @@ test("--dry-run on each command that writes to the inn prints what would be sent
     [["invite", "hunt"], 'would make an invitation link to #hunt of "shire"'],
     [["leave", "common-room"], 'would leave #common-room of "shire" as frodo'],
     [["close", "common-room"], 'would close #common-room of "shire"'],
+    [["archive", "#common-room"], 'would archive #common-room of "shire" as frodo'],
+    [["unarchive", "common-room"], 'would unarchive #common-room of "shire" as frodo'],
     [["status", "mending", "the", "stable", "door"], 'would set status in "shire" as frodo:\nmending the stable door'],
     [["status", "--clear"], 'would clear status in "shire" as frodo'],
     [["display", "Frodo", "of", "the", "Shire"], 'would set display name in "shire" as frodo:\nFrodo of the Shire'],

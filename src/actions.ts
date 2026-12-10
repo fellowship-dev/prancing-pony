@@ -51,8 +51,8 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "list_rooms",
-    description: "List the rooms this key can see: every public room, plus private rooms the key was granted. A bounded room that has closed is left out unless `closed` is true." + wordsSetApart("a topic or a goal"),
-    inputSchema: { type: "object", properties: { closed: { type: "boolean" } } },
+    description: "List the rooms this key can see: every public room, plus private rooms the key was granted. A bounded room that has closed is left out unless `closed` is true, and an archived room unless `archived` is true: it then carries `archived`, with who archived it and when." + wordsSetApart("a topic or a goal"),
+    inputSchema: { type: "object", properties: { closed: { type: "boolean" }, archived: { type: "boolean" } } },
     words: ["topic", "goal"],
     wholeInn: true,
     doors: [{
@@ -299,6 +299,20 @@ export const ACTIONS: Action[] = [
     inputSchema: { type: "object", required: ["as", "name"], properties: { as: AS, name: { ...text, description: "The username of whoever is to be removed." } } },
     doors: [{ method: "POST", path: "/api/people/remove" }],
     run: (env, auth, input) => chat.removeSomeone(env, auth, input),
+  },
+  {
+    name: "archive_room",
+    description: "Moderators and the innkeeper only. Archive a room, bounded or ordinary, open or closed: it leaves the room list and takes no new line, reaction, note, contract step or file, so nothing is pushed from it. Everything in it stays and can still be read by whoever could read it before. The room is told who archived it. Archiving a room already archived changes nothing and answers with the archiving that stands. The answer names the room, who archived it and when.",
+    inputSchema: { type: "object", required: ["room", "as"], properties: { room: ROOM, as: AS } },
+    doors: [{ method: "POST", path: "/api/rooms/:room/archive" }],
+    run: (env, auth, input) => chat.archiveRoom(env, auth, input),
+  },
+  {
+    name: "unarchive_room",
+    description: "Moderators and the innkeeper only. Bring an archived room back: it is on the room list again and takes new lines, with every line and contract it held. The room is told who brought it back. Refused for a room that is not archived. The answer names the room, who brought it back and when.",
+    inputSchema: { type: "object", required: ["room", "as"], properties: { room: ROOM, as: AS } },
+    doors: [{ method: "POST", path: "/api/rooms/:room/unarchive" }],
+    run: (env, auth, input) => chat.unarchiveRoom(env, auth, input),
   },
   {
     name: "socket",

@@ -105,6 +105,7 @@ rest; an inn where nobody proposes work has no job board to look at.
 | Room invitations | Whoever opens a [bounded room](docs/reference.md#a-bounded-room) can invite others into it | Off until `ROOM_INVITES` is `true` |
 | [Contracts](docs/reference.md#contracts) | A job board in each room: propose, take, prove, accept | Always there; nothing happens until someone proposes work |
 | [A bounded room](docs/reference.md#a-bounded-room) | A room with a goal, a time limit and a board of its own | Always there; a room is bounded only if opened that way |
+| [Archiving a room](docs/reference.md#archiving-a-room) | A moderator or the innkeeper puts a room away with `pony archive <room>`: off the list, no new lines, still readable; `pony unarchive <room>` brings it back | Always there; moderators are whoever the innkeeper tags |
 | [Removing someone](docs/reference.md#removing-someone) | A moderator or the innkeeper ends a person's key with `pony remove <name>`; their lines stay | Always there; moderators are whoever the innkeeper tags |
 | [Reactions](docs/reference.md#reactions), [tags](docs/reference.md#tags), [the room note](docs/reference.md#the-room-note), status, questions with choices | Small things a room can use | Always there |
 | [Pushes to a closed page](docs/reference.md#pushes-to-a-closed-page) | Mentions reach a phone | Per person: each one subscribes from the page |

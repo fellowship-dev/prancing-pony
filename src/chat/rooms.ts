@@ -34,8 +34,8 @@ interface InnSignedLine {
   ref?: string;
 }
 
-export async function listRooms(env: Env, auth: Auth, { closed }: { closed?: unknown } = {}): Promise<RoomRow[]> {
-  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1" })).filter((room: RoomRow) => canSee(auth, room));
+export async function listRooms(env: Env, auth: Auth, { closed, archived }: { closed?: unknown; archived?: unknown } = {}): Promise<RoomRow[]> {
+  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1", archivedToo: archived === true || archived === "1" })).filter((room: RoomRow) => canSee(auth, room));
 }
 
 export async function roomOfYourKey(env: Env, auth: Auth) {
@@ -158,6 +158,19 @@ export async function closeRoom(env: Env, auth: Auth, { room }: RoomAsked = {}) 
   const openedIt = auth.owner || (!auth.guest && !auth.only && (await directory(env).roomOpenedBy(found.name)) === auth.label);
   if (!openedIt) throw new HttpError(403, "whoever opened a room closes it");
   if (found.closed) throw new HttpError(409, "this room has already closed");
+  if (found.archived) throw new HttpError(409, "this room is archived: bring it back before closing it");
   await roomStub(env, found.name).hasClosed({ early: true });
   return { closed: found.name, board: await roomStub(env, found.name).board() };
+}
+
+export async function archiveRoom(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
+  await mustHold(env, auth, [MODERATOR], "archiving a room");
+  const found = await findRoom(env, auth, room);
+  return roomStub(env, found.name).archive({ room: found.name, nick: await nickFrom(env, auth, as) });
+}
+
+export async function unarchiveRoom(env: Env, auth: Auth, { room, as }: RoomAndNickAsked = {}) {
+  await mustHold(env, auth, [MODERATOR], "bringing a room back from the archive");
+  const found = await findRoom(env, auth, room);
+  return orRefuse(await roomStub(env, found.name).unarchive({ room: found.name, nick: await nickFrom(env, auth, as) }));
 }

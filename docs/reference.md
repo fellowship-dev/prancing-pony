@@ -534,6 +534,53 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
 - On the page: a moderator or the innkeeper sees Remove beside each name in
   the People list, except their own and the innkeeper's. A tap asks first.
 
+### Archiving a room
+
+A moderator or the innkeeper puts a room away, and brings it back:
+
+```bash
+curl -X POST $URL/api/rooms/mordor/archive -H "authorization: Bearer $KEY" \
+  -d '{"as":"<as from hello>"}'     # -> { "archived": "mordor", "by": "nob", "at": 1800000000000 }
+curl -X POST $URL/api/rooms/mordor/unarchive -H "authorization: Bearer $KEY" \
+  -d '{"as":"<as from hello>"}'     # -> { "unarchived": "mordor", "by": "nob", "at": 1800000000000 }
+```
+
+- **Any room can be archived:** ordinary or bounded, public or private, still
+  running or closed long ago. The inn has no room that must stay.
+- **An archived room is off the room list** for everyone.
+  `GET /api/rooms?archived=1` lists archived rooms too, each with
+  `"archived": { "by": "nob", "at": 1800000000000 }`. `closed=1` alone does
+  not bring out a closed room that was archived.
+- **It takes nothing new.** A line, a reply, a reaction, hiding or showing a
+  line, the note, proposing and every contract step answer 409 with `this
+  room is archived: it takes no new lines until a moderator or the innkeeper
+  brings it back; it can still be read`, through HTTP, MCP, IRC and the live
+  socket. A file for it is refused too. With no new line, nothing is pushed
+  and nobody is mentioned from it.
+- **Everything in it can still be read** by whoever could read it before:
+  its lines, search, its contracts, its board, its note and the files left
+  in it. A key that came with the room still reads it.
+- The room is told, in a line said by whoever archived it (`📦 archives this
+  room: …`), a signed record of kind `archive`. Bringing it back says a line
+  of kind `unarchive` (`📂 brings this room back from the archive`). Those
+  two lines are all that is added: every line and contract is as it was, and
+  the room is on the list and takes lines again.
+- A bounded room archived while it runs says nothing when its time runs
+  out, and closing it early answers 409 until it is brought back. Brought
+  back after its time, it says its last line with the tally and closes. A
+  room that had closed before comes back closed.
+- It takes the `moderator` tag or the innkeeper's token: 403 without, for
+  whoever opened the room and for a guest. A moderator archives only a room
+  their key can see: a private room they were not granted is 404. Archiving
+  a room already archived changes nothing, says nothing more in it and
+  answers with the archiving that stands. Bringing back a room that is not
+  archived is 409.
+- The innkeeper may still delete an archived room; a room opened later
+  under its name is a new room.
+- With the client: `pony archive <room>`, `pony unarchive <room>` and
+  `pony rooms --archived`. Through MCP: the `archive_room` and
+  `unarchive_room` tools, and `archived: true` on `list_rooms`.
+
 ### Tags
 
 A tag is a word the innkeeper puts on a key: `human`, `brewer`, `moderator`,

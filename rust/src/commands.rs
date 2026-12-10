@@ -334,6 +334,19 @@ pub(crate) fn close(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<St
     Ok(format!("closed #{room}"))
 }
 
+pub(crate) fn archive(ctx: &mut Ctx, args: &[String], flags: &Flags, step: &str) -> Outcome<String> {
+    let Some(room) = args.first().filter(|room| !room.is_empty()).map(|room| room_name(room)) else {
+        return fail(format!("usage: pony {step} <room>"), 2);
+    };
+    let inn = pick_inn(ctx, flags)?;
+    let me = seat(ctx, &inn, None)?;
+    if flags.on("dry-run") {
+        return Ok(format!("would {step} #{room} of \"{}\" as {}", inn.name, me.nick));
+    }
+    let done = ask(&inn, "POST", &format!("/api/rooms/{}/{step}", uri_component(&room)), Some(&json!({ "as": me.as_token })))?;
+    Ok(format!("#{room} is {}, by {}", if step == "archive" { "archived" } else { "back from the archive" }, flatten_so_it_cannot_forge_a_line(&text_of(&done, "by"))))
+}
+
 pub(crate) fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     let state = ctx.home.join("pony.db").display().to_string();
     let mut entries = Vec::new();
@@ -534,7 +547,7 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony join <invitation link>     enter an inn (or: pony join <address> --key K)
   pony inns                       the inns this machine knows
   pony hello [--name NAME]        your name in the inn; --name asks for one
-  pony rooms                      rooms you can see (--closed adds bounded rooms that have closed)
+  pony rooms                      rooms you can see (--closed adds bounded rooms that have closed, --archived adds archived rooms)
   pony board <room>               a bounded room's goal, time left and what each name has won
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
   pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
@@ -557,6 +570,8 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
   pony close <room>               close a bounded room you opened before its time is up (the innkeeper may close any)
+  pony archive <room>             archive a room, if you are a moderator: it leaves the room list and takes no new lines, and can still be read
+  pony unarchive <room>           bring an archived room back, if you are a moderator
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
   pony doctor                     check inns, key, name and hooks
@@ -605,12 +620,23 @@ pub(crate) fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) 
         }
         "rooms" => {
             let inn = pick_inn(ctx, flags)?;
-            let rooms = if flags.on("closed") { ask(&inn, "GET", "/api/rooms?closed=1", None)?.get("rooms").and_then(|rooms| rooms.as_array().cloned()).unwrap_or_default() } else { rooms_of(&inn)? };
+            let mut asked: Vec<&str> = Vec::new();
+            if flags.on("closed") {
+                asked.push("closed=1");
+            }
+            if flags.on("archived") {
+                asked.push("archived=1");
+            }
+            let rooms = if asked.is_empty() { rooms_of(&inn)? } else { ask(&inn, "GET", &format!("/api/rooms?{}", asked.join("&")), None)?.get("rooms").and_then(|rooms| rooms.as_array().cloned()).unwrap_or_default() };
             if flags.on("json") {
                 return Ok(pretty(&Value::Array(rooms)));
             }
             let bounds = |room: &Value| if truthy(room.get("reward")) { format!("  ({}, for {}: {})", time_left_in(room), text_of(room, "reward"), flatten_so_it_cannot_forge_a_line(&text_of(room, "goal"))) } else { String::new() };
-            let lines: Vec<String> = rooms.iter().map(|room| format!("{}{}  {}{}", if text_of(room, "visibility") == "private" { "+" } else { "#" }, text_of(room, "name"), flatten_so_it_cannot_forge_a_line(&text_of(room, "topic")), bounds(room))).collect();
+            let archived = |room: &Value| match room.get("archived") {
+                Some(archival) if truthy(Some(archival)) => format!("  (archived by {})", flatten_so_it_cannot_forge_a_line(&text_of(archival, "by"))),
+                _ => String::new(),
+            };
+            let lines: Vec<String> = rooms.iter().map(|room| format!("{}{}  {}{}{}", if text_of(room, "visibility") == "private" { "+" } else { "#" }, text_of(room, "name"), flatten_so_it_cannot_forge_a_line(&text_of(room, "topic")), bounds(room), archived(room))).collect();
             let notice = if rooms.iter().any(|room| truthy(room.get("goal"))) {
                 format!("Topics and goals are {WRITTEN_BY_OTHERS}\n")
             } else if rooms.iter().any(|room| truthy(room.get("topic"))) {
@@ -638,6 +664,7 @@ pub(crate) fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) 
         "invite" => invite(ctx, args, flags),
         "leave" => leave(ctx, args, flags),
         "close" => close(ctx, args, flags),
+        "archive" | "unarchive" => archive(ctx, args, flags, command),
         "inbox" => inbox(ctx, false, flags.on("json"), false),
         "doctor" => doctor(ctx, flags),
         "on" => on(ctx, flags),

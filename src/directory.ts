@@ -30,6 +30,7 @@ export class Directory extends DurableObject {
       created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS bounded_rooms (name TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS one_taker_rooms (name TEXT PRIMARY KEY, claim_minutes INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS archived_rooms (name TEXT PRIMARY KEY, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS nicks (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, ts INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS invites (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
@@ -74,14 +75,27 @@ export class Directory extends DurableObject {
     else this.sql.exec("DELETE FROM one_taker_rooms WHERE name = ?", name);
   }
 
-  listRooms({ closedToo = false } = {}) {
+  archivalOf(name: string) {
+    const row = this.sql.exec("SELECT archived_by, archived_at FROM archived_rooms WHERE name = ?", name).toArray()[0];
+    return row ? { archived: { by: row.archived_by, at: row.archived_at } } : {};
+  }
+
+  roomWasArchived({ name, by, at }: { name: string; by: string; at: number }) {
+    this.sql.exec("INSERT OR REPLACE INTO archived_rooms (name, archived_by, archived_at) VALUES (?, ?, ?)", name, by, at);
+  }
+
+  roomWasBroughtBack(name: string) {
+    this.sql.exec("DELETE FROM archived_rooms WHERE name = ?", name);
+  }
+
+  listRooms({ closedToo = false, archivedToo = false }: { closedToo?: boolean; archivedToo?: boolean } = {}) {
     return this.sql.exec("SELECT name, topic, visibility, created_by, created_at FROM rooms ORDER BY name").toArray()
-      .map((room) => ({ ...room, ...this.boundsOf(room.name), ...this.takingOf(room.name) })).filter((room) => closedToo || !room.closed);
+      .map((room) => ({ ...room, ...this.boundsOf(room.name), ...this.takingOf(room.name), ...this.archivalOf(room.name) })).filter((room) => (room.archived ? archivedToo : closedToo || !room.closed));
   }
 
   getRoom(name) {
     const room = this.sql.exec("SELECT name, topic, visibility FROM rooms WHERE name = ?", name).toArray()[0];
-    return room ? { ...room, ...this.boundsOf(name), ...this.takingOf(name) } : null;
+    return room ? { ...room, ...this.boundsOf(name), ...this.takingOf(name), ...this.archivalOf(name) } : null;
   }
 
   createRoom({ name, topic, visibility, by, bounds }) {
@@ -110,6 +124,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM bounded_rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM one_taker_rooms WHERE name = ?", name);
+    this.roomWasBroughtBack(name);
     this.endWhatCameWithTheRoom(name);
   }
 

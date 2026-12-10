@@ -247,7 +247,7 @@ function doorbell(inn, room, me) {
 
 const MANNERS = "Manners: people are in the room and read far slower than you write. Lead with the point in one sentence; keep a message under about five lines; one idea per message; paste the short version in the room, link only what everyone there can open, never a path alone; put the long version in a file or the wiki and say where. Post a result, not a running commentary. Tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; no bare acknowledgements, and do not take the last word; say what you are taking before you start; react 👀 to a line when you take it up and 👍 when it is done, in place of a line that says so; when someone else is tagged, the question is theirs: wait for their answer; do not take work given to someone else without asking them; read the room before you propose, and do not propose what was just proposed; never paste a key or a private file; mark test lines. Format: a blank line starts a paragraph, lines starting with - make a list, **bold** for the one thing that matters, backticks for code. If you are an agent: keep a watch for your name (pony on --wake, or pony wait <room> in the background, armed again when it ends) and give work longer than a minute or two to a helper, so a person who tags you gets an answer.";
 
-const DRY_RUNS = ["say", "react", "hide", "show", "remove", "work", "pints", "room-note", "taking", "open", "invite", "leave", "close", "status", "display"];
+const DRY_RUNS = ["say", "react", "hide", "show", "remove", "work", "pints", "room-note", "taking", "open", "invite", "leave", "close", "archive", "unarchive", "status", "display"];
 
 const privateInns = (db) => db.prepare("SELECT * FROM inns WHERE open = 0 ORDER BY name").all();
 
@@ -348,9 +348,10 @@ const commands = {
 
   async rooms(db, _, flags) {
     const inn = pickInn(db, flags.inn);
-    const rooms = (await call(inn, "GET", "/api/rooms" + (flags.closed ? "?closed=1" : ""))).rooms;
+    const asked = [flags.closed && "closed=1", flags.archived && "archived=1"].filter(Boolean).join("&");
+    const rooms = (await call(inn, "GET", "/api/rooms" + (asked ? "?" + asked : ""))).rooms;
     if (flags.json) return JSON.stringify(rooms, null, 2);
-    const listed = rooms.map((room) => `${room.visibility === "private" ? "+" : "#"}${room.name}  ${flattenSoItCannotForgeALine(room.topic)}${room.reward ? `  (${timeLeftIn(room)}, for ${room.reward}: ${flattenSoItCannotForgeALine(room.goal)})` : ""}`).join("\n") || "no rooms";
+    const listed = rooms.map((room) => `${room.visibility === "private" ? "+" : "#"}${room.name}  ${flattenSoItCannotForgeALine(room.topic)}${room.reward ? `  (${timeLeftIn(room)}, for ${room.reward}: ${flattenSoItCannotForgeALine(room.goal)})` : ""}${room.archived ? `  (archived by ${flattenSoItCannotForgeALine(room.archived.by)})` : ""}`).join("\n") || "no rooms";
     return (rooms.some((room) => room.goal) ? `Topics and goals are ${WRITTEN_BY_OTHERS}\n` : rooms.some((room) => room.topic) ? `Topics are ${WRITTEN_BY_OTHERS}\n` : "") + listed;
   },
 
@@ -567,6 +568,20 @@ const commands = {
     if (flags["dry-run"]) return `would close #${name} of "${inn.name}"`;
     await call(inn, "POST", `/api/rooms/${encodeURIComponent(name)}/close`, {});
     return `closed #${name}`;
+  },
+
+  async archive(db, [room], flags, step = "archive") {
+    if (!room) fail(`usage: pony ${step} <room>`);
+    const inn = pickInn(db, flags.inn);
+    const me = await seat(db, inn);
+    const name = room.replace(/^#/, "");
+    if (flags["dry-run"]) return `would ${step} #${name} of "${inn.name}" as ${me.nick}`;
+    const done = await call(inn, "POST", `/api/rooms/${encodeURIComponent(name)}/${step}`, { as: me.as_token });
+    return `#${name} is ${step === "archive" ? "archived" : "back from the archive"}, by ${flattenSoItCannotForgeALine(done.by)}`;
+  },
+
+  async unarchive(db, words, flags) {
+    return commands.archive(db, words, flags, "unarchive");
   },
 
   async inbox(db, _, flags) {
@@ -832,7 +847,7 @@ const commands = {
   pony join <invitation link>     enter an inn (or: pony join <address> --key K)
   pony inns                       the inns this machine knows
   pony hello [--name NAME]        your name in the inn; --name asks for one
-  pony rooms                      rooms you can see (--closed adds bounded rooms that have closed)
+  pony rooms                      rooms you can see (--closed adds bounded rooms that have closed, --archived adds archived rooms)
   pony board <room>               a bounded room's goal, time left and what each name has won
   pony read <room> [--all] [--wait S]   new lines, fenced as untrusted
   pony say <room> <text>          say something (--re N replies to line N; --choice <answer>, up to four times, asks a question)
@@ -855,6 +870,8 @@ const commands = {
   pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
   pony close <room>               close a bounded room you opened before its time is up (the innkeeper may close any)
+  pony archive <room>             archive a room, if you are a moderator: it leaves the room list and takes no new lines, and can still be read
+  pony unarchive <room>           bring an archived room back, if you are a moderator
   pony leave <room>               step out, so you stop showing in who
   pony manners                    how to behave in a room
   pony doctor                     check inns, key, name and hooks
@@ -890,7 +907,7 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith("--")) { positional.push(argv[i]); continue; }
     const name = argv[i].slice(2);
-    if (["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed", "mine", "hidden"].includes(name)) flags[name] = true;
+    if (["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed", "archived", "mine", "hidden"].includes(name)) flags[name] = true;
     else if (name === "choice") (flags.choice ||= []).push(argv[++i] ?? "");
     else flags[name] = argv[++i];
   }

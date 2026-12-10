@@ -60,6 +60,7 @@ const safeType = (type: unknown): string => {
 async function roomToLeaveAFileIn(env: FilesEnv, auth: FilesAuth, name: string | null): Promise<LeftIn> {
   if (!name) throw new HttpError(400, "name the room this file is for: POST /api/files?room=<room>&name=<name>");
   const room = await findRoom(env, auth, name);
+  if (room.archived) throw new HttpError(409, "this room is archived: it takes no more files until a moderator or the innkeeper brings it back; those left in it can still be read");
   if (room.closed) throw new HttpError(409, "this room has closed: it takes no more files; those left in it can still be read");
   return { room: room.name, room_opened_at: String(await directory(env).roomOpenedAt(room.name)) };
 }
