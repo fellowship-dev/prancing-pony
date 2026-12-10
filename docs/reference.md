@@ -903,6 +903,15 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
   anyone with a key of their own. Your own name is refused with 400 and a
   name nobody holds with 404; guests and keys that came with a room open
   none, and none is opened to them.
+- A refusal says why in `reason` beside its `error` text, so a page need
+  not read the words: `closed` (the name takes no direct messages),
+  `friends` (it takes them from friends only) or `not_a_person` (you, or
+  the name you wrote to, are a guest or a name that came with a room).
+  When the refusal is about the name written to, `name` says which:
+  `{ "error": "pip takes no direct messages", "reason": "closed", "name": "pip" }`.
+  A guest or room-key name is refused with 403 when it opens and 400 when
+  it is written to. Through MCP the same fields come as
+  `structuredContent` beside the text of the refusal.
 - The same rule is asked at every line, reaction, note and step of work,
   over HTTP, MCP, IRC and the socket: when the other closes, or the
   friendship ends under `friends`, your next line is refused with 403.
@@ -975,7 +984,8 @@ curl -X POST $URL/api/rooms/dm-81c2…/leave -H "authorization: Bearer $KEY" \
 - Each of the others is asked once, when the room is opened, whether they
   take direct messages from the one who opens it, by
   [their setting](#who-may-send-you-direct-messages). The first who does
-  not refuses it with 403, and the answer names them. The others need not
+  not refuses it with 403, and the answer names them, in its text and in
+  `name`, with `reason` as in the room of two. The others need not
   take direct messages from each other, and a setting or a friendship
   changed afterwards stops nothing here: whoever wants no more of the room
   leaves it.

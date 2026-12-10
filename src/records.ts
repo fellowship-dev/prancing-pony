@@ -14,11 +14,15 @@ export type Bytes = Uint8Array<ArrayBuffer>;
 
 type InnKeys ={ signer: CryptoKey; verifier: CryptoKey; id: string };
 
+export type Refused = { reason?: string; name?: string };
+
 export class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  refused: Refused;
+  constructor(status: number, message: string, refused: Refused = {}) {
     super(message);
     this.status = status;
+    this.refused = refused;
   }
 }
 

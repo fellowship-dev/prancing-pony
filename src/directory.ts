@@ -28,6 +28,8 @@ type DmRoom = { name: string; nick_a: string; nick_b: string; holder_a: string; 
 const HELD_BY_NOBODY_NOW = "";
 const DMS_OPEN = "open";
 const DMS_CLOSED = "closed";
+const DMS_FRIENDS = "friends";
+const DM_REFUSED_NOT_A_PERSON = "not_a_person";
 const dmsOfANameThatNeverChose = (env: Env): string => (env.DM_DEFAULT === DMS_OPEN ? DMS_OPEN : DMS_WHERE_THE_INN_SETS_NO_DEFAULT);
 export const DM_ROOM_PREFIX = "dm-";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
@@ -885,8 +887,8 @@ export class Directory extends DurableObject {
   }
 
   whyTheyAreNoPersonOfTheInn(holder: string): Refusable | null {
-    if (holder === GUEST_HOLDER) return { error: "guests share one key, so that name is nobody in particular; they need a key of their own first", status: 400 };
-    if (this.sql.exec("SELECT 1 FROM room_keys WHERE label = ?", holder).toArray().length) return { error: "that name came with a room and lasts only as long as it does", status: 400 };
+    if (holder === GUEST_HOLDER) return { error: "guests share one key, so that name is nobody in particular; they need a key of their own first", status: 400, reason: DM_REFUSED_NOT_A_PERSON };
+    if (this.sql.exec("SELECT 1 FROM room_keys WHERE label = ?", holder).toArray().length) return { error: "that name came with a room and lasts only as long as it does", status: 400, reason: DM_REFUSED_NOT_A_PERSON };
     if (this.removalOf(holder)) return { error: "that name was removed from the inn", status: 409 };
     return null;
   }
@@ -971,7 +973,8 @@ export class Directory extends DurableObject {
 
   whyTheyTakeNoDmsFrom(name: string, from: string): Refusable | null {
     if (this.takesDmsFrom(name, from)) return null;
-    return { error: this.dmSettingOf(name) === DMS_CLOSED ? `${name} takes no direct messages` : `${name} takes direct messages from friends only; ask to be friends first`, status: 403 };
+    const closed: boolean = this.dmSettingOf(name) === DMS_CLOSED;
+    return { error: closed ? `${name} takes no direct messages` : `${name} takes direct messages from friends only; ask to be friends first`, status: 403, reason: closed ? DMS_CLOSED : DMS_FRIENDS, name };
   }
 
   membersOfTheGroupDm(room: string): Person[] {
@@ -1001,7 +1004,7 @@ export class Directory extends DurableObject {
     if (!person) return { error: "nobody holds that name", status: 404 };
     if (person.name === nick) return { error: "that is your own name; a direct message is to someone else", status: 400 };
     const refusal: Refusable | null = this.whyTheyAreNoPersonOfTheInn(person.holder);
-    if (refusal) return refusal;
+    if (refusal) return refusal.reason ? { ...refusal, name: person.name } : refusal;
     const sides: Person[] = [{ name: nick, holder }, person].sort((one: Person, other: Person): number => (one.name < other.name ? -1 : 1));
     const stood: DmRoom | undefined = this.sql.exec("SELECT name, nick_a, nick_b, holder_a, holder_b FROM dm_rooms WHERE nick_a = ? AND nick_b = ?", sides[0].name, sides[1].name).toArray()[0];
     if (stood && (stood.holder_a !== sides[0].holder || stood.holder_b !== sides[1].holder)) return { error: "the direct messages between those two names were with an earlier holder of one of them and are not opened again", status: 409 };
@@ -1022,7 +1025,7 @@ export class Directory extends DurableObject {
       const person: Person | null = this.personNamed(name);
       if (!person) return { error: `nobody holds the name ${name}`, status: 404 };
       const refusal: Refusable | null = this.whyTheyAreNoPersonOfTheInn(person.holder);
-      if (refusal) return { error: `${person.name}: ${refusal.error}`, status: refusal.status };
+      if (refusal) return { error: `${person.name}: ${refusal.error}`, status: refusal.status, ...(refusal.reason ? { reason: refusal.reason, name: person.name } : {}) };
       sides.push(person);
     }
     const stood: Person[] = this.membersOfTheGroupDm(room);

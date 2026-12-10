@@ -10,9 +10,11 @@ interface FriendAsked {
 const DM_SETTINGS: string[] = ["open", "friends", "closed"];
 const KEEPS_NO_FRIENDS = "keeps no friends and takes no direct messages";
 
+const NOT_A_PERSON = { reason: "not_a_person" };
+
 export async function personActing(env: Env, auth: Auth, as: unknown): Promise<string> {
-  if (auth.guest) throw new HttpError(403, `a guest ${KEEPS_NO_FRIENDS}: guests share one key; ask the innkeeper for a key`);
-  if (auth.only) throw new HttpError(403, `a key that came with a room ${KEEPS_NO_FRIENDS}`);
+  if (auth.guest) throw new HttpError(403, `a guest ${KEEPS_NO_FRIENDS}: guests share one key; ask the innkeeper for a key`, NOT_A_PERSON);
+  if (auth.only) throw new HttpError(403, `a key that came with a room ${KEEPS_NO_FRIENDS}`, NOT_A_PERSON);
   return nickFrom(env, auth, as);
 }
 

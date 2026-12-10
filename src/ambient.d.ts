@@ -93,5 +93,6 @@ interface RoomRow {
 interface Refusable {
   error?: string;
   status?: number;
+  reason?: string;
   [field: string]: unknown;
 }

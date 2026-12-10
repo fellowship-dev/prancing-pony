@@ -107,6 +107,7 @@ test("two friends open their direct messages: one private room of the two, found
   const { call, sam, pip, befriend, open, says, reads } = await innWithThree();
   const refused = await open(sam, "pippin");
   assert.deepEqual([refused.status, refused.data.error], [403, "pippin takes direct messages from friends only; ask to be friends first"], "a name that never chose takes direct messages from friends only");
+  assert.deepEqual([refused.data.reason, refused.data.name], ["friends", "pippin"], "and the answer says why in a word a page can read, and whose setting it is");
   await befriend(sam, pip);
   const opened = await open(sam, "pippin");
   assert.equal(opened.status, 200);
@@ -129,6 +130,7 @@ test("the one written to decides: open takes anyone with a key, friends only fri
   await befriend(sam, pip);
   const closed = await open(pip, "samwise");
   assert.deepEqual([closed.status, closed.data.error], [403, "samwise takes no direct messages"], "closed refuses a friend too");
+  assert.deepEqual([closed.data.reason, closed.data.name], ["closed", "samwise"]);
   assert.deepEqual((await open(sam, "pippin")).data.may_say, true, "the setting is the receiver's: a name that closed its own still writes to one that is open");
   assert.deepEqual((await open(pip, "samwise")).data.may_say, false, "and the other finds the room but is told no line of theirs is taken");
 });
@@ -167,8 +169,13 @@ test("nobody but the two sees a direct message room, by any door: another key, a
     const opening = await call("POST", "/api/dm", who.key, { as: who.as, to: "pippin" });
     assert.equal(opening.status, 403, `${who.nick} opens no direct messages`);
     assert.match(opening.data.error, /takes no direct messages/);
+    assert.equal(opening.data.reason, "not_a_person");
   }
   assert.deepEqual([(await call("POST", "/api/dm", sam.key, { as: sam.as, to: orc.nick })).status, (await call("POST", "/api/dm", sam.key, { as: sam.as, to: "passerby" })).status], [400, 400], "and none is opened to them");
+  for (const other of [orc.nick, "passerby"]) {
+    const toThem = (await call("POST", "/api/dm", sam.key, { as: sam.as, to: other })).data;
+    assert.deepEqual([toThem.reason, toThem.name], ["not_a_person", other], "and the answer says the named one is no person of the inn");
+  }
 
   assert.deepEqual((await call("GET", `/api/rooms/${room}/messages`, OWNER)).data.messages.map((line) => line.body), [SECRET], "nothing they sent was said");
   for (const who of [sam, pip]) {
@@ -442,6 +449,7 @@ test("the MCP door opens direct messages with the same answer, and its room is r
   assert.match((await tool(pip, "read", { room: opened.room })).content[0].text, /<samwise> by tool/);
   const refused = await tool(merry, "dm", { to: "pippin" });
   assert.deepEqual([refused.isError, refused.content[0].text], [true, "pippin takes direct messages from friends only; ask to be friends first"]);
+  assert.deepEqual(refused.structuredContent, { error: "pippin takes direct messages from friends only; ask to be friends first", reason: "friends", name: "pippin" }, "the tool's refusal carries the same reason as the door's");
 });
 
 
@@ -493,9 +501,11 @@ test("three names open direct messages between them through the same door: one p
   await befriend(sam, pip);
   const refused = await openGroup(sam, ["pippin", "merry"]);
   assert.deepEqual([refused.status, refused.data.error], [403, "merry takes direct messages from friends only; ask to be friends first"], "each of the others is asked, and the one who refuses is named");
+  assert.deepEqual([refused.data.reason, refused.data.name], ["friends", "merry"], "in words and in fields a page can read");
   await setDms(merry, "closed");
   const closed = await openGroup(sam, ["pippin", "merry"]);
   assert.deepEqual([closed.status, closed.data.error], [403, "merry takes no direct messages"]);
+  assert.deepEqual([closed.data.reason, closed.data.name], ["closed", "merry"]);
   await setDms(merry, "friends");
   await befriend(sam, merry);
   const opened = await openGroup(sam, ["pippin", "merry"]);
@@ -564,8 +574,13 @@ test("nobody but its names sees direct messages between three, by any door: anot
     const opening = await openGroup(who, ["pippin", "merry"]);
     assert.equal(opening.status, 403, `${who.nick} opens no direct messages`);
     assert.match(opening.data.error, /takes no direct messages/);
+    assert.equal(opening.data.reason, "not_a_person");
   }
   assert.deepEqual([(await openGroup(sam, ["pippin", orc.nick])).status, (await openGroup(sam, ["pippin", "passerby"])).status], [400, 400], "and none is opened with them among its names");
+  for (const other of [orc.nick, "passerby"]) {
+    const withThem = (await openGroup(sam, ["pippin", other])).data;
+    assert.deepEqual([withThem.reason, withThem.name], ["not_a_person", other], "and the answer names which of them is no person of the inn");
+  }
 
   assert.deepEqual((await call("GET", `/api/rooms/${room}/messages`, OWNER)).data.messages.map((line) => line.body), [SECRET], "nothing they sent was said");
   for (const who of [sam, pip, merry]) {
@@ -739,6 +754,7 @@ test("the MCP door opens direct messages between three with the same answer, and
   assert.match((await tool(merry, "read", { room: opened.room })).content[0].text, /<pippin> by tool/);
   const refused = await tool(frodo, "dm", { names: ["merry", "pippin"] });
   assert.deepEqual([refused.isError, refused.content[0].text], [true, "pippin takes direct messages from friends only; ask to be friends first"]);
+  assert.deepEqual([refused.structuredContent.reason, refused.structuredContent.name], ["friends", "pippin"], "the tool names which of several refuses");
 });
 
 class DirectoryOfTheCommitBefore extends Directory {}

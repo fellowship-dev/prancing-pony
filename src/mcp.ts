@@ -119,7 +119,8 @@ export async function handleMcp(request, env, key, ip) {
       return reply(id, { content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result) }] });
     } catch (error) {
       logFault(error, "POST", "/mcp " + tool.name);
-      return reply(id, { content: [{ type: "text", text: whatTheCallerMayKnow(error) }], isError: true });
+      const refused = statusOf(error) === 500 ? {} : error.refused || {};
+      return reply(id, { content: [{ type: "text", text: whatTheCallerMayKnow(error) }], isError: true, ...(refused.reason ? { structuredContent: { error: whatTheCallerMayKnow(error), ...refused } } : {}) });
     }
   }
   return fail(id, -32601, `unknown method: ${method}`);

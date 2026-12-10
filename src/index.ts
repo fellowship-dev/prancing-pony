@@ -131,6 +131,6 @@ async function route(request, env) {
   } catch (error) {
     logFault(error, method, door);
     const status = error instanceof chat.HttpError ? error.status : 500;
-    return Response.json({ error: status === 500 ? "server error" : error.message }, { status, ...(status === 503 ? { headers: { "retry-after": RETRY_AFTER_SECONDS } } : status === 429 ? { headers: { "retry-after": RETRY_AFTER_A_RATE_LIMIT } } : {}) });
+    return Response.json({ error: status === 500 ? "server error" : error.message, ...(status === 500 ? {} : error.refused) }, { status, ...(status === 503 ? { headers: { "retry-after": RETRY_AFTER_SECONDS } } : status === 429 ? { headers: { "retry-after": RETRY_AFTER_A_RATE_LIMIT } } : {}) });
   }
 }

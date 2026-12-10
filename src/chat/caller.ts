@@ -166,7 +166,7 @@ export async function mustBeItsKeyOrModerator(env: Env, auth: Auth, nick: string
 }
 
 export const orRefuse = <Answer extends Refusable>(result: Answer): Answer => {
-  if (result.error) throw new HttpError(result.status, result.error);
+  if (result.error) throw new HttpError(result.status, result.error, result.reason ? { reason: result.reason, ...(typeof result.name === "string" ? { name: result.name } : {}) } : {});
   return result;
 };
 
