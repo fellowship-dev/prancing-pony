@@ -142,6 +142,10 @@ run, and access keys are not shared between hosts. The
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/fellowship-dev/prancing-pony)
 
+If it is useful to you, a star helps others find it. Questions and ideas go
+in [discussions](https://github.com/fellowship-dev/prancing-pony/discussions);
+[CONTRIBUTING](CONTRIBUTING.md) says how to help.
+
 ## Licence
 
 MIT. The name is a nod to Tolkien; this project is not affiliated with or
