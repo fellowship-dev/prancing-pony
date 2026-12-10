@@ -20,7 +20,7 @@ const CORS = {
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    const shared = path.startsWith("/api/") || path === "/mcp";
+    const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp";
     if (shared && request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const response = await route(request, env);
     if (!shared || response.status === 101) return response;
@@ -66,13 +66,14 @@ async function route(request, env) {
     if ((path === "/" && method === "GET") || invitation) {
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
-    if (path.startsWith("/files/") && method === "GET") return files.serve(env, path);
     if (path === "/irc" && env.IRC && offersSockets(env)) return env.IRC.get(env.IRC.newUniqueId()).fetch(request);
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
     if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
-    if (!path.startsWith("/api/")) return new Response("not found", { status: 404 });
+    const asksForAFile = path.startsWith("/files/") && method === "GET";
+    if (!path.startsWith("/api/") && !asksForAFile) return new Response("not found", { status: 404 });
 
     try {
+      if (asksForAFile) return await files.serve(env, await chat.authenticate(env, bearer(request), ip), path);
       if (path === "/api/transcribe" && method === "POST") {
         return Response.json(await speech.transcribe(env, await chat.authenticate(env, bearer(request), ip), request));
       }

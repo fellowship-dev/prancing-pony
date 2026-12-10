@@ -94,6 +94,11 @@ export class Directory extends DurableObject {
     return row ? row.created_by : null;
   }
 
+  roomOpenedAt(name) {
+    const row = this.sql.exec("SELECT created_at FROM rooms WHERE name = ?", name).toArray()[0];
+    return row ? row.created_at : null;
+  }
+
   roomHasClosed(name) {
     this.sql.exec("UPDATE bounded_rooms SET closed_at = ? WHERE name = ? AND closed_at = 0", Date.now(), name);
     this.endWhatCameWithTheRoom(name);

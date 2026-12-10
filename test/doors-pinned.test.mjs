@@ -23,7 +23,7 @@ async function anInnMidEvening() {
   const kept = new Map();
   env.FILES = {
     put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
-    get: async (key) => (kept.has(key) ? { body: kept.get(key).bytes, httpMetadata: kept.get(key).httpMetadata } : null),
+    get: async (key) => (kept.has(key) ? { body: kept.get(key).bytes, httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
     head: async (key) => (kept.has(key) ? { httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
     delete: async (key) => { kept.delete(key); },
   };
@@ -57,7 +57,7 @@ async function anInnMidEvening() {
   const taken = await work("Mend the stable door", [sam, "claim"]);
   const proven = await work("Thatch the roof", [max, "value", { pints: 2 }], [sam, "claim"], [sam, "proof", { body: "thatched, see the roof" }]);
   await work("Feed the ponies", [max, "value", { pints: 2 }], [sam, "claim"], [sam, "proof", { body: "fed and watered" }], [max, "accept"]);
-  const file = (await call("POST", "/api/files?name=door.png", sam.key, "a picture of the door")).url;
+  const file = (await call("POST", "/api/files?room=stable&name=door.png", sam.key, "a picture of the door")).url;
   const { code } = await call("POST", "/api/invites", OWNER, { uses: 5 });
   env.ROOMS.get("stable").fetch = async () => new Response("the room would upgrade here");
   return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code };
@@ -82,7 +82,7 @@ const KNOCKS = {
   "GET /api/push/key": plainly("/api/push/key"),
   "POST /api/invites/redeem": { at: () => "/api/invites/redeem", send: (inn) => ({ code: inn.code }) },
   "POST /api/transcribe": plainly("/api/transcribe", "a recording of a few words"),
-  "POST /api/files": plainly("/api/files?name=yard.png", "a picture of the yard"),
+  "POST /api/files": plainly("/api/files?room=stable&name=yard.png", "a picture of the yard"),
   "POST /api/files/remove": { at: () => "/api/files/remove", send: (inn) => ({ url: inn.file }) },
   "POST /api/hello": plainly("/api/hello", { name: "gardener" }),
   "GET /api/names": plainly("/api/names"),

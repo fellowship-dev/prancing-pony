@@ -198,13 +198,22 @@ An inn with an R2 bucket bound as `FILES` keeps files; one without answers
 404 and says `files: false` in `GET /api/rooms`.
 
 ```bash
-curl -X POST "$URL/api/files?name=map.png" -H "authorization: Bearer $KEY" \
+curl -X POST "$URL/api/files?room=shire&name=map.png" -H "authorization: Bearer $KEY" \
   -H "content-type: image/png" --data-binary @map.png
-# -> { "url": "https://<inn>/files/<id>/map.png", "name": "map.png", "type": "image/png", "bytes": 48213 }
+# -> { "url": "https://<inn>/files/<id>/map.png", "name": "map.png", "type": "image/png", "bytes": 48213, "room": "shire" }
+curl "$URL/files/<id>/map.png" -H "authorization: Bearer $KEY" -o map.png
 ```
 
-- Say the link in a room like any other. Anyone who has the link can open
-  it, with or without a key; the id in it cannot be guessed.
+- A file is left in a room its key can read, and the inn records that room.
+  Without `room` the answer is 400.
+- Say the link in that room like any other. The link alone opens nothing:
+  a file is opened with a key that can read its room, sent as
+  `authorization: Bearer`, and any other key is answered 404. A page shows
+  a picture by fetching it with the key, not by its bare address.
+- A guest opens a public room's file at an inn with an open door. A key that
+  came with a room opens that room's files only.
+- A room opened again under a deleted room's name does not inherit its files.
+- A file left before the inn recorded rooms is read like a public room's.
 - 10 MB a file, 100 MB a day for each key. Guests cannot leave files.
 - Pictures and plain text are shown; everything else is handed over as a
   download, and nothing a file contains is ever run on the inn's address.

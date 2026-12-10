@@ -1,5 +1,5 @@
 import { HttpError } from "./records.ts";
-import { directory } from "./chat.ts";
+import { directory, canSee, findRoom } from "./chat.ts";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_BYTES_A_DAY_A_KEY = 100 * 1024 * 1024;
@@ -13,9 +13,26 @@ const safeType = (type) => {
   return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(plain) ? plain : "application/octet-stream";
 };
 
+async function roomToLeaveAFileIn(env, auth, name) {
+  if (!name) throw new HttpError(400, "name the room this file is for: POST /api/files?room=<room>&name=<name>");
+  const room = await findRoom(env, auth, name);
+  if (room.closed) throw new HttpError(409, "this room has closed: it takes no more files; those left in it can still be read");
+  return { room: room.name, room_opened_at: String(await directory(env).roomOpenedAt(room.name)) };
+}
+
+const LEFT_BEFORE_FILES_RECORDED_A_ROOM = { name: "", visibility: "public" };
+
+async function mayRead(env, auth, kept) {
+  if (!kept.room) return canSee(auth, LEFT_BEFORE_FILES_RECORDED_A_ROOM);
+  const found = await directory(env).getRoom(kept.room);
+  return !!found && canSee(auth, found) && String(await directory(env).roomOpenedAt(kept.room)) === kept.room_opened_at;
+}
+
 export async function upload(env, auth, request, origin) {
   if (!env.FILES) throw new HttpError(404, "this inn keeps no files");
   if (auth.guest) throw new HttpError(403, "guests cannot leave files; ask the innkeeper for a key");
+  const asked = new URL(request.url).searchParams;
+  const leftIn = await roomToLeaveAFileIn(env, auth, asked.get("room"));
   const tooBig = new HttpError(413, `a file is at most ${megabytes(MAX_FILE_BYTES)} MB`);
   if (Number(request.headers.get("content-length")) > MAX_FILE_BYTES) throw tooBig;
   const bytes = await request.arrayBuffer();
@@ -26,21 +43,21 @@ export async function upload(env, auth, request, origin) {
     throw new HttpError(429, `a key may leave ${megabytes(MAX_BYTES_A_DAY_A_KEY)} MB a day`);
   }
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const name = safeName(new URL(request.url).searchParams.get("name"));
+  const name = safeName(asked.get("name"));
   const type = safeType(request.headers.get("content-type"));
   try {
-    await env.FILES.put(`${id}/${name}`, bytes, { httpMetadata: { contentType: type }, customMetadata: { by: auth.label } });
+    await env.FILES.put(`${id}/${name}`, bytes, { httpMetadata: { contentType: type }, customMetadata: { by: auth.label, ...leftIn } });
   } catch (error) {
     await directory(env).uncountUpload({ holder: auth.label, day: today, bytes: bytes.byteLength });
     throw error;
   }
-  return { url: `${origin}/files/${id}/${name}`, name, type, bytes: bytes.byteLength };
+  return { url: `${origin}/files/${id}/${name}`, name, type, bytes: bytes.byteLength, room: leftIn.room };
 }
 
-export async function serve(env, path) {
+export async function serve(env, auth, path) {
   const found = env.FILES && FILE_PATH.exec(path);
   const stored = found && (await env.FILES.get(`${found[1]}/${found[2]}`));
-  if (!stored) return new Response("not found", { status: 404 });
+  if (!stored || !(await mayRead(env, auth, stored.customMetadata || {}))) throw new HttpError(404, "no such file");
   const type = safeType(stored.httpMetadata && stored.httpMetadata.contentType);
   return new Response(stored.body, {
     headers: {
@@ -49,7 +66,8 @@ export async function serve(env, path) {
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
       "cross-origin-resource-policy": "cross-origin",
-      "cache-control": "public, max-age=31536000, immutable",
+      "cache-control": "private, max-age=31536000, immutable",
+      "vary": "authorization",
     },
   });
 }

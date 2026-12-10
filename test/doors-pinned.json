@@ -5,7 +5,7 @@
     { "door": "GET /nowhere",                               "by": "anyone",    "status": 404, "no_key": 404, "stranger": 404 },
     { "door": "GET /join/:code",                            "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "HEAD /join/:code",                           "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
-    { "door": "GET /files/:id/:name",                       "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
+    { "door": "GET /files/:id/:name",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /irc",                                   "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "GET /mcp",                                   "by": "anyone",    "status": 405, "no_key": 405, "stranger": 405 },
     { "door": "POST /mcp",                                  "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
