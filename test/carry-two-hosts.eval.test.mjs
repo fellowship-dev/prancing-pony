@@ -39,6 +39,7 @@ async function hostWithRegulars(of) {
   return { ...host, of, judges, hands, people: [...judges, ...hands], pints, promised, lines };
 }
 
+const codesOn = async (host) => Object.fromEntries((await host.contracts()).map(({ id, code }) => [id, code]));
 const asMade = (one, other) => one.ts - other.ts || (one.id < other.id ? -1 : one.id > other.id ? 1 : 0);
 const jobOf = (record) => (record.kind === "propose" ? record.id : JSON.parse(record.ref).contract);
 const STEPS_AFTER_A_PROPOSAL = ["value", "claim", "proof", "accept", "reject", "cancel", "release"];
@@ -145,6 +146,9 @@ for (const seed of SEEDS) {
       assert.deepEqual((await west.everyRecord()).map(({ id }) => id).toSorted(), all.map(({ id }) => id).toSorted(), `the west host holds every record either host made: ${where}`);
       const jobs = { east: await east.jobs(), west: await west.jobs() };
       same(jobs.east, jobs.west, all, all, `${where}: the east host reads work one way and the west host another`);
+      const codes = { east: await codesOn(east), west: await codesOn(west) };
+      assert.deepEqual(codes.east, codes.west, `${where}: a job has one code on the east host and another on the west`);
+      for (const [id, code] of Object.entries(codes.east)) assert.ok(/^[0-9a-f]{8,}$/.test(code) && id.startsWith(code), `work ${id.slice(0, 8)} has the code ${code}, which is not a start of its id of 8 characters or more: ${where}`);
       same(await east.reactions(), await west.reactions(), all, all, `${where}: the east host shows reactions one way and the west host another`);
 
       for (const [id, steps] of Object.entries(byJob)) {
