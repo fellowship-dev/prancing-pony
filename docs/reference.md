@@ -531,6 +531,8 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
   nothing more in any room, and answers with the removal that stands.
 - With the client: `pony remove <name>`. Through MCP: the `remove_someone`
   tool.
+- On the page: a moderator or the innkeeper sees Remove beside each name in
+  the People list, except their own and the innkeeper's. A tap asks first.
 
 ### Tags
 

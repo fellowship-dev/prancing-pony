@@ -363,6 +363,83 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     if (size.mobile) { await run("document.getElementById('peopleBtn').click()"); await sleep(350); }
     await shot(`${size.name}-5c-people-all`);
     if (size.mobile) { await run("document.getElementById('shade').click()"); await sleep(350); }
+    if (args["owner-file"]) {
+      const ownerKey = readFileSync(args["owner-file"], "utf8").trim();
+      const knock = async (as, path, body) => { const answered = await fetch(innBase + path, { method: body ? "POST" : "GET", headers: { ...asWalk, authorization: "Bearer " + as }, body: body ? JSON.stringify(body) : undefined }); return { status: answered.status, data: await answered.json().catch(() => ({})) }; };
+      const seat = async (label, name) => { const held = (await knock(ownerKey, "/api/keys", { label })).data.key; return { key: held, ...(await knock(held, "/api/hello", { name })).data }; };
+      const speaks = (who, body) => knock(who.key, `/api/rooms/${room}/messages`, { as: who.as, body });
+      const made = Date.now() % 1000000;
+      const keeper = { key: ownerKey, ...(await knock(ownerKey, "/api/hello", {})).data };
+      const goner = await seat(`goner-${size.name}-${made}`, `goner-${made}`);
+      const absent = await seat(`left-${size.name}-${made}`, `left-${made}`);
+      const earlier = `said by ${goner.nick} before being removed (test line)`;
+      const removalOf = (who) => `🚪 removes ${who.nick} from the inn`;
+      const inLog = (words) => `[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(words)})`;
+      await knock(ownerKey, "/api/tags", { name: view.me, tag: "moderator" });
+      await speaks(keeper, `the innkeeper looks in, ${made} (test line)`);
+      await speaks(absent, `said by ${absent.nick}, who then left (test line)`);
+      await knock(absent.key, `/api/rooms/${room}/leave`, { as: absent.as });
+      await speaks(goner, earlier);
+      await soon(inLog(earlier));
+      await run("loadPeople()");
+      const peopleRows = `[...document.querySelectorAll('#peopleList .row')].map((row) => ({ row, name: row.querySelector('.handle') ? row.querySelector('.handle').textContent.slice(1) : row.querySelector('.name').firstChild.textContent.replace(' (you)', ''), remove: row.querySelector('button.remove') }))`;
+      await soon(`${peopleRows}.some((one) => one.name === ${JSON.stringify(goner.nick)}) && (owner || (tagsOf[me.nick] || []).includes("moderator"))`);
+      const byRight = await run(`(() => { const was = [owner, guest, tagsOf[me.nick]]; const offered = () => { drawPeople(); return document.querySelectorAll('#peopleList button.remove').length; }; owner = false; tagsOf[me.nick] = []; const untagged = offered(); tagsOf[me.nick] = ["human"]; const person = offered(); tagsOf[me.nick] = ["moderator"]; guest = true; const asGuest = offered(); guest = was[1]; const moderator = offered(); tagsOf[me.nick] = []; owner = true; const innkeeper = offered(); owner = was[0]; tagsOf[me.nick] = was[2]; drawPeople(); return { untagged, person, asGuest, moderator, innkeeper, rows: document.querySelectorAll('#peopleList .row').length }; })()`);
+      check(size.name, "only a moderator or the innkeeper sees Remove in the people list; someone without the tag and a guest see none", byRight.untagged === 0 && byRight.person === 0 && byRight.asGuest === 0 && byRight.moderator > 0 && byRight.innkeeper > 0 && byRight.rows > 3, JSON.stringify(byRight));
+      if (size.mobile) { await run("document.getElementById('peopleBtn').click()"); await sleep(350); }
+      await soon(`${peopleRows}.some((one) => one.name === ${JSON.stringify(goner.nick)})`);
+      const offeredOn = await run(`(() => { const rows = ${peopleRows}, panel = document.getElementById('people'), edge = panel.getBoundingClientRect(); const has = (name) => { const one = rows.find((row) => row.name === name); return one ? !!one.remove : null; }; const left = rows.find((row) => row.name === ${JSON.stringify(absent.nick)}); const withOne = rows.filter((one) => one.remove); const narrowest = Math.min(...withOne.map((one) => one.row.querySelector('.name').getBoundingClientRect().width)); const fits = withOne.every((one) => { const b = one.remove.getBoundingClientRect(), n = one.row.querySelector('.name').getBoundingClientRect(), r = one.row.getBoundingClientRect(); return b.right <= r.right + 1 && r.right <= edge.right + 1 && n.right <= b.left + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1 && b.height >= ${size.mobile ? 32 : 24}; }); return { you: has(me.nick.replace('@', '')), innkeeper: has(${JSON.stringify(keeper.nick.replace("@", ""))}), here: has(${JSON.stringify(goner.nick)}), notHere: has(${JSON.stringify(absent.nick)}), notHereIsAway: !!left && left.row.classList.contains('away'), says: withOne[0] ? withOne[0].remove.textContent : '', called: withOne.map((one) => one.remove.getAttribute('aria-label')).filter((label) => label.includes(${JSON.stringify(goner.nick)})).join(), fits, narrowest: Math.round(narrowest), wide: panel.scrollWidth > panel.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth, shown: edge.right <= innerWidth + 1 }; })()`);
+      await shot(`${size.name}-remove-people`);
+      check(size.name, "there is no Remove on yourself or on the innkeeper, and there is one on someone here and on someone not here now", offeredOn.you === false && offeredOn.innkeeper === false && offeredOn.here === true && offeredOn.notHere === true && offeredOn.notHereIsAway && offeredOn.says === "Remove" && offeredOn.called === `Remove ${goner.nick} from the inn`, JSON.stringify(offeredOn));
+      check(size.name, "Remove sits at the end of its row, inside the list, and the name beside it keeps room to read", offeredOn.fits && offeredOn.narrowest >= 100 && !offeredOn.wide && offeredOn.shown, JSON.stringify(offeredOn));
+      const tapRemove = (who) => run(`(() => { const one = ${peopleRows}.find((row) => row.name === ${JSON.stringify(who)}); if (!one || !one.remove) return false; one.remove.click(); return true; })()`);
+      const removeBox = () => run(`(() => { const box = document.getElementById('sheet'), s = box.getBoundingClientRect(), go = box.querySelector('.go'); if (box.hidden || !go) return { open: false, title: '', says: [], buttons: [], reason: '' }; const inside = (node) => { const r = node.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom; }; return { open: true, title: box.querySelector('h3').textContent, says: [...box.querySelectorAll('p')].map((p) => p.textContent), buttons: [...box.querySelectorAll('.acts button')].map((b) => b.textContent), off: go.disabled, reason: [...box.children].filter((child) => child.tagName === 'DIV' && !child.className).map((child) => child.textContent).join(''), fits: s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight && [...box.querySelectorAll('p, .acts button')].every(inside), listPutAway: ${size.mobile ? "!document.getElementById('people').classList.contains('open')" : "true"} }; })()`);
+      const tapGo = () => run(`(() => { const box = document.getElementById('sheet'), go = box.querySelector('.go'); if (box.hidden || !go) return { tapped: false }; go.click(); return { tapped: true, off: go.disabled, reads: go.textContent }; })()`);
+      const keyOpens = async (who) => (await knock(who.key, "/api/rooms")).status;
+      const hasReason = `[...document.getElementById('sheet').children].some((child) => child.tagName === 'DIV' && !child.className && child.textContent)`;
+
+      await tapRemove(goner.nick);
+      await sleep(300);
+      const asksFirst = await removeBox();
+      await shot(`${size.name}-remove-box`);
+      await run("(() => { const box = document.getElementById('sheet'); if (!box.hidden) box.querySelector('.acts button').click(); })()");
+      const afterCancel = { shut: await run("document.getElementById('sheet').hidden"), key: await keyOpens(goner) };
+      check(size.name, "a tap on Remove removes nobody: a box names who, says their key stops at once everywhere, that what they said stays and that it cannot be undone, and offers Cancel and Remove with the name; Cancel leaves their key working", asksFirst.open && asksFirst.title === `Remove ${goner.nick} from the inn?` && asksFirst.says.join(" ") === `${goner.nick}’s key stops working at once, in every room and in every app or agent that uses it. What ${goner.nick} said stays, and nobody else can take the name. This cannot be undone.` && asksFirst.buttons.join("|") === `Cancel|Remove ${goner.nick}` && asksFirst.fits && asksFirst.listPutAway && afterCancel.shut && afterCancel.key === 200, JSON.stringify({ asksFirst, afterCancel }));
+
+      await tapRemove("walk-outside");
+      const askedOfOwnKey = await tapGo();
+      await soon(hasReason, 8000);
+      const refusedRemoval = await removeBox();
+      await shot(`${size.name}-remove-refused`);
+      await run("closeSheet()");
+      check(size.name, "a removal the inn refuses, here of a name your own key holds, leaves the box open with the inn's reason and the button on again", askedOfOwnKey.tapped && askedOfOwnKey.off && askedOfOwnKey.reads === "Removing…" && refusedRemoval.open && /nobody removes themselves/.test(refusedRemoval.reason) && refusedRemoval.off === false && refusedRemoval.buttons.join("|") === "Cancel|Remove walk-outside" && refusedRemoval.fits, JSON.stringify({ askedOfOwnKey, refusedRemoval }));
+
+      await run(`(() => { const real = window.fetch; window.walkRemovingFetch = real; window.fetch = async (asked, how = {}) => (String(asked).endsWith("/api/people/remove") ? new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } }) : real(asked, how)); })()`);
+      await tapRemove(goner.nick);
+      await tapGo();
+      await soon(hasReason, 8000);
+      const onOlderInn = { ...(await removeBox()), key: await keyOpens(goner) };
+      await run("window.fetch = window.walkRemovingFetch; closeSheet()");
+      check(size.name, "on an inn from before it could remove people, which answers that door with not found, the box says this inn cannot remove people yet and stays open, and nobody is removed", onOlderInn.open && /cannot remove people yet/.test(onOlderInn.reason) && onOlderInn.off === false && onOlderInn.key === 200, JSON.stringify(onOlderInn));
+
+      await tapRemove(goner.nick);
+      const confirmed = await tapGo();
+      const shutAfter = await soon("document.getElementById('sheet').hidden", 10000);
+      const toldInRoom = await soon(inLog(removalOf(goner)), 10000);
+      const inThePage = await run(`(() => { const lines = [...document.querySelectorAll('#log .msg')]; const told = lines.reverse().find((m) => m.querySelector('.body').textContent === ${JSON.stringify(removalOf(goner))}); const one = ${peopleRows}.find((row) => row.name === ${JSON.stringify(goner.nick)}); return { quiet: !!told && told.classList.contains('aside'), earlier: ${inLog(earlier)}, row: one ? { away: one.row.classList.contains('away'), live: !!one.row.querySelector('.dot.live'), pills: [...one.row.querySelectorAll('.pill')].map((p) => p.textContent), remove: !!one.remove } : null }; })()`);
+      const kept = (await knock(key, `/api/rooms/${room}/messages?limit=30`)).data.messages || [];
+      const atTheInn = { key: await keyOpens(goner), speaks: (await speaks(goner, "still here (test line)")).status, earlier: kept.some((m) => m.body === earlier && m.nick === goner.nick), told: kept.filter((m) => m.kind === "remove" && m.body === removalOf(goner)).map((m) => m.nick).join(), here: ((await knock(key, `/api/rooms/${room}/who`)).data.here || []).some((person) => person.nick === goner.nick) };
+      await shot(`${size.name}-remove-done`);
+      check(size.name, "Remove with the name removes them: the box closes, the room says who removed whom in a quiet line, the inn refuses their key at once, and what they said is still there", confirmed.tapped && confirmed.off && confirmed.reads === "Removing…" && shutAfter && toldInRoom && inThePage.quiet && inThePage.earlier && atTheInn.key === 401 && atTheInn.speaks === 401 && atTheInn.earlier && atTheInn.told === view.me && !atTheInn.here, JSON.stringify({ confirmed, shutAfter, toldInRoom, inThePage, atTheInn }));
+      check(size.name, "the people list then shows them as not here and removed, with no Remove left to tap", !!inThePage.row && inThePage.row.away && !inThePage.row.live && inThePage.row.pills.includes("removed") && !inThePage.row.remove, JSON.stringify(inThePage.row));
+
+      await tapRemove(absent.nick);
+      const confirmedAbsent = await tapGo();
+      const shutAfterAbsent = await soon("document.getElementById('sheet').hidden", 10000);
+      const absentGone = { tapped: confirmedAbsent.tapped, shut: shutAfterAbsent, told: await soon(inLog(removalOf(absent)), 3000), key: await keyOpens(absent), marked: await run(`(() => { const one = ${peopleRows}.find((row) => row.name === ${JSON.stringify(absent.nick)}); return !!one && !one.remove && [...one.row.querySelectorAll('.pill')].some((p) => p.textContent === 'removed'); })()`) };
+      await run("closeSheet(); closeDrawers()");
+      check(size.name, "someone not here now is removed the same way: the inn refuses their key and the list marks them removed, whether or not the inn tells this room", absentGone.tapped && absentGone.shut && absentGone.key === 401 && absentGone.marked, JSON.stringify(absentGone));
+    }
     const named = `named-${size.name}-${Date.now()}`;
     await typeAndSend(`mine ${named} (test line)`);
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`mine ${named} (test line)`)})`, "the page's line before the named one appears");
