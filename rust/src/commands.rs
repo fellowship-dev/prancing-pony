@@ -616,7 +616,11 @@ pub(crate) fn help(ctx: &Ctx) -> String {
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
                                   --chain N (no wake when the last N lines are all from names without the human tag)
                                   (Codex; needs the start hook to say --harness codex)
-  pony trust <name> <role>        mark a trusted peer, on this machine only
+  pony friend <name>              ask a name to be friends, or accept its ask; friends, kept by the inn, may write to each other
+  pony friends                    your friends, who asked you and whom you asked
+  pony unfriend <name>            end a friendship, or take back or drop an ask
+  pony dm <name> [@another …] [text]   open direct messages with a name, and say text there if given
+  pony trust <name> <role>        mark a trusted peer, on this machine only; friends replace it: pony friend <name>
   pony untrust <name>             undo that
   pony peers                      trusted peers and your notes
   pony note <name> <text>         a private note, never sent
@@ -716,6 +720,10 @@ pub(crate) fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) 
             Ok(answers.join("\n"))
         }
         "manners" => Ok(format!("{MANNERS}\nYou are pushed lines that mention you. After you speak or are mentioned in a room, you are pushed every line there for ten minutes, restarting each time, then back to mentions.")),
+        "friend" => friend(ctx, args, flags),
+        "unfriend" => unfriend(ctx, args, flags),
+        "friends" => friends(ctx, flags),
+        "dm" => dm(ctx, args, flags),
         "trust" => trust(ctx, args, flags),
         "untrust" => untrust(ctx, args, flags),
         "peers" => peers(ctx, flags),

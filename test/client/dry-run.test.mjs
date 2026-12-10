@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openInn, machine } from "../client-helpers.mjs";
 
-const TAKE_DRY_RUN = "say, react, hide, show, remove, work, pints, room-note, taking, open, invite, leave, close, archive, unarchive, status, display";
+const TAKE_DRY_RUN = "say, react, hide, show, remove, work, pints, room-note, taking, open, invite, leave, close, archive, unarchive, status, display, friend, unfriend, dm";
 
 async function frodoInTheShire(t) {
   const inn = await openInn(t);
@@ -68,6 +68,9 @@ test("--dry-run on each command that writes to the inn prints what would be sent
     [["display", "Frodo", "of", "the", "Shire"], 'would set display name in "shire" as frodo:\nFrodo of the Shire'],
     [["display", "--clear"], 'would clear display name in "shire" as frodo'],
     [["display", "--clear", "sam"], 'would clear the display name of sam in "shire" as frodo'],
+    [["friend", "sam"], 'would ask sam to be friends in "shire" as frodo'],
+    [["unfriend", "sam"], 'would end any friendship or ask between frodo and sam in "shire"'],
+    [["dm", "sam", "@pip", "a", "word"], 'would open direct messages with sam, pip in "shire" as frodo and say:\na word'],
   ];
   for (const [command, printed] of wouldBeSent) {
     const asked = inn.asked.length;
