@@ -4,7 +4,7 @@ import * as files from "./files.ts";
 import { PAUSED_INN, doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
-import { discoveryDocument, isADiscoveryPath, isASignInPath, signInDoor, signInIsOn } from "./oauth.ts";
+import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.ts";
@@ -24,7 +24,7 @@ const LETS_A_PAGE_READ_THE_SIGN_IN_HEADER = { "access-control-expose-headers": "
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp" || (signInIsOn(env) && isADiscoveryPath(path));
+    const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp" || (signInIsOn(env) && isOpenToPagesElsewhere(path));
     const cors: Record<string, string> = signInIsOn(env) ? { ...CORS, ...LETS_A_PAGE_READ_THE_SIGN_IN_HEADER } : CORS;
     if (shared && request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const response = await route(request, env);

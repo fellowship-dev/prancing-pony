@@ -7,6 +7,8 @@ const NOT_ON = [{}, { OAUTH: "" }, { OAUTH: "false" }, { OAUTH: "TRUE" }, { OAUT
 const SIGN_IN_DOORS = [
   ["GET", "/oauth/authorize?response_type=code&client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclient.json&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge_method=S256&code_challenge=" + "a".repeat(43)],
   ["POST", "/oauth/approve", { request: "ab".repeat(32), deny: true }],
+  ["POST", "/oauth/token", { grant_type: "refresh_token", refresh_token: "pony_rt_" + "ab".repeat(32) }],
+  ["POST", "/oauth/revoke", { token: "pony_rt_" + "ab".repeat(32) }],
 ];
 const INITIALIZE = { jsonrpc: "2.0", id: 1, method: "initialize", params: {} };
 

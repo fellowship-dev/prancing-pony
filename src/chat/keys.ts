@@ -34,6 +34,10 @@ function nameAsAsked(name: unknown): string {
   return wanted;
 }
 
+export async function nameGivenAtSignIn(env: Env, auth: Auth): Promise<string> {
+  return auth.oauth && (await directory(env).holderOf(auth.label)) === auth.label ? auth.label : "";
+}
+
 export async function hello(env: Env, auth: Auth, { name }: { name?: string } = {}) {
   const wanted: string = nameAsAsked(name);
   if (auth.owner) {
@@ -41,6 +45,8 @@ export async function hello(env: Env, auth: Auth, { name }: { name?: string } = 
     await directory(env).claimNick(nick.slice(1), "owner");
     return { nick, as: await asToken(env, nick) };
   }
+  const given: string = wanted ? "" : await nameGivenAtSignIn(env, auth);
+  if (given) return { nick: given, as: await asToken(env, given) };
   const holder = auth.guest ? "guest" : auth.label;
   for (let attempt = 0; attempt < 5; attempt++) {
     const nick = wanted || nameTheInnProposes();

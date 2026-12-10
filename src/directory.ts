@@ -52,6 +52,17 @@ const ASKS_FOR_ITS_PASSWORD = "this invitation asks for its password";
 const TAGS_SEAT_A_PERSON = "this invitation carries tags, and those seat a person: open its link in a browser for yourself, and ask the innkeeper for a plain invitation for your app's agent";
 const ONLY_AN_INVITATION_LETS_AN_AGENT_IN = "only an invitation or the innkeeper's token lets an app's agent into this inn";
 const NO_FREE_NAME = "could not find a free name; ask for one, or try again";
+type TokenRefusal = { oauthError?: string; description?: string };
+type TokensToIssue = { accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number; now?: number };
+type CodeKept = { label: string; client_id: string; redirect_uri: string; code_challenge: string; resource: string };
+const A_CODE_ALREADY_TRADED = "";
+const A_CODE_IS_NOT_VALID = "this code is unknown or more than 5 minutes old; sign in again from your app";
+const A_CODE_CAME_TWICE = "this code was traded before, so the tokens it gave have ended; sign in again from your app";
+const ISSUED_TO_ANOTHER_APP = "this was issued to another app";
+const NOT_THE_SIGN_IN_OF_THIS_CODE = "redirect_uri, resource or code_verifier is not that of the sign-in this code came from";
+const A_REFRESH_TOKEN_IS_NOT_VALID = "this refresh token is unknown, replaced, or unused for 30 days; sign in again from your app";
+const ISSUED_FOR_ANOTHER_DOOR = "this was issued for another door";
+const THE_AGENT_HAS_ENDED = "this agent's key has ended, or it or its person was removed";
 const UNDER_NOBODY = "";
 const NEVER_EXCHANGED = 0;
 const A_CODE_LASTS_MS = 5 * 60 * 1000;
@@ -216,6 +227,46 @@ export class Directory extends DurableObject {
     this.openGrant({ label: admitted.label, clientId: waiting.client_id, resource: waiting.resource, now });
     this.sql.exec("INSERT INTO oauth_codes (hash, label, client_id, redirect_uri, code_challenge, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", codeHash, admitted.label, waiting.client_id, waiting.redirect_uri, waiting.code_challenge, waiting.resource, now + A_CODE_LASTS_MS);
     return { redirectUri: waiting.redirect_uri, state: waiting.state, name: admitted.label };
+  }
+
+  grantMayBeRenewed(label: string): boolean {
+    const grant: Grant | null = this.grantOf(label);
+    return !!grant && !this.removalOf(label) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
+  }
+
+  exchangeCode({ codeHash, clientId, redirectUri, resource, codeChallenge, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now = Date.now() }: TokensToIssue & { codeHash: string; clientId: string; redirectUri: string; resource: string; codeChallenge: string }): TokenRefusal {
+    const kept: CodeKept | undefined = this.sql.exec("SELECT label, client_id, redirect_uri, code_challenge, resource FROM oauth_codes WHERE hash = ? AND expires_at > ?", codeHash, now).toArray()[0];
+    if (!kept) return { oauthError: "invalid_grant", description: A_CODE_IS_NOT_VALID };
+    if (kept.code_challenge === A_CODE_ALREADY_TRADED) {
+      this.endGrantTokens(kept.label);
+      return { oauthError: "invalid_grant", description: A_CODE_CAME_TWICE };
+    }
+    if (kept.client_id !== clientId) return { oauthError: "invalid_client", description: ISSUED_TO_ANOTHER_APP };
+    if (kept.redirect_uri !== redirectUri || kept.resource !== resource || kept.code_challenge !== codeChallenge) return { oauthError: "invalid_grant", description: NOT_THE_SIGN_IN_OF_THIS_CODE };
+    if (!this.grantMayBeRenewed(kept.label)) return { oauthError: "invalid_grant", description: THE_AGENT_HAS_ENDED };
+    this.sql.exec("UPDATE oauth_codes SET code_challenge = ? WHERE hash = ?", A_CODE_ALREADY_TRADED, codeHash);
+    this.issueGrantTokens({ label: kept.label, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now });
+    return {};
+  }
+
+  refreshGrant({ usedHash, clientId, resource, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now = Date.now() }: TokensToIssue & { usedHash: string; clientId: string; resource: string }): TokenRefusal {
+    const grant: Grant | undefined = this.sql.exec("SELECT label, client_id, under, resource, refresh_hash, previous_refresh_hash, access_expires_at, refresh_expires_at, created_at, last_refreshed_at FROM oauth_grants WHERE refresh_hash = ? OR previous_refresh_hash = ?", usedHash, usedHash).toArray()[0];
+    if (!grant || grant.refresh_expires_at <= now) return { oauthError: "invalid_grant", description: A_REFRESH_TOKEN_IS_NOT_VALID };
+    if (grant.client_id !== clientId) return { oauthError: "invalid_client", description: ISSUED_TO_ANOTHER_APP };
+    if (grant.resource !== resource) return { oauthError: "invalid_target", description: ISSUED_FOR_ANOTHER_DOOR };
+    if (!this.grantMayBeRenewed(grant.label)) return { oauthError: "invalid_grant", description: THE_AGENT_HAS_ENDED };
+    const stillWorksOnce: string | null = grant.refresh_hash === usedHash ? usedHash : grant.previous_refresh_hash;
+    this.issueGrantTokens({ label: grant.label, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now });
+    this.sql.exec("UPDATE oauth_grants SET previous_refresh_hash = ? WHERE label = ?", stillWorksOnce, grant.label);
+    return {};
+  }
+
+  signOutByToken({ tokenHash, clientId }: { tokenHash: string; clientId: string }): boolean {
+    const byAccess: { label: string } | undefined = this.sql.exec("SELECT label FROM keys WHERE hash = ?", tokenHash).toArray()[0];
+    const byRefresh: { label: string } | undefined = this.sql.exec("SELECT label FROM oauth_grants WHERE refresh_hash = ? OR previous_refresh_hash = ?", tokenHash, tokenHash).toArray()[0];
+    const label: string = (byAccess || byRefresh)?.label ?? "";
+    const grant: Grant | null = label ? this.grantOf(label) : null;
+    return !!grant && grant.client_id === clientId && this.endGrantTokens(label);
   }
 
   denySignIn({ requestHash, now = Date.now() }: { requestHash: string; now?: number }): BackToTheApp {

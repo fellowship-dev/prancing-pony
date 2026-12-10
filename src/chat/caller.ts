@@ -49,20 +49,24 @@ export const roomStub = (env: Env, name: string) => env.ROOMS.get(env.ROOMS.idFr
 export const doorIsOpen = (env: Env): boolean => env.OPEN_DOOR === "true";
 export const isPaused = (env: Env): boolean => env.PAUSED === "true";
 
-export async function authenticate(env: Env, key?: string | null, ip: string = "unknown"): Promise<Auth> {
+const SIGNED_IN_AT_THE_MCP_DOOR_ONLY = "this sign-in is for the MCP door; use an access key here";
+
+export async function authenticate(env: Env, key?: string | null, ip: string = "unknown", mcpDoor: string = ""): Promise<Auth> {
   if (!env.OWNER_TOKEN) throw new HttpError(500, "OWNER_TOKEN is not set on this server");
   if (!key) {
     if (doorIsOpen(env)) return { owner: false, guest: true, label: "guest", rooms: [], ip };
     throw new HttpError(401, "send Authorization: Bearer <key>");
   }
-  return authenticateByHash(env, await sha256(key), ip);
+  return authenticateByHash(env, await sha256(key), ip, mcpDoor);
 }
 
-export async function authenticateByHash(env: Env, hash?: string | null, ip: string = "unknown"): Promise<Auth> {
+export async function authenticateByHash(env: Env, hash?: string | null, ip: string = "unknown", mcpDoor: string = ""): Promise<Auth> {
   if (!hash) return authenticate(env, "", ip);
   if (hash === (await sha256(env.OWNER_TOKEN))) return { owner: true, label: "owner", rooms: [] };
   const found = await directory(env).checkKey(hash);
   if (!found) throw new HttpError(401, "unknown key");
+  if (found.oauth && !mcpDoor) throw new HttpError(403, SIGNED_IN_AT_THE_MCP_DOOR_ONLY);
+  if (found.oauth && found.oauth.resource !== mcpDoor) throw new HttpError(401, "unknown key");
   return { owner: false, label: found.label, rooms: found.rooms, ...(found.only ? { only: found.only } : {}), ...(found.oauth ? { oauth: found.oauth } : {}) };
 }
 

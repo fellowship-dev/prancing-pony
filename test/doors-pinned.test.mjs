@@ -80,6 +80,8 @@ const KNOCKS = {
   "GET /.well-known/oauth-authorization-server": plainly("/.well-known/oauth-authorization-server"),
   "GET /oauth/authorize": plainly("/oauth/authorize?response_type=code&client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fclient.json"),
   "POST /oauth/approve": plainly("/oauth/approve", { request: "ab".repeat(32), deny: true }),
+  "POST /oauth/token": plainly("/oauth/token", { grant_type: "refresh_token", refresh_token: "pony_rt_" + "ab".repeat(32) }),
+  "POST /oauth/revoke": plainly("/oauth/revoke", { token: "pony_rt_" + "ab".repeat(32) }),
   "GET /join/:code": { at: (inn) => `/join/${inn.code}` },
   "HEAD /join/:code": { at: (inn) => `/join/${inn.code}` },
   "GET /files/:id/:name": { at: (inn) => new URL(inn.file).pathname },

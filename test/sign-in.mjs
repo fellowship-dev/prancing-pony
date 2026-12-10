@@ -80,3 +80,20 @@ export async function innThatSignsIn(settings = {}, classes = {}) {
   const usesLeftOf = (code) => directory.sql.exec("SELECT uses_left FROM invites WHERE hash = ?", sha256(code)).toArray()[0]?.uses_left ?? 0;
   return { env, call, directory, invitation, begin, keys, waiting, usesLeftOf };
 }
+
+async function atTheTokenDoor(env, form, options = {}) {
+  const answered = await knock(env, "POST", "/oauth/token", { form: Object.fromEntries(Object.entries(form).filter(([, value]) => value != null)), ...options });
+  return { answered, status: answered.status, data: await answered.json().catch(() => null) };
+}
+
+export const exchange = (env, more, options) => atTheTokenDoor(env, { grant_type: "authorization_code", redirect_uri: CALLBACK, client_id: CLAUDE, resource: MCP, ...more }, options);
+export const refresh = (env, more, options) => atTheTokenDoor(env, { grant_type: "refresh_token", client_id: CLAUDE, resource: MCP, ...more }, options);
+
+export async function signedIn(inn, { name, exchanged = true } = {}) {
+  const { verifier, challenge } = pkce();
+  const request = await inn.begin({ code_challenge: challenge });
+  const { code } = await approve(inn.env, { request, invitation: (await inn.invitation()).code, name });
+  if (!exchanged) return { code, verifier };
+  const { data } = await exchange(inn.env, { code, code_verifier: verifier });
+  return { code, verifier, ...data };
+}

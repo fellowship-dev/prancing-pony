@@ -15,11 +15,12 @@ export const signInIsOn = (env: Env): boolean => env.OAUTH === "true";
 export const wingIsOn = (env: Env): boolean => signInIsOn(env) && env.OAUTH_WING === "true";
 
 export const isADiscoveryPath = (path: string): boolean => path.startsWith("/.well-known/oauth-");
+export const mcpDoorAt = (origin: string): string => origin + MCP_DOOR;
 
 export function discoveryDocument(env: Env, origin: string, path: string): Record<string, unknown> | null {
   if (path === PROTECTED_RESOURCE || path === PROTECTED_RESOURCE + MCP_DOOR) {
     return {
-      resource: origin + MCP_DOOR,
+      resource: mcpDoorAt(origin),
       authorization_servers: [origin],
       bearer_methods_supported: ["header"],
       scopes_supported: [SCOPE],
@@ -154,9 +155,18 @@ type Refused = { status: number; said: string };
 type Told = Record<string, unknown>;
 type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown };
 type BackToTheApp = Refusable & { redirectUri?: string; state?: string };
+type TokenRefusal = { oauthError?: string; description?: string };
 
 const AUTHORIZE = "/oauth/authorize";
 const APPROVE = "/oauth/approve";
+const TOKEN = "/oauth/token";
+const REVOKE = "/oauth/revoke";
+const TOKENS_A_MINUTE_FOR_ONE_APP_FROM_ONE_ADDRESS = 30;
+const AN_ACCESS_TOKEN_LASTS_SECONDS = 60 * 60;
+const A_REFRESH_TOKEN_LASTS_UNUSED_MS = 30 * 24 * 60 * 60 * 1000;
+const A_FORM_IS_AT_MOST = 8 * 1024;
+const A_FORM = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
+const A_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 const SIGN_INS_ASKED_A_MINUTE_FROM_ONE_ADDRESS = 60;
 const APPROVALS_A_MINUTE_FROM_ONE_ADDRESS = 10;
 const WHAT_AN_APP_ASKS_IS_AT_MOST = 8 * 1024;
@@ -178,13 +188,22 @@ const NOT_FROM_THE_INNS_OWN_PAGE = "an agent is let in from the inn's own sign-i
 const NO_SUCH_SIGN_IN = "this sign-in is over or was never begun; start again from your app";
 const NOT_AN_INVITATION = "that is not an invitation link or code";
 const ONE_WAY_IN = "say who lets the agent in: an invitation, or the innkeeper's token, and not both";
+const NOT_A_FORM = "send the request as application/x-www-form-urlencoded, within 8 KB";
+const SEND_THE_CODE = "send code, redirect_uri and client_id, each once";
+const SEND_THE_VERIFIER = "send code_verifier once: 43 to 128 letters, digits, -, ., _ or ~";
+const SEND_THE_REFRESH_TOKEN = "send refresh_token and client_id, each once";
+const GRANT_TYPES_TAKEN = "the inn takes grant_type authorization_code or refresh_token";
 
 const SERVED_ONCE_AND_TO_NO_FRAME: Record<string, string> = { "referrer-policy": "no-referrer", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
-export const isASignInPath = (path: string): boolean => path === AUTHORIZE || path === APPROVE;
+const comeBackShortly = (status: number): Record<string, string> => (status === 503 ? { "retry-after": RETRY_AFTER_SECONDS } : {});
+
+export const isASignInPath = (path: string): boolean => [AUTHORIZE, APPROVE, TOKEN, REVOKE].includes(path);
+export const isOpenToPagesElsewhere = (path: string): boolean => isADiscoveryPath(path) || path === TOKEN || path === REVOKE;
 
 const randomHex = (bytes: number): string => hex(crypto.getRandomValues(new Uint8Array(bytes)));
 const base64 = (buffer: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+const base64url = (buffer: ArrayBuffer): string => base64(buffer).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const hashForThePolicy = async (inline: string): Promise<string> => `'sha256-${base64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inline)))}'`;
 const inlineOf = (element: string): string => SIGN_IN_PAGE.match(new RegExp(`<${element}>([\\s\\S]*?)</${element}>`))?.[1] ?? "";
 
@@ -196,7 +215,7 @@ const asDataInAPage = (told: Told): string => JSON.stringify(told).replace(MARKS
 
 async function signInPage(told: Told, status: number = 200): Promise<Response> {
   const page: string = SIGN_IN_PAGE.replace("{{told}}", (): string => asDataInAPage(told));
-  return new Response(page, { status, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": await contentSecurityPolicy(), ...SERVED_ONCE_AND_TO_NO_FRAME, ...(status === 503 ? { "retry-after": RETRY_AFTER_SECONDS } : {}) } });
+  return new Response(page, { status, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": await contentSecurityPolicy(), ...SERVED_ONCE_AND_TO_NO_FRAME, ...comeBackShortly(status) } });
 }
 
 function whatTheCallerMayKnow(error: unknown, method: string, door: string): Refused {
@@ -228,12 +247,14 @@ function addressToGoBackTo({ redirectUri, state }: BackToTheApp, issuer: string,
 
 const isOnThisComputer = (redirectUri: string): boolean => LOOPBACK_ORIGIN.test(redirectUri);
 
+function saidOnceIn(asked: URLSearchParams, field: string): string {
+  const said: string[] = asked.getAll(field);
+  return said.length === 1 ? said[0] : "";
+}
+
 async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
   if (url.search.length > WHAT_AN_APP_ASKS_IS_AT_MOST) throw new HttpError(400, ASKS_TOO_MUCH);
-  const saidOnce = (field: string): string => {
-    const said: string[] = url.searchParams.getAll(field);
-    return said.length === 1 ? said[0] : "";
-  };
+  const saidOnce = (field: string): string => saidOnceIn(url.searchParams, field);
   await mustBeWithinTheLimit(env, AUTHORIZE, ip, SIGN_INS_ASKED_A_MINUTE_FROM_ONE_ADDRESS);
   const client: Client = await fromTheDirectory((): Promise<Client> => clientNamed(env, saidOnce("client_id")));
   const redirectUri: string = saidOnce("redirect_uri");
@@ -244,7 +265,7 @@ async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
   if (state !== stateSentBack) return refusedToTheApp("invalid_request", `state is at most ${A_STATE_IS_AT_MOST} characters`);
   if (saidOnce("response_type") !== "code") return refusedToTheApp("unsupported_response_type", "the inn answers response_type=code and no other");
   if (!A_CHALLENGE.test(saidOnce("code_challenge")) || saidOnce("code_challenge_method") !== "S256") return refusedToTheApp("invalid_request", "send code_challenge, the base64url SHA-256 of your verifier, and code_challenge_method=S256");
-  const resource: string = url.origin + MCP_DOOR;
+  const resource: string = mcpDoorAt(url.origin);
   if (url.searchParams.getAll("resource").some((asked: string): boolean => asked !== resource)) return refusedToTheApp("invalid_target", `the inn signs an app in to ${resource} and to nothing else`);
   const request: string = randomHex(32);
   const requestHash: string = await sha256(request);
@@ -302,16 +323,77 @@ async function approve(request: Request, env: Env, url: URL, ip: string): Promis
   return sentBack(addressToGoBackTo(approved, url.origin, { code }));
 }
 
+type TokensMade = { access: string; refresh: string; hashes: { accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number } };
+
+const tokenRefused = (error: string, description: string, status: number = 400): Response =>
+  Response.json({ error, error_description: description }, { status, headers: { ...SERVED_ONCE_AND_TO_NO_FRAME, ...comeBackShortly(status) } });
+
+async function formOf(request: Request): Promise<URLSearchParams | null> {
+  if (!A_FORM.test(request.headers.get("content-type") || "")) return null;
+  const text: string = await request.text();
+  return text.length > A_FORM_IS_AT_MOST ? null : new URLSearchParams(text);
+}
+
+async function newTokens(now: number = Date.now()): Promise<TokensMade> {
+  const access: string = "pony_at_" + randomHex(32);
+  const refresh: string = "pony_rt_" + randomHex(32);
+  return { access, refresh, hashes: { accessHash: await sha256(access), refreshHash: await sha256(refresh), accessExpiresAt: now + AN_ACCESS_TOKEN_LASTS_SECONDS * 1000, refreshExpiresAt: now + A_REFRESH_TOKEN_LASTS_UNUSED_MS } };
+}
+
+const challengeOf = async (verifier: string): Promise<string> => base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+
+async function giveTokens(request: Request, env: Env, url: URL, ip: string): Promise<Response> {
+  const form: URLSearchParams | null = await formOf(request);
+  if (!form) return tokenRefused("invalid_request", NOT_A_FORM);
+  const clientId: string = saidOnceIn(form, "client_id");
+  await mustBeWithinTheLimit(env, TOKEN, `${clientId} ${ip}`, TOKENS_A_MINUTE_FOR_ONE_APP_FROM_ONE_ADDRESS);
+  const grantType: string = saidOnceIn(form, "grant_type");
+  if (grantType !== "authorization_code" && grantType !== "refresh_token") return tokenRefused("unsupported_grant_type", GRANT_TYPES_TAKEN);
+  const resource: string = mcpDoorAt(url.origin);
+  if (form.getAll("resource").some((asked: string): boolean => asked !== resource)) return tokenRefused("invalid_target", `the inn issues tokens for ${resource} and for nothing else`);
+  const made: TokensMade = await newTokens();
+  let refused: TokenRefusal;
+  if (grantType === "authorization_code") {
+    const code: string = saidOnceIn(form, "code");
+    const redirectUri: string = saidOnceIn(form, "redirect_uri");
+    const verifier: string = saidOnceIn(form, "code_verifier");
+    if (!code || !redirectUri || !clientId) return tokenRefused("invalid_request", SEND_THE_CODE);
+    if (!A_VERIFIER.test(verifier)) return tokenRefused("invalid_request", SEND_THE_VERIFIER);
+    const asked = { codeHash: await sha256(code), clientId, redirectUri, resource, codeChallenge: await challengeOf(verifier), ...made.hashes };
+    refused = await fromTheDirectory((): Promise<TokenRefusal> => directory(env).exchangeCode(asked));
+  } else {
+    const refreshToken: string = saidOnceIn(form, "refresh_token");
+    if (!refreshToken || !clientId) return tokenRefused("invalid_request", SEND_THE_REFRESH_TOKEN);
+    const asked = { usedHash: await sha256(refreshToken), clientId, resource, ...made.hashes };
+    refused = await fromTheDirectory((): Promise<TokenRefusal> => directory(env).refreshGrant(asked));
+  }
+  if (refused.oauthError) return tokenRefused(refused.oauthError, refused.description || "");
+  return Response.json({ access_token: made.access, token_type: "Bearer", expires_in: AN_ACCESS_TOKEN_LASTS_SECONDS, refresh_token: made.refresh, scope: SCOPE }, { headers: SERVED_ONCE_AND_TO_NO_FRAME });
+}
+
+async function signOut(request: Request, env: Env): Promise<Response> {
+  const form: URLSearchParams | null = await formOf(request);
+  const token: string = form ? saidOnceIn(form, "token") : "";
+  if (token) {
+    const asked = { tokenHash: await sha256(token), clientId: saidOnceIn(form, "client_id") };
+    await fromTheDirectory((): Promise<boolean> => directory(env).signOutByToken(asked));
+  }
+  return new Response(null, { status: 200, headers: SERVED_ONCE_AND_TO_NO_FRAME });
+}
+
 export async function signInDoor(request: Request, env: Env, path: string, ip: string): Promise<Response | null> {
   const url: URL = new URL(request.url);
   const door: string = `${request.method} ${path}`;
   try {
     if (door === `GET ${AUTHORIZE}`) return await askToSignIn(env, url, ip);
     if (door === `POST ${APPROVE}`) return await approve(request, env, url, ip);
+    if (door === `POST ${TOKEN}`) return await giveTokens(request, env, url, ip);
+    if (door === `POST ${REVOKE}`) return await signOut(request, env);
     return null;
   } catch (error) {
     const { status, said }: Refused = whatTheCallerMayKnow(error, request.method, path);
     if (path === AUTHORIZE) return signInPage({ refused: said, inn: innName(env) }, status);
-    return Response.json({ error: said }, { status, headers: { ...SERVED_ONCE_AND_TO_NO_FRAME, ...(status === 503 ? { "retry-after": RETRY_AFTER_SECONDS } : {}) } });
+    if (path === TOKEN || path === REVOKE) return tokenRefused(status === 429 || status >= 500 ? "temporarily_unavailable" : "invalid_request", said, status);
+    return Response.json({ error: said }, { status, headers: { ...SERVED_ONCE_AND_TO_NO_FRAME, ...comeBackShortly(status) } });
   }
 }
