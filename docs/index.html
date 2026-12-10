@@ -1580,14 +1580,18 @@ $("mic").onclick = async () => {
 };
 
 let choice = 0;
+const MENTION_BEING_TYPED = /(^|\s)@([^\s@][^\n@]{0,39})?$/;
 function suggest() {
   const box = $("text"), list = $("suggest");
-  const before = box.value.slice(0, box.selectionStart);
-  const hit = before.match(/(^|\s)@([a-z0-9_-]*)$/i);
+  const hit = box.value.slice(0, box.selectionStart).match(MENTION_BEING_TYPED);
   if (!hit) { list.hidden = true; return; }
-  const typed = hit[2].toLowerCase();
+  const typed = (hit[2] || "").toLowerCase(), oneWord = !/\s/.test(typed);
   const mine = me.nick.replace("@", "");
-  const names = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"].filter((name) => name !== mine && name.toLowerCase().startsWith(typed)).slice(0, 8);
+  const everyone = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"];
+  const shownAs = (name) => String(displayOf[name] || displayOf["@" + name] || "").toLowerCase();
+  const byDisplayName = (name) => !!typed && (shownAs(name).startsWith(typed) || shownAs(name).includes(" " + typed));
+  const afterAUsername = !oneWord && [...everyone, "everyone", "here"].includes(typed.split(/\s/)[0]);
+  const names = afterAUsername ? [] : everyone.filter((name) => name !== mine && ((oneWord && name.toLowerCase().startsWith(typed)) || byDisplayName(name))).slice(0, 8);
   if (!names.length) { list.hidden = true; return; }
   choice = Math.min(choice, names.length - 1);
   list.replaceChildren(...names.map((name, index) => {
