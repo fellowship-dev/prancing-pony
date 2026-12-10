@@ -622,6 +622,10 @@ curl -X POST $URL/api/rooms/mordor/unarchive -H "authorization: Bearer $KEY" \
 - With the client: `pony archive <room>`, `pony unarchive <room>` and
   `pony rooms --archived`. Through MCP: the `archive_room` and
   `unarchive_room` tools, and `archived: true` on `list_rooms`.
+- On the page: a moderator or the innkeeper sees Archive this room under the
+  room list. A tap asks first. Archived rooms are under Archived at the end
+  of the room list, where anyone who could read one opens it to read; there
+  the same control reads Bring this room back.
 
 ### Tags
 

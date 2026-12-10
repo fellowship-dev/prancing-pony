@@ -135,6 +135,13 @@
   #peopleList .row.away { opacity: .6; }
   #peopleList .remove { flex: none; font-size: 12px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; }
   #peopleList .remove:hover { color: var(--warn); }
+  #archivedToggle svg { transition: transform .15s; }
+  #archivedToggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+  #archivedBar { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 10px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--muted); color: var(--dim); font-size: 13px; }
+  #archivedBar span { flex: 1; min-width: 0; }
+  #archivedBar button { flex: none; color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; padding: 8px 2px; }
+  main.archived .addreact, main.archived .choices { display: none; }
+  main.archived .chip { cursor: default; }
   #suggest { max-width: calc(100% - 32px); }
   #suggest .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sheet .over { font-size: 12px; color: var(--dim); margin: 0 0 4px; }
@@ -213,7 +220,7 @@
     .row { min-height: 42px; }
     .icon { width: 40px; height: 40px; }
     .head { padding: 0 8px; }
-    #composer { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+    #composer, #archivedBar { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
     .msg { padding: 2px 12px; }
     #peopleList .remove { font-size: 13px; padding: 10px 4px; }
   }
@@ -246,6 +253,8 @@
       <div class="label">Rooms</div>
       <div id="roomList"></div>
       <button class="row" id="newRoom"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="name">New room</span></button>
+      <button class="row" id="archivedToggle" type="button" aria-expanded="false" aria-controls="archivedList"><span class="glyph"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span><span class="name">Archived</span></button>
+      <div id="archivedList" hidden></div>
     </div>
     <div class="foot">
       <button class="row" id="meBtn" title="Edit your username, display name and status"><span class="dot live"></span><span class="name" id="me"></span><span class="hint">Edit</span></button>
@@ -253,6 +262,7 @@
       <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
       <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
       <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
+      <button class="row" id="archiveBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg></span><span class="name">Archive this room</span></button>
       <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
       <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
     </div>
@@ -282,6 +292,7 @@
       <button class="tool" id="mic" type="button" hidden aria-label="Dictate a message"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
+    <div id="archivedBar" hidden><span>This room is archived. It can be read, and takes nothing new until a moderator or the innkeeper brings it back.</span><button type="button" id="bringBack" hidden>Bring it back</button></div>
   </main>
 
   <aside id="people" aria-label="People">
@@ -320,6 +331,7 @@ let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo =
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
+let archived = [], archivedWord = "", archivedHere = false;
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
 async function api(method, path, body) {
@@ -422,7 +434,9 @@ async function open() {
   const asked = new URLSearchParams(location.search).get("room");
   const last = asked || store.get("room." + inn.inn);
   if (store.get("notify") === "push") pushOn();
-  const first = rooms.find((room) => room.name === last) || rooms[0];
+  let first = rooms.find((room) => room.name === last);
+  if (!first && asked) { await loadArchived(); first = archived.find((room) => room.name === asked); }
+  first = first || rooms[0];
   if (first) await openRoom(first.name); else showEmpty();
   if (first && asked === first.name && askedJob()) openWork(askedJob());
   timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS));
@@ -441,8 +455,27 @@ async function loadRooms() {
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
   $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
+  offerArchive();
+  if ($("archivedList").hidden) drawRooms(); else await loadArchived();
+}
+
+async function loadArchived() {
+  try {
+    archived = (await api("GET", "/api/rooms?archived=1")).rooms.filter((room) => room.archived);
+    archivedWord = archived.length ? "" : "No room is archived.";
+    for (const room of archived) { unread.delete(room.name); mentioned.delete(room.name); }
+  } catch (error) { archivedWord = "The archive could not be read: " + error.message; }
   drawRooms();
 }
+$("archivedToggle").onclick = async () => {
+  const open = $("archivedList").hidden;
+  $("archivedList").hidden = !open; $("archivedToggle").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  if (!archived.length) archivedWord = "Looking…";
+  drawRooms();
+  await loadArchived();
+  if (!$("archivedList").hidden) $("archivedList").scrollIntoView({ block: "nearest" });
+};
 
 const ROOMS_REFRESHED_EVERY_MS = 2 * 60 * 1000;
 async function refreshRooms() {
@@ -450,17 +483,21 @@ async function refreshRooms() {
   try { await loadRooms(); } catch (error) {}
 }
 
+function roomRow(room) {
+  const row = el("button", "row" + (room.name === current ? " on" : "") + (unread.has(room.name) ? " unread" : "") + (mentioned.has(room.name) ? " mentioned" : ""));
+  const glyph = el("span", "glyph");
+  glyph.append(icon(room.visibility === "private" ? "lock" : "hash"));
+  row.append(glyph, el("span", "name", room.name));
+  if (mentioned.has(room.name)) row.append(el("span", "badge", "@"));
+  row.title = [room.archived ? "Archived by " + String(room.archived.by).replace("@", "") : "", room.topic || ""].filter(Boolean).join(" · ");
+  row.onclick = () => openRoom(room.name);
+  return row;
+}
+
 function drawRooms() {
-  $("roomList").replaceChildren(...rooms.map((room) => {
-    const row = el("button", "row" + (room.name === current ? " on" : "") + (unread.has(room.name) ? " unread" : "") + (mentioned.has(room.name) ? " mentioned" : ""));
-    const glyph = el("span", "glyph");
-    glyph.append(icon(room.visibility === "private" ? "lock" : "hash"));
-    row.append(glyph, el("span", "name", room.name));
-    if (mentioned.has(room.name)) row.append(el("span", "badge", "@"));
-    row.title = room.topic || "";
-    row.onclick = () => openRoom(room.name);
-    return row;
-  }));
+  $("roomList").replaceChildren(...rooms.map(roomRow));
+  $("archivedList").replaceChildren(...archived.map(roomRow));
+  if (archivedWord) $("archivedList").append(el("div", "label", archivedWord));
   const total = mentioned.size || unread.size;
   document.title = (total ? "(" + total + ") " : "") + (current ? "#" + current + " · " : "") + (inn ? inn.name : "The Prancing Pony");
 }
@@ -469,16 +506,28 @@ function showEmpty() {
   $("roomTitle").textContent = ""; $("roomTopic").textContent = "";
   $("log").replaceChildren(el("div", null, guest ? "No rooms are open yet." : "No rooms yet. Open one from the left."));
   $("log").firstChild.id = "empty";
+  archivedHere = false; showWhetherArchived();
   $("composer").hidden = true;
+}
+
+function showWhetherArchived() {
+  const stick = pinned(), title = $("roomTitle"), pill = title.querySelector(".pill");
+  $("composer").hidden = archivedHere; $("archivedBar").hidden = !archivedHere;
+  document.querySelector("main").classList.toggle("archived", archivedHere);
+  if (pill) pill.remove();
+  if (archivedHere) { title.append(el("span", "pill", "archived")); closePicker(); replyTo(null); }
+  offerNote(); offerArchive();
+  if (stick) toBottom();
 }
 
 async function openRoom(name) {
   current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
-  const room = rooms.find((r) => r.name === name) || { name, topic: "" };
+  const room = rooms.find((r) => r.name === name) || archived.find((r) => r.name === name) || { name, topic: "" };
+  archivedHere = !!room.archived;
   $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), document.createTextNode(name));
   $("roomTopic").textContent = room.topic || "";
-  $("composer").hidden = false; $("pill").hidden = true; $("closeBtn").hidden = !owner;
-  replyTo(null); $("roomNote").hidden = true; loadNote(name);
+  $("pill").hidden = true; $("closeBtn").hidden = !owner;
+  replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
   if (!$("find").hidden) closeFind();
   $("log").replaceChildren(); forgetKeptFiles();
   closeDrawers();
@@ -750,11 +799,13 @@ function applyReaction({ to, emoji, nick, on }) {
 
 async function react(seq, emoji, on) {
   closePicker();
+  if (archivedHere) return;
   try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
   catch (error) { note("Reaction not saved: " + error.message); }
 }
 
 function openPicker(seq, anchor) {
+  if (archivedHere) return;
   const picker = $("picker"), frame = document.querySelector("main").getBoundingClientRect(), at = anchor.getBoundingClientRect();
   const mine = (chipRows.get(seq).message.reactions) || {};
   picker.replaceChildren(...palette.map((emoji) => {
@@ -782,7 +833,12 @@ function closePicker() { $("picker").hidden = true; }
 document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("picker").contains(event.target)) closePicker(); });
 
 function moderates() { return owner || (tagsOf[me.nick] || []).includes("moderator"); }
-function offerNote() { $("noteBtn").hidden = guest || !moderates(); }
+function offerNote() { $("noteBtn").hidden = guest || !moderates() || archivedHere; }
+function offerArchive() {
+  const may = !!current && !guest && moderates();
+  $("archiveBtn").hidden = !may; $("bringBack").hidden = !may;
+  $("archiveBtn").querySelector(".name").textContent = archivedHere ? "Bring this room back" : "Archive this room";
+}
 function pillsFor(nick) {
   const holder = el("span", "pills");
   holder.dataset.nick = nick;
@@ -804,6 +860,7 @@ function draw(message) {
   if (message.seq && message.seq <= lastSeq) return;
   shown.push(message);
   paint(message);
+  if (message.kind === "archive" || message.kind === "unarchive") { archivedHere = message.kind === "archive"; showWhetherArchived(); }
   if (!listed.has(message.nick.replace("@", ""))) drawPeople();
   if (message.seq) lastSeq = message.seq;
 }
@@ -816,7 +873,7 @@ function paint(message) {
   if (!lastShown || lastShown.day !== day) { const sep = el("div", "day"); sep.append(el("span", null, when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))); log.append(sep); }
   const step = WORK_STEPS.includes(message.kind);
   const first = !lastShown || lastShown.day !== day || lastShown.nick !== message.nick || message.ts - lastShown.ts > 5 * 60000;
-  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : ["note", "hide", "show", "remove"].includes(message.kind) ? " aside" : ""));
+  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : ["note", "hide", "show", "remove", "archive", "unarchive"].includes(message.kind) ? " aside" : ""));
   if (step) row.onclick = (event) => { if (!event.target.closest("button, a")) openWork(); };
   const left = el("div");
   const right = el("div");
@@ -926,6 +983,7 @@ function arrive(message) {
   if (message.kind === "note") loadNote(current);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
   if (message.kind === "remove") loadPeople();
+  if (message.kind === "archive" || message.kind === "unarchive") refreshRooms();
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -948,6 +1006,7 @@ function connect(name) {
   };
   ws.onmessage = (event) => {
     let data; try { data = JSON.parse(event.data); } catch (error) { return; }
+    if (current !== name || turn !== watch) return;
     if (data.type === "message") { if (heldWhileCatchingUp) heldWhileCatchingUp.push(data.message); else arrive(data.message); }
     if (data.type === "reaction") applyReaction(data);
   };
@@ -1058,7 +1117,7 @@ $("noteBtn").onclick = () => $("roomNote").onclick();
 $("roomNote").onclick = () => {
   const bar = $("roomNote");
   if (!current) return;
-  if (guest || !moderates()) return sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
+  if (guest || !moderates() || archivedHere) return sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
   sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
     await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
     await loadNote(current);
@@ -1076,7 +1135,7 @@ async function loadPeople() {
     for (const person of data.here) { if (person.display) displayOf[person.nick] = String(person.display).slice(0, 40); else delete displayOf[person.nick]; }
     document.querySelectorAll("#log .pills").forEach(fillPills);
     document.querySelectorAll("#log .who, #log .handle").forEach(fillWho);
-    offerNote();
+    offerNote(); offerArchive();
     drawPeople();
   } catch (error) {}
 }
@@ -1103,6 +1162,8 @@ function removedNames() {
   return names;
 }
 
+const onOlderInn = (error, what) => (error.status === 404 && error.message === "not found" ? new Error("This inn cannot " + what + " yet: it is older than this page.") : error);
+
 function askToRemove(name) {
   sheet("Remove " + name + " from the inn?", [
     { type: "note", label: name + "’s key stops working at once, in every room and in every app or agent that uses it." },
@@ -1110,11 +1171,43 @@ function askToRemove(name) {
     { type: "note", label: "This cannot be undone." },
   ], "Remove " + name, async () => {
     try { removedFromThisPage.add(String((await api("POST", "/api/people/remove", { as: me.as, name })).removed || name)); }
-    catch (error) { throw error.status === 404 && error.message === "not found" ? new Error("This inn cannot remove people yet: it is older than this page.") : error; }
+    catch (error) { throw onOlderInn(error, "remove people"); }
     await loadPeople();
     if (current) await catchUp(current);
   }, "Removing…");
 }
+
+function askToArchive() {
+  const name = current, door = "/api/rooms/" + encodeURIComponent(name) + "/";
+  if (!name) return;
+  if (archivedHere) return sheet("Bring #" + name + " back?", [
+    { type: "note", label: "It returns to everyone’s room list and takes lines again, with everything it held." },
+  ], "Bring it back", async () => {
+    try { await api("POST", door + "unarchive", { as: me.as }); }
+    catch (error) { throw onOlderInn(error, "bring rooms back"); }
+    try { await loadRooms(); } catch (error) {}
+    if (current !== name) return;
+    archivedHere = false; showWhetherArchived();
+    await catchUp(name);
+  }, "Bringing back…");
+  sheet("Archive #" + name + "?", [
+    { type: "note", label: "It leaves everyone’s room list and takes nothing new: no lines, reactions, files or work." },
+    { type: "note", label: "Everything in it stays and can still be read, under Archived at the end of the room list." },
+    { type: "note", label: "A moderator or the innkeeper can bring it back." },
+  ], "Archive", async () => {
+    try { await api("POST", door + "archive", { as: me.as }); }
+    catch (error) { throw onOlderInn(error, "archive rooms"); }
+    const wasHere = current === name;
+    if (wasHere) current = null;
+    rooms = rooms.filter((room) => room.name !== name);
+    try { await loadRooms(); } catch (error) {}
+    if (!wasHere) return;
+    if (rooms[0]) await openRoom(rooms[0].name); else showEmpty();
+    note("#" + name + " is archived. It is under Archived at the end of the room list, where it can be read and brought back.");
+  }, "Archiving…");
+}
+$("archiveBtn").onclick = askToArchive;
+$("bringBack").onclick = askToArchive;
 
 function drawPeople() {
   const people = roomPeople(), removed = removedNames(), mayRemove = !guest && moderates();
@@ -1252,6 +1345,7 @@ async function openWork(aim, again) {
     line.append(more);
     box.append(line);
   }
+  if (archivedHere) box.append(el("p", null, "This room is archived. Its work can be read, and nothing here can be taken or changed until the room is brought back."));
   if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
   const judge = can("human") || (moderatorsJudge && can("moderator"));
   const waitsForMe = (c) => (c.state === "proven" && judge && !c.claimed_by.includes(me.nick) ? 0 : ["accepted", "cancelled"].includes(c.state) ? 2 : 1);
@@ -1286,14 +1380,14 @@ async function openWork(aim, again) {
     if (open && c.state !== "proven" && !took && can("moderator")) acts.append(act(c.validated ? "Change worth" : "Set worth", async () => { const pints = prompt(currency ? `How many ${currency} is this worth?` : "Worth (0 if this inn has no currency)", String(c.pints || 0)); if (pints !== null && pints !== "") await post(c.contract, "value", { pints: Number(pints) }); }, !c.validated));
     if (open && can("moderator")) acts.append(act("Cancel", async () => { if (confirm("Cancel this work? Its " + (currency || "reward") + " goes back to the cellar.")) await post(c.contract, "cancel"); }));
     if (open && !guest) { const asks = el("button", null, "Ask"); asks.type = "button"; asks.onclick = () => askAbout(c); acts.append(asks); }
-    if (acts.children.length) card.append(acts);
+    if (acts.children.length && !archivedHere) card.append(acts);
     group.append(card);
    }
   }
   const foot = el("div", "acts");
   const done = el("button", null, "Done"); done.type = "button"; done.onclick = closeSheet;
   foot.append(done);
-  if (!guest) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await api("POST", path, { as: me.as, title }); }, true));
+  if (!guest && !archivedHere) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await api("POST", path, { as: me.as, title }); }, true));
   box.append(foot);
   box.hidden = false; syncShade();
   const aimed = box.querySelector(".work.aim");
