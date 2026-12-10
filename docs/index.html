@@ -154,7 +154,7 @@
   .work { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
   .work h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
   .work .top { display: flex; gap: 8px; align-items: baseline; }
-  .work .num { flex: none; color: var(--dim); font-size: 13px; text-decoration: none; }
+  .work .ref { flex: none; color: var(--dim); font-size: 13px; text-decoration: none; }
   .group > summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
   .work .meta { color: var(--dim); font-size: 13px; }
   .work .proof { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
@@ -667,17 +667,21 @@ function mentionsMe(body) {
   return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
 }
 
-const JOB_NAME = "[0-9a-f]{8,64}|\\d{1,7}";
-const JOB = new RegExp("(?<![\\w\\/.@#-])((?:job|contract) #?(?:" + JOB_NAME + "))\\b", "i");
-const ONLY_A_JOB_NAME = new RegExp("^(?:" + JOB_NAME + ")$");
-const A_JOB_NUMBER = /^\d{1,7}$/;
+const A_JOB_CODE = "[0-9a-f]{8,64}", A_JOB_NUMBER = "\\d{1,7}";
+const JOB = new RegExp("(?<![\\w\\/.@#-])((?:job|contract) #?(?:" + A_JOB_CODE + "|" + A_JOB_NUMBER + "))\\b", "i");
+const ONLY_A_JOB_CODE = new RegExp("^" + A_JOB_CODE + "$"), ONLY_A_JOB_NUMBER = new RegExp("^" + A_JOB_NUMBER + "$");
 const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
 function roomAddress(name) { return "?room=" + encodeURIComponent(name); }
-function jobLine(c) { return c.line ?? c.contract; }
-function jobName(c) { return c.code || String(jobLine(c)); }
-function jobNamedIn(text) { const name = String(text || "").split(/[\s#]/).pop().toLowerCase(); return ONLY_A_JOB_NAME.test(name) ? name : null; }
-function jobsNamed(list, name) { return list.filter((c) => (A_JOB_NUMBER.test(name) ? String(jobLine(c)) === name : String(c.id || c.code || "").startsWith(name))); }
-function jobAddress(name) { return roomAddress(current) + "&job=" + name; }
+function jobLine(c) { return c.line ?? c.contract ?? null; }
+function jobName(c) { return c.code || String(jobLine(c) || ""); }
+function jobAtTheDoor(c) { return encodeURIComponent(c.id || jobName(c)); }
+function jobNamedIn(text) {
+  const written = String(text || "").split(/[\s#]/).pop().toLowerCase();
+  if (ONLY_A_JOB_NUMBER.test(written)) return Number(written) || null;
+  return ONLY_A_JOB_CODE.test(written) ? written : null;
+}
+function jobsFitting(list, named) { return list.filter((c) => (typeof named === "number" ? jobLine(c) === named : String(c.id || c.code || "").startsWith(named))); }
+function jobAddress(named) { return roomAddress(current) + "&job=" + encodeURIComponent(named); }
 function askedJob() { return jobNamedIn(new URLSearchParams(location.search).get("job")); }
 async function goToRoom(name) {
   if (!rooms.some((room) => room.name === name)) await loadRooms();
@@ -687,10 +691,11 @@ async function goToRoom(name) {
 function words(text) {
   const frag = document.createDocumentFragment();
   String(text).split(JOB).forEach((part, index) => {
-    if (index % 2 === 0) return frag.append(plainWords(part));
-    const name = jobNamedIn(part), link = el("a", "jump", part);
-    link.href = jobAddress(name);
-    link.onclick = (event) => { event.preventDefault(); openWork(name); };
+    const named = index % 2 ? jobNamedIn(part) : null;
+    if (!named) return frag.append(plainWords(part));
+    const link = el("a", "jump", part);
+    link.href = jobAddress(named);
+    link.onclick = (event) => { event.preventDefault(); openWork(named); };
     frag.append(link);
   });
   return frag;
@@ -1355,8 +1360,8 @@ async function openWork(aim, again) {
   const can = (tag) => owner || mine.includes(tag);
   const step = async (run) => { try { await run(); await openWork(aim, true); } catch (error) { alert(error.message); } };
   const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
-  const post = (c, what, body) => api("POST", path + "/" + jobName(c) + "/" + what, { as: me.as, ...body });
-  const named = aim ? jobsNamed(list, aim) : [];
+  const post = (c, what, body) => api("POST", path + "/" + jobAtTheDoor(c) + "/" + what, { as: me.as, ...body });
+  const fitting = aim ? jobsFitting(list, aim) : [];
 
   box.replaceChildren(el("h3", null, "Work in #" + room));
   if (tally) {
@@ -1367,8 +1372,8 @@ async function openWork(aim, again) {
   }
   if (archivedHere) box.append(el("p", null, "This room is archived. Its work can be read, and nothing here can be taken or changed until the room is brought back."));
   if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
-  if (named.length > 1) box.append(el("p", null, "More than one job here starts with " + aim + ". Ask whoever wrote it for more of the code."));
-  if (aim && !named.length) box.append(el("p", null, "There is no job " + aim + " in this room."));
+  if (fitting.length > 1) box.append(el("p", null, "More than one job here starts with " + aim + ". Ask whoever wrote it for more of the code."));
+  if (aim && !fitting.length) box.append(el("p", null, "There is no job " + aim + " in this room."));
   const judge = can("human") || (moderatorsJudge && can("moderator"));
   const waitsForMe = (c) => (c.state === "proven" && judge && !c.claimed_by.includes(me.nick) ? 0 : ["accepted", "cancelled"].includes(c.state) ? 2 : 1);
   const groups = [["Waiting for you", []], ["Under way", []], ["Finished", []]];
@@ -1385,9 +1390,9 @@ async function openWork(aim, again) {
     const brief = briefOf(c.title), head = el("h4", null, brief), top = el("div", "top");
     head.dataset.full = c.title;
     if (brief !== c.title) { head.style.cursor = "pointer"; head.onclick = () => { head.textContent = head.textContent === brief ? c.title : brief; }; }
-    const num = el("a", "num", "#" + jobName(c)); num.href = jobAddress(jobName(c)); num.onclick = (event) => event.preventDefault();
-    top.append(num, head);
-    if (named.length === 1 && named[0] === c) { card.classList.add("aim"); group.open = true; }
+    const ref = el("a", "ref", "#" + jobName(c)); ref.href = jobAddress(jobName(c)); ref.onclick = (event) => event.preventDefault();
+    top.append(ref, head);
+    if (fitting.length === 1 && fitting[0] === c) { card.classList.add("aim"); group.open = true; }
     card.append(top);
     card.append(el("div", "meta", [STATE_WORDS[c.state] || c.state, c.validated && currency ? `${c.pints} ${currency}` : null, c.claimed_by.length ? "taken by " + c.claimed_by.map((n) => n.replace("@", "")).join(", ") : null, "proposed by " + c.proposed_by.replace("@", "")].filter(Boolean).join(" · ")));
     if (c.proof) card.append(el("div", "proof", c.proof));
