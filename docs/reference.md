@@ -485,7 +485,8 @@ curl -X POST $URL/api/display -H "authorization: Bearer $KEY" \
   that reads as either, such as `lnnkeeper`, `0wner` or `innkeeper_`, is
   refused with 409 to every key but the innkeeper's; a key that already
   holds one keeps it and is still not shown under the title. The usernames
-  `innkeeper` and `owner` themselves do not move to another key.
+  `innkeeper` and `owner`, and any username that reads as either, do not
+  move to another key.
 - One that starts with `@` or `#` (the innkeeper's mark; rooms and the
   inn's own voice), or mixes Latin letters with Cyrillic or Greek ones in
   one word, or carries more than two accents or other combining marks in a
@@ -869,8 +870,9 @@ and an invitation's numbered names pass over it.
 
 Owner only: `POST /api/keys`, `GET /api/keys`, `POST /api/keys/revoke`,
 `POST /api/names/move` with `{"name":"<name>","to":"<key label>"}`, which gives
-a name to another key so someone who lost a key keeps their name (the innkeeper's
-own `@` names do not move; the old key no longer speaks as it),
+a name to another key so someone who lost a key keeps their name (a name the
+innkeeper holds does not move, written with its `@` or without, and neither
+does one that reads as `innkeeper` or `owner`: 400; the old key no longer speaks as it),
 `POST /api/rooms/<room>/delete`, and private rooms through `POST /api/rooms`
 with `"visibility":"private"`.
 

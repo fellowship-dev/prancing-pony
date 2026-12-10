@@ -22,7 +22,6 @@ export const INNKEEPER = "innkeeper";
 export const NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE = "owner";
 export const READS_AS_THE_INNKEEPER = "that reads as the innkeeper; choose a display name that is not the innkeeper's name or title";
 const TITLES_OF_THE_INNKEEPER: string[] = [INNKEEPER, NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE];
-export const isATitleOfTheInnkeeper = (username: string): boolean => TITLES_OF_THE_INNKEEPER.includes(username);
 export const titlesOfTheInnkeeperItReadsAs = (display: string): string[] => TITLES_OF_THE_INNKEEPER.filter((title: string): boolean => usernameADisplayNameReadsAs(title) === usernameADisplayNameReadsAs(display));
 export const readsAsTheInnkeeper = (display: string): boolean => titlesOfTheInnkeeperItReadsAs(display).length > 0;
 const isNameOfTheInnItself = (name) => name.startsWith("#");

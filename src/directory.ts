@@ -6,7 +6,7 @@ const MAX_DEVICES_PER_NICK = 5;
 const BREWED_FROM_NOTHING = "";
 const CELLAR = "#cellar";
 const SET_ASIDE = "#set-aside";
-const INNKEEPER_HOLDER = "owner";
+export const INNKEEPER_HOLDER = "owner";
 const GUEST_HOLDER = "guest";
 export const ACCOUNTS_OF_THE_INN = [CELLAR, SET_ASIDE, INNKEEPER_HOLDER, GUEST_HOLDER];
 const NEVER_SOBER = [BREWED_FROM_NOTHING, CELLAR, SET_ASIDE, INNKEEPER_HOLDER];
@@ -310,7 +310,7 @@ export class Directory extends DurableObject {
 
   moveNick(nick, to) {
     const from = this.holderOf(nick);
-    if (!from) return null;
+    if (!from || from === INNKEEPER_HOLDER) return from;
     this.sql.exec("UPDATE nicks SET holder = ? WHERE nick = ?", to, nick);
     this.sql.exec("UPDATE statuses SET holder = ? WHERE nick = ?", to, nick);
     this.sql.exec("UPDATE display_names SET holder = ? WHERE nick = ?", to, nick);
