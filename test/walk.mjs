@@ -1844,7 +1844,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
     const innHost = new URL(innBase).hostname;
     const secondBase = innHost === "127.0.0.1" ? innBase.replace("127.0.0.1", "localhost") : innHost === "localhost" ? innBase.replace("localhost", "127.0.0.1") : "";
-    const secondName = "walk-2nd-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
+    const secondName = "rail-2nd-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
     const secondKey = ownerKey ? (await knock(ownerKey, "/api/keys", { label: secondName })).data.key || "" : "";
     const secondMe = secondKey ? (await knock(secondKey, "/api/hello", { name: secondName })).data : null;
     const whose = (held) => `(${held} === ${JSON.stringify(key)} ? 'first' : ${secondKey ? `${held} === ${JSON.stringify(secondKey)} ? 'second' : ` : ""}'other')`;
@@ -1987,7 +1987,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet input.field').length === 2", "the box to add an inn");
       await run(`(() => { document.querySelector('#sheet input.field').value = ${JSON.stringify(viaAdd)}; document.querySelector('#sheet .acts .go').click(); })()`);
       const againSplash = await soon(SPLASH_SHOWN, 10000);
-      const addedName = "walk-rail-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
+      const addedName = "rail-add-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
       const cameFromAdd = againSplash && (await comeInOnTheSplash(addedName));
       await sleep(800);
       await showInns(true);
@@ -2000,7 +2000,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const hashFrom = asked.length;
       await run(`location.hash = ${JSON.stringify(viaHash)}`);
       const hashSplash = await soon(SPLASH_SHOWN, 10000);
-      const hashName = "walk-hash-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
+      const hashName = "rail-hash-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
       const cameByHash = hashSplash && (await comeInOnTheSplash(hashName));
       await sleep(800);
       const addedByHash = await run(innsNow);
