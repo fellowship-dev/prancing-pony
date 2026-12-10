@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { OWNER, serverOn } from "./inn.mjs";
+import { OWNER, makeServer, serverOn } from "./inn.mjs";
 import { openInn } from "./client-helpers.mjs";
 
 const RELAY = fileURLToPath(new URL("../bin/relay.mjs", import.meta.url));
 const ROOM = "common-room";
 const MOST_RECORDS_AN_IMPORT_TAKES = 500;
+const MOST_EVENTS_A_PAGE_HOLDS = 500;
 const A_MINUTE_AND_A_BIT_MS = 61 * 1000;
 
 async function oneLineAndWhoeverReactsToIt(t, call) {
@@ -26,7 +27,7 @@ async function oneLineAndWhoeverReactsToIt(t, call) {
     assert.ok(answered.data.seq, `the reaction changed nothing, so it made no event: ${JSON.stringify(answered)}`);
   };
   const togglesThumb = async (times) => { for (let turn = 0; turn < times; turn++) await reacts("👍", turn % 2 === 0); };
-  return { reacts, togglesThumb };
+  return { line, reacts, togglesThumb };
 }
 
 const linesHeld = async (call) =>
@@ -57,4 +58,31 @@ test("the relay carries a room whose one page holds more records than one import
 
   assert.equal(relayed.code, 0, `the relay gave up on a room of 1 line and ${MOST_RECORDS_AN_IMPORT_TAKES} reactions, and carries no room after it: ${relayed.err}`);
   assert.deepEqual(await linesHeld(atSecond), await linesHeld(atFirst), "the second host lost lines or reactions the first host holds");
+});
+
+test("a reader that follows last is given every reaction after its cursor", async (t) => {
+  const call = makeServer();
+  const { line, reacts, togglesThumb } = await oneLineAndWhoeverReactsToIt(t, call);
+  await togglesThumb(MOST_EVENTS_A_PAGE_HOLDS);
+  await reacts("❤️", true);
+  const made = MOST_EVENTS_A_PAGE_HOLDS + 1;
+
+  const given = [];
+  let after = 0;
+  for (let pages = 0; pages < 20; pages++) {
+    const page = (await call("GET", `/api/rooms/${ROOM}/messages?after=${after}&limit=200`, OWNER)).data;
+    if (!page.messages.length && !page.events.length) break;
+    given.push(...page.events);
+    assert.ok(page.last > after, `a page that holds something moves the cursor on: last ${page.last} after ${after}`);
+    after = page.last;
+  }
+
+  assert.equal(given.length, made, `a reader following last was never given ${made - given.length} of the ${made} reactions after its cursor; it stopped at ${after}`);
+  const believed = {};
+  for (const event of given.filter((each) => each.to === line)) {
+    const names = new Set(believed[event.emoji] || []);
+    if (event.on) names.add(event.nick); else names.delete(event.nick);
+    if (names.size) believed[event.emoji] = [...names]; else delete believed[event.emoji];
+  }
+  assert.deepEqual(believed, (await linesHeld(call))[0].reactions, "the reactions a reader adds up from what it was given are not the ones the inn holds");
 });
