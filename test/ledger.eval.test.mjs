@@ -82,7 +82,6 @@ test("whatever the regulars do, in whatever order, no pint appears or vanishes",
         return call("POST", "/api/pints/give", who.key, { as: who.as, to: next() < 0.9 ? anyone().nick : "nobody-here", pints: next() < 0.6 ? 1 : oddAmount() });
       },
       say: async () => { const who = anyone(); return call("POST", "/api/rooms/works/messages", who.key, { as: who.as, body: "a round for the house " + upTo(9999) }); },
-      // A beer on a line is one pint from the one who reacts to the one who wrote it; now and then two at the same moment.
       beer: async () => {
         const { balances } = (await call("GET", "/api/pints", OWNER)).data;
         const flush = regulars.filter((who) => balances[who.nick] > 0);

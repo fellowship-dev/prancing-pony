@@ -105,7 +105,6 @@ export function serverOn(env) {
   };
 }
 
-// The same seed gives the same walk, so a failure can be walked again.
 export function dice(seed) {
   let state = seed >>> 0;
   const next = () => {

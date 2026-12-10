@@ -21,7 +21,6 @@ async function huntWithAnOrcThatHasEverything() {
   return { call, sam, orc, subscription, namesHeld };
 }
 
-// A later holder takes the freed name and a mention of it must not reach the old device.
 async function afterwards({ call, sam, orc, subscription }, t) {
   assert.equal((await call("POST", "/api/rooms", OWNER, { name: "lobby" })).status < 300, true);
   const newcomer = (await call("POST", "/api/keys", OWNER, { label: "newcomer" })).data.key;

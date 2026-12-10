@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { openInn, machine } from "./client-helpers.mjs";
 
-/* A class of code-point ranges, built from numbers, because the split's editor tools turned a line-separator escape in a regex literal into a real line break, which ended the literal; they wrote " " in a regex literal into a real line break, which ended the literal.
-*/
 const movers = (...ranges) => new RegExp("[" + ranges.map(([from, to]) => String.fromCharCode(from) + "-" + String.fromCharCode(to)).join("") + "]");
 
 test("no message can end its line, close the fence or move the cursor", async (t) => {
