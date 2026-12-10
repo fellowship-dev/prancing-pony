@@ -1,5 +1,5 @@
 import { HttpError, base64url, fromBase64url, innKeyHex } from "./records.ts";
-import type { InnEnv } from "./records.ts";
+import type { Bytes, InnEnv } from "./records.ts";
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
 export type PushEnv = InnEnv & { PUSH_CONTACT?: string };
@@ -7,8 +7,8 @@ export type PushOutcome = "sent" | "gone" | "failed";
 type BrowserSubscription = { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
 
 const encoder = new TextEncoder();
-const fromHex = (text: string): Uint8Array => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
-const join = (...parts: Uint8Array[]): Uint8Array => {
+const fromHex = (text: string): Bytes => new Uint8Array(text.match(/../g).map((pair) => parseInt(pair, 16)));
+const join = (...parts: Bytes[]): Bytes => {
   const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) { out.set(part, at); at += part.length; }
@@ -21,7 +21,7 @@ const DEFAULT_VAPID_SUBJECT = "https://github.com/fellowship-dev/prancing-pony";
 
 export function checkSubscription(subscription: BrowserSubscription): PushTarget {
   const bad = () => new HttpError(400, "send the browser's PushSubscription as `subscription`");
-  let url: URL, p256dh: Uint8Array, auth: Uint8Array;
+  let url: URL, p256dh: Bytes, auth: Bytes;
   try {
     url = new URL(subscription.endpoint);
     p256dh = fromBase64url(String(subscription.keys.p256dh));
@@ -48,10 +48,10 @@ async function vapidKeyFromInnKey(env: InnEnv): Promise<{ signer: CryptoKey; key
 
 export const applicationServerKey = async (env: InnEnv): Promise<string> => (await vapidKeyFromInnKey(env)).key;
 
-const hkdf = async (salt: Uint8Array, secret: Uint8Array, info: Uint8Array, bytes: number): Promise<Uint8Array> => new Uint8Array(await crypto.subtle.deriveBits(
+const hkdf = async (salt: Bytes, secret: Bytes, info: Bytes, bytes: number): Promise<Bytes> => new Uint8Array(await crypto.subtle.deriveBits(
   { name: "HKDF", hash: "SHA-256", salt, info }, await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]), bytes * 8));
 
-export async function sealRfc8291(target: PushTarget, text: string): Promise<Uint8Array> {
+export async function sealRfc8291(target: PushTarget, text: string): Promise<Bytes> {
   const theirs = fromBase64url(target.p256dh);
   const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const ours = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
