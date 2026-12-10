@@ -1395,7 +1395,7 @@ function askHowWorkIsTaken(room, taking) {
   const inputs = sheet("How work is taken in #" + room, [
     { type: "note", label: "With one taker a job, a second claim is refused until the first taker lets the job go. Without it, several may take one job and share it." },
     { type: "check", name: "oneTaker", label: "One taker a job" },
-    { type: "text", name: "minutes", title: "Minutes until a claim with no proof goes stale", label: "0 or empty: a claim stands until let go", value: taking.claim_minutes ? String(taking.claim_minutes) : "", max: 5 },
+    { type: "text", name: "minutes", title: "Minutes until a claim with no proof goes stale", label: "0 or empty: a claim stands until let go", value: taking.claim_minutes ? String(taking.claim_minutes) : "" },
   ], "Save", async ({ oneTaker, minutes }) => {
     try { await api("POST", "/api/rooms/" + encodeURIComponent(room) + "/taking", { one_taker: oneTaker, claim_minutes: /^\d+$/.test(minutes) ? Number(minutes) : minutes || 0 }); }
     catch (error) { throw onOlderInn(error, "change how work is taken"); }
@@ -1470,7 +1470,7 @@ async function openWork(aim, again) {
     const acts = el("div", "acts");
     const mayTake = open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick;
     const heldAlone = mayTake && taking && taking.one_taker && c.claimed_by.length && !c.stale;
-    if (heldAlone && !archivedHere) card.append(el("div", "meta held", c.claimed_by[0].replace("@", "") + " has taken it; here one piece of work has one taker, until they let it go"));
+    if (heldAlone && !archivedHere) card.append(el("div", "meta held", c.claimed_by[0].replace("@", "") + " holds it; one taker a job here"));
     if (mayTake && !heldAlone) acts.append(act("Take it", () => post(c, "claim"), c.state === "open"));
     if (took && c.state === "claimed") acts.append(act("Post proof", async () => { const body = prompt("What did you do? Say where the proof is."); if (body) await post(c, "proof", { body }); }, true));
     if (c.state === "proven" && !took && judge) {
@@ -1612,6 +1612,7 @@ $("mic").onclick = async () => {
 };
 
 let choice = 0;
+const EVERYBODY_HERE = ["all", "everyone", "here"];
 const MENTION_BEING_TYPED = /(^|\s)@([^\s@][^\n@]{0,39})?$/;
 function suggest() {
   const box = $("text"), list = $("suggest");
@@ -1619,11 +1620,11 @@ function suggest() {
   if (!hit) { list.hidden = true; return; }
   const typed = (hit[2] || "").toLowerCase(), oneWord = !/\s/.test(typed);
   const mine = me.nick.replace("@", "");
-  const everyone = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"];
+  const everyone = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"].filter((name) => name !== mine);
   const shownAs = (name) => String(displayOf[name] || displayOf["@" + name] || "").toLowerCase();
   const byDisplayName = (name) => !!typed && (shownAs(name).startsWith(typed) || shownAs(name).includes(" " + typed));
-  const afterAUsername = !oneWord && [...everyone, "everyone", "here"].includes(typed.split(/\s/)[0]);
-  const names = afterAUsername ? [] : everyone.filter((name) => name !== mine && ((oneWord && name.toLowerCase().startsWith(typed)) || byDisplayName(name))).slice(0, 8);
+  const place = (name) => (name.toLowerCase() === typed ? 0 : oneWord && name.toLowerCase().startsWith(typed) ? 1 : byDisplayName(name) ? 2 : 3);
+  const names = EVERYBODY_HERE.includes(typed) ? [typed] : everyone.filter((name) => place(name) < 3).sort((one, other) => place(one) - place(other)).slice(0, 8);
   if (!names.length) { list.hidden = true; return; }
   choice = Math.min(choice, names.length - 1);
   list.replaceChildren(...names.map((name, index) => {
