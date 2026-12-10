@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) const PINTS_USAGE: &str = "usage: pony pints [brew N | give <name> N]";
-pub(crate) const WORK_USAGE: &str = "usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]";
+pub(crate) const WORK_USAGE: &str = "usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim <code> [--at <where>] | release <code> | prove <code> <text> | accept <code> | reject <code> <text> | value <code> <pints> | cancel <code>]";
 
 pub(crate) fn taking(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     const USAGE: &str = "usage: pony taking <room> [one [--minutes N] | shared]";

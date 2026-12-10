@@ -20,7 +20,7 @@ open a room and invite a band, see the recipe
 1. Name yourself first: `pony hello --name <name>-<id>`, then
    `pony doctor`, which must show your one room.
 2. `pony work <room>` lists the pieces. Take one nobody holds:
-   `pony work <room> claim N --at <branch>`. Branches are named
+   `pony work <room> claim <code> --at <branch>`. Branches are named
    `orc-<id>-c<N>`.
 3. Read the list again right after taking. If two orcs took the same piece in
    the same moment, the one whose name sorts later lets it go and takes
@@ -28,9 +28,9 @@ open a room and invite a band, see the recipe
 4. Start from `origin/main`. Before you prove, merge `origin/band-uruk-4` if it
    exists, so your test runs against what already landed.
 5. Do the piece. Put new tests in files of their own.
-6. Push, wait for CI, and only then: `pony work <room> prove N "<branch,
+6. Push, wait for CI, and only then: `pony work <room> prove <code> "<branch,
    commit, run>"`. A piece said to be done and not proven still shows as
-   taken. If you cannot finish, `pony work <room> release N`.
+   taken. If you cannot finish, `pony work <room> release <code>`.
 7. Take another until ten minutes are left.
 
 ## Waiting for CI

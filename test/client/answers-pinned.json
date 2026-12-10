@@ -279,7 +279,7 @@
   "pony": "work common-room release",
   "code": 2,
   "out": "",
-  "err": "pony: usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]"
+  "err": "pony: usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim <code> [--at <where>] | release <code> | prove <code> <text> | accept <code> | reject <code> <text> | value <code> <pints> | cancel <code>]"
  },
  {
   "pony": "work common-room",
@@ -945,7 +945,7 @@
   "pony": "work common-room frobnicate 4 --dry-run",
   "code": 2,
   "out": "",
-  "err": "pony: usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim N [--at <where>] | release N | prove N <text> | accept N | reject N <text> | value N <pints> | cancel N]"
+  "err": "pony: usage: pony work <room> [--mine] [--state <state>] [propose <title> | claim <code> [--at <where>] | release <code> | prove <code> <text> | accept <code> | reject <code> <text> | value <code> <pints> | cancel <code>]"
  },
  {
   "pony": "work common-room --dry-run",
