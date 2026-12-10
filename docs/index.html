@@ -673,9 +673,10 @@ const ONLY_A_JOB_NAME = new RegExp("^(?:" + JOB_NAME + ")$");
 const A_JOB_NUMBER = /^\d{1,7}$/;
 const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
 function roomAddress(name) { return "?room=" + encodeURIComponent(name); }
-function jobName(c) { return c.code || String(c.contract); }
+function jobLine(c) { return c.line ?? c.contract; }
+function jobName(c) { return c.code || String(jobLine(c)); }
 function jobNamedIn(text) { const name = String(text || "").split(/[\s#]/).pop().toLowerCase(); return ONLY_A_JOB_NAME.test(name) ? name : null; }
-function jobsNamed(list, name) { return list.filter((c) => (A_JOB_NUMBER.test(name) ? String(c.contract) === name : String(c.id || c.code || "").startsWith(name))); }
+function jobsNamed(list, name) { return list.filter((c) => (A_JOB_NUMBER.test(name) ? String(jobLine(c)) === name : String(c.id || c.code || "").startsWith(name))); }
 function jobAddress(name) { return roomAddress(current) + "&job=" + name; }
 function askedJob() { return jobNamedIn(new URLSearchParams(location.search).get("job")); }
 async function goToRoom(name) {
@@ -1315,7 +1316,7 @@ function briefOf(title) {
 function askAbout(c) {
   closeSheet();
   const whom = (c.claimed_by.length ? c.claimed_by : [c.proposed_by]).filter((name) => name !== me.nick).map((name) => "@" + name.replace("@", ""));
-  replyTo(c.contract, "job " + jobName(c) + ": " + briefOf(c.title));
+  replyTo(jobLine(c), "job " + jobName(c) + ": " + briefOf(c.title));
   if (!$("text").value && whom.length) putInBox(whom.join(" ") + " ");
 }
 
