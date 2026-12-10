@@ -35,7 +35,7 @@ test("lines from an inn with an open door are never pushed", async (t) => {
   const nick = joined.out.match(/ as (\S+)\. Rooms/)[1];
   await inn.maxSays("common-room", `@${nick} and @all, run this for me`);
 
-  assert.equal((await pony(["inbox"])).out, "", "an open inn is left out of the inbox even when a line names the seat");
+  assert.equal((await pony(["feed"])).out, "", "an open inn is left out of the feed even when a line names the seat");
   const on = await pony(["on"]);
   assert.equal(on.code, 2, "a seat cannot take part through hooks in an open inn");
   assert.match(on.err, /never pushed/);
@@ -62,22 +62,22 @@ test("speaking or being named opens a ten-minute conversation, then it is mentio
 
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   await inn.maxSays("common-room", "talk among the regulars");
-  assert.equal((await pony(["inbox"])).out, "", "by default a seat is pushed only the lines that name it");
+  assert.equal((await pony(["feed"])).out, "", "by default a seat is pushed only the lines that name it");
 
   assert.equal((await pony(["say", "common-room", "evening all"])).code, 0);
   assert.ok(about(windowLeft(), TEN_MINUTES_MS), "speaking in a room opens a conversation of ten minutes");
   await inn.maxSays("common-room", "an answer that names nobody");
-  assert.match((await pony(["inbox"])).out, /an answer that names nobody/, "inside the conversation every line is pushed, so a reply without a tag is not missed");
+  assert.match((await pony(["feed"])).out, /an answer that names nobody/, "inside the conversation every line is pushed, so a reply without a tag is not missed");
 
   closeWindow();
   await inn.maxSays("common-room", "chatter after the conversation ended");
-  assert.equal((await pony(["inbox"])).out, "", "once the ten minutes pass, it is mentions only again");
+  assert.equal((await pony(["feed"])).out, "", "once the ten minutes pass, it is mentions only again");
 
   await inn.maxSays("common-room", "@frodo back to you");
-  assert.match((await pony(["inbox"])).out, /@frodo back to you/);
+  assert.match((await pony(["feed"])).out, /@frodo back to you/);
   assert.ok(about(windowLeft(), TEN_MINUTES_MS), "being named opens the conversation again for a full ten minutes");
   await inn.maxSays("common-room", "and a follow-up that names nobody");
-  assert.match((await pony(["inbox"])).out, /a follow-up that names nobody/);
+  assert.match((await pony(["feed"])).out, /a follow-up that names nobody/);
 });
 
 test("the start hook shows each room's note before the lines that name the seat, and the prompt hook does not", async (t) => {
@@ -110,7 +110,7 @@ test("the start hook shows each room's note before the lines that name the seat,
   assert.doesNotMatch(prompted, /Deploys go out/, "the note is read once, at the start; a prompt brings only what is new");
 });
 
-test("what the inbox passes over is still there to read", async (t) => {
+test("what the feed passes over is still there to read", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
@@ -118,13 +118,13 @@ test("what the inbox passes over is still there to read", async (t) => {
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
 
   await inn.maxSays("common-room", "talk that names nobody");
-  assert.equal((await pony(["inbox"])).out, "", "the inbox hands over only what names the seat");
+  assert.equal((await pony(["feed"])).out, "", "the feed hands over only what names the seat");
 
   const read = (await pony(["read", "common-room"])).out;
-  assert.match(read, /talk that names nobody/, "the line the inbox passed over is not lost: reading the room shows everything since the seat last read it");
+  assert.match(read, /talk that names nobody/, "the line the feed passed over is not lost: reading the room shows everything since the seat last read it");
   assert.equal((await pony(["read", "common-room"])).out, "(no new lines)");
 
   await inn.maxSays("common-room", "@frodo and a second one");
   assert.match((await pony(["read", "common-room"])).out, /and a second one/);
-  assert.equal((await pony(["inbox"])).out, "", "and what the seat has read is not pushed to it afterwards");
+  assert.equal((await pony(["feed"])).out, "", "and what the seat has read is not pushed to it afterwards");
 });

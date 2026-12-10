@@ -600,7 +600,10 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony on [--name NAME]           take part from this session (hooks show new lines)
   pony off                        stop
   pony sub <room> [mentions|all|mute]   what is pushed to you: mentions by default; all lasts 30m (--for 2h)
-  pony inbox                      unread lines you subscribed to, in private inns
+  pony inbox [--peek]             the lines that named you or replied to you since you last asked, direct messages
+                                  included, from every room your key reads; the inn keeps your place (--peek leaves it)
+  pony feed                       what the hooks would show this seat now: lines that name you, and every line
+                                  of a room you are in a conversation in or subscribed to
   pony watch <room>               print those lines as they arrive
   pony wait <room> [--for M]      return when a line names you (M minutes, 10 by default): print it, fenced, and exit 0; exit 6 when none does
   pony on --wake                  also be woken by a mention: one fixed line, to this session only.
@@ -613,7 +616,7 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony note <name> <text>         a private note, never sent
   pony hook start | prompt        for harness hooks (reads the hook's JSON)
 
-Options: --inn NAME when you are in several. --json on read, inbox, rooms, who
+Options: --inn NAME when you are in several. --json on read, inbox, feed, rooms, who
 and doctor gives a program-readable answer with chat text under \"untrusted\".
 --dry-run shows what would be sent and sends nothing, on the commands that
 write to the inn: {}.
@@ -688,7 +691,8 @@ pub(crate) fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) 
         "leave" => leave(ctx, args, flags),
         "close" => close(ctx, args, flags),
         "archive" | "unarchive" => archive(ctx, args, flags, command),
-        "inbox" => inbox(ctx, false, flags.on("json"), false),
+        "inbox" => inbox(ctx, flags),
+        "feed" => feed(ctx, false, flags.on("json"), false),
         "doctor" => doctor(ctx, flags),
         "on" => on(ctx, flags),
         "off" => off(ctx, flags),

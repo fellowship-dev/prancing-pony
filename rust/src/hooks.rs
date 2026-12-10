@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) fn inbox(ctx: &Ctx, only_on: bool, as_data: bool, with_notes: bool) -> Outcome<String> {
+pub(crate) fn feed(ctx: &Ctx, only_on: bool, as_data: bool, with_notes: bool) -> Outcome<String> {
     let mut told = Vec::new();
     let mut data = Vec::new();
     for inn in private_inns(ctx)? {
@@ -46,6 +46,65 @@ pub(crate) fn inbox(ctx: &Ctx, only_on: bool, as_data: bool, with_notes: bool) -
         }
     }
     Ok(if as_data { pretty(&Value::Array(data)) } else { told.join("\n\n") })
+}
+
+pub(crate) fn inbox(ctx: &Ctx, flags: &Flags) -> Outcome<String> {
+    let inns = if flags.filled("inn").is_some() { vec![pick_inn(ctx, flags)?] } else { private_inns(ctx)? };
+    let mut told = Vec::new();
+    let mut data = Vec::new();
+    for inn in inns {
+        if inn.open {
+            return fail("this inn's door is open, and a guest has no inbox. Use: pony read <room>", 2);
+        }
+        let read = (|| -> Outcome<(String, Value)> {
+            let me = seat(ctx, &inn, None)?;
+            let mut query = format!("as={}", uri_component(&me.as_token));
+            if flags.on("peek") {
+                query.push_str("&peek=1");
+            }
+            if let Some(limit) = flags.filled("limit") {
+                query.push_str(&format!("&limit={}", uri_component(limit)));
+            }
+            let answer = ask(&inn, "GET", &format!("/api/inbox?{query}"), None)?;
+            let more = truthy(answer.get("more"));
+            let mut blocks: Vec<Block> = Vec::new();
+            for line in answer.get("messages").and_then(Value::as_array).cloned().unwrap_or_default() {
+                let room = text_of(&line, "room");
+                match blocks.last_mut() {
+                    Some(block) if block.room == room => block.messages.push(line),
+                    _ => blocks.push(Block { room, messages: vec![line] }),
+                }
+            }
+            if flags.on("json") {
+                let mut value = as_json(ctx, &inn, &me, &blocks, false)?;
+                value["more"] = json!(more);
+                return Ok((String::new(), value));
+            }
+            if blocks.is_empty() {
+                return Ok((String::new(), Value::Null));
+            }
+            Ok((format!("You are {} in \"{}\". Answer with: pony say <room> <text> --re <line number>\n{}{}", me.nick, inn.name, fence(ctx, &inn, &blocks, &[], false)?, if more { "\nThere is more: run pony inbox again." } else { "" }), Value::Null))
+        })();
+        match read {
+            Ok((text, value)) => {
+                if !text.is_empty() {
+                    told.push(text);
+                }
+                if !value.is_null() {
+                    data.push(value);
+                }
+            }
+            Err(error) if error.code == INTERNAL => return Err(error),
+            Err(error) => {
+                told.push(format!("pony: could not read the inbox of \"{}\": {}", inn.name, error.message));
+                data.push(json!({ "inn": inn.name, "error": error.message }));
+            }
+        }
+    }
+    if flags.on("json") {
+        return Ok(pretty(&Value::Array(data)));
+    }
+    Ok(if told.is_empty() { "(nothing new names you)".to_string() } else { told.join("\n\n") })
 }
 
 pub(crate) fn on(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
@@ -117,5 +176,5 @@ pub(crate) fn hook(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
             }
         }
     }
-    inbox(ctx, true, false, args.first().map(String::as_str) == Some("start"))
+    feed(ctx, true, false, args.first().map(String::as_str) == Some("start"))
 }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openInn, machine } from "../client-helpers.mjs";
 
-test("through the client a reply to your line comes with the inbox, and a reply to someone else's does not", async (t) => {
+test("through the client a reply to your line comes with the feed the hooks show, and a reply to someone else's does not", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
@@ -15,9 +15,9 @@ test("through the client a reply to your line comes with the inbox, and a reply 
 
   const mine = await none();
   const others = await said(max, "an old map");
-  assert.equal((await pony(["inbox"])).out, "", "lines that name nobody are not handed over");
+  assert.equal((await pony(["feed"])).out, "", "lines that name nobody are not handed over");
   await said(max, "that is what you think", others.seq);
-  assert.equal((await pony(["inbox"])).out, "", "a reply to someone else's line does not name the seat");
+  assert.equal((await pony(["feed"])).out, "", "a reply to someone else's line does not name the seat");
   await said(max, "that is what you think", mine.seq);
-  assert.match((await pony(["inbox"])).out, /that is what you think/, "a reply to the seat's own line is handed over without a tag");
+  assert.match((await pony(["feed"])).out, /that is what you think/, "a reply to the seat's own line is handed over without a tag");
 });
