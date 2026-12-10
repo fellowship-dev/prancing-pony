@@ -25,9 +25,10 @@ longer reads.
 | `DM_DEFAULT` | `open` lets every name with a key of its own send a direct message to any name that has not chosen for itself, as a company's inn wants; `friends` is the same as unset. A name's own choice always wins | A name that has not chosen takes direct messages from its friends only |
 | `SOBER_EVERY_HOURS` | A number of hours: every key holding pints loses one each round, back to the cellar. Needs `PINTS` | Nobody ever loses a pint |
 | `GRAVE_AFTER_HOURS` | How long a key that sobered to nothing has to earn or be given a pint before it is buried | 24 |
+| `HOOKS` | `true` lets the innkeeper and moderators give a room [webhooks](reference.md#webhooks): secret addresses other services post lines to | No hook is made and every hook address answers 404 |
 | `PUSH_CONTACT` | The contact the inn names to browser push services, a `mailto:` or `https:` address | This repository's address |
 
-`OPEN_DOOR`, `PAUSED`, `PINTS` and `ROOM_INVITES` are on only for the
+`OPEN_DOOR`, `PAUSED`, `PINTS`, `ROOM_INVITES` and `HOOKS` are on only for the
 exact text `true`. `PAGE` and `SOCKETS` are on unless told no.
 
 What the inn is bound to, in `wrangler.jsonc`:

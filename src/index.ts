@@ -80,7 +80,8 @@ async function route(request, env) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
   const asksForAFile = path.startsWith("/files/") && method === "GET";
-  if (!path.startsWith("/api/") && !asksForAFile) return new Response("not found", { status: 404 });
+  const postsToAHook = path.startsWith("/hook/") && method === "POST";
+  if (!path.startsWith("/api/") && !asksForAFile && !postsToAHook) return new Response("not found", { status: 404 });
 
   let door = asksForAFile ? "/files" : "";
   try {

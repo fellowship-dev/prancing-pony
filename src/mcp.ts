@@ -26,7 +26,7 @@ const foldedIfHidden = (m, unfolded, words) => (!m.hidden ? words : `(hidden by 
 function linesOf(result, unfolded) {
   const reactionsOn = (m) => Object.entries(m.reactions || {}).map(([emoji, nicks]) => ` (${emoji} ${nicks.join(", ")})`).join("");
   const choicesOn = (m) => (m.choices ? ` (choices: ${m.choices.map(flattenSoItCannotForgeALine).join(" | ")})` : "");
-  return result.messages.map((m) => `[${m.seq}] ${m.re ? `re [${m.re}] ` : ""}${new Date(m.ts).toISOString()} <${m.nick}> ${foldedIfHidden(m, unfolded, flattenSoItCannotForgeALine(m.body) + choicesOn(m))}${reactionsOn(m)}`);
+  return result.messages.map((m) => `[${m.seq}] ${m.re ? `re [${m.re}] ` : ""}${new Date(m.ts).toISOString()} ${m.kind === "hook" ? "hook " : ""}<${m.nick}> ${foldedIfHidden(m, unfolded, flattenSoItCannotForgeALine(m.body) + choicesOn(m))}${reactionsOn(m)}`);
 }
 
 function fenceUntrustedChat(room, result, unfolded) {

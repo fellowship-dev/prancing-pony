@@ -26,6 +26,7 @@ const DOORS_THAT_ONLY_READ = [
   "GET /api/keys",
   "GET /api/friends",
   "GET /api/dm/setting",
+  "GET /api/rooms/:room/hooks",
 ];
 
 const TOOLS_THAT_ONLY_READ = ["list_rooms", "read", "search", "contracts", "pints", "who", "names", "gravestones", "board", "friends"];
@@ -179,7 +180,7 @@ test("a paused inn refuses the innkeeper no door that reads who knocks", async (
   inn.pause();
   const answered = await knockOnEveryDoor(inn, inn.max);
   for (const { door, status } of answered.filter((knocked) => !knocked.keyless)) assert.notEqual(status, 402, `${door}, knocked on by the innkeeper`);
-  assert.deepEqual(answered.filter((knocked) => knocked.keyless && knocked.status === 402).map((knocked) => knocked.door), ["POST /api/invites/redeem"], "redeeming an invitation reads no key, so it cannot know the innkeeper and stays shut");
+  assert.deepEqual(answered.filter((knocked) => knocked.keyless && knocked.status === 402).map((knocked) => knocked.door), ["POST /api/invites/redeem", "POST /hook/:secret"], "redeeming an invitation and posting to a webhook read no key, so they cannot know the innkeeper and stay shut");
 });
 
 test("every MCP tool is decided: a paused inn refuses a key each one that is not on the list of those that only read", async () => {

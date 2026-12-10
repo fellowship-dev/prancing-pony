@@ -68,7 +68,7 @@ async function hideOrShow(env: Env, auth: Auth, { room, as, line }: HidingAsked 
   const nick = await nickIn(env, auth, found, as);
   const stub = roomStub(env, found.name);
   const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
-  if (said.kind && said.kind !== "ask") throw new HttpError(409, "only a line someone said is hidden or shown again");
+  if (said.kind && said.kind !== "ask" && said.kind !== "hook") throw new HttpError(409, "only a line someone said is hidden or shown again");
   if (kind === "hide" && said.hidden) return { hidden: said.seq, ...said.hidden };
   if (kind === "hide") await mustBeItsKeyOrModerator(env, auth, said.nick, "hiding a line another key said");
   if (kind === "show" && !said.hidden) throw new HttpError(409, "that line is not hidden");

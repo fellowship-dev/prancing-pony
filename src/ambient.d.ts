@@ -49,6 +49,7 @@ interface Env {
   SOBER_EVERY_HOURS?: string;
   GRAVE_AFTER_HOURS?: string;
   PUSH_CONTACT?: string;
+  HOOKS?: string;
 }
 
 interface Auth {
