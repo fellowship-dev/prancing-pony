@@ -38,15 +38,15 @@ test("a seat goes on working when its inn is joined again with another key", asy
   const nameOf = async (session) => (await pony(["hello"], { session })).out.match(/You are (\S+) in/)[1];
 
   assert.equal((await join(await key("first"), "--name", "frodo")).code, 0);
-  assert.equal((await pony(["hello", "--name", "sam"], { session: "sam-session" })).code, 0);
+  assert.equal((await pony(["join", inn.url, "--key", await key("sams"), "--inn", "shire", "--name", "sam"], { session: "sam-session" })).code, 0);
   assert.equal((await say("frodo-session")).code, 0);
 
   const second = await join(await key("second"));
   assert.equal(second.code, 0);
   assert.doesNotMatch(second.out, / as frodo\./, "the first key still lives and still holds the name frodo, so the seat takes another");
   assert.equal((await say("frodo-session")).code, 0, "a name's proof works only with the key that holds the name; joining again must leave the seat with one this key holds");
-  assert.equal((await say("sam-session")).code, 0, "and so must every other seat on this machine in that inn, not only the one that joined");
-  assert.notEqual(await nameOf("sam-session"), "sam");
+  assert.equal((await say("sam-session")).code, 0, "another seat on this machine in that inn keeps its own key");
+  assert.equal(await nameOf("sam-session"), "sam", "and its own name: a join speaks for the seat that joined and no other");
 
   await inn.asOwner("POST", "/api/keys/revoke", { label: "first" });
   const third = await join(await key("third"), "--name", "frodo");
@@ -88,19 +88,19 @@ test("pony join on an invitation that names its keys sits under the numbered nam
   const second = machine(t);
   const hellosBefore = inn.asked.filter((request) => request === "POST /api/hello").length;
 
-  const one = await first.pony(["join", link, "--inn", "shire"]);
-  assert.deepEqual([one.code, one.out.replace(/^.* as /, "as ")], [0, "as orc-1. Rooms: #mordor."], "the seat sits under the name the invitation gave its key");
-  const two = await second.pony(["join", link, "--inn", "shire", "--name", "frodo"]);
-  assert.deepEqual([two.code, two.out.replace(/^.* as /, "as ")], [0, "as orc-2. Rooms: #mordor. The invitation names you: --name was not used."], "a name asked for beside such a link is passed over, and the client says so plainly");
+  const one = await first.pony(["join", link, "--inn", "shire"], { session: "orc" });
+  assert.deepEqual([one.code, one.out.split("\n")[0].replace(/^.* as /, "as ")], [0, "as orc-1. Rooms: #mordor."], "the seat sits under the name the invitation gave its key");
+  const two = await second.pony(["join", link, "--inn", "shire", "--name", "frodo"], { session: "orc" });
+  assert.deepEqual([two.code, two.out.split("\n")[0].replace(/^.* as /, "as ")], [0, "as orc-2. Rooms: #mordor. The invitation names you: --name was not used."], "a name asked for beside such a link is passed over, and the client says so plainly");
 
   for (const { pony } of [first, second]) {
-    assert.equal((await pony(["say", "mordor", "here"])).code, 0);
-    assert.match((await pony(["hello"])).out, /^You are orc-[12] in "shire"\.$/);
+    assert.equal((await pony(["say", "mordor", "here"], { session: "orc" })).code, 0);
+    assert.match((await pony(["hello"], { session: "orc" })).out, /^You are orc-[12] in "shire"\.$/);
   }
   assert.equal(inn.asked.filter((request) => request === "POST /api/hello").length, hellosBefore, "the name was the key's from the moment it was redeemed, so no hello is said");
   assert.deepEqual((await inn.asOwner("GET", "/api/rooms/mordor/messages")).messages.map((line) => line.nick), ["orc-1", "orc-2"]);
   for (const [machineOf, name] of [[first, "orc-1"], [second, "orc-2"]]) {
-    const { key } = machineOf.state("SELECT key FROM inns WHERE name = ?", "shire");
+    const { key } = machineOf.state("SELECT key FROM seats WHERE inn = ? AND seat = ?", "shire", "orc");
     const held = await (await fetch(inn.url + "/api/names", { headers: { authorization: "Bearer " + key } })).json();
     assert.deepEqual(held.names, [name], "a random name taken beside the numbered one would be a second name for the innkeeper to tell apart");
   }

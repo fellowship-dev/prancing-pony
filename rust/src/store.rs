@@ -12,7 +12,7 @@ pub(crate) fn open_db_shared_with_other_pony_processes(home: &PathBuf) -> Outcom
     let _ = db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()));
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS inns (name TEXT PRIMARY KEY, url TEXT NOT NULL, inn_id TEXT NOT NULL, key TEXT NOT NULL, open INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat));
+         CREATE TABLE IF NOT EXISTS seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, key TEXT, PRIMARY KEY (inn, seat));
          CREATE TABLE IF NOT EXISTS cursors (inn TEXT, room TEXT, seat TEXT, last INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
          CREATE TABLE IF NOT EXISTS peers (inn TEXT, nick TEXT, role TEXT NOT NULL, PRIMARY KEY (inn, nick));
          CREATE TABLE IF NOT EXISTS subs (inn TEXT, room TEXT, seat TEXT, level TEXT NOT NULL, until INTEGER, PRIMARY KEY (inn, room, seat));
@@ -25,21 +25,23 @@ pub(crate) fn open_db_shared_with_other_pony_processes(home: &PathBuf) -> Outcom
     for column in ["wake_from TEXT", "wake_per_hour INTEGER", "wake_hours TEXT", "wake_chain INTEGER"] {
         let _ = db.execute(&format!("ALTER TABLE sessions ADD COLUMN {column}"), []);
     }
+    let _ = db.execute("ALTER TABLE seats ADD COLUMN key TEXT", []);
+    db.execute("UPDATE seats SET key = (SELECT key FROM inns WHERE inns.name = seats.inn) WHERE key IS NULL", [])?;
     Ok(db)
 }
 
-pub(crate) fn inns_where(db: &Connection, condition: &str) -> Outcome<Vec<Inn>> {
-    let mut statement = db.prepare(&format!("SELECT name, url, inn_id, key, open FROM inns {condition} ORDER BY name"))?;
-    let rows = statement.query_map([], |row| Ok(Inn { name: row.get(0)?, url: row.get(1)?, inn_id: row.get(2)?, key: row.get(3)?, open: row.get::<_, i64>(4)? != 0 }))?;
+pub(crate) fn inns_where(db: &Connection, seat: &str, condition: &str) -> Outcome<Vec<Inn>> {
+    let mut statement = db.prepare(&format!("SELECT inns.name, inns.url, inns.inn_id, COALESCE(seats.key, inns.key), inns.open FROM inns LEFT JOIN seats ON seats.inn = inns.name AND seats.seat = ? {condition} ORDER BY inns.name"))?;
+    let rows = statement.query_map(params![seat], |row| Ok(Inn { name: row.get(0)?, url: row.get(1)?, inn_id: row.get(2)?, key: row.get(3)?, open: row.get::<_, i64>(4)? != 0 }))?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-pub(crate) fn private_inns(db: &Connection) -> Outcome<Vec<Inn>> {
-    inns_where(db, "WHERE open = 0")
+pub(crate) fn private_inns(ctx: &Ctx) -> Outcome<Vec<Inn>> {
+    inns_where(&ctx.db, &ctx.seat, "WHERE inns.open = 0")
 }
 
 pub(crate) fn pick_inn(ctx: &Ctx, flags: &Flags) -> Outcome<Inn> {
-    let inns = inns_where(&ctx.db, "")?;
+    let inns = inns_where(&ctx.db, &ctx.seat, "")?;
     if inns.is_empty() {
         return fail("no inn yet: pony join <invitation link>", 4);
     }
@@ -65,7 +67,7 @@ pub(crate) fn say_hello(ctx: &Ctx, inn: &Inn, wanted: Option<&str>, seat_name: &
 
 pub(crate) fn sit_as(ctx: &Ctx, inn: &Inn, got: &Value, seat_name: &str) -> Outcome<Me> {
     let me = Me { nick: text_of(got, "nick"), as_token: text_of(got, "as") };
-    ctx.db.execute("INSERT INTO seats (inn, seat, nick, as_token) VALUES (?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token", params![inn.name, seat_name, me.nick, me.as_token])?;
+    ctx.db.execute("INSERT INTO seats (inn, seat, nick, as_token, key) VALUES (?, ?, ?, ?, ?) ON CONFLICT(inn, seat) DO UPDATE SET nick = excluded.nick, as_token = excluded.as_token, key = excluded.key", params![inn.name, seat_name, me.nick, me.as_token, inn.key])?;
     Ok(me)
 }
 

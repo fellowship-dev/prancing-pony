@@ -3,7 +3,7 @@ use super::*;
 pub(crate) fn inbox(ctx: &Ctx, only_on: bool, as_data: bool, with_notes: bool) -> Outcome<String> {
     let mut told = Vec::new();
     let mut data = Vec::new();
-    for inn in private_inns(&ctx.db)? {
+    for inn in private_inns(ctx)? {
         if only_on && !is_on(ctx, &inn)? {
             continue;
         }
@@ -75,7 +75,7 @@ pub(crate) fn on(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         me.nick,
         inn.name,
         if rooms.is_empty() { "none".to_string() } else { rooms.iter().map(|room| format!("#{room}")).collect::<Vec<_>>().join(", ") },
-        if ctx.seat == "default" { "\nNote: no session id reached this command, so this is the shared \"default\" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first." } else { "" }
+        if ctx.seat == SHARED_SEAT { "\nNote: no session id reached this command, so this is the shared \"default\" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first." } else { "" }
     ))
 }
 
@@ -106,7 +106,7 @@ pub(crate) fn hook(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         ctx.db.execute("INSERT INTO sessions (seat, harness) VALUES (?, ?) ON CONFLICT(seat) DO UPDATE SET harness = excluded.harness", params![session, harness])?;
     }
     if !session.is_empty() && ctx.db.query_row("SELECT 1 FROM sessions WHERE seat = ? AND wake = 1", params![session], |_| Ok(())).optional()?.is_some() {
-        for inn in private_inns(&ctx.db)? {
+        for inn in private_inns(ctx)? {
             if !is_on(ctx, &inn)? {
                 continue;
             }

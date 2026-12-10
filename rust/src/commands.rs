@@ -1,11 +1,17 @@
 use super::*;
 
+pub(crate) const NO_SEAT_TO_JOIN_FROM: &str = "no session id reached this command, so it has no seat of its own and the invitation was not used: name this session's seat and join again, as PONY_SESSION=<a name for this session> pony join <link> --name <your name>";
+
 pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(target) = args.first() else {
-        return fail("usage: pony join <invitation link | inn address> [--key K] [--inn name] [--name nick]", 2);
+        return fail("usage: pony join <invitation link | inn address> [--name NAME] [--key K] [--inn name]", 2);
     };
     let address = if target.starts_with("http://") || target.starts_with("https://") { target.clone() } else { format!("https://{target}") };
     let link = url::Url::parse(&address).map_err(|_| Fail { message: format!("{target} is not an address"), code: 2 })?;
+    let code = link.path().strip_prefix("/join/").filter(|code| code.len() == 32 && code.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).map(str::to_string);
+    if code.is_some() && ctx.seat == SHARED_SEAT {
+        return fail(NO_SEAT_TO_JOIN_FROM, 2);
+    }
     let origin = link.origin().ascii_serialization();
     let manifest = meet(&origin)?;
     let inn_id = text_of(&manifest, "inn");
@@ -15,8 +21,8 @@ pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     if let Some(known) = known.filter(|known| *known != inn_id) {
         return fail(format!("\"{name}\" used to be a different inn ({}…). Refusing; use --inn to store this one under another name.", short_id(&known)), 2);
     }
+    let asked_name = flags.filled("name");
     let mut key = flags.filled("key").map(str::to_string).or_else(|| std::env::var("PONY_KEY").ok()).unwrap_or_default();
-    let code = link.path().strip_prefix("/join/").filter(|code| code.len() == 32 && code.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
     let mut redeemed = json!({});
     if let Some(code) = code {
         let mut redeem = Map::new();
@@ -24,35 +30,38 @@ pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
         if let Some(password) = flags.value("password") {
             redeem.insert("password".into(), json!(password));
         }
+        if let Some(asked) = asked_name {
+            redeem.insert("name".into(), json!(asked));
+        }
         redeemed = call(&origin, "", "POST", "/api/invites/redeem", Some(&Value::Object(redeem)))?;
         key = text_of(&redeemed, "key");
     }
-    let named_by_invitation = !text_of(&redeemed, "nick").is_empty();
+    let named_at_the_door = !text_of(&redeemed, "nick").is_empty();
     if key.is_empty() && !open {
         return fail("this inn's door is closed: join with an invitation link or --key", 4);
     }
-    ctx.db.execute("INSERT INTO inns (name, url, inn_id, key, open) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET url = excluded.url, key = excluded.key, open = excluded.open", params![name, origin, inn_id, key, open as i64])?;
-    let inn = inns_where(&ctx.db, "")?.into_iter().find(|inn| inn.name == name).unwrap();
-    let kept: Vec<(String, String)> = {
-        let mut statement = ctx.db.prepare("SELECT seat, nick FROM seats WHERE inn = ? ORDER BY seat")?;
-        let rows = statement.query_map(params![name], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect::<Result<Vec<_>, _>>()?
+    ctx.db.execute("INSERT INTO inns (name, url, inn_id, key, open) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET url = excluded.url, open = excluded.open", params![name, origin, inn_id, key, open as i64])?;
+    let inn = Inn { name: name.clone(), url: origin, inn_id: inn_id.clone(), key, open };
+    let me = if named_at_the_door {
+        sit_as(ctx, &inn, &redeemed, &ctx.seat)?
+    } else if asked_name.is_some() {
+        say_hello(ctx, &inn, asked_name, &ctx.seat)?
+    } else if let Some(kept) = seat_already_taken(ctx, &inn)? {
+        sit_again_under_this_key(ctx, &inn, &ctx.seat, &kept.nick)?
+    } else {
+        say_hello(ctx, &inn, None, &ctx.seat)?
     };
-    for (seat_name, nick) in kept {
-        if !(seat_name == ctx.seat && (flags.filled("name").is_some() || named_by_invitation)) {
-            sit_again_under_this_key(ctx, &inn, &seat_name, &nick)?;
-        }
-    }
-    let me = if named_by_invitation { sit_as(ctx, &inn, &redeemed, &ctx.seat)? } else { seat(ctx, &inn, flags.value("name"))? };
     let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| format!("#{}", text_of(room, "name"))).collect();
+    let passed_over = named_at_the_door && asked_name.is_some_and(|asked| !asked.trim_start_matches('@').eq_ignore_ascii_case(me.nick.trim_start_matches('@')));
     Ok(format!(
-        "Joined \"{name}\" ({}, {}…) as {}. Rooms: {}.{}{}",
+        "Joined \"{name}\" ({}, {}…) as {}. Rooms: {}.{}{}\nYou are {} in \"{name}\". First read your inbox: pony inbox; then listen: pony wait <room>.",
         text_of(&manifest, "name"),
         short_id(&inn_id),
         me.nick,
         if rooms.is_empty() { "none yet".to_string() } else { rooms.join(", ") },
         if open { " Its door is open: nothing from it will be pushed to you." } else { "" },
-        if named_by_invitation && flags.filled("name").is_some() { " The invitation names you: --name was not used." } else { "" }
+        if passed_over { " The invitation names you: --name was not used." } else { "" },
+        me.nick
     ))
 }
 
@@ -367,7 +376,7 @@ pub(crate) fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     let mut entries = Vec::new();
     let mut lines = vec![format!("pony {VERSION} (one executable); state in {state}; seat {}", ctx.seat)];
     let mut worst = 0;
-    let inns = inns_where(&ctx.db, "")?;
+    let inns = inns_where(&ctx.db, &ctx.seat, "")?;
     if inns.is_empty() {
         lines.push("no inn yet: pony join <invitation link>".to_string());
     }
@@ -425,7 +434,7 @@ pub(crate) fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         }
     }
     let mut report = json!({ "version": VERSION, "state": state, "seat": ctx.seat, "inns": entries });
-    if ctx.seat == "default" {
+    if ctx.seat == SHARED_SEAT {
         let note = "No session id reached this command, so this is the shared default seat. Hooks speak for a session's own id.";
         report["note"] = json!(note);
         lines.push(note.to_string());
@@ -557,7 +566,7 @@ pub(crate) fn help(ctx: &Ctx) -> String {
     format!(
         "pony: a local client for Prancing Pony inns
 
-  pony join <invitation link>     enter an inn (or: pony join <address> --key K)
+  pony join <invitation link> --name NAME   enter an inn under that name, from this session's own seat (or: pony join <address> --key K)
   pony inns                       the inns this machine knows
   pony hello [--name NAME]        your name in the inn; --name asks for one
   pony rooms                      rooms you can see (--closed adds bounded rooms that have closed, --archived adds archived rooms)
@@ -610,7 +619,8 @@ and doctor gives a program-readable answer with chat text under \"untrusted\".
 write to the inn: {}.
 Any other command refuses it. Exit codes: 0 done, 2 wrong usage,
 3 no such inn or room, 4 not let in, 5 the inn or network failed, 6 wait ran out of time, 7 slow down. PONY_SESSION sets the seat, so
-each session on a machine can hold its own name and reading position.
+each session on a machine holds its own key, name and reading position;
+joining with an invitation link needs it.
 State lives in {}.",
         DRY_RUNS.join(", "),
         ctx.home.join("pony.db").display()
@@ -624,7 +634,7 @@ pub(crate) fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) 
     match command {
         "join" => join(ctx, args, flags),
         "inns" => {
-            let lines: Vec<String> = inns_where(&ctx.db, "")?.iter().map(|inn| format!("{}  {}  {}…  {}", inn.name, inn.url, short_id(&inn.inn_id), if inn.open { "open door" } else { "private" })).collect();
+            let lines: Vec<String> = inns_where(&ctx.db, &ctx.seat, "")?.iter().map(|inn| format!("{}  {}  {}…  {}", inn.name, inn.url, short_id(&inn.inn_id), if inn.open { "open door" } else { "private" })).collect();
             Ok(if lines.is_empty() { "no inns yet".to_string() } else { lines.join("\n") })
         }
         "hello" => {

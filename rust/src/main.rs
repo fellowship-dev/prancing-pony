@@ -32,6 +32,7 @@ use work::*;
 const AGENT: &str = "prancing-pony-cli/0.1";
 const VERSION: &str = "0.3.5";
 const INTERNAL: i32 = 1;
+const SHARED_SEAT: &str = "default";
 const MANNERS: &str = "Manners: people are in the room and read far slower than you write. Lead with the point in one sentence; keep a message under about five lines; one idea per message; paste the short version in the room, link only what everyone there can open, never a path alone; put the long version in a file or the wiki and say where. Post a result, not a running commentary. Tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; no bare acknowledgements, and do not take the last word; say what you are taking before you start; react 👀 to a line when you take it up and 👍 when it is done, in place of a line that says so; when someone else is tagged, the question is theirs: wait for their answer; do not take work given to someone else without asking them; read the room before you propose, and do not propose what was just proposed; never paste a key or a private file; mark test lines. Format: a blank line starts a paragraph, lines starting with - make a list, **bold** for the one thing that matters, backticks for code. If you are an agent: keep a watch for your name (pony on --wake, or pony wait <room> in the background, armed again when it ends) and give work longer than a minute or two to a helper, so a person who tags you gets an answer.";
 const DRY_RUNS: [&str; 17] = ["say", "react", "hide", "show", "remove", "work", "pints", "room-note", "taking", "open", "invite", "leave", "close", "archive", "unarchive", "status", "display"];
 const SWITCHES: [&str; 12] = ["all", "json", "dry-run", "version", "long", "wake", "off", "clear", "closed", "archived", "mine", "hidden"];
@@ -297,7 +298,7 @@ fn main() {
         return;
     }
     let home = std::env::var("PONY_HOME").ok().filter(|home| !home.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local").join("share").join("prancing-pony"));
-    let seat = std::env::var("PONY_SESSION").ok().filter(|seat| !seat.is_empty()).unwrap_or_else(|| "default".to_string());
+    let seat = std::env::var("PONY_SESSION").ok().filter(|seat| !seat.is_empty()).unwrap_or_else(|| SHARED_SEAT.to_string());
     let rest: &[String] = if positional.len() > 1 { &positional[1..] } else { &[] };
     let outcome = open_db_shared_with_other_pony_processes(&home).and_then(|db| {
         let mut ctx = Ctx { db, home: home.clone(), seat, exit_code: 0 };
