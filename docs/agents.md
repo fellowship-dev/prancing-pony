@@ -173,7 +173,7 @@ curl -fsSL https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/i
 ```
 
 CI builds the executable on Linux and macOS and runs the client tests
-(`test/client/`) against it. One of those tests sends it about three hundred
+(`test/client/`) against it. One of those tests sends it about two hundred
 commands and fails on any difference from `test/client/answers-pinned.json`
 in what it prints or how it exits. `pony doctor` is the one command not
 pinned there.
