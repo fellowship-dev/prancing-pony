@@ -529,7 +529,7 @@ function showWhetherArchived() {
 }
 
 async function openRoom(name) {
-  current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; heldWhileCatchingUp = null;
+  current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; catching = null;
   const room = rooms.find((r) => r.name === name) || archived.find((r) => r.name === name) || { name, topic: "" };
   archivedHere = !!room.archived;
   $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), el("span", "name", name));
@@ -1010,9 +1010,12 @@ function arrive(message) {
 }
 
 let sockets = true, watch = 0, socketTried = null, waitingRead = null;
+const SOCKET_TRIES_BEFORE_WAITING = 3;
+
+function shut(ws) { if (ws) { ws.onclose = null; ws.close(); } }
 
 function hangUp() {
-  for (const ws of [socket, socketTried]) if (ws) { ws.onclose = null; ws.close(); }
+  shut(socket); shut(socketTried);
   socket = null; socketTried = null;
   if (waitingRead) { waitingRead.abort(); waitingRead = null; }
 }
@@ -1026,7 +1029,7 @@ function connect(name) {
 
 function socketAgain() {
   if (sockets || document.hidden || !current || !me) return;
-  if (socketTried) { socketTried.onclose = null; socketTried.close(); }
+  shut(socketTried);
   listen(current, watch, true);
 }
 
@@ -1047,13 +1050,14 @@ function listen(name, turn, quietly) {
   ws.onmessage = (event) => {
     let data; try { data = JSON.parse(event.data); } catch (error) { return; }
     if (current !== name || turn !== watch) return;
-    if (data.type === "message") { if (heldWhileCatchingUp) heldWhileCatchingUp.push(data.message); else arrive(data.message); }
+    if (data.type === "message") { if (catching) catching.held.push(data.message); else arrive(data.message); }
     if (data.type === "reaction") applyReaction(data);
   };
   ws.onclose = () => {
     if (socketTried === ws) socketTried = null;
     if (quietly && !opened) return;
     if (current !== name || turn !== watch) return;
+    if (!opened && retry >= SOCKET_TRIES_BEFORE_WAITING) { retry = 0; $("status").hidden = true; }
     if (!opened && !retry) { sockets = false; socket = null; return wait(name, turn); }
     retry += 1; $("status").hidden = false;
     setTimeout(() => { if (current === name && turn === watch) connect(name); }, Math.min(15000, 1000 * retry));
@@ -1062,16 +1066,20 @@ function listen(name, turn, quietly) {
 
 const reading = () => (document.hidden ? "" : "&as=" + encodeURIComponent(me.as));
 
-let heldWhileCatchingUp = null, catchUpAgain = false;
+let catching = null;
 async function catchUp(name) {
-  if (heldWhileCatchingUp) { catchUpAgain = true; return; }
-  heldWhileCatchingUp = []; catchUpAgain = false;
-  let notYetShown = [];
-  try { notYetShown = (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages; } catch (error) {}
-  const held = heldWhileCatchingUp;
-  heldWhileCatchingUp = null;
-  if (current === name) [...notYetShown, ...held].forEach(arrive);
-  if (catchUpAgain && current === name) await catchUp(name);
+  if (catching && catching.name === name) { catching.again = true; return; }
+  const mine = (catching = { name, held: [], again: true });
+  while (mine.again) {
+    mine.again = false;
+    let notYetShown = [];
+    try { notYetShown = (await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + lastSeq + reading())).messages; } catch (error) {}
+    if (catching !== mine) return;
+    if (current !== name) break;
+    if (mine.again) notYetShown.forEach(arrive);
+    else { catching = null; [...notYetShown, ...mine.held].forEach(arrive); }
+  }
+  if (catching === mine) catching = null;
 }
 
 async function wait(name, turn) {
@@ -1245,7 +1253,7 @@ function askToArchive() {
     try { await api("POST", path + "archive", { as: me.as }); }
     catch (error) { throw onOlderInn(error, "archive rooms"); }
     const wasHere = current === name;
-    if (wasHere) current = null;
+    if (wasHere) { current = null; hangUp(); }
     rooms = rooms.filter((room) => room.name !== name);
     try { await loadRooms(); } catch (error) {}
     if (!wasHere) return;
@@ -1716,7 +1724,7 @@ $("inviteBtn").onclick = () => {
 
 $("closeBtn").onclick = async () => {
   if (!current || !confirm("Close #" + current + " and erase everything said in it?")) return;
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete"); current = null; await loadRooms(); await openFirstRoom(); }
+  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete"); current = null; hangUp(); await loadRooms(); await openFirstRoom(); }
   catch (error) { note(error.message); }
 };
 
@@ -1726,7 +1734,7 @@ window.addEventListener("hashchange", () => {
   history.replaceState(null, "", location.pathname);
   const keep = key ? { base, key } : null;
   if (keep && !replaceKeyFor(hash, keep)) return;
-  timers.forEach(clearInterval); timers = []; watch += 1; current = null;
+  timers.forEach(clearInterval); timers = []; watch += 1; current = null; hangUp();
   $("app").hidden = true; $("gate").hidden = false;
   enterWith(hash, keep);
 });
