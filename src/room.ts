@@ -3,7 +3,7 @@ import { SAY, makeRecord } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash } from "./chat.ts";
 import { directory as theDirectory, holderFor } from "./chat/caller.ts";
-import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, finishes, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
+import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
@@ -15,6 +15,7 @@ const REACT = "react";
 const UNREACT = "unreact";
 const RECORD_COLUMNS = "seq, id, ts, nick, body, sig, kind, ref";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact')";
+const IS_A_REACTION = "kind IN ('react', 'unreact')";
 const SAID_BY = "(? IS NULL OR nick = ?)";
 const HIDDEN = "(SELECT CASE step.kind WHEN 'hide' THEN json_object('by', step.nick, 'at', step.ts) END FROM messages step WHERE step.kind IN ('hide', 'show') AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1)";
 const LINE_COLUMNS = `${RECORD_COLUMNS}, (SELECT answered.seq FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re, (SELECT answered.nick FROM messages answered WHERE messages.kind = 'say' AND answered.id = messages.ref) AS re_nick, ${HIDDEN} AS hidden`;
@@ -28,7 +29,9 @@ const ARCHIVE = "archive";
 const UNARCHIVE = "unarchive";
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 type Reaction = { to: number; emoji: string; nick: string; on: boolean };
+type ReactionRecord = { id: string; ts: number; nick: string; body: string; kind: string; ref: string };
 const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", seq, ...reaction });
+const reactionIn = (to: number, record: ReactionRecord): Reaction => ({ to, emoji: record.body, nick: record.nick, on: record.kind === REACT });
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }) });
 
 export class Room extends DurableObject {
@@ -49,6 +52,7 @@ export class Room extends DurableObject {
     this.addColumnToRoomsMadeBeforeIt("messages", "kind TEXT NOT NULL DEFAULT 'say'");
     this.addColumnToRoomsMadeBeforeIt("messages", "ref TEXT NOT NULL DEFAULT ''");
     this.sql.exec("CREATE INDEX IF NOT EXISTS hidden_or_shown ON messages (ref) WHERE kind IN ('hide', 'show')");
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS reacted_to ON messages (ref) WHERE ${IS_A_REACTION}`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS said_once (nick TEXT NOT NULL, mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (nick, mark))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS irc_sessions (session TEXT PRIMARY KEY, nick TEXT NOT NULL)");
@@ -539,33 +543,63 @@ export class Room extends DurableObject {
     const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
     let added = 0;
     let pintsFreed = 0;
-    const judgedElsewhere = [];
+    const judgedElsewhere: number[] = [];
     const worthIsSetAsideByEachHost = !this.bounds();
     const spokeUnder = new Set<string>();
+    const asItWasHere = new Map<string, ReturnType<Room["contractWithId"]>>();
+    const judgedByACarriedStep = new Set<string>();
     for (const r of records) {
       const stored = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").toArray()[0];
       if (!stored) continue;
       added += 1;
       spokeUnder.add(r.nick);
-      const isAReaction: boolean = r.kind === REACT || r.kind === UNREACT;
-      const to: number | null = isAReaction ? this.applyReaction(r) : null;
-      if (!isAReaction || to != null) carriedIn.push({ seq: stored.seq, reaction: isAReaction ? { to, emoji: r.body, nick: r.nick, on: r.kind === REACT } : null });
+      if (r.kind === REACT || r.kind === UNREACT) {
+        const to: number | null = this.aLaterReactionIsHeld(r) ? null : this.applyReaction(r);
+        if (to != null) carriedIn.push({ seq: stored.seq, reaction: reactionIn(to, r) });
+        continue;
+      }
+      carriedIn.push({ seq: stored.seq, reaction: null });
+      for (const early of this.reactionsHeldTo(r.id)) carriedIn.push({ seq: early.seq, reaction: reactionIn(this.applyReaction(early), early) });
       if (!STEPS.includes(r.kind)) continue;
-      const here = judges(r.kind) && this.sql.exec("SELECT seq FROM contracts WHERE id = ?", JSON.parse(r.ref).contract).toArray()[0];
-      const judged = here && this.contractRow(here.seq);
-      const wasUnfinished = judged && !isFinished(judged);
-      if (wasUnfinished) judgedElsewhere.push(judged.contract);
-      if (wasUnfinished && finishes(r.kind)) pintsFreed += judged.pints;
-      this.applyContractStep(r, stored.seq, r.id, worthIsSetAsideByEachHost);
-      if (r.kind === PROPOSE) for (const early of this.stepsCarriedBeforeTheirProposal(r.id)) this.applyContractStep(early, early.seq, early.id, worthIsSetAsideByEachHost);
+      const contract: string = r.kind === PROPOSE ? r.id : JSON.parse(r.ref).contract;
+      if (!asItWasHere.has(contract)) asItWasHere.set(contract, this.contractWithId(contract));
+      if (judges(r.kind)) judgedByACarriedStep.add(contract);
+      if (r.kind === PROPOSE) this.applyContractStep(r, stored.seq, r.id);
+    }
+    for (const [contract, was] of asItWasHere) {
+      this.rebuildFromItsSteps(contract, worthIsSetAsideByEachHost);
+      if (!was || isFinished(was)) continue;
+      if (judgedByACarriedStep.has(contract)) judgedElsewhere.push(was.contract);
+      if (isFinished(this.contractRow(was.contract))) pintsFreed += was.pints;
     }
     if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
     return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
   }
 
-  stepsCarriedBeforeTheirProposal(proposal: string) {
+  contractWithId(id: string) {
+    const row = this.sql.exec("SELECT seq FROM contracts WHERE id = ?", id).toArray()[0];
+    return row ? this.contractRow(row.seq) : null;
+  }
+
+  rebuildFromItsSteps(contract: string, worthStaysAsSetHere: boolean) {
+    const proposal = this.sql.exec("SELECT ts FROM messages WHERE id = ? AND kind = ?", contract, PROPOSE).toArray()[0];
+    if (!proposal) return;
+    this.sql.exec("UPDATE contracts SET validated = 0, claimed_by = '[]', work_is_at = '{}', proof = '', accepted_by = '', split = '{}', cancelled_by = '', step_times = ? WHERE id = ?", JSON.stringify({ [PROPOSE]: proposal.ts }), contract);
+    if (!worthStaysAsSetHere) this.sql.exec("UPDATE contracts SET pints = 0, valued_by = '' WHERE id = ?", contract);
+    for (const step of this.stepsOf(contract)) this.applyContractStep(step, step.seq, step.id, worthStaysAsSetHere);
+  }
+
+  stepsOf(contract: string) {
     const afterAProposal = STEPS.filter((kind) => kind !== PROPOSE);
-    return this.sql.exec(`SELECT seq, id, ts, nick, body, kind, ref FROM messages WHERE CASE WHEN kind IN (${afterAProposal.map(() => "?").join(", ")}) THEN json_extract(ref, '$.contract') END = ? ORDER BY ts, seq`, ...afterAProposal, proposal).toArray();
+    return this.sql.exec(`SELECT seq, id, ts, nick, body, kind, ref FROM messages WHERE CASE WHEN kind IN (${afterAProposal.map(() => "?").join(", ")}) THEN json_extract(ref, '$.contract') END = ? ORDER BY ts, id`, ...afterAProposal, contract).toArray();
+  }
+
+  reactionsHeldTo(line: string): (ReactionRecord & { seq: number })[] {
+    return this.sql.exec(`SELECT seq, id, ts, nick, body, kind, ref FROM messages WHERE ${IS_A_REACTION} AND ref = ? ORDER BY ts, id`, line).toArray();
+  }
+
+  aLaterReactionIsHeld({ id, ts, nick, body, ref }: ReactionRecord): boolean {
+    return this.sql.exec(`SELECT 1 FROM messages WHERE ${IS_A_REACTION} AND ref = ? AND body = ? AND nick = ? AND (ts > ? OR (ts = ? AND id > ?)) LIMIT 1`, ref, body, nick, ts, ts, id).toArray().length > 0;
   }
 
   linesBefore(seq, limit, from = null) {

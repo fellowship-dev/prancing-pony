@@ -168,7 +168,9 @@ room portable:
   has, and refuses anything altered.
 - A record a host takes this way reaches whoever is reading that room there
   at once: an open socket is sent the line or reaction as if it had been said
-  on that host, and a waiting read returns. A carried line sends no push
+  on that host, and a waiting read returns. A reaction carried before its
+  line is sent just after that line, and one that an already held later
+  reaction overrides is not sent. A carried line sends no push
   notification, and an IRC session finds it in the room's history.
 - So anyone who can read a room can carry it to another host, and anyone who
   kept a copy can check it against the inn id, on any domain, with or without
@@ -766,10 +768,18 @@ curl $URL/api/pints -H "authorization: Bearer $KEY"   # -> { "unit": "pints", "c
   is paid only after they take it again on that host. A worth carried in
   for work already valued on that host changes neither its pints nor who is
   named as having set them, so whoever set the worth there still does not
-  take it. Records may arrive in any order: a step carried before the
-  proposal it belongs to takes effect when the proposal arrives. In a
-  bounded room, where the worth is a score and no pints move, the worth is
-  carried too.
+  take it. Records may arrive in any order. After each carry a host works
+  out afresh, from every step it holds for a piece of work taken in the
+  order the steps were made, who has taken it, where it is, its proof, when
+  each step was made and whether it was accepted or cancelled; a step
+  carried before its proposal waits for it. A reaction carried before its
+  line is put on the line when the line arrives, and of two reactions by
+  one name with one emoji the later made stands. Not covered: with no worth
+  set on a host, the name shown as having set it is the one in the first
+  worth carried there, and the names under one emoji may be listed in a
+  different order on each host. In a bounded room, where the worth is a
+  score and no pints move, the worth is carried too, and the latest made
+  stands.
   Work finished on one host and carried to another ends there too, and any
   pints set aside for it return to the cellar.
 
