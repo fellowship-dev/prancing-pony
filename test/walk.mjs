@@ -1505,12 +1505,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const stayFrom = requested.length;
     const stayingAs = await run("me.nick.replace('@', '')");
     await run(`location.hash = ${JSON.stringify(innBase + "/join/" + "2".repeat(32))}`);
-    const offered = await soon(`${SPLASH_SHOWN} && !!document.getElementById('stayBtn') && !document.getElementById('stayBtn').hidden`, 10000);
-    const stayWords = offered ? await run("document.getElementById('stayBtn').textContent") : "";
-    if (offered) { await shot(`${size.name}-1c-splash-stay`); await run("document.getElementById('stayBtn').click()"); }
-    const stayed = offered && (await soon(`!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0 && localStorage.getItem('pony.key') === ${JSON.stringify(key)} && me.nick.replace('@', '') === ${JSON.stringify(stayingAs)}`, 15000));
+    const stayOffered = await soon(`${SPLASH_SHOWN} && !!document.getElementById('stayBtn') && !document.getElementById('stayBtn').hidden`, 10000);
+    const stayWords = stayOffered ? await run("document.getElementById('stayBtn').textContent") : "";
+    if (stayOffered) { await shot(`${size.name}-1c-splash-stay`); await run("document.getElementById('stayBtn').click()"); }
+    const stayed = stayOffered && (await soon(`!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0 && localStorage.getItem('pony.key') === ${JSON.stringify(key)} && me.nick.replace('@', '') === ${JSON.stringify(stayingAs)}`, 15000));
     const redeemedOnStay = requested.slice(stayFrom).filter((one) => one.address.endsWith("/api/invites/redeem")).length;
-    check(size.name, "someone inside who opens an invitation can stay as they are from the splash: nothing is redeemed and they are back in their room with their key", offered && stayWords === "Stay as " + stayingAs && stayed && redeemedOnStay === 0, JSON.stringify({ offered, stayWords, stayed, redeemedOnStay }));
+    check(size.name, "someone inside who opens an invitation can stay as they are from the splash: nothing is redeemed and they are back in their room with their key", stayOffered && stayWords === "Stay as " + stayingAs && stayed && redeemedOnStay === 0, JSON.stringify({ stayOffered, stayWords, stayed, redeemedOnStay }));
     asked.length = 0; sayNoOnce = true;
     await cdp("Page.navigate", { url: "about:blank" });
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "1".repeat(32) });
