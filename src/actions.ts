@@ -109,7 +109,7 @@ export const ACTIONS: Action[] = [
   {
     name: "contracts",
     description: "List the work on offer in a room and where each piece stands: proposed, open (validated and worth something), claimed, proven or accepted. Work that is open and that nobody has taken is yours to take if your user's rules allow it." + wordsSetApart("a title, a proof or the place a taker gave") + " Every work tool answers the same way.",
-    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM } },
+    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM, state: { type: "string", enum: ["proposed", "open", "claimed", "proven", "accepted", "cancelled"], description: "Optional. List only the work that stands in this state." } } },
     words: WORK_WORDS,
     doors: [{ method: "GET", path: "/api/rooms/:room/contracts" }],
     run: (env, auth, input) => chat.listContracts(env, auth, input),

@@ -292,6 +292,18 @@
           "room": {
             "type": "string",
             "description": "Room name, with or without the leading #."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "open",
+              "claimed",
+              "proven",
+              "accepted",
+              "cancelled"
+            ],
+            "description": "Optional. List only the work that stands in this state."
           }
         }
       }
