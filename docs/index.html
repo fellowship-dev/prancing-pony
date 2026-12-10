@@ -333,7 +333,7 @@ let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo =
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
-let archived = [], archivedWord = "", archivedHere = false;
+let archived = [], archivedWord = "", archivedHere = false, noteAnswer = null;
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
 async function api(method, path, body, signal) {
@@ -535,7 +535,7 @@ async function openRoom(name) {
   $("roomTitle").replaceChildren(icon(room.visibility === "private" ? "lock" : "hash"), el("span", "name", name));
   $("roomTopic").textContent = room.topic || "";
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
-  replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
+  noteAnswer = null; replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
   if (!$("find").hidden) closeFind();
   $("log").replaceChildren(); forgetKeptFiles();
   closeDrawers();
@@ -853,7 +853,9 @@ function closePicker() { $("picker").hidden = true; }
 document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("picker").contains(event.target)) closePicker(); });
 
 function moderates() { return owner || (tagsOf[me.nick] || []).includes("moderator"); }
-function offerNote() { $("noteBtn").hidden = guest || !moderates() || archivedHere; }
+function innLets(answer, otherwise) { return !guest && !archivedHere && (answer && typeof answer.may_change === "boolean" ? answer.may_change : otherwise); }
+function mayWriteNote() { return innLets(noteAnswer, moderates()); }
+function offerNote() { $("noteBtn").hidden = !mayWriteNote(); }
 function offerArchive() {
   const may = !!current && !guest && moderates();
   $("archiveBtn").hidden = !may; $("bringBack").hidden = !may;
@@ -1003,7 +1005,7 @@ function arrive(message) {
   if (message.kind === "note") loadNote(current);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
   if (message.kind === "remove") loadPeople();
-  if (message.kind === "archive" || message.kind === "unarchive") { refreshRooms(); if (sheetShows("work")) openWork(workAim, true); if (sheetShows("note")) openNote(); }
+  if (message.kind === "archive" || message.kind === "unarchive") { refreshRooms(); if (sheetShows("work")) openWork(workAim, true); loadNote(current).then(() => { if (sheetShows("note")) openNote(); }); }
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -1168,6 +1170,7 @@ async function loadNote(room) {
   let kept = null;
   try { kept = await api("GET", "/api/rooms/" + encodeURIComponent(room) + "/note"); } catch (error) {}
   if (room !== current) return;
+  noteAnswer = kept; offerNote();
   const bar = $("roomNote"), stick = pinned();
   bar.hidden = !(kept && kept.note);
   bar.textContent = kept && kept.note ? "📌 " + kept.note : "";
@@ -1178,7 +1181,7 @@ async function loadNote(room) {
 function openNote() {
   const bar = $("roomNote");
   if (!current) return;
-  if (guest || !moderates() || archivedHere) sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
+  if (!mayWriteNote()) sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
   else sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
     await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
     await loadNote(current);
@@ -1436,7 +1439,7 @@ async function openWork(aim, again) {
     box.append(line);
   }
   if (taking) {
-    const mayChange = !guest && !archivedHere && can("moderator");
+    const mayChange = innLets(taking, can("moderator"));
     const line = el("div", "tally taking", howWorkIsTaken(taking) + (mayChange ? " · " : ""));
     if (mayChange) { const change = el("button", "more", "Change"); change.type = "button"; change.onclick = () => askHowWorkIsTaken(room, taking); line.append(change); }
     box.append(line);
