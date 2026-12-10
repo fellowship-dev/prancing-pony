@@ -19,7 +19,7 @@ test("a key that ran dry while the pack was off gets the full grace time once it
   await seat("pip", "pippin");
   await call("POST", "/api/pints/brew", OWNER, { pints: 50 });
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
-  const n = (await at(max, "", { title: "work for samwise" })).data.contract;
+  const n = (await at(max, "", { title: "work for samwise" })).data.code;
   await at(max, `/${n}/value`, { pints: 1 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "done" });

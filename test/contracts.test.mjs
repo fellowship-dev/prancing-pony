@@ -27,7 +27,7 @@ test("work goes from a proposal to pints in the hands of those who did it", asyn
 
   const proposed = await at(sam, "", { title: "Mend the   stable door" });
   assert.equal(proposed.status, 201);
-  const n = proposed.data.contract;
+  const n = proposed.data.code;
   assert.deepEqual([proposed.data.title, proposed.data.state, proposed.data.validated, proposed.data.pints], ["Mend the stable door", "proposed", false, 0]);
 
   assert.equal((await at(pip, `/${n}/claim`)).data.state, "claimed", "work may be taken before it is validated");
@@ -60,14 +60,14 @@ test("work goes from a proposal to pints in the hands of those who did it", asyn
   const lines = (await call("GET", "/api/rooms/works/messages", sam.key)).data.messages;
   assert.deepEqual(lines.map((line) => line.kind), ["propose", "claim", "value", "value", "claim", "proof", "accept"], "every step is a line, so any client shows it");
   assert.equal(lines[0].body, "📜 proposes work: Mend the stable door");
-  assert.equal(lines[6].body, `🏁 accepts contract ${n}: 2 pints to pippin, 1 pints to samwise`);
-  assert.deepEqual((await contracts()).map((c) => [c.contract, c.state]), [[n, "accepted"]]);
+  assert.equal(lines[6].body, `🏁 accepts job ${n}: 2 pints to pippin, 1 pints to samwise`);
+  assert.deepEqual((await contracts()).map((c) => [c.code, c.state]), [[n, "accepted"]]);
 });
 
 test("shares are equal unless the one who accepts says otherwise, and nobody accepts their own work", async () => {
   const { call, max, butterbur, nob, sam, pip, at, tally } = await innAtWork();
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
-  const n = (await at(nob, "", { title: "Carry the barrels up" })).data.contract;
+  const n = (await at(nob, "", { title: "Carry the barrels up" })).data.code;
   await at(max, `/${n}/value`, { pints: 5 });
   for (const who of [sam, pip, butterbur]) await at(who, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "barrels are up" });
@@ -90,7 +90,7 @@ test("with the pints pack off, contracts still run and carry nothing", async () 
   assert.equal((await call("GET", "/api/rooms", sam.key)).data.pints, null);
   assert.equal((await call("GET", "/api/pints", sam.key)).status, 404);
   assert.equal((await call("POST", "/api/pints/brew", butterbur.key, { pints: 5 })).status, 404);
-  const n = (await at(sam, "", { title: "Sweep the common room" })).data.contract;
+  const n = (await at(sam, "", { title: "Sweep the common room" })).data.code;
   const valued = (await at(nob, `/${n}/value`, { pints: 50 })).data;
   assert.deepEqual([valued.validated, valued.pints], [true, 0]);
   assert.equal((await at(nob, `/${n}/value`, { pints: 50 })).status, 200, "the same step twice in one moment is two records, not a clash");
@@ -98,7 +98,7 @@ test("with the pints pack off, contracts still run and carry nothing", async () 
   await at(sam, `/${n}/proof`, { body: "swept" });
   const accepted = (await at(butterbur, `/${n}/accept`)).data;
   assert.equal(accepted.state, "accepted");
-  assert.equal((await call("GET", "/api/rooms/works/messages", sam.key)).data.messages.at(-1).body, `🏁 accepts contract ${n}`);
+  assert.equal((await call("GET", "/api/rooms/works/messages", sam.key)).data.messages.at(-1).body, `🏁 accepts job ${n}`);
 });
 
 test("an inn names its own currency and may let moderators accept", async () => {
@@ -108,7 +108,7 @@ test("an inn names its own currency and may let moderators accept", async () => 
   assert.equal((await makeServer({ ACCEPT_BY: "anyone" })("GET", "/api/rooms", OWNER)).data.accept_by, "human", "any other value leaves it with people");
   assert.equal((await makeServer()("GET", "/api/rooms", OWNER)).data.accept_by, "human");
   await call("POST", "/api/pints/brew", OWNER, { pints: 4 });
-  const n = (await at(sam, "", { title: "Feed the ponies" })).data.contract;
+  const n = (await at(sam, "", { title: "Feed the ponies" })).data.code;
   await at(nob, `/${n}/value`, { pints: 4 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "fed" });
@@ -123,7 +123,7 @@ test("guests take no part in contracts, and a contract travels with its room", a
   assert.equal((await open("POST", "/api/rooms/works/contracts", null, { as: guest.as, title: "x" })).status, 403);
 
   const { call, nob, sam, at } = await innAtWork({});
-  const n = (await at(sam, "", { title: "Mind the gate" })).data.contract;
+  const n = (await at(sam, "", { title: "Mind the gate" })).data.code;
   await at(nob, `/${n}/value`, { pints: 0 });
   await at(sam, `/${n}/claim`);
   const records = (await call("GET", "/api/rooms/works/messages", sam.key)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
@@ -138,7 +138,7 @@ test("a contract can be sent back or cancelled, and nobody sets the worth of wor
   const { call, max, butterbur, nob, sam, pip, at, tally } = await innAtWork();
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
 
-  const first = (await at(sam, "", { title: "Thatch the roof" })).data.contract;
+  const first = (await at(sam, "", { title: "Thatch the roof" })).data.code;
   await at(nob, `/${first}/claim`);
   assert.equal((await at(nob, `/${first}/value`, { pints: 9 })).status, 403, "nobody values work they have taken");
   await at(max, `/${first}/value`, { pints: 4 });
@@ -156,7 +156,7 @@ test("a contract can be sent back or cancelled, and nobody sets the worth of wor
   assert.equal((await at(butterbur, `/${first}/accept`)).status, 200);
   assert.deepEqual(await tally(), { unit: "pints", cellar: 8, set_aside: 0, balances: { nob: 2 } }, "the share of someone whose key is gone goes back to the cellar");
 
-  const second = (await at(sam, "", { title: "Dig a second well" })).data.contract;
+  const second = (await at(sam, "", { title: "Dig a second well" })).data.code;
   await at(max, `/${second}/value`, { pints: 6 });
   assert.equal((await tally()).set_aside, 6);
   assert.equal((await at(sam, `/${second}/cancel`)).status, 403, "cancelling takes a moderator");
@@ -169,7 +169,7 @@ test("a contract can be sent back or cancelled, and nobody sets the worth of wor
 test("pay goes to the key that took the work, never to whoever holds the name later", async () => {
   const { call, max, sam, at, tally } = await innAtWork();
   await call("POST", "/api/pints/brew", OWNER, { pints: 5 });
-  const n = (await at(max, "", { title: "Shoe the pony" })).data.contract;
+  const n = (await at(max, "", { title: "Shoe the pony" })).data.code;
   await at(max, `/${n}/value`, { pints: 5 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "four new shoes" });
@@ -199,7 +199,7 @@ test("a name works only for the key that holds it", async () => {
 test("closing a room returns the pints set aside for its unfinished work", async () => {
   const { call, max, sam, at, tally } = await innAtWork();
   await call("POST", "/api/pints/brew", OWNER, { pints: 9 });
-  const n = (await at(sam, "", { title: "Paint the sign" })).data.contract;
+  const n = (await at(sam, "", { title: "Paint the sign" })).data.code;
   await at(max, `/${n}/value`, { pints: 4 });
   assert.deepEqual([(await tally()).cellar, (await tally()).set_aside], [5, 4]);
   await call("POST", "/api/rooms/works/delete", OWNER, {});
@@ -209,7 +209,7 @@ test("closing a room returns the pints set aside for its unfinished work", async
 test("carried work brings no pints with it, and anyone who can read a room may still carry it", async () => {
   const { call, max, sam, at } = await innAtWork();
   await call("POST", "/api/pints/brew", OWNER, { pints: 9 });
-  const n = (await at(sam, "", { title: "Rebuild the bridge" })).data.contract;
+  const n = (await at(sam, "", { title: "Rebuild the bridge" })).data.code;
   await at(max, `/${n}/value`, { pints: 9 });
   const records = (await call("GET", "/api/rooms/works/messages", sam.key)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
 
@@ -220,7 +220,7 @@ test("carried work brings no pints with it, and anyone who can read a room may s
   const [carried] = (await there("GET", "/api/rooms/works/contracts", carrier)).data.contracts;
   assert.deepEqual([carried.state, carried.validated, carried.pints], ["open", true, 0], "it arrives valued, and worth nothing here until this host sets pints aside for it");
   assert.deepEqual((await there("GET", "/api/pints", carrier)).data, { unit: "pints", cellar: 0, set_aside: 0, balances: {} }, "nothing was promised from a cellar that never agreed to it");
-  assert.equal((await there("GET", "/api/rooms/works/messages", carrier)).data.messages[1].body, `🍺 contract ${n} is worth 9 pints: Rebuild the bridge`, "the line saying what it was worth elsewhere is still part of the history");
+  assert.equal((await there("GET", "/api/rooms/works/messages", carrier)).data.messages[1].body, `🍺 job ${n} is worth 9 pints: Rebuild the bridge`, "the line saying what it was worth elsewhere is still part of the history");
 });
 
 test("work finished on another host gives back the pints set aside for it here", async () => {
@@ -230,12 +230,12 @@ test("work finished on another host gives back the pints set aside for it here",
   const records = async () => (await here.call("GET", "/api/rooms/works/messages", OWNER)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
   const tallyThere = async () => (await there("GET", "/api/pints", "another-host")).data;
 
-  const n = (await here.at(here.sam, "", { title: "Clear the well" })).data.contract;
+  const n = (await here.at(here.sam, "", { title: "Clear the well" })).data.code;
   await there("POST", "/api/rooms/works/import", "another-host", { records: await records() });
   const landlord = (await there("POST", "/api/hello", "another-host", { name: "landlord" })).data;
   const [carried] = (await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts;
   await there("POST", "/api/pints/brew", "another-host", { pints: 6 });
-  await there("POST", `/api/rooms/works/contracts/${carried.contract}/value`, "another-host", { as: landlord.as, pints: 6 });
+  await there("POST", `/api/rooms/works/contracts/${carried.code}/value`, "another-host", { as: landlord.as, pints: 6 });
   assert.deepEqual([(await tallyThere()).cellar, (await tallyThere()).set_aside], [0, 6]);
 
   await here.at(here.nob, `/${n}/cancel`, { body: "the well ran dry" });
@@ -251,11 +251,11 @@ test("work accepted on another host ends here too, pays nobody here, and frees w
   const records = async () => (await here.call("GET", "/api/rooms/works/messages", OWNER)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
   const tallyThere = async () => (await there("GET", "/api/pints", "another-host")).data;
 
-  const n = (await here.at(here.sam, "", { title: "Tar the roof" })).data.contract;
+  const n = (await here.at(here.sam, "", { title: "Tar the roof" })).data.code;
   await there("POST", "/api/rooms/works/import", "another-host", { records: await records() });
   const landlord = (await there("POST", "/api/hello", "another-host", { name: "landlord" })).data;
   await there("POST", "/api/pints/brew", "another-host", { pints: 4 });
-  await there("POST", `/api/rooms/works/contracts/${(await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts[0].contract}/value`, "another-host", { as: landlord.as, pints: 4 });
+  await there("POST", `/api/rooms/works/contracts/${(await there("GET", "/api/rooms/works/contracts", "another-host")).data.contracts[0].code}/value`, "another-host", { as: landlord.as, pints: 4 });
 
   await here.at(here.nob, `/${n}/value`, { pints: 0 });
   await here.at(here.pip, `/${n}/claim`);

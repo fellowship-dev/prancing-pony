@@ -30,17 +30,17 @@ async function innWithWork() {
     const { cellar, set_aside, balances } = await tally();
     return cellar + set_aside + Object.values(balances).reduce((sum, pints) => sum + pints, 0);
   };
-  const earnedFor = (found) => ledger.exec("SELECT to_holder, pints FROM pint_ledger WHERE kind = 'earned' AND note = ? ORDER BY seq", `${WORKS} ${found.contract}`).toArray().map((row) => [row.to_holder, row.pints]);
+  const earnedFor = (found) => ledger.exec("SELECT to_holder, pints FROM pint_ledger WHERE kind = 'earned' AND note = ? ORDER BY seq", `${WORKS} ${found.code}`).toArray().map((row) => [row.to_holder, row.pints]);
   const rows = (found) => ({
     job_claims: ledger.exec("SELECT nick, holder FROM job_claims WHERE room = ? AND job = ? ORDER BY nick", WORKS, found.id).toArray().map((row) => [row.nick, row.holder]),
-    contract_claims: ledger.exec("SELECT nick, holder FROM contract_claims WHERE room = ? AND contract = ? ORDER BY nick", WORKS, found.contract).toArray().map((row) => [row.nick, row.holder]),
+    contract_claims: ledger.exec("SELECT nick, holder FROM contract_claims WHERE room = ? AND contract = ? ORDER BY nick", WORKS, found.line).toArray().map((row) => [row.nick, row.holder]),
     jobs_awaiting_judgement: ledger.exec("SELECT holder FROM jobs_awaiting_judgement WHERE room = ? AND job = ? ORDER BY holder", WORKS, found.id).toArray().map((row) => row.holder),
-    awaiting_judgement: ledger.exec("SELECT holder FROM awaiting_judgement WHERE room = ? AND contract = ? ORDER BY holder", WORKS, found.contract).toArray().map((row) => row.holder),
+    awaiting_judgement: ledger.exec("SELECT holder FROM awaiting_judgement WHERE room = ? AND contract = ? ORDER BY holder", WORKS, found.line).toArray().map((row) => row.holder),
   });
-  const claimByNumber = (found, nick, holder) => ledger.exec("INSERT OR REPLACE INTO contract_claims (room, contract, nick, holder) VALUES (?, ?, ?, ?)", WORKS, found.contract, nick, holder);
+  const claimByNumber = (found, nick, holder) => ledger.exec("INSERT OR REPLACE INTO contract_claims (room, contract, nick, holder) VALUES (?, ?, ?, ?)", WORKS, found.line, nick, holder);
   const claimById = (found, nick, holder) => ledger.exec("INSERT OR REPLACE INTO job_claims (room, job, nick, holder) VALUES (?, ?, ?, ?)", WORKS, found.id, nick, holder);
   const noClaimById = (found, nick) => ledger.exec("DELETE FROM job_claims WHERE room = ? AND job = ? AND nick = ?", WORKS, found.id, nick);
-  const waitByNumber = (found, holder) => ledger.exec("INSERT OR REPLACE INTO awaiting_judgement (room, contract, holder) VALUES (?, ?, ?)", WORKS, found.contract, holder);
+  const waitByNumber = (found, holder) => ledger.exec("INSERT OR REPLACE INTO awaiting_judgement (room, contract, holder) VALUES (?, ?, ?)", WORKS, found.line, holder);
   const noWaitById = (found, holder) => ledger.exec("DELETE FROM jobs_awaiting_judgement WHERE room = ? AND job = ? AND holder = ?", WORKS, found.id, holder);
   const taken = async (title, pints, takers) => {
     const found = (await at(sam, "", { title })).data;
@@ -112,7 +112,7 @@ test("a judgement clears the wait kept by number and the wait kept by id for one
   inn.noWaitById(door, "pip");
   inn.waitByNumber(door, "pip");
   assert.deepEqual(waits(), [["sam"], ["pip"]]);
-  assert.equal((await inn.at(inn.butterbur, `/${door.contract}/accept`)).status, 200);
+  assert.equal((await inn.at(inn.butterbur, `/${door.code}/accept`)).status, 200);
   assert.deepEqual(waits(), [[], []], "accepted: both are cleared");
 
   const yard = await inn.taken("Sweep the yard", 2, [inn.sam]);
@@ -134,7 +134,7 @@ test("letting a job go clears that name's claim kept by number and its claim kep
   assert.deepEqual(claims(), [[["samwise", "sam"]], [["pippin", "pip"], ["samwise", "sam"]]]);
   assert.equal((await inn.at(inn.sam, `/${door.code}/release`)).status, 200);
   assert.deepEqual(claims(), [[], [["pippin", "pip"]]], "both of samwise's rows are gone and pippin's stays");
-  assert.equal((await inn.at(inn.pip, `/${door.contract}/release`)).status, 200);
+  assert.equal((await inn.at(inn.pip, `/${door.code}/release`)).status, 200);
   assert.deepEqual(claims(), [[], []]);
   assert.deepEqual((await inn.job(door.id)).claimed_by, []);
 });

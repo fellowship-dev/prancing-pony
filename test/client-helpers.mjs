@@ -110,7 +110,7 @@ export async function earnsThreePintsAndMayBrew(inn, key, name) {
   const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
   await inn.asOwner("POST", "/api/tags", { name: me.nick, tag: "brewer" });
   await inn.asOwner("POST", "/api/pints/brew", { pints: 5 });
-  const { contract } = await inn.asOwner("POST", "/api/rooms/parlour/contracts", { as: max.as, title: "Air the parlour" });
+  const { code: contract } = await inn.asOwner("POST", "/api/rooms/parlour/contracts", { as: max.as, title: "Air the parlour" });
   await inn.asOwner("POST", `/api/rooms/parlour/contracts/${contract}/value`, { as: max.as, pints: 3 });
   await withKey(`/api/rooms/parlour/contracts/${contract}/claim`, { as: me.as });
   await withKey(`/api/rooms/parlour/contracts/${contract}/proof`, { as: me.as, body: "aired" });

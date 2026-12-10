@@ -24,10 +24,10 @@ async function innWithRegulars(of, room) {
     assert.ok(answered.status < 300, `${who.nick} was refused at ${path || "proposing"}: ${JSON.stringify(answered)}`);
     return answered.data;
   };
-  const proposes = async (who, title) => (await step(who, "", { title })).contract;
+  const proposes = async (who, title) => (await step(who, "", { title })).code;
   const brews = async (pints) => assert.equal((await call("POST", "/api/pints/brew", OWNER, { pints })).status, 201);
   const contracts = async () => (await call("GET", `/api/rooms/${room.name}/contracts`, OWNER)).data.contracts;
-  const numberOf = async (title) => (await contracts()).find((contract) => contract.title === title).contract;
+  const numberOf = async (title) => (await contracts()).find((contract) => contract.title === title).code;
   const work = async () => Object.fromEntries((await contracts()).map(({ title, state, validated, valued_by, claimed_by, where, proof }) => [title, { state, validated, valued_by, claimed_by, where, proof }]));
   const worths = async () => Object.fromEntries((await contracts()).map(({ title, pints }) => [title, pints]));
   const everyRecord = async () => (await call("GET", `/api/rooms/${room.name}/messages?after=0&limit=200`, OWNER)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));

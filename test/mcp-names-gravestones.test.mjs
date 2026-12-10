@@ -54,7 +54,7 @@ test("the gravestones tool lists the retired names, as GET /api/gravestones does
   const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;
   await call("POST", "/api/rooms", OWNER, { name: "works" });
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
-  const n = (await at({ key: OWNER, as: max.as }, "", { title: "Mend the stable door" })).data.contract;
+  const n = (await at({ key: OWNER, as: max.as }, "", { title: "Mend the stable door" })).data.code;
   await at({ key: OWNER, as: max.as }, `/${n}/value`, { pints: 1 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "done" });

@@ -144,7 +144,7 @@ export async function importRecords(env: Env, auth: Auth, { room, records }: Roo
   const { added, pintsFreed, judgedElsewhere, spokeUnder } = await roomStub(env, found.name).importVerifiedRecords(innSigned, found.name);
   if (spokeUnder.length) await directory(env).namesSpokeOnAnotherHost(spokeUnder);
   if (!found.reward) await directory(env).setAsideForContract({ pints: -pintsFreed, note: `${found.name} finished elsewhere` });
-  for (const { id, contract } of judgedElsewhere) await directory(env).workWasJudged({ room: found.name, id, contract });
+  for (const { id, line } of judgedElsewhere) await directory(env).workWasJudged({ room: found.name, id, line });
   return { added, rejected: records.length - innSigned.length };
 }
 

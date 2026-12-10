@@ -25,7 +25,7 @@ async function innOf(side) {
   };
   const brews = async (pints) => assert.equal((await call("POST", "/api/pints/brew", OWNER, { pints })).status, 201);
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
-  const numberOf = async (title) => (await call("GET", `/api/rooms/${WORKS}/contracts`, OWNER)).data.contracts.find((contract) => contract.title === title).contract;
+  const numberOf = async (title) => (await call("GET", `/api/rooms/${WORKS}/contracts`, OWNER)).data.contracts.find((contract) => contract.title === title).code;
   const everyRecord = async () => (await call("GET", `/api/rooms/${WORKS}/messages?after=0&limit=200`, OWNER)).data.messages.map(({ id, ts, nick, body, sig, kind, ref }) => ({ id, ts, nick, body, sig, kind, ref }));
   const takesIn = async (records) => (await call("POST", `/api/rooms/${WORKS}/import`, OWNER, { records })).data;
   const room = env.ROOMS.get(env.ROOMS.idFromName(WORKS));
@@ -36,7 +36,7 @@ test("a cancel carried in while a judge here accepts the same work waits for the
   const west = await innOf("-west");
   const east = await innOf("-east");
   await west.brews(5);
-  const door = (await west.step(west.nob, "", { title: "Mend the stable door" })).contract;
+  const door = (await west.step(west.nob, "", { title: "Mend the stable door" })).code;
   await west.step(west.nob, `/${door}/value`, { pints: 5 });
   await west.step(west.sam, `/${door}/claim`);
   await west.step(west.sam, `/${door}/proof`, { body: "new hinges" });
@@ -67,6 +67,6 @@ test("a cancel carried in while a judge here accepts the same work waits for the
   assert.equal(accepted.status, 200, "the judge read the work as proven and the room had not yet taken the cancel in when it decided");
   assert.deepEqual(await carried, { added: 1, rejected: 0 }, "the cancel reached the room between the judge's reading and the judge's step, and is taken in after that step");
   assert.deepEqual((await west.everyRecord()).map((record) => record.kind).slice(-2), ["accept", "cancel"], "the room finished the judge's step before it took the carried cancel in");
-  assert.equal((await west.room.contracts()).contracts.find((contract) => contract.contract === door).state, "accepted", "work accepted and paid here stays accepted once the cancel is taken in");
+  assert.equal((await west.room.contracts()).contracts.find((contract) => contract.code === door).state, "accepted", "work accepted and paid here stays accepted once the cancel is taken in");
   assert.deepEqual(await west.tally(), { unit: "pints", cellar: 0, set_aside: 0, balances: { "samwise-west": 5 } }, "the pints set aside for the work went to its taker, and the carry returned none of them to the cellar");
 });

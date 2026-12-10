@@ -9,9 +9,9 @@ async function innWithProposedWork() {
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const at = (path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, max.key, { as: max.as, ...body });
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
-  const proposed = (await at("", { title: "Mend the stable door" })).data.contract;
+  const proposed = (await at("", { title: "Mend the stable door" })).data.code;
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
-  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.contract === proposed);
+  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.code === proposed);
   const room = env.ROOMS.get(env.ROOMS.idFromName("works"));
   return { at, proposed, tally, contract, room };
 }

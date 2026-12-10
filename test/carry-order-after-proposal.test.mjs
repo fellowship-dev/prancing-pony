@@ -26,7 +26,7 @@ async function innWithRegulars(of, room) {
     assert.ok(answered.status < 300, `${who.nick} was refused at ${path || "proposing"}: ${JSON.stringify(answered)}`);
     return answered.data;
   };
-  const proposes = async (who, title) => (await step(who, "", { title })).contract;
+  const proposes = async (who, title) => (await step(who, "", { title })).code;
   const brews = async (pints) => assert.equal((await call("POST", "/api/pints/brew", OWNER, { pints })).status, 201);
   const says = async (who, body) => {
     const answered = await call("POST", `/api/rooms/${room.name}/messages`, who.key, { as: who.as, body });

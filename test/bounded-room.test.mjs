@@ -28,7 +28,7 @@ async function innWithAHunt(extra = { PINTS: "true" }) {
   const pints = async () => (await call("GET", "/api/pints", OWNER)).data;
   const listed = async (query = "") => (await call("GET", "/api/rooms" + query, pip.key)).data.rooms;
   const wonBy = async (takers, worth, title = "Bring down a boar") => {
-    const n = (await work(sam, "", { title })).data.contract;
+    const n = (await work(sam, "", { title })).data.code;
     await work(nob, `/${n}/value`, { pints: worth });
     for (const taker of takers) await work(taker, `/${n}/claim`);
     await work(takers[0], `/${n}/proof`, { body: "it is on the spit" });
@@ -63,7 +63,7 @@ test("work accepted in a bounded room counts on its board in its own reward and 
   const { seat, sam, nob, work, lines, board, pints, wonBy } = await innWithAHunt();
   const before = await pints();
   assert.deepEqual([before.cellar, before.set_aside, before.balances], [10, 0, {}]);
-  const stillToDo = (await work(sam, "", { title: "Gather firewood" })).data.contract;
+  const stillToDo = (await work(sam, "", { title: "Gather firewood" })).data.code;
   assert.equal((await work(nob, `/${stillToDo}/value`, { pints: 4 })).status, 200);
   assert.deepEqual(await pints(), before, "valuing work in a bounded room sets nothing aside from the cellar");
 
@@ -84,12 +84,12 @@ test("work accepted in a bounded room counts on its board in its own reward and 
 
 test("a bounded room counts its reward in an inn that pours no pints, and closing it early moves none", async () => {
   const dry = await innWithAHunt({});
-  const n = (await dry.work(dry.sam, "", { title: "Bring down a boar" })).data.contract;
+  const n = (await dry.work(dry.sam, "", { title: "Bring down a boar" })).data.code;
   assert.equal((await dry.work(dry.nob, `/${n}/value`, { pints: 5 })).data.pints, 5, "the worth is the room's own count, so it does not wait for the inn to pour pints");
 
   const { call, sam, nob, work, pints } = await innWithAHunt();
   const before = await pints();
-  const unfinished = (await work(sam, "", { title: "Gather firewood" })).data.contract;
+  const unfinished = (await work(sam, "", { title: "Gather firewood" })).data.code;
   await work(nob, `/${unfinished}/value`, { pints: 4 });
   assert.deepEqual((await call("POST", "/api/rooms/hunt/delete", OWNER)).data, { deleted: "hunt" });
   assert.deepEqual(await pints(), before, "deleting a bounded room with work still open returns nothing to the cellar: its worth was never pints");
@@ -125,7 +125,7 @@ test("when all its work is finished a bounded room says the final tally once and
 test("at its time limit a bounded room closes on the next request, with work unfinished and the tally as it stands", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
   const { butterbur, nob, sam, pip, work, say, lines, board, listed } = await innWithAHunt();
-  const n = (await work(sam, "", { title: "Bring down a boar" })).data.contract;
+  const n = (await work(sam, "", { title: "Bring down a boar" })).data.code;
   await work(nob, `/${n}/value`, { pints: 5 });
   await work(sam, `/${n}/claim`);
   t.mock.timers.tick(HALF_AN_HOUR_MS - 1);

@@ -28,9 +28,9 @@ const REMOVE = "remove";
 const ARCHIVE = "archive";
 const UNARCHIVE = "unarchive";
 const SHORTEST_CODE = 8;
-const A_NUMBER = /^[0-9]{1,7}$/;
 const A_CODE = new RegExp(`^[0-9a-f]{${SHORTEST_CODE},64}$`);
 const AFTER_EVERY_HEX_DIGIT = "g";
+const asTheWorkerOfTheDeployBeforeAlsoReadsIt = (line: number): { line: number; contract: number } => ({ line, contract: line });
 type Refusal = { error: string; status: number };
 const NO_SUCH_CONTRACT: Refusal = { error: "no such contract", status: 404 };
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
@@ -314,9 +314,8 @@ export class Room extends DurableObject {
   }
 
   whichContract(named: unknown): { seq: number } | Refusal {
-    const written: string = String(named ?? "").trim();
-    if (A_NUMBER.test(written)) return { seq: Number(written) };
-    const code: string = written.replace(/^#/, "").toLowerCase();
+    if (typeof named !== "string") return NO_SUCH_CONTRACT;
+    const code: string = named.trim().replace(/^#/, "").toLowerCase();
     if (!A_CODE.test(code)) return NO_SUCH_CONTRACT;
     const seqs: number[] = this.seqsOfJobsStartingWith(code);
     if (seqs.length > 1) return { error: `more than one job here starts with ${code}: give more characters`, status: 409 };
@@ -325,9 +324,7 @@ export class Room extends DurableObject {
 
   contractNamed(named: unknown) {
     const which = this.whichContract(named);
-    if ("error" in which) return which;
-    const found = this.contractRow(which.seq);
-    return found ? { ...found, line: found.contract } : NO_SUCH_CONTRACT;
+    return "error" in which ? which : this.contractRow(which.seq) || NO_SUCH_CONTRACT;
   }
 
   contractRow(seq) {
@@ -335,7 +332,7 @@ export class Room extends DurableObject {
     if (!row) return null;
     const claimed_by = JSON.parse(row.claimed_by);
     const state = STATES_LATEST_FIRST.find(([, reached]) => reached(row, claimed_by))[0];
-    return { contract: row.seq, id: row.id, code: this.codeOf(row.id), title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, where: JSON.parse(row.work_is_at), proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
+    return { ...asTheWorkerOfTheDeployBeforeAlsoReadsIt(row.seq), id: row.id, code: this.codeOf(row.id), title: row.title, proposed_by: row.proposed_by, state, validated: !!row.validated, pints: row.pints, valued_by: row.valued_by, claimed_by, where: JSON.parse(row.work_is_at), proof: row.proof, accepted_by: row.accepted_by, cancelled_by: row.cancelled_by, split: JSON.parse(row.split), times: JSON.parse(row.step_times) };
   }
 
   contracts(state = null, staleMs = 0) {
@@ -404,7 +401,7 @@ export class Room extends DurableObject {
 
   async takersOf(room, contract) {
     const directory = theDirectory(this.env);
-    const recorded = await directory.whoTook({ room, id: contract.id, contract: contract.contract });
+    const recorded = await directory.whoTook({ room, id: contract.id, line: contract.line });
     const onRecord = contract.claimed_by.map((nick) => recorded[nick] || null);
     const named = await Promise.all(contract.claimed_by.map((nick) => holderFor(this.env, nick)));
     return { onRecord, keys: [...onRecord, ...named] };
@@ -413,31 +410,31 @@ export class Room extends DurableObject {
   async setAsideFor(room, contract, pints, unit) {
     if (!pints) return null;
     const directory = theDirectory(this.env);
-    if (await directory.setAsideForContract({ pints, note: `${room} ${contract.contract}` })) return null;
+    if (await directory.setAsideForContract({ pints, note: `${room} ${contract.code}` })) return null;
     return cellarIsShort((await directory.tally()).cellar, unit);
   }
 
   value({ pints, unit, takers, caller, setsAside, ...line }) {
     const moved = (c) => (setsAside ? pints - c.pints : 0);
-    return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}`,
+    return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 job ${c.code} is worth ${pints} ${unit}: ${c.title}`,
       check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : takersChanged(c, takers) ? "its takers changed as you valued it; value it again" : null),
       rule: async (c) => (tookItThemselves(caller, await this.takersOf(line.room, c)) ? VALUING_WORK_YOU_TOOK : this.setAsideFor(line.room, c, moved(c), unit)),
       undo: (c) => this.setAsideFor(line.room, c, -moved(c), unit) });
   }
 
   reject({ reason, takers, proofRead, caller, ...line }) {
-    return this.contractStep({ ...line, kind: REJECT, step: { reason }, say: (c) => `↩️ sends contract ${c.contract} back: ${reason}`,
+    return this.contractStep({ ...line, kind: REJECT, step: { reason }, say: (c) => `↩️ sends job ${c.code} back: ${reason}`,
       check: (c) => (!c.proof ? "there is no proof to send back" : takersChanged(c, takers) ? "its takers changed as you sent it back; send it back again" : proofReworded(c, proofRead) ? "its proof was reworded as you sent it back; read it and send it back again" : null),
       rule: async (c) => (judgesTheirOwnWork(caller, line.nick, c, await this.takersOf(line.room, c)) ? JUDGING_YOUR_OWN_WORK : null) });
   }
 
   cancel({ reason, ...line }) {
-    return this.contractStep({ ...line, kind: CANCEL, step: { reason }, say: (c) => `🚫 cancels contract ${c.contract}` + (reason ? `: ${reason}` : "") });
+    return this.contractStep({ ...line, kind: CANCEL, step: { reason }, say: (c) => `🚫 cancels job ${c.code}` + (reason ? `: ${reason}` : "") });
   }
 
   claim({ oneTaker, staleMs = 0, at, valuedBy, caller, ...line }) {
     const stale = staleMs > 0 ? { stale_after: staleMs } : {};
-    return this.contractStep({ ...line, kind: CLAIM, step: { ...(at ? { at } : {}), ...stale }, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
+    return this.contractStep({ ...line, kind: CLAIM, step: { ...(at ? { at } : {}), ...stale }, say: (c) => `🙋 takes job ${c.code}: ${c.title}`,
       check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
         : c.proof ? "its proof is in; ask to share it instead"
         : c.valued_by !== valuedBy ? "its worth was set as you took it; take it again"
@@ -447,7 +444,7 @@ export class Room extends DurableObject {
   }
 
   release(line) {
-    return this.contractStep({ ...line, kind: RELEASE, say: (c) => `🤲 lets contract ${c.contract} go: ${c.title}`,
+    return this.contractStep({ ...line, kind: RELEASE, say: (c) => `🤲 lets job ${c.code} go: ${c.title}`,
       check: (c) => (!c.claimed_by.includes(line.nick) ? "you have not taken it"
         : c.proof ? "its proof is in; it is let go only after it is sent back"
         : null) });
@@ -459,7 +456,7 @@ export class Room extends DurableObject {
   }
 
   prove({ proof, ...line }) {
-    return this.contractStep({ ...line, kind: PROOF, step: { proof }, say: (c) => (c.proof ? `✏️ rewords the proof for contract ${c.contract}: ${proof}` : `✅ proof for contract ${c.contract}: ${proof}`),
+    return this.contractStep({ ...line, kind: PROOF, step: { proof }, say: (c) => (c.proof ? `✏️ rewords the proof for job ${c.code}: ${proof}` : `✅ proof for job ${c.code}: ${proof}`),
       check: (c) => (!c.claimed_by.includes(line.nick) ? "take the contract before you prove it"
         : !c.proof ? null
         : this.whoGaveTheProofOf(c) !== line.nick ? "its proof is in; only the one who gave it rewords it, until it is sent back"
@@ -469,7 +466,7 @@ export class Room extends DurableObject {
 
   accept({ split, unit, takers, proofRead, caller, paysPints, ...line }) {
     let pay = [];
-    return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts contract ${c.contract}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
+    return this.contractStep({ ...line, kind: ACCEPT, step: { split }, say: (c) => `🏁 accepts job ${c.code}` + (c.pints ? `: ${Object.entries(split).map(([nick, pints]) => `${pints} ${unit} to ${nick}`).join(", ")}` : ""),
       check: (c) => (!c.validated ? "it has not been validated and valued yet" : !c.proof ? "there is no proof yet"
         : Object.values(split).reduce((sum, share) => sum + share, 0) !== c.pints ? "its worth changed as you accepted it; accept it again"
         : takersChanged(c, takers) ? "its takers changed as you accepted it; accept it again"
@@ -587,7 +584,7 @@ export class Room extends DurableObject {
     const carriedIn: { seq: number; reaction: Reaction | null }[] = [];
     let added = 0;
     let pintsFreed = 0;
-    const judgedElsewhere: { id: string; contract: number; line: number }[] = [];
+    const judgedElsewhere: { id: string; line: number; contract: number }[] = [];
     const worthIsSetAsideByEachHost = !this.bounds();
     const spokeUnder = new Set<string>();
     const asItWasHere = new Map<string, ReturnType<Room["contractWithId"]>>();
@@ -613,8 +610,8 @@ export class Room extends DurableObject {
     for (const [contract, was] of asItWasHere) {
       this.rebuildFromItsSteps(contract, worthIsSetAsideByEachHost);
       if (!was || isFinished(was)) continue;
-      if (judgedByACarriedStep.has(contract)) judgedElsewhere.push({ id: contract, contract: was.contract, line: was.contract });
-      if (isFinished(this.contractRow(was.contract))) pintsFreed += was.pints;
+      if (judgedByACarriedStep.has(contract)) judgedElsewhere.push({ id: contract, ...asTheWorkerOfTheDeployBeforeAlsoReadsIt(was.line) });
+      if (isFinished(this.contractRow(was.line))) pintsFreed += was.pints;
     }
     if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction }) => (reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
     if (added) this.ctx.waitUntil(this.tellIrcSessionsEachInTurn(room, carriedIn.filter(({ reaction }) => !reaction).map(({ seq }): object => this.linesAfter(seq - 1, 1)[0])));

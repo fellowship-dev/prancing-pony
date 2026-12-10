@@ -10,9 +10,9 @@ test("pony work proposes, takes and proves a piece of work, and lists where it s
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
 
   const proposed = await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"]);
-  assert.match(proposed.out, /^proposed as contract \d+ \(code [0-9a-f]{8}\)$/, "proposing answers with the contract's number and its code, either of which every later step names");
-  const n = proposed.out.match(/\d+/)[0];
-  assert.match((await pony(["work", "common-room"])).out, new RegExp(`^${n}  [0-9a-f]{8}  proposed  Mend the stable door  proposed \\d+s ago$`, "m"));
+  assert.match(proposed.out, /^proposed as job [0-9a-f]{8}$/, "proposing answers with the job's code, which every later step names");
+  const n = proposed.out.match(/[0-9a-f]{8}$/)[0];
+  assert.match((await pony(["work", "common-room"])).out, new RegExp(`^${n}  proposed  Mend the stable door  proposed \\d+s ago$`, "m"));
 
   assert.match((await pony(["work", "common-room", "claim", n])).out, /is now claimed/);
   assert.match((await pony(["work", "common-room", "prove", n, "new", "hinges"])).out, /is now proven/);
@@ -31,10 +31,10 @@ test("pony work claim --at says where the work is, and the list shows it beside 
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
-  const [n, code] = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/^proposed as contract (\d+) \(code ([0-9a-f]{8})\)$/).slice(1);
+  const code = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/^proposed as job ([0-9a-f]{8})$/)[1];
 
-  assert.equal((await pony(["work", "common-room", "claim", n, "--at", "branch frodo-hinges\u001b[2J"])).out, `contract ${n} (code ${code}) is now claimed`);
-  assert.match((await pony(["work", "common-room"])).out.split("\n")[1], new RegExp(`^${n}  ${code}  claimed  Mend the stable door  \\(taken by frodo at branch frodo-hinges\\[2J\\)  taken \\d+s ago$`), "the place stands beside the one who named it, and cannot move the cursor of whoever lists the work");
+  assert.equal((await pony(["work", "common-room", "claim", code, "--at", "branch frodo-hinges\u001b[2J"])).out, `job ${code} is now claimed`);
+  assert.match((await pony(["work", "common-room"])).out.split("\n")[1], new RegExp(`^${code}  claimed  Mend the stable door  \\(taken by frodo at branch frodo-hinges\\[2J\\)  taken \\d+s ago$`), "the place stands beside the one who named it, and cannot move the cursor of whoever lists the work");
   assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--json"])).out)[0].where, { frodo: "branch frodo-hinges\u001b[2J" });
 });
 
@@ -44,26 +44,26 @@ test("pony work release lets work go, and each line of the list ends with how lo
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
-  const [n, code] = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/^proposed as contract (\d+) \(code ([0-9a-f]{8})\)$/).slice(1);
+  const code = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/^proposed as job ([0-9a-f]{8})$/)[1];
   const line = async () => (await pony(["work", "common-room"])).out.split("\n")[1];
 
-  await pony(["work", "common-room", "claim", n]);
-  assert.match(await line(), new RegExp(`^${n}  ${code}  claimed  Mend the stable door  \\(taken by frodo\\)  taken \\d+s ago$`), "taken work says how long it has been taken, so stale claims show");
-  assert.equal((await pony(["work", "common-room", "release", n])).out, `contract ${n} (code ${code}) is now proposed`, "letting work go answers with the state it is back in");
-  assert.match(await line(), new RegExp(`^${n}  ${code}  proposed  Mend the stable door  proposed \\d+s ago$`), "work let go is on offer again, and its line tells of the step behind the state it shows");
-  assert.match((await pony(["work", "common-room", "release", n])).err, /you have not taken it/, "the inn refuses to let go what is not taken, and the client says why");
+  await pony(["work", "common-room", "claim", code]);
+  assert.match(await line(), new RegExp(`^${code}  claimed  Mend the stable door  \\(taken by frodo\\)  taken \\d+s ago$`), "taken work says how long it has been taken, so stale claims show");
+  assert.equal((await pony(["work", "common-room", "release", code])).out, `job ${code} is now proposed`, "letting work go answers with the state it is back in");
+  assert.match(await line(), new RegExp(`^${code}  proposed  Mend the stable door  proposed \\d+s ago$`), "work let go is on offer again, and its line tells of the step behind the state it shows");
+  assert.match((await pony(["work", "common-room", "release", code])).err, /you have not taken it/, "the inn refuses to let go what is not taken, and the client says why");
   assert.equal((await pony(["work", "common-room", "release"])).code, 2);
 
   const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
-  const proposedAt = (times) => inn.env.ROOMS.get("common-room").sql.exec("UPDATE contracts SET step_times = ? WHERE seq = ?", JSON.stringify(times), Number(n));
+  const proposedAt = (times) => inn.env.ROOMS.get("common-room").sql.exec("UPDATE contracts SET step_times = ?", JSON.stringify(times));
   for (const [long, said] of [[5 * MINUTE + 2 * SECOND, "5m"], [2 * HOUR + 59 * MINUTE, "2h"], [3 * DAY + HOUR, "3d"]]) {
     const times = { propose: Date.now() - long };
     proposedAt(times);
-    assert.equal(await line(), `${n}  ${code}  proposed  Mend the stable door  proposed ${said} ago`, "how long ago is said in the largest whole unit: seconds, minutes, hours, then days");
+    assert.equal(await line(), `${code}  proposed  Mend the stable door  proposed ${said} ago`, "how long ago is said in the largest whole unit: seconds, minutes, hours, then days");
     assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--json"])).out)[0].times, times, "and --json hands on the inn's own times untouched");
   }
   proposedAt({});
-  assert.equal(await line(), `${n}  ${code}  proposed  Mend the stable door`, "work from before the inn kept times says nothing of when");
+  assert.equal(await line(), `${code}  proposed  Mend the stable door`, "work from before the inn kept times says nothing of when");
 });
 
 test("pony work lists work from an inn that sends neither times nor where", async (t) => {
@@ -76,11 +76,11 @@ test("pony work lists work from an inn that sends neither times nor where", asyn
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
   const { pony } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
-  const [n, code] = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/^proposed as contract (\d+) \(code ([0-9a-f]{8})\)$/).slice(1);
-  await pony(["work", "common-room", "claim", n, "--at", "branch frodo-hinges"]);
+  const code = (await pony(["work", "common-room", "propose", "Mend", "the", "stable", "door"])).out.match(/^proposed as job ([0-9a-f]{8})$/)[1];
+  await pony(["work", "common-room", "claim", code, "--at", "branch frodo-hinges"]);
 
   const listed = await pony(["work", "common-room"]);
-  assert.deepEqual([listed.code, listed.out.split("\n")[1]], [0, `${n}  ${code}  claimed  Mend the stable door  (taken by frodo)`], "a client is installed before its inn is redeployed, and the queue is read with it meanwhile: an inn that sends no times and no where still has its work listed, with no age and no place");
+  assert.deepEqual([listed.code, listed.out.split("\n")[1]], [0, `${code}  claimed  Mend the stable door  (taken by frodo)`], "a client is installed before its inn is redeployed, and the queue is read with it meanwhile: an inn that sends no times and no where still has its work listed, with no age and no place");
 });
 
 test("pony work --mine lists only what you took, and --state only work in that state", async (t) => {
@@ -90,7 +90,7 @@ test("pony work --mine lists only what you took, and --state only work in that s
   const { pony } = machine(t);
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   const numbers = [];
-  for (const title of ["Mend the stable door", "Sweep the yard", "Count the barrels"]) numbers.push((await pony(["work", "common-room", "propose", title])).out.match(/\d+/)[0]);
+  for (const title of ["Mend the stable door", "Sweep the yard", "Count the barrels"]) numbers.push((await pony(["work", "common-room", "propose", title])).out.match(/[0-9a-f]{8}$/)[0]);
   const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
   await pony(["work", "common-room", "claim", numbers[0]]);
   await inn.asOwner("POST", `/api/rooms/common-room/contracts/${numbers[1]}/claim`, { as: max.as });
@@ -100,7 +100,7 @@ test("pony work --mine lists only what you took, and --state only work in that s
   assert.deepEqual(await listed("--mine"), [numbers[0]], "--mine leaves out work others took and work nobody took");
   assert.deepEqual(await listed("--state", "claimed"), numbers.slice(0, 2), "--state shows work in that state, whoever took it");
   assert.deepEqual(await listed("--state", "proposed"), [numbers[2]]);
-  assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--mine", "--state", "claimed", "--json"])).out).map((c) => String(c.contract)), [numbers[0]], "the two flags narrow together, and --json hands on what is left");
+  assert.deepEqual(JSON.parse((await pony(["work", "common-room", "--mine", "--state", "claimed", "--json"])).out).map((c) => c.code), [numbers[0]], "the two flags narrow together, and --json hands on what is left");
   assert.equal((await pony(["work", "common-room", "--mine", "--state", "proposed"])).out, "no work like that", "a narrowed list with nothing in it does not say the room has no work");
   assert.ok(inn.asked.some((request) => request.endsWith("/api/rooms/common-room/contracts?state=claimed")), "--state is asked of the inn, as GET contracts?state=");
   const noSuchState = await pony(["work", "common-room", "--state", "mislaid"]);

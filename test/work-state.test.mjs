@@ -16,8 +16,8 @@ test("the work list can be asked for one state", async () => {
   const door = await at("", { title: "Mend the stable door" });
   await at("", { title: "Sweep the yard" });
   const barrels = await at("", { title: "Count the barrels" });
-  await at(`/${door.contract}/claim`);
-  await at(`/${barrels.contract}/claim`);
+  await at(`/${door.code}/claim`);
+  await at(`/${barrels.code}/claim`);
 
   assert.deepEqual(await listed("?state=claimed"), [["Mend the stable door", "claimed"], ["Count the barrels", "claimed"]], "state=claimed returns the work in that state and no other, in the order of the whole list");
   assert.deepEqual(await listed("?state=proposed"), [["Sweep the yard", "proposed"]]);

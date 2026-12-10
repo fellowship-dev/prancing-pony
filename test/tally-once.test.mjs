@@ -15,7 +15,7 @@ test("the tally shows a key's pints once, under the name it took last, and its r
 
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key ?? OWNER, { as: who.as, ...body });
-  const work = (await at(max, "", { title: "Mend the stable door" })).data.contract;
+  const work = (await at(max, "", { title: "Mend the stable door" })).data.code;
   await at(max, `/${work}/value`, { pints: 3 });
   await at(sam, `/${work}/claim`);
   await at(sam, `/${work}/proof`, { body: "new hinges" });

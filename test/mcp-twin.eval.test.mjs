@@ -65,7 +65,7 @@ async function walkTheTwins(clock, otherDoor, letThrough = {}) {
       const { contracts } = await twins[0].door(twins[0].regulars[0], "contracts");
       const ripe = contracts.filter((c) => ripeStates.includes(c.state));
       if (ripe.length && next() < 0.85) return oneOf(ripe);
-      return contracts.length && next() < 0.9 ? oneOf(contracts) : { contract: upTo(60), claimed_by: [], pints: 0 };
+      return contracts.length && next() < 0.9 ? oneOf(contracts) : { code: String(upTo(60)).padStart(8, "0"), claimed_by: [], pints: 0 };
     };
     const mostly = (seats) => (next() < 0.8 ? oneOf(seats) : oneOf(SEATS));
     const oneWhoTookIt = (found) => {
@@ -75,17 +75,17 @@ async function walkTheTwins(clock, otherDoor, letThrough = {}) {
 
     const moves = {
       propose: async (step) => [oneOf(SEATS), { title: "work of step " + step }],
-      value: async () => [mostly(MODERATORS), { contract: (await someContract("proposed", "open", "claimed")).contract, pints: oneOf([0, 1, 1, 2, 3, 5, 8]) }],
-      claim: async () => [mostly(HANDS), { contract: (await someContract("proposed", "open", "claimed")).contract }],
-      release: async () => { const found = await someContract("claimed"); return [oneWhoTookIt(found), { contract: found.contract }]; },
-      prove: async (step) => { const found = await someContract("claimed"); return [oneWhoTookIt(found), { contract: found.contract, body: "done at step " + step }]; },
+      value: async () => [mostly(MODERATORS), { contract: (await someContract("proposed", "open", "claimed")).code, pints: oneOf([0, 1, 1, 2, 3, 5, 8]) }],
+      claim: async () => [mostly(HANDS), { contract: (await someContract("proposed", "open", "claimed")).code }],
+      release: async () => { const found = await someContract("claimed"); return [oneWhoTookIt(found), { contract: found.code }]; },
+      prove: async (step) => { const found = await someContract("claimed"); return [oneWhoTookIt(found), { contract: found.code, body: "done at step " + step }]; },
       accept: async () => {
         const found = await someContract("proven");
         const lastTakesAll = found.claimed_by.length > 1 && next() < 0.6;
-        return [mostly(HUMANS), { contract: found.contract, ...(lastTakesAll ? { split: Object.fromEntries(found.claimed_by.map((nick, index) => [nick, index === found.claimed_by.length - 1 ? found.pints : 0])) } : {}) }];
+        return [mostly(HUMANS), { contract: found.code, ...(lastTakesAll ? { split: Object.fromEntries(found.claimed_by.map((nick, index) => [nick, index === found.claimed_by.length - 1 ? found.pints : 0])) } : {}) }];
       },
-      reject: async (step) => [mostly(HUMANS), { contract: (await someContract("proven")).contract, body: "not yet, at step " + step }],
-      cancel: async () => [mostly(MODERATORS), { contract: (await someContract("proposed", "open", "claimed", "proven")).contract, body: "no longer wanted" }],
+      reject: async (step) => [mostly(HUMANS), { contract: (await someContract("proven")).code, body: "not yet, at step " + step }],
+      cancel: async () => [mostly(MODERATORS), { contract: (await someContract("proposed", "open", "claimed", "proven")).code, body: "no longer wanted" }],
       give: async () => {
         const { balances } = await twins[0].door(twins[0].regulars[0], "pints");
         const flush = SEATS.filter((seat) => balances[nicks[seat]] > 0);

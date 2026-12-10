@@ -45,7 +45,7 @@ test("the room in the address wins over a room named in the body or the query", 
   assert.equal(read.status, 200);
   assert.deepEqual(read.data.messages.map((line) => line.body), ["the ponies are fed", "the door is mended"], "a read of the stable's address answers with the stable's lines, whatever room its query names");
 
-  const proposes = async (room, title) => (await call("POST", `/api/rooms/${room}/contracts`, sam.key, { as: sam.as, title })).data.contract;
+  const proposes = async (room, title) => (await call("POST", `/api/rooms/${room}/contracts`, sam.key, { as: sam.as, title })).data.code;
   const inTheAddress = await proposes("stable", "Sweep the yard");
   const inTheBody = await proposes("stable", "Oil the hinges");
   assert.notEqual(inTheAddress, inTheBody);

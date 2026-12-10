@@ -20,7 +20,7 @@ async function room() {
   const board = async () => (await call("GET", "/api/rooms/hunt/board", pip.key)).data;
   const lines = async () => (await call("GET", "/api/rooms/hunt/messages", sam.key)).data.messages;
   const proven = async (who, title) => {
-    const n = (await work(sam, "", { title })).data.contract;
+    const n = (await work(sam, "", { title })).data.code;
     await work(nob, `/${n}/value`, { pints: 2 });
     await work(who, `/${n}/claim`);
     await work(who, `/${n}/proof`, { body: "done" });

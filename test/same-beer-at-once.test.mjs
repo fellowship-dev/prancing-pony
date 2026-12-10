@@ -14,7 +14,7 @@ test("the same beer put on a line twice at the same moment is one pint", async (
   const pip = await seat("pip", "pippin");
   await call("POST", "/api/pints/brew", OWNER, { pints: 2 });
   const at = (by, path, body = {}) => call("POST", "/api/rooms/lobby/contracts" + path, by.key, { as: by.as, ...body });
-  const earned = (await at(max, "", { title: "work for samwise" })).data.contract;
+  const earned = (await at(max, "", { title: "work for samwise" })).data.code;
   await at(max, `/${earned}/value`, { pints: 2 });
   await at(sam, `/${earned}/claim`);
   await at(sam, `/${earned}/proof`, { body: "done" });

@@ -22,7 +22,7 @@ async function innWithAHuntAndAPintInTheOrcsPocket() {
 
   await call("POST", "/api/pints/brew", OWNER, { pints: 2 });
   const lobby = (by, path, body = {}) => call("POST", "/api/rooms/lobby/contracts" + path, by.key, { as: by.as, ...body });
-  const n = (await lobby(max, "", { title: "work for samwise" })).data.contract;
+  const n = (await lobby(max, "", { title: "work for samwise" })).data.code;
   await lobby(max, `/${n}/value`, { pints: 2 });
   await lobby(sam, `/${n}/claim`);
   await lobby(sam, `/${n}/proof`, { body: "done" });
@@ -92,7 +92,7 @@ test("a room key sent to every MCP tool after its room closed is met by 401 each
 
   t.mock.timers.tick(HALF_AN_HOUR_MS);
   const as = orc.as;
-  const args = { room: "hunt", as, contract: 1, line, to: line, emoji: "👍", body: "x", title: "work", name: "den", q: "boar", pints: 1 };
+  const args = { room: "hunt", as, contract: "a1b2c3d4", line, to: line, emoji: "👍", body: "x", title: "work", name: "den", q: "boar", pints: 1 };
   for (const name of tools) {
     const { status } = await rpc({ method: "tools/call", params: { name, arguments: args } });
     assert.equal(status, 401, `the MCP tool ${name} answered ${status} to a key whose room has closed; it must be 401`);

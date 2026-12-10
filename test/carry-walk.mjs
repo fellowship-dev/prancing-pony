@@ -51,7 +51,7 @@ export function walkOn(east, { next, upTo, oneOf }, letThrough, linesKnown = [])
     if (ripe.length && next() < 0.9) return oneOf(ripe);
     return all.length ? oneOf(all) : null;
   };
-  const onContract = (who, found, step, body = {}) => (found ? call("POST", `/api/rooms/${ROOM}/contracts/${found.contract}/${step}`, who.key, { as: who.as, ...body }) : NOTHING_TO_ACT_ON);
+  const onContract = (who, found, step, body = {}) => (found ? call("POST", `/api/rooms/${ROOM}/contracts/${found.code}/${step}`, who.key, { as: who.as, ...body }) : NOTHING_TO_ACT_ON);
   const judge = () => (next() < 0.85 ? oneOf(judges) : oneOf(people));
   const hand = () => (next() < 0.8 ? oneOf(hands) : oneOf(people));
   const oneWhoTook = (found) => {
@@ -87,7 +87,7 @@ export function walkOn(east, { next, upTo, oneOf }, letThrough, linesKnown = [])
     propose: async () => {
       const who = oneOf(people);
       const answered = await call("POST", `/api/rooms/${ROOM}/contracts`, who.key, { as: who.as, title: `work ${++made}` });
-      if (answered.status === 201) lines.push(answered.data.contract);
+      if (answered.status === 201) lines.push(answered.data.line);
       return answered;
     },
     value: async () => onContract(judge(), await some("proposed", "open", "claimed", "proven"), "value", { pints: oneOf([0, 1, 2, 3]) }),

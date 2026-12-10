@@ -19,7 +19,7 @@ async function innAtWork() {
   const pip = await seat("pip", "pippin");
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
-  const proposed = async (title) => (await at(max, "", { title })).data.contract;
+  const proposed = async (title) => (await at(max, "", { title })).data.code;
   const balances = async () => (await call("GET", "/api/pints", OWNER)).data.balances;
   const start = Date.now();
   const ring = (hoursLater) => env.DIRECTORY.get("directory").soberUp({ now: start + hoursLater * HOUR, ...sobrietyOf(env) });

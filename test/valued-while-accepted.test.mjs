@@ -18,7 +18,7 @@ test("work valued while it is being accepted is not accepted at the worth read b
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
-  const proven = (await at(max, "", { title: "Mend the stable door" })).data.contract;
+  const proven = (await at(max, "", { title: "Mend the stable door" })).data.code;
   await at(sam, `/${proven}/claim`);
   await at(sam, `/${proven}/proof`, { body: "new hinges" });
 

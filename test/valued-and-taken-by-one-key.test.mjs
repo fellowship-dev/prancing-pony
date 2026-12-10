@@ -20,8 +20,8 @@ async function innWithWork() {
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
-  const work = (await at(max, "", { title: "Mend the stable door" })).data.contract;
-  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.contract === work);
+  const work = (await at(max, "", { title: "Mend the stable door" })).data.code;
+  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.code === work);
   const room = env.ROOMS.get(env.ROOMS.idFromName("works"));
   const directory = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
   const justBefore = (object, step, crossing) => {

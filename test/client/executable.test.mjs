@@ -14,7 +14,7 @@ test("the executable answers each command as the pinned answers say", async (t) 
   await inn.maxSays("common-room", "a\u0085 \u0085b c\u001b[2Jd \u000b e‮f \n \u0085 \n g  ﻿h");
   const { pony, home } = machine(t);
   const version = readFileSync(new URL("../../rust/Cargo.toml", import.meta.url), "utf8").match(/^version = "([^"]+)"$/m)[1];
-  const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replaceAll(version, "<version>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/"code": "[^"]*"/g, '"code": "<code>"').replace(/\(code [0-9a-f]{8,64}\)/g, "(code <code>)").replace(/^(\d+  )[0-9a-f]{8,64}  /gm, "$1<code>  ").replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
+  const alike = (text) => text.replaceAll(home, "<home>").replaceAll(inn.url, "<inn>").replaceAll(version, "<version>").replace(/PONY-[0-9a-f]{18}/g, "PONY-<mark>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|\b1\d{12}\b/g, "<when>").replace(/"id": "[^"]*"/g, '"id": "<id>"').replace(/"code": "[^"]*"/g, '"code": "<code>"').replace(/\bjob [0-9a-f]{8,64}\b/g, "job <code>").replace(/^[0-9a-f]{8,64}  /gm, "<code>  ").replace(/\b\d+[smhd] ago/g, "<long> ago").replace(/^  pony (open|invite) .*\n/gm, "");
 
   const steps = [
     ["join", "<inn>", "--key", "<key>", "--inn", "shire", "--name", "frodo"],
@@ -26,7 +26,7 @@ test("the executable answers each command as the pinned answers say", async (t) 
     ["say", "common-room", "evening", "all", "--dry-run"], ["say", "common-room", "x".repeat(701)], ["say", "common-room"], ["say", "common-room", "evening", "all"],
     ["react", "common-room", "1", "👍"], ["read", "common-room", "--all"], ["react", "common-room", "1", "👍", "--off"], ["react", "common-room"],
     ["work", "common-room"], ["work", "common-room", "propose", "Sweep", "the", "yard"], ["work", "common-room"], ["work", "common-room", "--json"],
-    ["work", "common-room", "value", "4", "3"], ["work", "common-room", "claim", "4", "--at", "branch sweep\u001b[2J the\nyard"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
+    ["work", "common-room", "value", "4", "3"], ["work", "common-room", "value", "deadbeef", "3"], ["work", "common-room", "claim", "4", "--at", "branch sweep\u001b[2J the\nyard"], ["work", "common-room", "claim", "nine"], ["work", "common-room"],
     ["work", "common-room", "--mine"], ["work", "common-room", "--state", "claimed", "--json"], ["work", "common-room", "--state", "proven"], ["work", "common-room", "--state", "mislaid"], ["work", "common-room", "--mine", "--state"],
     ["work", "common-room", "release", "4"], ["work", "common-room", "release", "4"], ["work", "common-room", "release"], ["work", "common-room"],
     ["pints"], ["pints", "--json"], ["pints", "brew", "5"], ["pints", "brew"], ["pints", "brew", "lots"], ["pints", "give", "@max", "2"], ["pints", "give", "@max", "9"],

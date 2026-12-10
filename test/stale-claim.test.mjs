@@ -17,8 +17,8 @@ async function innWithWork({ minutes, oneTaker = true, ...extra } = {}) {
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
-  const n = (await at(max, "", { title: "Mend the stable door" })).data.contract;
-  const contract = async () => (await call("GET", "/api/rooms/works/contracts", sam.key)).data.contracts.find((c) => c.contract === n);
+  const n = (await at(max, "", { title: "Mend the stable door" })).data.code;
+  const contract = async () => (await call("GET", "/api/rooms/works/contracts", sam.key)).data.contracts.find((c) => c.code === n);
   return { call, sam, pip, max, at, n, contract };
 }
 

@@ -19,7 +19,7 @@ test("revoking the name of one of the inn's own accounts moves no pints", async 
   await call("POST", "/api/rooms", OWNER, { name: "works" });
   const max = (await call("POST", "/api/hello", OWNER, { name: "max" })).data;
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
-  const n = (await call("POST", "/api/rooms/works/contracts", OWNER, { as: max.as, title: "Mend the stable door" })).data.contract;
+  const n = (await call("POST", "/api/rooms/works/contracts", OWNER, { as: max.as, title: "Mend the stable door" })).data.code;
   await call("POST", `/api/rooms/works/contracts/${n}/value`, OWNER, { as: max.as, pints: 4 });
   const before = (await call("GET", "/api/pints", OWNER)).data;
   assert.deepEqual([before.cellar, before.set_aside], [6, 4]);

@@ -23,7 +23,7 @@ async function drinkingInn(extra = { PINTS: "true", SOBER_EVERY_HOURS: "6" }) {
   await call("POST", "/api/pints/brew", OWNER, { pints: 50 });
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const pay = async (who, pints, title = "work for " + who.nick) => {
-    const n = (await at(max, "", { title })).data.contract;
+    const n = (await at(max, "", { title })).data.code;
     await at(max, `/${n}/value`, { pints });
     await at(who, `/${n}/claim`);
     await at(who, `/${n}/proof`, { body: "done" });
@@ -62,7 +62,7 @@ test("the innkeeper does not sober up, and nobody does while their proven work w
   const { at, max, pay, tally, ring, sam, pip, butterbur } = await drinkingInn();
   await pay(sam, 2);
   await pay(pip, 2);
-  const n = (await at(butterbur, "", { title: "Mend the stable door" })).data.contract;
+  const n = (await at(butterbur, "", { title: "Mend the stable door" })).data.code;
   await at(max, `/${n}/value`, { pints: 4 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "new hinges" });
@@ -101,7 +101,7 @@ test("a key that sobers to nothing is buried after the grace time unless it earn
 test("proving work nobody has valued does not stop the clock", async () => {
   const { at, pay, tally, ring, sam } = await drinkingInn();
   await pay(sam, 2);
-  const own = (await at(sam, "", { title: "Admire the view" })).data.contract;
+  const own = (await at(sam, "", { title: "Admire the view" })).data.code;
   await at(sam, `/${own}/claim`);
   await at(sam, `/${own}/proof`, { body: "admired" });
   ring(6);

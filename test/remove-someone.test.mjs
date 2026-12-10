@@ -226,7 +226,7 @@ test("the pints a removed key holds stay where they are; work of theirs accepted
   const { call, remove, max, nob, pip } = await anInn({ PINTS: "true" });
   assert.equal((await call("POST", "/api/pints/brew", OWNER, { pints: 5 })).status, 201);
   const work = async (title, pints) => {
-    const { contract } = (await call("POST", "/api/rooms/lobby/contracts", OWNER, { as: max.as, title })).data;
+    const { code: contract } = (await call("POST", "/api/rooms/lobby/contracts", OWNER, { as: max.as, title })).data;
     const step = async (who, name, body = {}) => {
       const answered = await call("POST", `/api/rooms/lobby/contracts/${contract}/${name}`, who.key, { as: who.as, ...body });
       assert.equal(answered.status, 200, `${name} of ${title}: ${JSON.stringify(answered.data)}`);

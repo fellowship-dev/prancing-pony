@@ -20,10 +20,10 @@ async function innWithWorkTaken() {
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const balances = async () => (await call("GET", "/api/pints", OWNER)).data.balances;
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
-  const work = (await at(max, "", { title: "Mend the stable door" })).data.contract;
+  const work = (await at(max, "", { title: "Mend the stable door" })).data.code;
   await at(max, `/${work}/value`, { pints: 4 });
   await at(sam, `/${work}/claim`);
-  const listed = async () => (await call("GET", "/api/rooms/works/contracts", merry.key)).data.contracts.find((c) => c.contract === work);
+  const listed = async () => (await call("GET", "/api/rooms/works/contracts", merry.key)).data.contracts.find((c) => c.code === work);
   const said = async () => (await call("GET", "/api/rooms/works/messages", merry.key)).data.messages.map((line) => line.body);
   const room = env.ROOMS.get(env.ROOMS.idFromName("works"));
   const justBefore = (step, crossing) => {
@@ -46,8 +46,8 @@ test("whoever gave a proof rewords it while it waits to be judged, and the list 
   assert.equal((await listed()).proof, "The stable door shuts and latches. Commit abc123 on main", "anyone who lists the work reads the latest words");
 
   const lines = await said();
-  assert.ok(lines.includes(`✅ proof for contract ${work}: done, see abc123`), "the first words stay in the room's record, as the line they were");
-  assert.equal(lines.at(-1), `✏️ rewords the proof for contract ${work}: The stable door shuts and latches. Commit abc123 on main`, "and the rewording is a line of its own, so the room sees the proof change");
+  assert.ok(lines.includes(`✅ proof for job ${work}: done, see abc123`), "the first words stay in the room's record, as the line they were");
+  assert.equal(lines.at(-1), `✏️ rewords the proof for job ${work}: The stable door shuts and latches. Commit abc123 on main`, "and the rewording is a line of its own, so the room sees the proof change");
 
   const same = await at(sam, `/${work}/proof`, { body: "The stable door shuts and latches. Commit abc123 on main" });
   assert.deepEqual([same.status, same.data.error], [409, "those are its words already"], "the same words again add no line");
@@ -83,7 +83,7 @@ test("a proof is not reworded once the work is accepted or cancelled", async () 
   assert.deepEqual([afterAccept.status, afterAccept.data.error], [409, "that contract is finished"], "what was paid for is what the judge read: its words do not change afterwards");
   assert.equal((await listed()).proof, "new hinges");
 
-  const second = (await at(max, "", { title: "Sweep the yard" })).data.contract;
+  const second = (await at(max, "", { title: "Sweep the yard" })).data.code;
   await at(sam, `/${second}/claim`);
   await at(sam, `/${second}/proof`, { body: "swept" });
   await at(max, `/${second}/cancel`);

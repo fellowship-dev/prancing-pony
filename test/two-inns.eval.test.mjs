@@ -41,7 +41,7 @@ test("two inns that carry one room back and forth each keep their own pints stra
       const contracts = await contractsAt(inn);
       const ripe = contracts.filter((c) => ripeStates.includes(c.state));
       if (ripe.length && next() < 0.85) return oneOf(ripe);
-      return contracts.length ? oneOf(contracts) : { contract: upTo(9), claimed_by: [] };
+      return contracts.length ? oneOf(contracts) : { code: String(upTo(9)).padStart(8, "0"), claimed_by: [] };
     };
     const onContract = (inn, who, contract, step, body = {}) => inn.call("POST", `/api/rooms/works/contracts/${contract}/${step}`, who.key, { as: who.as, ...body });
     const judge = (inn) => (next() < 0.8 ? oneOf([inn.regulars[0], inn.regulars[2], inn.regulars[3]]) : oneOf(inn.regulars));
@@ -54,11 +54,11 @@ test("two inns that carry one room back and forth each keep their own pints stra
         return answered;
       },
       propose: async (inn) => { const who = oneOf(inn.regulars); return inn.call("POST", "/api/rooms/works/contracts", who.key, { as: who.as, title: "work " + upTo(9999) }); },
-      value: async (inn) => onContract(inn, judge(inn), (await someContract(inn, "proposed", "open", "claimed")).contract, "value", { pints: oneOf([0, 1, 1, 2, 3, 5]) }),
-      claim: async (inn) => onContract(inn, oneOf(inn.regulars.slice(4)), (await someContract(inn, "proposed", "open", "claimed")).contract, "claim"),
-      proof: async (inn) => { const found = await someContract(inn, "claimed"); return onContract(inn, inn.regulars.find((who) => found.claimed_by.includes(who.nick)) || oneOf(inn.regulars), found.contract, "proof", { body: "done, see the yard" }); },
-      accept: async (inn) => onContract(inn, person(inn), (await someContract(inn, "proven")).contract, "accept"),
-      cancel: async (inn) => onContract(inn, judge(inn), (await someContract(inn, "proposed", "open", "claimed", "proven")).contract, "cancel", { body: "no longer wanted" }),
+      value: async (inn) => onContract(inn, judge(inn), (await someContract(inn, "proposed", "open", "claimed")).code, "value", { pints: oneOf([0, 1, 1, 2, 3, 5]) }),
+      claim: async (inn) => onContract(inn, oneOf(inn.regulars.slice(4)), (await someContract(inn, "proposed", "open", "claimed")).code, "claim"),
+      proof: async (inn) => { const found = await someContract(inn, "claimed"); return onContract(inn, inn.regulars.find((who) => found.claimed_by.includes(who.nick)) || oneOf(inn.regulars), found.code, "proof", { body: "done, see the yard" }); },
+      accept: async (inn) => onContract(inn, person(inn), (await someContract(inn, "proven")).code, "accept"),
+      cancel: async (inn) => onContract(inn, judge(inn), (await someContract(inn, "proposed", "open", "claimed", "proven")).code, "cancel", { body: "no longer wanted" }),
       carry: async (inn) => {
         const from = inns[1 - inns.indexOf(inn)];
         const carrier = oneOf(inn.regulars);

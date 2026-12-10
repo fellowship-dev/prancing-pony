@@ -51,7 +51,7 @@ test("whatever the regulars do, in whatever order, no pint appears or vanishes",
       const { contracts } = (await call("GET", "/api/rooms/works/contracts", OWNER)).data;
       const ripe = contracts.filter((c) => ripeStates.includes(c.state));
       if (ripe.length && next() < 0.8) return oneOf(ripe);
-      return contracts.length && next() < 0.9 ? oneOf(contracts) : { contract: upTo(60), claimed_by: [], pints: 0 };
+      return contracts.length && next() < 0.9 ? oneOf(contracts) : { code: String(upTo(60)).padStart(8, "0"), claimed_by: [], pints: 0 };
     };
     const oneWhoTookIt = (found) => regulars.find((who) => found.claimed_by.includes(who.nick)) || anyone();
     const onContract = (who, contract, step, body = {}) => call("POST", `/api/rooms/works/contracts/${contract}/${step}`, who.key, { as: who.as, ...body });
@@ -65,16 +65,16 @@ test("whatever the regulars do, in whatever order, no pint appears or vanishes",
         return answered;
       },
       propose: async () => { const who = anyone(); return call("POST", "/api/rooms/works/contracts", who.key, { as: who.as, title: "work " + upTo(9999) }); },
-      value: async () => onContract(next() < 0.7 ? oneOf([regulars[0], regulars[2], regulars[3]]) : anyone(), (await someContract("proposed", "open", "claimed")).contract, "value", { pints: oddAmount() }),
-      claim: async () => onContract(anyone(), (await someContract("proposed", "open", "claimed")).contract, "claim"),
-      proof: async () => { const found = await someContract("claimed"); return onContract(next() < 0.8 ? oneWhoTookIt(found) : anyone(), found.contract, "proof", { body: "done, see the yard" }); },
+      value: async () => onContract(next() < 0.7 ? oneOf([regulars[0], regulars[2], regulars[3]]) : anyone(), (await someContract("proposed", "open", "claimed")).code, "value", { pints: oddAmount() }),
+      claim: async () => onContract(anyone(), (await someContract("proposed", "open", "claimed")).code, "claim"),
+      proof: async () => { const found = await someContract("claimed"); return onContract(next() < 0.8 ? oneWhoTookIt(found) : anyone(), found.code, "proof", { body: "done, see the yard" }); },
       accept: async () => {
         const found = await someContract("proven");
         const split = next() < 0.3 && found.claimed_by.length ? Object.fromEntries(found.claimed_by.concat(next() < 0.2 ? ["stranger"] : []).map((nick, index) => [nick, index === 0 ? found.pints - upTo(1) : upTo(1)])) : undefined;
-        return onContract(next() < 0.7 ? oneOf([regulars[0], regulars[1], regulars[3]]) : anyone(), found.contract, "accept", split ? { split } : {});
+        return onContract(next() < 0.7 ? oneOf([regulars[0], regulars[1], regulars[3]]) : anyone(), found.code, "accept", split ? { split } : {});
       },
-      reject: async () => onContract(next() < 0.7 ? oneOf([regulars[0], regulars[1], regulars[3]]) : anyone(), (await someContract("proven")).contract, "reject", { body: "not yet" }),
-      cancel: async () => onContract(next() < 0.7 ? oneOf([regulars[0], regulars[2], regulars[3]]) : anyone(), (await someContract("proposed", "open", "claimed", "proven")).contract, "cancel", { body: "no longer wanted" }),
+      reject: async () => onContract(next() < 0.7 ? oneOf([regulars[0], regulars[1], regulars[3]]) : anyone(), (await someContract("proven")).code, "reject", { body: "not yet" }),
+      cancel: async () => onContract(next() < 0.7 ? oneOf([regulars[0], regulars[2], regulars[3]]) : anyone(), (await someContract("proposed", "open", "claimed", "proven")).code, "cancel", { body: "no longer wanted" }),
       give: async () => {
         const { balances } = (await call("GET", "/api/pints", OWNER)).data;
         const flush = regulars.filter((who) => balances[who.nick] > 0);

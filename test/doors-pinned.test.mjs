@@ -49,7 +49,7 @@ async function anInnMidEvening() {
   await call("POST", `${STABLE}/messages/${hidden}/hide`, sam.key, { as: sam.as });
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
   const work = async (title, ...steps) => {
-    const { contract } = await call("POST", `${STABLE}/contracts`, OWNER, { as: max.as, title });
+    const { code: contract } = await call("POST", `${STABLE}/contracts`, OWNER, { as: max.as, title });
     for (const [who, step, body] of steps) await call("POST", `${STABLE}/contracts/${contract}/${step}`, who.key, { as: who.as, ...body });
     return contract;
   };

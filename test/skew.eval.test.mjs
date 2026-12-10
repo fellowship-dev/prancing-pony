@@ -37,7 +37,7 @@ function innOf({ classes = NEWER, doors = worker, side = "" } = {}) {
   inn.at = (who, path, body = {}) => inn.call("POST", `/api/rooms/${WORKS}/contracts${path}`, who.key, { as: who.as, ...body });
   inn.says = (who, body) => inn.call("POST", `/api/rooms/${WORKS}/messages`, who.key, { as: who.as, body });
   inn.fault = (door, said) => inn.answers.push({ door, status: "fault", said });
-  inn.named = (job) => (inn.doors === worker ? job.contract : job.contract ?? job.code);
+  inn.named = (job) => job.code;
   return inn;
 }
 
@@ -232,7 +232,10 @@ test("an inn of the older commit that wakes as this commit over what it stored r
   assert.deepEqual(faultsOf(inn), [], "every read is answered after the change");
   assert.equal(after.jobs.length, before.jobs.length);
   for (const [at, job] of before.jobs.entries()) {
-    assert.deepEqual(Object.fromEntries(Object.keys(job).map((field) => [field, after.jobs[at][field]])), job, `job ${job.contract} reads as it did, takers and all`);
+    const { contract, ...kept } = job;
+    const asNowTold = { ...kept, line: job.line ?? contract };
+    assert.deepEqual(Object.fromEntries(Object.keys(asNowTold).map((field) => [field, after.jobs[at][field]])), asNowTold, `job ${job.code} reads as it did, takers and all, with the number an older inn called contract now given as line`);
+    assert.equal("contract" in after.jobs[at], false);
   }
   assert.deepEqual(after.tally, before.tally, "the cellar, what is set aside and every balance read as they did");
   assert.deepEqual(recordsOf(after), recordsOf(before), "and so does every line");

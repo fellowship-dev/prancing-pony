@@ -18,7 +18,7 @@ async function innWhereABeerIsAPint(extra = { PINTS: "true", PINT_REACTION: "ðŸ
   const earn = async (who, pints) => {
     await call("POST", "/api/pints/brew", OWNER, { pints });
     const at = (by, path, body = {}) => call("POST", "/api/rooms/lobby/contracts" + path, by.key, { as: by.as, ...body });
-    const n = (await at(max, "", { title: "work for " + who.nick })).data.contract;
+    const n = (await at(max, "", { title: "work for " + who.nick })).data.code;
     await at(max, `/${n}/value`, { pints });
     await at(who, `/${n}/claim`);
     await at(who, `/${n}/proof`, { body: "done" });

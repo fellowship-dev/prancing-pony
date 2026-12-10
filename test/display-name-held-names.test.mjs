@@ -36,7 +36,7 @@ test("a display name that reads as a buried name is refused as a living one is",
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   await call("POST", "/api/rooms", OWNER, { name: "works" });
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
-  const n = (await at(max, "", { title: "Mend the stable door" })).data.contract;
+  const n = (await at(max, "", { title: "Mend the stable door" })).data.code;
   await at(max, `/${n}/value`, { pints: 1 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "done" });

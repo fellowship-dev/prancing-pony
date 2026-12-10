@@ -29,14 +29,14 @@ test("the contracts tool declares state, and with one it lists only the work tha
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
   const at = (who, name, args = {}) => tool(who.key, name, { room: "works", as: who.as, ...args });
 
-  const door = (await at(sam, "propose", { title: "Mend the stable door" })).contract;
-  const well = (await at(sam, "propose", { title: "Dig a second well" })).contract;
-  const gate = (await at(sam, "propose", { title: "Mind the gate" })).contract;
+  const door = (await at(sam, "propose", { title: "Mend the stable door" })).code;
+  const well = (await at(sam, "propose", { title: "Dig a second well" })).code;
+  const gate = (await at(sam, "propose", { title: "Mind the gate" })).code;
   await at(nob, "value", { contract: door, pints: 3 });
   await at(nob, "value", { contract: well, pints: 2 });
   await at(sam, "claim", { contract: well });
 
-  const listed = async (state) => (await at(sam, "contracts", state === undefined ? {} : { state })).contracts.map((work) => [work.contract, work.state]);
+  const listed = async (state) => (await at(sam, "contracts", state === undefined ? {} : { state })).contracts.map((work) => [work.code, work.state]);
   assert.deepEqual(await listed(), [[door, "open"], [well, "claimed"], [gate, "proposed"]]);
   assert.deepEqual(await listed("open"), [[door, "open"]]);
   assert.deepEqual(await listed("claimed"), [[well, "claimed"]]);
@@ -44,6 +44,6 @@ test("the contracts tool declares state, and with one it lists only the work tha
   assert.deepEqual(await listed("accepted"), []);
   assert.equal((await at(sam, "contracts", { state: "finished" })).refused, "state is one of proposed, open, claimed, proven, accepted or cancelled");
 
-  const overHttp = (await call("GET", "/api/rooms/works/contracts?state=open", sam.key)).data.contracts.map((work) => [work.contract, work.state]);
+  const overHttp = (await call("GET", "/api/rooms/works/contracts?state=open", sam.key)).data.contracts.map((work) => [work.code, work.state]);
   assert.deepEqual(overHttp, await listed("open"), "the tool and the HTTP door list the same work for the same state");
 });

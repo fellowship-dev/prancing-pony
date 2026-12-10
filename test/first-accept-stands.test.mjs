@@ -30,7 +30,7 @@ async function innOf(side) {
   };
   const acceptsAndPays = async (pints, proof) => {
     assert.equal((await call("POST", "/api/pints/brew", OWNER, { pints: 5 })).status, 201);
-    const door = (await theDoor()).contract;
+    const door = (await theDoor()).code;
     await step(nob, `/${door}/value`, { pints });
     await step(sam, `/${door}/claim`);
     await step(sam, `/${door}/proof`, { body: proof });
@@ -68,12 +68,12 @@ test("work accepted on one host keeps the proof that was accepted when a sending
   const east = await innOf("-east");
   await east.step(east.nob, "", { title: DOOR });
   await west.takesIn(await east.everyRecord());
-  const door = (await west.theDoor()).contract;
+  const door = (await west.theDoor()).code;
   await west.step(west.nob, `/${door}/value`, { pints: 0 });
   await west.step(west.sam, `/${door}/claim`);
   await west.step(west.sam, `/${door}/proof`, { body: "new hinges" });
   await east.takesIn(await west.everyRecord());
-  await east.step(east.butterbur, `/${(await east.theDoor()).contract}/reject`, { body: "the hinges still squeak" });
+  await east.step(east.butterbur, `/${(await east.theDoor()).code}/reject`, { body: "the hinges still squeak" });
   await sleep(5);
   await west.step(west.butterbur, `/${door}/accept`);
 

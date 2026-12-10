@@ -30,7 +30,8 @@ async function innWithWork(side = "") {
   const waitByNumber = (number, holder) => ledger.exec("INSERT OR REPLACE INTO awaiting_judgement (room, contract, holder) VALUES (?, ?, ?)", WORKS, number, holder);
   const claimsByNumber = () => ledger.exec("SELECT contract, nick FROM contract_claims WHERE room = ? ORDER BY contract, nick", WORKS).toArray().map((row) => [row.contract, row.nick]);
   const waitsByNumber = () => ledger.exec("SELECT contract, holder FROM awaiting_judgement WHERE room = ? ORDER BY contract, holder", WORKS).toArray().map((row) => [row.contract, row.holder]);
-  return { call, at, nob, sam, proposes, job, says, everyRecord, takesIn, room: env.ROOMS.get(WORKS), directory, ledger, claimByNumber, waitByNumber, claimsByNumber, waitsByNumber };
+  const claimsById = () => ledger.exec("SELECT job, nick FROM job_claims WHERE room = ? ORDER BY job, nick", WORKS).toArray().map((row) => [row.job, row.nick]);
+  return { call, at, nob, sam, proposes, job, says, everyRecord, takesIn, room: env.ROOMS.get(WORKS), directory, ledger, claimByNumber, waitByNumber, claimsByNumber, claimsById, waitsByNumber };
 }
 
 test("the inn's ledger says who took a job whether its number is given as line or as contract", async () => {
@@ -38,14 +39,14 @@ test("the inn's ledger says who took a job whether its number is given as line o
   const door = await inn.proposes("Mend the stable door");
   const yard = await inn.proposes("Sweep the yard");
   assert.equal((await inn.at(inn.sam, `/${door.code}/claim`)).status, 200);
-  inn.claimByNumber(door.contract, "pippin", "pip");
-  inn.claimByNumber(yard.contract, "meriadoc", "merry");
+  inn.claimByNumber(door.line, "pippin", "pip");
+  inn.claimByNumber(yard.line, "meriadoc", "merry");
   const both = { samwise: "sam", pippin: "pip" };
   for (const shape of SHAPES) {
-    assert.deepEqual([shape, await inn.directory.whoTook({ room: WORKS, id: door.id, [shape]: door.contract })], [shape, both]);
-    assert.deepEqual([shape, await inn.directory.whoTook({ room: WORKS, id: yard.id, [shape]: yard.contract })], [shape, { meriadoc: "merry" }]);
+    assert.deepEqual([shape, await inn.directory.whoTook({ room: WORKS, id: door.id, [shape]: door.line })], [shape, both]);
+    assert.deepEqual([shape, await inn.directory.whoTook({ room: WORKS, id: yard.id, [shape]: yard.line })], [shape, { meriadoc: "merry" }]);
   }
-  assert.deepEqual(await inn.directory.whoTook({ room: WORKS, id: door.id, line: door.contract, contract: yard.contract }), both, "given both, line is the one read");
+  assert.deepEqual(await inn.directory.whoTook({ room: WORKS, id: door.id, line: door.line, contract: yard.line }), both, "given both, line is the one read");
 });
 
 test("letting a job go clears the claim kept by number whether the number is given as line or as contract", async () => {
@@ -53,19 +54,19 @@ test("letting a job go clears the claim kept by number whether the number is giv
     const inn = await innWithWork();
     const door = await inn.proposes("Mend the stable door");
     const yard = await inn.proposes("Sweep the yard");
-    for (const number of [door.contract, yard.contract]) {
+    for (const number of [door.line, yard.line]) {
       inn.claimByNumber(number, "samwise", "sam");
       inn.claimByNumber(number, "pippin", "pip");
     }
-    await inn.directory.workWasLetGo({ room: WORKS, id: door.id, [shape]: door.contract, nick: "samwise" });
-    assert.deepEqual([shape, inn.claimsByNumber()], [shape, [[door.contract, "pippin"], [yard.contract, "pippin"], [yard.contract, "samwise"]]], "that name's claim on that job, and no other");
+    await inn.directory.workWasLetGo({ room: WORKS, id: door.id, [shape]: door.line, nick: "samwise" });
+    assert.deepEqual([shape, inn.claimsByNumber()], [shape, [[door.line, "pippin"], [yard.line, "pippin"], [yard.line, "samwise"]]], "that name's claim on that job, and no other");
   }
   const inn = await innWithWork();
   const door = await inn.proposes("Mend the stable door");
   const yard = await inn.proposes("Sweep the yard");
-  for (const number of [door.contract, yard.contract]) inn.claimByNumber(number, "samwise", "sam");
-  await inn.directory.workWasLetGo({ room: WORKS, id: door.id, line: door.contract, contract: yard.contract, nick: "samwise" });
-  assert.deepEqual(inn.claimsByNumber(), [[yard.contract, "samwise"]], "given both, line is the one read");
+  for (const number of [door.line, yard.line]) inn.claimByNumber(number, "samwise", "sam");
+  await inn.directory.workWasLetGo({ room: WORKS, id: door.id, line: door.line, contract: yard.line, nick: "samwise" });
+  assert.deepEqual(inn.claimsByNumber(), [[yard.line, "samwise"]], "given both, line is the one read");
 });
 
 test("a judgement clears the wait kept by number whether the number is given as line or as contract", async () => {
@@ -73,26 +74,45 @@ test("a judgement clears the wait kept by number whether the number is given as 
     const inn = await innWithWork();
     const door = await inn.proposes("Mend the stable door");
     const yard = await inn.proposes("Sweep the yard");
-    for (const number of [door.contract, yard.contract]) inn.waitByNumber(number, "sam");
-    await inn.directory.workWasJudged({ room: WORKS, id: door.id, [shape]: door.contract });
-    assert.deepEqual([shape, inn.waitsByNumber()], [shape, [[yard.contract, "sam"]]], "that job's wait, and not the other's");
+    for (const number of [door.line, yard.line]) inn.waitByNumber(number, "sam");
+    await inn.directory.workWasJudged({ room: WORKS, id: door.id, [shape]: door.line });
+    assert.deepEqual([shape, inn.waitsByNumber()], [shape, [[yard.line, "sam"]]], "that job's wait, and not the other's");
   }
   const inn = await innWithWork();
   const door = await inn.proposes("Mend the stable door");
   const yard = await inn.proposes("Sweep the yard");
-  for (const number of [door.contract, yard.contract]) inn.waitByNumber(number, "sam");
-  await inn.directory.workWasJudged({ room: WORKS, id: door.id, line: door.contract, contract: yard.contract });
-  assert.deepEqual(inn.waitsByNumber(), [[yard.contract, "sam"]], "given both, line is the one read");
+  for (const number of [door.line, yard.line]) inn.waitByNumber(number, "sam");
+  await inn.directory.workWasJudged({ room: WORKS, id: door.id, line: door.line, contract: yard.line });
+  assert.deepEqual(inn.waitsByNumber(), [[yard.line, "sam"]], "given both, line is the one read");
 });
 
-test("a room asked for a job by name gives its number as line and as contract, and no answer at a door gains line", async () => {
+const asBeforeLine = ({ line, ...job }) => ({ ...job, contract: line });
+
+test("a job let go in a room still running the code that answered contract and no line has its claim kept by that number cleared", async () => {
+  const inn = await innWithWork();
+  const door = await inn.proposes("Mend the stable door");
+  const yard = await inn.proposes("Sweep the yard");
+  const releaseAsNow = inn.room.release.bind(inn.room);
+  inn.room.release = async (...given) => {
+    const answered = await releaseAsNow(...given);
+    return answered.error ? answered : asBeforeLine(answered);
+  };
+  assert.equal((await inn.at(inn.sam, `/${door.code}/claim`)).status, 200);
+  for (const number of [door.line, yard.line]) inn.claimByNumber(number, "samwise", "sam");
+  const released = await inn.at(inn.sam, `/${door.code}/release`);
+  assert.deepEqual([released.status, released.data.line, "contract" in released.data], [200, door.line, false], "the number the older room called contract goes out as line");
+  assert.deepEqual([inn.claimsById(), inn.claimsByNumber()], [[], [[yard.line, "samwise"]]], "and the claim kept by that number is cleared, and no other job's");
+});
+
+test("a room asked for a job by name still gives its number as contract beside line, for the doors of the deploy before, and no answer at a door carries contract", async () => {
   const inn = await innWithWork();
   await inn.says("the ponies are fed");
   const door = await inn.proposes("Mend the stable door");
+  assert.equal("contract" in door, false);
   const named = await inn.room.contractNamed(door.code);
-  assert.deepEqual([named.id, named.contract, named.line], [door.id, door.contract, door.contract]);
-  const { line, ...asAtADoor } = named;
-  assert.deepEqual(asAtADoor, await inn.job(door.id), "beside line it is the job as the list gives it");
+  assert.deepEqual([named.id, named.line, named.contract], [door.id, door.line, door.line]);
+  const { contract, ...asAtADoor } = named;
+  assert.deepEqual(asAtADoor, await inn.job(door.id), "without contract it is the job as the list gives it");
   assert.deepEqual(await inn.room.contractNamed("abcdefab"), { error: "no such contract", status: 404 });
 
   assert.equal((await inn.at(inn.sam, `/${door.code}/claim`)).status, 200);
@@ -100,7 +120,7 @@ test("a room asked for a job by name gives its number as line and as contract, a
   const takenAgain = await inn.at(inn.sam, `/${door.code}/claim`);
   assert.equal(takenAgain.status, 200, "a taker with no key on record takes it again and is answered with the job as it stands");
   assert.deepEqual(takenAgain.data, await inn.job(door.id));
-  assert.equal("line" in takenAgain.data, false);
+  assert.deepEqual([takenAgain.data.line, takenAgain.data.code, takenAgain.data.id, "contract" in takenAgain.data], [door.line, door.code, door.id, false]);
 });
 
 test("a room that takes in a judgement made on another host names the job judged with its number as line and as contract", async () => {
@@ -116,5 +136,43 @@ test("a room that takes in a judgement made on another host names the job judged
   await east.takesIn(await west.everyRecord());
   assert.equal((await east.at(east.nob, `/${door.code}/cancel`, { body: "no need" })).status, 200);
   const taken = await west.room.importVerifiedRecords(await east.everyRecord(), WORKS);
-  assert.deepEqual(taken.judgedElsewhere, [{ id: door.id, contract: onWest.contract, line: onWest.contract }]);
+  assert.deepEqual(taken.judgedElsewhere, [{ id: door.id, line: onWest.line, contract: onWest.line }]);
+});
+
+test("every step the room answers the doors with still carries the job's number as contract beside line, and the door gives line alone", async () => {
+  const inn = await innWithWork();
+  const door = await inn.proposes("Mend the stable door");
+  const yard = await inn.proposes("Sweep the yard");
+  const butterbur = (await inn.call("POST", "/api/hello", OWNER, { name: "butterbur" })).data;
+  const max = { key: OWNER, as: butterbur.as };
+  const fromTheRoom = [];
+  for (const step of ["value", "claim", "release", "prove", "reject", "accept", "cancel"]) {
+    const asNow = inn.room[step].bind(inn.room);
+    inn.room[step] = async (...given) => {
+      const answered = await asNow(...given);
+      fromTheRoom.push([step, answered]);
+      return answered;
+    };
+  }
+  const atTheDoor = [];
+  const does = async (who, job, step, body) => {
+    const answered = await inn.at(who, `/${job.code}/${step}`, body);
+    assert.deepEqual([step, answered.status], [step, 200]);
+    atTheDoor.push([step, answered.data.line, "contract" in answered.data]);
+  };
+  await does(inn.nob, door, "value", { pints: 4 });
+  await does(inn.sam, door, "claim");
+  await does(inn.sam, door, "release");
+  await does(inn.sam, door, "claim");
+  await does(inn.sam, door, "proof", { body: "new hinges" });
+  await does(max, door, "reject", { body: "it still creaks" });
+  await does(inn.sam, door, "proof", { body: "oiled" });
+  await does(max, door, "accept");
+  await does(inn.nob, yard, "cancel", { body: "the rain did it" });
+
+  const numbers = [door.line, door.line, door.line, door.line, door.line, door.line, door.line, door.line, yard.line];
+  const steps = ["value", "claim", "release", "claim", "prove", "reject", "prove", "accept", "cancel"];
+  assert.deepEqual(fromTheRoom.map(([step, answered]) => [step, (answered.accepted ?? answered).line, (answered.accepted ?? answered).contract]), steps.map((step, at) => [step, numbers[at], numbers[at]]));
+  assert.deepEqual(atTheDoor, ["value", "claim", "release", "claim", "proof", "reject", "proof", "accept", "cancel"].map((step, at) => [step, numbers[at], false]));
+  assert.equal((await inn.job(door.id)).state, "accepted");
 });

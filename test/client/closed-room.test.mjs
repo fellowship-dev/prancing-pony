@@ -10,7 +10,7 @@ test("pony say, work claim, prove, release and propose to a room that has closed
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
   const contractAt = async (title) => {
-    const { contract } = await inn.asOwner("POST", "/api/rooms/hunt/contracts", { as: max.as, title });
+    const { code: contract } = await inn.asOwner("POST", "/api/rooms/hunt/contracts", { as: max.as, title });
     await inn.asOwner("POST", `/api/rooms/hunt/contracts/${contract}/value`, { as: max.as, pints: 1 });
     return String(contract);
   };
@@ -29,5 +29,5 @@ test("pony say, work claim, prove, release and propose to a room that has closed
   assert.deepEqual(await refused("work", "hunt", "propose", "Smoke", "the", "meat"), closed, "work propose");
 
   assert.match((await pony(["read", "hunt", "--all"])).out, /this room is closed\./, "and the room can still be read");
-  assert.match((await pony(["work", "hunt"])).out, new RegExp(`^${held}  [0-9a-f]{8}  claimed  worth 1  Bring down a boar  \\(taken by frodo\\)`, "m"), "and its work can still be listed");
+  assert.match((await pony(["work", "hunt"])).out, new RegExp(`^${held}  claimed  worth 1  Bring down a boar  \\(taken by frodo\\)`, "m"), "and its work can still be listed");
 });

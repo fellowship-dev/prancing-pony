@@ -22,7 +22,7 @@ async function threeTrueRecordsOfTwoLines() {
   };
   const first = (await does(sam, "/messages", { body: "second breakfast\nis served" })).seq;
   await does(pip, "/messages", { body: "and elevenses\nafter", re: first });
-  const door = (await does(max, "/contracts", { title: "Mend the stable door" })).contract;
+  const door = (await does(max, "/contracts", { title: "Mend the stable door" })).code;
   await does(sam, `/contracts/${door}/claim`, {});
   await does(sam, `/contracts/${door}/proof`, { body: "the door shuts\nsee the yard side" });
   const { messages } = (await call("GET", `/api/rooms/${ROOM}/messages?after=0&limit=200`, OWNER)).data;

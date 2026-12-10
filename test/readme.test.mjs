@@ -25,7 +25,7 @@ test("the README names every state a contract can be in", async () => {
   const at = async (path, body = {}) => (await call("POST", "/api/rooms/works/contracts" + path, key, { as: nob.as, ...body })).data;
 
   const proposed = await at("", { title: "Mend the stable door" });
-  const cancelled = await at(`/${proposed.contract}/cancel`);
+  const cancelled = await at(`/${proposed.code}/cancel`);
   const statesTheReadmeLists = fromRepository("docs/reference.md").match(/Its state is\s+([^.]+)\./)[1];
   for (const state of [proposed.state, cancelled.state]) {
     assert.ok(statesTheReadmeLists.includes("`" + state + "`"), `a client written from the README meets the state "${state}", so the README lists it`);

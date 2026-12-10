@@ -93,7 +93,7 @@ async function workTakenAndProvenByTheFirstOrc() {
   const { call, max, first } = inn;
   const at = (who, path, body = {}) => call("POST", `/api/rooms/lobby/contracts${path}`, who.key, { as: who.as, ...body });
   assert.equal((await call("POST", "/api/pints/brew", OWNER, { pints: 2 })).status, 201);
-  const { contract } = (await at(max, "", { title: "Sweep the yard" })).data;
+  const { code: contract } = (await at(max, "", { title: "Sweep the yard" })).data;
   const step = async (who, name, body = {}) => {
     const answered = await at(who, `/${contract}/${name}`, body);
     assert.equal(answered.status, 200, `${name} by ${who.nick}: ${JSON.stringify(answered.data)}`);

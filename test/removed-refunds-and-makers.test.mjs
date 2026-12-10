@@ -21,7 +21,7 @@ async function anInn(extra = {}) {
   };
   const brew = async (pints) => assert.equal((await call("POST", "/api/pints/brew", OWNER, { pints })).status, 201);
   const work = async (title, pints, takers) => {
-    const { contract } = (await at(max, "/contracts", { title })).data;
+    const { code: contract } = (await at(max, "/contracts", { title })).data;
     const step = async (who, name, body = {}) => {
       const answered = await at(who, `/contracts/${contract}/${name}`, body);
       assert.equal(answered.status, 200, `${name} of ${title} by ${who.nick}: ${JSON.stringify(answered.data)}`);

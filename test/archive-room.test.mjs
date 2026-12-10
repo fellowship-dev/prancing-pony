@@ -42,7 +42,7 @@ async function lobbyWithWorkAtEveryStage(inn) {
   const said = (await says(sam, "lobby", "the fire is lit")).data.seq;
   const inHaste = (await says(sam, "lobby", "said in haste")).data.seq;
   await at(sam, "lobby", `/messages/${inHaste}/hide`);
-  const propose = async (title) => (await at(max, "lobby", "/contracts", { title })).data.contract;
+  const propose = async (title) => (await at(max, "lobby", "/contracts", { title })).data.code;
   const sweep = await propose("Sweep the yard");
   const mend = await propose("Mend the stable door");
   const thatch = await propose("Thatch the roof");

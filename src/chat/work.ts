@@ -18,9 +18,9 @@ async function contractSeat(env, auth, { room, as }) {
   return { stub: roomStub(env, found.name), reward: found.reward, taking: { oneTaker: !!found.one_taker, staleMs: claimGoesStaleAfterMs(found) }, line: { room: found.name, nick, ...rateLimitFor(auth, nick) } };
 }
 
-type Job = { id: string; contract: number; claimed_by: string[] };
+type Job = { id: string; code: string; line?: number; contract?: number; claimed_by: string[] };
 
-const onThisHost = (room: string, found: Job): { room: string; id: string; contract: number } => ({ room, id: found.id, contract: found.contract });
+const onThisHost = (room: string, found: Job): { room: string; id: string; line: number } => ({ room, id: found.id, line: found.line ?? found.contract });
 
 async function holdersWhoTook(env, room: string, found: Job): Promise<(string | null)[]> {
   const took: Record<string, string> = await directory(env).whoTook(onThisHost(room, found));
@@ -28,20 +28,25 @@ async function holdersWhoTook(env, room: string, found: Job): Promise<(string | 
 }
 
 async function contractOrRefuse(stub, contract: unknown) {
-  const { line, ...found } = orRefuse(await stub.contractNamed(contract));
-  return found;
+  return orRefuse(await stub.contractNamed(contract));
 }
+
+type JobFromARoom = Job & Record<string, unknown>;
+type JobAtADoor = { line: number } & Record<string, unknown>;
+
+const atADoor = ({ contract, line, ...job }: JobFromARoom): JobAtADoor => ({ line: line ?? contract, ...job });
 
 export async function listContracts(env, auth, { room, state } = {}) {
   const found = await findRoom(env, auth, room);
-  return orRefuse(await roomStub(env, found.name).contracts(state, claimGoesStaleAfterMs(found)));
+  const { contracts, ...rest }: { contracts: JobFromARoom[] } = orRefuse(await roomStub(env, found.name).contracts(state, claimGoesStaleAfterMs(found)));
+  return { contracts: contracts.map(atADoor), ...rest };
 }
 
 export async function proposeContract(env, auth, { title, ...where } = {}) {
   const { stub, line } = await contractSeat(env, auth, where);
   title = String(title || "").replaceAll("\u0000", "").trim().replace(/\s+/g, " ");
   if (!title || title.length > MAX_TITLE) throw new HttpError(400, `say what the work is in a title of up to ${MAX_TITLE} characters`);
-  return orRefuse(await stub.propose({ ...line, title }));
+  return atADoor(orRefuse(await stub.propose({ ...line, title })));
 }
 
 export async function valueContract(env, auth, { contract, pints, ...where } = {}) {
@@ -51,7 +56,7 @@ export async function valueContract(env, auth, { contract, pints, ...where } = {
   const before = await contractOrRefuse(stub, contract);
   const valued = orRefuse(await stub.value({ ...line, contract: before.id, pints: worth, unit: reward || pintName(env), takers: before.claimed_by, caller: callerOf(auth), setsAside: !reward }));
   if (valued.proof && !reward) await directory(env).workAwaitsJudgement({ room: line.room, id: valued.id, holders: await holdersWhoTook(env, line.room, valued) });
-  return valued;
+  return atADoor(valued);
 }
 
 export async function claimContract(env, auth, { contract, at, ...where } = {}) {
@@ -62,14 +67,14 @@ export async function claimContract(env, auth, { contract, at, ...where } = {}) 
   const takenWithNoKeyOnRecord = found.claimed_by.includes(line.nick) && !(await directory(env).whoTook(onThisHost(line.room, found)))[line.nick];
   const taken = takenWithNoKeyOnRecord ? found : orRefuse(await stub.claim({ ...line, contract: found.id, ...taking, at: place, valuedBy: found.valued_by, caller: callerOf(auth) }));
   await directory(env).workWasTaken({ room: line.room, id: found.id, nick: line.nick, holder: holderIn(auth) });
-  return taken;
+  return atADoor(taken);
 }
 
 export async function releaseContract(env, auth, { contract, ...where } = {}) {
   const { stub, line } = await contractSeat(env, auth, where);
   const letGo = orRefuse(await stub.release({ ...line, contract }));
   await directory(env).workWasLetGo({ ...onThisHost(line.room, letGo), nick: line.nick });
-  return letGo;
+  return atADoor(letGo);
 }
 
 export async function proveContract(env, auth, { contract, body, ...where } = {}) {
@@ -78,7 +83,7 @@ export async function proveContract(env, auth, { contract, body, ...where } = {}
   if (!proof || proof.length > MAX_BODY - 100) throw new HttpError(400, "say what was done and where to see it");
   const proven = orRefuse(await stub.prove({ ...line, contract, proof }));
   if (proven.validated && !reward) await directory(env).workAwaitsJudgement({ room: line.room, id: proven.id, holders: await holdersWhoTook(env, line.room, proven) });
-  return proven;
+  return atADoor(proven);
 }
 
 function sharesFor(found, split) {
@@ -106,9 +111,9 @@ export async function acceptContract(env, auth, { split, ...which } = {}) {
   const shares = found.claimed_by.length ? sharesFor(found, split) : {};
   const { accepted, pay } = orRefuse(await stub.accept({ ...line, contract: found.id, split: shares, unit: reward || pintName(env), takers: found.claimed_by, proofRead: found.proof, caller: callerOf(auth), paysPints: !reward }));
   await directory(env).workWasJudged(onThisHost(line.room, found));
-  if (pay.length) await directory(env).payOut({ shares: pay, note: `${line.room} ${found.contract}` });
+  if (pay.length) await directory(env).payOut({ shares: pay, note: `${line.room} ${found.code}` });
   await directory(env).keepTheSobrietyClock();
-  return accepted;
+  return atADoor(accepted);
 }
 
 const reasonFrom = (body) => String(body || "").trim().replace(/\s+/g, " ").slice(0, MAX_TITLE);
@@ -118,7 +123,7 @@ export async function rejectContract(env, auth, { body, ...which } = {}) {
   if (!reasonFrom(body)) throw new HttpError(400, "say what is missing, so it can be put right");
   const sentBack = orRefuse(await stub.reject({ ...line, contract: found.id, reason: reasonFrom(body), takers: found.claimed_by, proofRead: found.proof, caller: callerOf(auth) }));
   await directory(env).workWasJudged(onThisHost(line.room, found));
-  return sentBack;
+  return atADoor(sentBack);
 }
 
 export async function cancelContract(env, auth, { contract, body, ...where } = {}) {
@@ -127,6 +132,6 @@ export async function cancelContract(env, auth, { contract, body, ...where } = {
   const found = await contractOrRefuse(stub, contract);
   const result = orRefuse(await stub.cancel({ ...line, contract: found.id, reason: reasonFrom(body) }));
   await directory(env).workWasJudged(onThisHost(line.room, found));
-  if (!reward) await directory(env).setAsideForContract({ pints: -result.pints, note: `${line.room} ${found.contract}` });
-  return result;
+  if (!reward) await directory(env).setAsideForContract({ pints: -result.pints, note: `${line.room} ${found.code}` });
+  return atADoor(result);
 }

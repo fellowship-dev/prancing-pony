@@ -20,7 +20,7 @@ async function innWithTwoBoundedRooms() {
   const elsewhere = {};
   for (const room of ["raid", "lobby", "vault"]) {
     const line = (await call("POST", `/api/rooms/${room}/messages`, OWNER, { as: "innkeeper", body: "a line to hide" })).data.id;
-    const contract = (await call("POST", `/api/rooms/${room}/contracts`, OWNER, { as: "innkeeper", title: "a piece of work" })).data.contract;
+    const contract = (await call("POST", `/api/rooms/${room}/contracts`, OWNER, { as: "innkeeper", title: "a piece of work" })).data.code;
     elsewhere[room] = { line, contract };
   }
   return { env, call, sam, orc, elsewhere };
@@ -34,7 +34,7 @@ test("a key that came with a room is met by the wall on every HTTP route that na
   const as = orc.as;
   let routes = 0;
   for (const room of OTHER_ROOMS) {
-    const { line, contract } = elsewhere[room] || { line: 1, contract: 1 };
+    const { line, contract } = elsewhere[room] || { line: 1, contract: "a1b2c3d4" };
     const base = `/api/rooms/${room}`;
     const asked = [
       ["GET", `${base}/messages`], ["POST", `${base}/messages`, { as, body: "here" }],
@@ -79,7 +79,7 @@ test("a key that came with a room is met by the wall in every MCP tool that name
     assert.match(data.result.content[0].text, /no such room|a key that came with a room|whoever opened a room|owner only/, `${name} was refused, but not by the wall: ${data.result.content[0].text.slice(0, 120)}`);
   };
   for (const room of OTHER_ROOMS) {
-    const { line, contract } = elsewhere[room] || { line: 1, contract: 1 };
+    const { line, contract } = elsewhere[room] || { line: 1, contract: "a1b2c3d4" };
     const w = { room, as };
     for (const [name, args] of [
       ["read", w], ["search", { room, q: "line" }], ["say", { ...w, body: "here" }], ["react", { ...w, to: line, emoji: "👍" }],

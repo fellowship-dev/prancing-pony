@@ -20,9 +20,9 @@ async function innWithWork() {
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
-  const work = (await at(max, "", { title: "Mend the stable door" })).data.contract;
+  const work = (await at(max, "", { title: "Mend the stable door" })).data.code;
   const room = env.ROOMS.get(env.ROOMS.idFromName("works"));
-  const reading = async () => (await room.contracts()).contracts.find((c) => c.contract === work);
+  const reading = async () => (await room.contracts()).contracts.find((c) => c.code === work);
   const moveName = (name, to) => call("POST", "/api/names/move", OWNER, { name, to });
   return { max, butterbur, nob, sam, pip, at, tally, work, room, reading, moveName };
 }

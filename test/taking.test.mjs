@@ -15,11 +15,11 @@ async function innWithWork(extra = { PINTS: "true" }) {
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const open = async (pints = 4) => {
-    const n = (await at(max, "", { title: "Mend the stable door" })).data.contract;
+    const n = (await at(max, "", { title: "Mend the stable door" })).data.code;
     await at(max, `/${n}/value`, { pints });
     return n;
   };
-  const contract = async (n) => (await call("GET", "/api/rooms/works/contracts", sam.key)).data.contracts.find((c) => c.contract === n);
+  const contract = async (n) => (await call("GET", "/api/rooms/works/contracts", sam.key)).data.contracts.find((c) => c.code === n);
   return { call, max, sam, pip, at, open, contract };
 }
 

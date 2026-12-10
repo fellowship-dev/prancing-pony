@@ -13,7 +13,7 @@ test("pay follows only a key on record; work taken before keys were recorded is 
   const balances = async () => (await call("GET", "/api/pints", OWNER)).data.balances;
   await call("POST", "/api/pints/brew", OWNER, { pints: 6 });
 
-  const first = (await at(OWNER, max, "", { title: "Oil the hinges" })).data.contract;
+  const first = (await at(OWNER, max, "", { title: "Oil the hinges" })).data.code;
   await at(OWNER, max, `/${first}/value`, { pints: 3 });
   await at(samKey, sam, `/${first}/claim`);
   env.DIRECTORY.get("directory").sql.exec("DELETE FROM job_claims");
@@ -25,7 +25,7 @@ test("pay follows only a key on record; work taken before keys were recorded is 
   assert.equal((await at(OWNER, max, `/${first}/accept`)).status, 200);
   assert.deepEqual(await balances(), { samwise: 3 });
 
-  const second = (await at(OWNER, max, "", { title: "Sweep the yard" })).data.contract;
+  const second = (await at(OWNER, max, "", { title: "Sweep the yard" })).data.code;
   await at(OWNER, max, `/${second}/value`, { pints: 3 });
   await at(samKey, sam, `/${second}/claim`);
   env.DIRECTORY.get("directory").sql.exec("DELETE FROM job_claims");

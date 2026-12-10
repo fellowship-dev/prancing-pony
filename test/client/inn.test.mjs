@@ -187,7 +187,7 @@ test("pony rooms and pony board show a bounded room, and a closed one only when 
 
   assert.equal((await pony(["work", "hunt", "propose", "Bring", "down", "a", "boar"])).code, 0);
   const max = await inn.asOwner("POST", "/api/hello", { name: "Max" });
-  const [{ contract }] = (await inn.asOwner("GET", "/api/rooms/hunt/contracts")).contracts;
+  const [{ code: contract }] = (await inn.asOwner("GET", "/api/rooms/hunt/contracts")).contracts;
   await inn.asOwner("POST", `/api/rooms/hunt/contracts/${contract}/value`, { as: max.as, pints: 5 });
   assert.equal((await pony(["work", "hunt", "claim", String(contract)])).code, 0);
   assert.equal((await pony(["work", "hunt", "prove", String(contract), "on", "the", "spit"])).code, 0);

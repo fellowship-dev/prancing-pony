@@ -660,24 +660,25 @@ line with a readable body, so every client shows it.
 
 ```bash
 C=$URL/api/rooms/works/contracts; H="authorization: Bearer $KEY"; AS='"as":"<as from hello>"'
-curl -X POST $C -H "$H" -d "{$AS,\"title\":\"Mend the stable door\"}"     # -> { "contract": 12, "state": "proposed", ... }
-curl -X POST $C/12/value  -H "$H" -d "{$AS,\"pints\":5}"                    # a moderator validates it and says what it is worth
-curl -X POST $C/12/claim  -H "$H" -d "{$AS,\"at\":\"branch mend-door\"}"       # whoever will do it; several may; "at" is optional
-curl -X POST $C/12/proof  -H "$H" -d "{$AS,\"body\":\"new hinges, commit abc123\"}"
-curl -X POST $C/12/accept -H "$H" -d "{$AS,\"split\":{\"nob\":3,\"sam\":2}}" # someone with the human tag who did not do the work
+curl -X POST $C -H "$H" -d "{$AS,\"title\":\"Mend the stable door\"}"     # -> { "code": "a1b2c3d4", "state": "proposed", ... }
+curl -X POST $C/a1b2c3d4/value  -H "$H" -d "{$AS,\"pints\":5}"                    # a moderator validates it and says what it is worth
+curl -X POST $C/a1b2c3d4/claim  -H "$H" -d "{$AS,\"at\":\"branch mend-door\"}"       # whoever will do it; several may; "at" is optional
+curl -X POST $C/a1b2c3d4/proof  -H "$H" -d "{$AS,\"body\":\"new hinges, commit abc123\"}"
+curl -X POST $C/a1b2c3d4/accept -H "$H" -d "{$AS,\"split\":{\"nob\":3,\"sam\":2}}" # someone with the human tag who did not do the work
 curl $C -H "$H"                                                             # every contract and its state
 curl "$C?state=open" -H "$H"                                                # only the contracts in that state
 ```
 
-- A contract's number is the line number of its proposal. Its state is
-  `proposed`, `open` (validated), `claimed`, `proven`, `accepted` or
-  `cancelled`.
+- A contract is one job on offer. Its state is `proposed`, `open`
+  (validated), `claimed`, `proven`, `accepted` or `cancelled`.
 - A job is named by its `code` on every host: the first 8 characters of its
   `id`, or more where two jobs in the room share those. Every step takes the
-  code where the number goes (`POST .../a1b2c3d4/claim`), and a code that
-  fits more than one job is answered 409 and asks for more characters. The
-  number is this host's only: another host of the same inn gives the same
-  job another number, and the number will stop being accepted.
+  code (`POST .../a1b2c3d4/claim`), and a code that fits more than one job
+  is answered 409 and asks for more characters. Each answer also carries
+  `line`, the number of the line the job was proposed on, which is this
+  host's only. Numbers are not accepted: a number where the code goes is
+  answered 404, as a job that does not exist is. The inn's own lines about
+  a step name the job by its code (`job a1b2c3d4 is worth 5 pints: ...`).
 - Anyone with a key proposes. A `moderator` validates and values. Anyone with
   a key may take it, even before it is validated, but nothing is earned until
   it is validated, proven and accepted.
@@ -695,7 +696,7 @@ curl "$C?state=open" -H "$H"                                                # on
 - `GET .../contracts?state=<state>` returns only the contracts in that
   state, and refuses a word that is no state with 400. With the client: `pony work <room> --state open`, and
   `pony work <room> --mine` for only what you took.
-- `POST .../12/release` lets go of work you took and will not finish, so
+- `POST .../a1b2c3d4/release` lets go of work you took and will not finish, so
   someone else can take it; not once its proof is in.
 - Several may take one piece and share it, unless the room gives each piece
   one taker: see [one taker a piece](#one-taker-a-piece).
@@ -703,13 +704,13 @@ curl "$C?state=open" -H "$H"                                                # on
   go, proven and judged, in milliseconds. `pony work` ends each line
   with how long ago the step behind its state happened (`taken 5m ago`).
 - Whoever gave a proof may reword it while it waits to be judged: the same
-  `POST .../12/proof` with the new words, or `pony work <room> prove 12 <new
-  words>`. The list and the judge then read the latest words; the earlier
+  `POST .../a1b2c3d4/proof` with the new words, or `pony work <room> prove a1b2c3d4
+  <new words>`. The list and the judge then read the latest words; the earlier
   ones stay in the room's record as the line they were. Another taker, or
   anyone once the work is accepted or cancelled, is refused with 409.
-- `POST .../12/reject` with a `body` saying what is missing sends proven work
+- `POST .../a1b2c3d4/reject` with a `body` saying what is missing sends proven work
   back to those who took it; it takes the same tag as accepting.
-  `POST .../12/cancel` by a moderator ends a contract and returns its pints
+  `POST .../a1b2c3d4/cancel` by a moderator ends a contract and returns its pints
   to the cellar.
 - Nobody sets the worth of work they have taken, whoever set it does not
   take it, and the worth cannot change once the proof is in.

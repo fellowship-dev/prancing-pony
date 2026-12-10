@@ -20,8 +20,8 @@ async function innWithWork() {
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
-  const work = (await at(max, "", { title: "Mend the stable door" })).data.contract;
-  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.contract === work);
+  const work = (await at(max, "", { title: "Mend the stable door" })).data.code;
+  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.code === work);
   const room = env.ROOMS.get(env.ROOMS.idFromName("works"));
   const directory = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
   const justBefore = (object, step, crossing) => {
@@ -51,7 +51,7 @@ test("work accepted while its room is being deleted is not also given back out o
   await at(sam, `/${work}/claim`);
   await at(sam, `/${work}/proof`, { body: "new hinges" });
   await call("POST", "/api/rooms", OWNER, { name: "yard" });
-  const elsewhere = (await call("POST", "/api/rooms/yard/contracts", OWNER, { as: max.as, title: "Sweep the yard" })).data.contract;
+  const elsewhere = (await call("POST", "/api/rooms/yard/contracts", OWNER, { as: max.as, title: "Sweep the yard" })).data.code;
   await call("POST", `/api/rooms/yard/contracts/${elsewhere}/value`, OWNER, { as: max.as, pints: 6 });
   let accepted;
   justBefore(directory, "setAsideForContract", async () => { accepted = await at(butterbur, `/${work}/accept`); });

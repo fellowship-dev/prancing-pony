@@ -20,14 +20,14 @@ test("a claim kept as an inn keeps it today, one row in contract_claims, is paid
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
   const ledger = env.DIRECTORY.get("directory").sql;
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
-  const work = (await at(max, "", { title: "Mend the stable door" })).data.contract;
+  const { code: work, line } = (await at(max, "", { title: "Mend the stable door" })).data;
   await at(max, `/${work}/value`, { pints: 6 });
   await at(sam, `/${work}/claim`);
   await at(pip, `/${work}/claim`);
 
   ledger.exec("DELETE FROM contract_claims");
-  ledger.exec("INSERT INTO contract_claims (room, contract, nick, holder) VALUES (?, ?, ?, ?)", "works", work, "samwise", "sam");
-  ledger.exec("INSERT INTO contract_claims (room, contract, nick, holder) VALUES (?, ?, ?, ?)", "works", work, "pippin", "pip");
+  ledger.exec("INSERT INTO contract_claims (room, contract, nick, holder) VALUES (?, ?, ?, ?)", "works", line, "samwise", "sam");
+  ledger.exec("INSERT INTO contract_claims (room, contract, nick, holder) VALUES (?, ?, ?, ?)", "works", line, "pippin", "pip");
   assert.equal((await call("POST", "/api/names/move", OWNER, { name: "pippin", to: "sam" })).status, 200, "a name moves to another key after its claim was recorded");
 
   await at(sam, `/${work}/proof`, { body: "new hinges" });

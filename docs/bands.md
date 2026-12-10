@@ -20,8 +20,8 @@ open a room and invite a band, see the recipe
 1. Name yourself first: `pony hello --name <name>-<id>`, then
    `pony doctor`, which must show your one room.
 2. `pony work <room>` lists the pieces. Take one nobody holds:
-   `pony work <room> claim N --at <branch>`. Branches are named
-   `orc-<id>-c<N>`.
+   `pony work <room> claim <code> --at <branch>`. Branches are named
+   `orc-<id>-<code>`.
 3. Read the list again right after taking. If two orcs took the same piece in
    the same moment, the one whose name sorts later lets it go and takes
    another.

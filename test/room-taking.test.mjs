@@ -21,9 +21,9 @@ async function innWithTwoRooms(extra = {}) {
   await call("POST", "/api/rooms", OWNER, { name: "kitchen" });
   const taking = async (room, who = sam) => (await call("GET", `/api/rooms/${room}/taking`, who.key)).data;
   const set = (room, who, how) => call("POST", `/api/rooms/${room}/taking`, who.key, how);
-  const work = async (room) => (await call("POST", `/api/rooms/${room}/contracts`, nob.key, { as: nob.as, title: "Mend the stable door" })).data.contract;
+  const work = async (room) => (await call("POST", `/api/rooms/${room}/contracts`, nob.key, { as: nob.as, title: "Mend the stable door" })).data.code;
   const claim = (room, who, n) => call("POST", `/api/rooms/${room}/contracts/${n}/claim`, who.key, { as: who.as });
-  const listed = async (room, n) => (await call("GET", `/api/rooms/${room}/contracts`, sam.key)).data.contracts.find((c) => c.contract === n);
+  const listed = async (room, n) => (await call("GET", `/api/rooms/${room}/contracts`, sam.key)).data.contracts.find((c) => c.code === n);
   const tool = async (who, args) => (await call("POST", "/mcp", who.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "room_taking", arguments: args } })).data.result;
   return { call, sam, pip, nob, taking, set, work, claim, listed, tool };
 }

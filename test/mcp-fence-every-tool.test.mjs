@@ -86,7 +86,7 @@ test("the MCP door keeps every hostile title, place and proof inside the fence, 
     const about = (step) => `${step}, ${line.kind}, ${line.why}`;
     const proposed = factsWithWordsInsideTheFence(await on(troll, "propose", { title }), about("propose"), 1);
     assert.deepEqual([proposed.state, proposed.proposed_by], ["proposed", "troll"], "the facts stay readable outside the fence: a state, and a name, which the inn keeps to a-z, 0-9, _ and -");
-    const contract = proposed.contract;
+    const contract = proposed.code;
     factsWithWordsInsideTheFence(await on(nob, "value", { contract, pints: 0 }), about("value"), 1);
     factsWithWordsInsideTheFence(await on(sam, "claim", { contract, at }), about("claim"), 2);
     factsWithWordsInsideTheFence(await on(sam, "release", { contract }), about("release"), 1);
@@ -95,7 +95,7 @@ test("the MCP door keeps every hostile title, place and proof inside the fence, 
     factsWithWordsInsideTheFence(await on(nob, "reject", { contract, body: "not yet" }), about("reject"), 2);
     await on(sam, "prove", { contract, body });
     assert.equal(factsWithWordsInsideTheFence(await on(nob, "accept", { contract }), about("accept"), 3).state, "accepted");
-    const unwanted = factsWithWordsInsideTheFence(await on(troll, "propose", { title }), about("propose"), 1).contract;
+    const unwanted = factsWithWordsInsideTheFence(await on(troll, "propose", { title }), about("propose"), 1).code;
     factsWithWordsInsideTheFence(await on(nob, "cancel", { contract: unwanted, body: "no longer wanted" }), about("cancel"), 1);
   }
   noneWasSkippedWhole();

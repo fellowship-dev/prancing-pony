@@ -17,7 +17,7 @@ async function innWithProvenWork() {
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
   const worthFour = async (title) => {
-    const n = (await at(max, "", { title })).data.contract;
+    const n = (await at(max, "", { title })).data.code;
     await at(max, `/${n}/value`, { pints: 4 });
     return n;
   };
@@ -26,7 +26,7 @@ async function innWithProvenWork() {
   await at(sam, `/${proven}/claim`);
   await at(sam, `/${proven}/proof`, { body: "new hinges" });
   const tally = async () => (await call("GET", "/api/pints", OWNER)).data;
-  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.contract === proven);
+  const contract = async () => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.code === proven);
   return { max, butterbur, at, proven, tally, contract };
 }
 
