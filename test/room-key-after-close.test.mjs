@@ -47,7 +47,7 @@ const routesFor = (as, line, contract) => [
     const base = `/api/rooms/${room}`;
     return [
       ["GET", `${base}/messages`], ["POST", `${base}/messages`, { as, body: "here" }], ["GET", `${base}/search?q=boar`],
-      ["POST", `${base}/reactions`, { as, to: line, emoji: "👍" }], ["GET", `${base}/note`], ["POST", `${base}/note`, { as, body: "mine now" }],
+      ["POST", `${base}/reactions`, { as, to: line, emoji: "👍" }], ["GET", `${base}/note`], ["POST", `${base}/note`, { as, body: "mine now" }], ["GET", `${base}/taking`], ["POST", `${base}/taking`, { one_taker: true }],
       ["GET", `${base}/who`], ["GET", `${base}/board`], ["POST", `${base}/leave`, { as }], ["POST", `${base}/import`, { records: [] }], ["POST", `${base}/delete`, {}],
       ["POST", `${base}/messages/${line}/hide`, { as }], ["POST", `${base}/messages/${line}/show`, { as }],
       ["GET", `${base}/contracts`], ["POST", `${base}/contracts`, { as, title: "work after the end" }],

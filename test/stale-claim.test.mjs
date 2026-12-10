@@ -4,9 +4,11 @@ import { OWNER, makeServer } from "./inn.mjs";
 
 const MINUTE = 60_000;
 
-async function innWithWork(extra) {
-  const call = makeServer({ ONE_TAKER: "true", ...extra });
+async function innWithWork({ minutes, oneTaker = true, ...extra } = {}) {
+  const call = makeServer(extra);
   await call("POST", "/api/rooms", OWNER, { name: "works" });
+  const set = await call("POST", "/api/rooms/works/taking", OWNER, { one_taker: oneTaker, ...(minutes === undefined ? {} : { claim_minutes: minutes }) });
+  assert.equal(set.status, 200, "the innkeeper says how work is taken in the room");
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const seat = async (label, name) => {
     const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
@@ -20,9 +22,9 @@ async function innWithWork(extra) {
   return { call, sam, pip, max, at, n, contract };
 }
 
-test("a claim with no proof that is older than CLAIM_MINUTES no longer blocks another taker", async (t) => {
+test("a claim with no proof that is older than the room's minutes no longer blocks another taker", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  const { sam, pip, at, n, contract } = await innWithWork({ CLAIM_MINUTES: "30" });
+  const { sam, pip, at, n, contract } = await innWithWork({ minutes: 30 });
   await at(sam, `/${n}/claim`, { at: "branch sam" });
   t.mock.timers.tick(29 * MINUTE);
   assert.equal((await at(pip, `/${n}/claim`)).status, 409, "inside the limit the claim still stands");
@@ -36,7 +38,7 @@ test("a claim with no proof that is older than CLAIM_MINUTES no longer blocks an
 
 test("a stale claim is not taken over once its proof is in", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  const { sam, pip, at, n, contract } = await innWithWork({ CLAIM_MINUTES: "30" });
+  const { sam, pip, at, n, contract } = await innWithWork({ minutes: 30 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "done, see the door" });
   t.mock.timers.tick(31 * MINUTE);
@@ -44,19 +46,20 @@ test("a stale claim is not taken over once its proof is in", async (t) => {
   assert.equal((await at(pip, `/${n}/claim`)).status, 409);
 });
 
-test("without CLAIM_MINUTES a claim stands however old it is", async (t) => {
+test("in a room given no minutes a claim stands however old it is", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  const { sam, pip, at, n, contract } = await innWithWork({});
+  const { sam, pip, at, n, contract } = await innWithWork();
   await at(sam, `/${n}/claim`);
   t.mock.timers.tick(7 * 24 * 60 * MINUTE);
   assert.equal((await contract()).stale, undefined);
   assert.equal((await at(pip, `/${n}/claim`)).status, 409);
 });
 
-test("CLAIM_MINUTES that is not a positive number changes nothing", async (t) => {
+test("minutes that are not a whole number from 0 to a week are refused and change nothing", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  for (const bad of ["0", "-5", "soon", ""]) {
-    const { sam, pip, at, n, contract } = await innWithWork({ CLAIM_MINUTES: bad });
+  for (const bad of [-5, "soon", 1.5, 7 * 24 * 60 + 1]) {
+    const { call, sam, pip, at, n, contract } = await innWithWork();
+    assert.equal((await call("POST", "/api/rooms/works/taking", OWNER, { one_taker: true, claim_minutes: bad })).status, 400, `"${bad}"`);
     await at(sam, `/${n}/claim`);
     t.mock.timers.tick(24 * 60 * MINUTE);
     assert.equal((await contract()).stale, undefined, `"${bad}"`);
@@ -66,7 +69,7 @@ test("CLAIM_MINUTES that is not a positive number changes nothing", async (t) =>
 
 test("where several may share a piece, a stale claim is shared with, not replaced", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  const { sam, pip, at, n, contract } = await innWithWork({ CLAIM_MINUTES: "30", ONE_TAKER: "false" });
+  const { sam, pip, at, n, contract } = await innWithWork({ minutes: 30, oneTaker: false });
   await at(sam, `/${n}/claim`);
   t.mock.timers.tick(31 * MINUTE);
   assert.equal((await contract()).stale, undefined, "nothing can be taken over here, so the list calls nothing stale");
@@ -76,7 +79,7 @@ test("where several may share a piece, a stale claim is shared with, not replace
 
 test("whoever lost a stale claim can no longer prove the piece, and it is accepted for the one who took it over", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  const { call, sam, pip, max, at, n, contract } = await innWithWork({ CLAIM_MINUTES: "30", PINTS: "true" });
+  const { call, sam, pip, max, at, n, contract } = await innWithWork({ minutes: 30, PINTS: "true" });
   await call("POST", "/api/pints/brew", OWNER, { pints: 10 });
   assert.equal((await at(max, `/${n}/value`, { pints: 4 })).status, 200);
   await at(sam, `/${n}/claim`);
@@ -93,7 +96,7 @@ test("whoever lost a stale claim can no longer prove the piece, and it is accept
 
 test("a proof sent back gives its taker the full time again before the claim goes stale", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-  const { sam, pip, max, at, n, contract } = await innWithWork({ CLAIM_MINUTES: "30" });
+  const { sam, pip, max, at, n, contract } = await innWithWork({ minutes: 30 });
   await at(sam, `/${n}/claim`);
   await at(sam, `/${n}/proof`, { body: "done, see the door" });
   t.mock.timers.tick(45 * MINUTE);

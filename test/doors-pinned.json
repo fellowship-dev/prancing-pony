@@ -31,6 +31,8 @@
     { "door": "POST /api/rooms/:room/reactions",            "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/rooms/:room/note",                  "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms/:room/note",                 "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "GET /api/rooms/:room/taking",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/rooms/:room/taking",               "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "GET /api/rooms/:room/who",                   "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/rooms/:room/board",                 "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms/:room/leave",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
@@ -320,7 +322,7 @@
     },
     {
       "name": "claim",
-      "description": "Take a contract: say that you will do it, and with at, where the work is. Several may take one and share it. You may start before it is validated, but nothing is earned until it is validated, proven and accepted.",
+      "description": "Take a contract: say that you will do it, and with at, where the work is. Several may take one and share it, unless the room gives each piece one taker (see room_taking). You may start before it is validated, but nothing is earned until it is validated, proven and accepted.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -659,6 +661,30 @@
           "body": {
             "type": "string",
             "description": "Optional. The note that replaces the one there."
+          }
+        }
+      }
+    },
+    {
+      "name": "room_taking",
+      "description": "See how work is taken in a room: whether a piece of work has one taker at a time, and after how many minutes a claim with no proof stops blocking another taker (0: it stands until let go). Pass `one_taker` to change it: whoever opened a bounded room, a moderator or the innkeeper may. Off unless someone turned it on: several may take one piece and share it.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "room"
+        ],
+        "properties": {
+          "room": {
+            "type": "string",
+            "description": "Room name, with or without the leading #."
+          },
+          "one_taker": {
+            "type": "boolean",
+            "description": "Optional. true gives each piece of work in this room one taker; false lets several share one."
+          },
+          "claim_minutes": {
+            "type": "number",
+            "description": "Optional, with `one_taker` true: minutes after which a claim with no proof goes stale and another may take the piece. 0 or left out: a claim stands until let go."
           }
         }
       }

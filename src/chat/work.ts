@@ -7,11 +7,13 @@ const MAX_PLACE = 120;
 
 export const whoMayAccept = (env) => (env.ACCEPT_BY === MODERATOR ? MODERATOR : HUMAN);
 
+const claimGoesStaleAfterMs = (room) => (room.one_taker ? (room.claim_minutes || 0) * 60_000 : 0);
+
 async function contractSeat(env, auth, { room, as }) {
   if (auth.guest) throw new HttpError(403, "guests cannot take part in contracts; ask the innkeeper for a key");
   const found = await findRoom(env, auth, room);
   const nick = await nickFrom(env, auth, as);
-  return { stub: roomStub(env, found.name), reward: found.reward, line: { room: found.name, nick, ...rateLimitFor(auth, nick) } };
+  return { stub: roomStub(env, found.name), reward: found.reward, taking: { oneTaker: !!found.one_taker, staleMs: claimGoesStaleAfterMs(found) }, line: { room: found.name, nick, ...rateLimitFor(auth, nick) } };
 }
 
 async function holdersWhoTook(env, room, found) {
@@ -27,7 +29,7 @@ async function contractOrRefuse(stub, contract) {
 
 export async function listContracts(env, auth, { room, state } = {}) {
   const found = await findRoom(env, auth, room);
-  return orRefuse(await roomStub(env, found.name).contracts(state, claimGoesStaleAfterMs(env)));
+  return orRefuse(await roomStub(env, found.name).contracts(state, claimGoesStaleAfterMs(found)));
 }
 
 export async function proposeContract(env, auth, { title, ...where } = {}) {
@@ -60,19 +62,16 @@ export async function valueContract(env, auth, { contract, pints, ...where } = {
 }
 
 export async function claimContract(env, auth, { contract, at, ...where } = {}) {
-  const { stub, line } = await contractSeat(env, auth, where);
+  const { stub, line, taking } = await contractSeat(env, auth, where);
   const place = String(at || "").trim().replace(/\s+/g, " ");
   if (place.length > MAX_PLACE) throw new HttpError(400, `say where the work is in up to ${MAX_PLACE} characters`);
   const found = await contractOrRefuse(stub, contract);
   if (found.valued_by && (await holderFor(env, found.valued_by)) === holderIn(auth)) throw new HttpError(403, "you set its worth, so it is not yours to take");
   const takenWithNoKeyOnRecord = found.claimed_by.includes(line.nick) && !(await directory(env).whoTook({ room: line.room, contract: found.contract }))[line.nick];
-  const taken = takenWithNoKeyOnRecord ? found : orRefuse(await stub.claim({ ...line, contract: found.contract, oneTaker: workHasOneTaker(env), staleMs: claimGoesStaleAfterMs(env), at: place, valuedBy: found.valued_by }));
+  const taken = takenWithNoKeyOnRecord ? found : orRefuse(await stub.claim({ ...line, contract: found.contract, ...taking, at: place, valuedBy: found.valued_by }));
   await directory(env).workWasTaken({ room: line.room, contract: found.contract, nick: line.nick, holder: holderIn(auth) });
   return taken;
 }
-
-export const workHasOneTaker = (env) => env.ONE_TAKER === "true";
-const claimGoesStaleAfterMs = (env) => (workHasOneTaker(env) && Number(env.CLAIM_MINUTES) > 0 ? Number(env.CLAIM_MINUTES) * 60_000 : 0);
 
 export async function releaseContract(env, auth, { contract, ...where } = {}) {
   const { stub, line } = await contractSeat(env, auth, where);

@@ -50,6 +50,7 @@ test("the answers that carry an invitation or a key are never kept, and nothing 
     ["GET", "/api/rooms/hunt/who"],
     ["GET", "/api/rooms/hunt/board"],
     ["GET", "/api/rooms/hunt/note"],
+    ["GET", "/api/rooms/hunt/taking"],
     ["GET", "/api/rooms/hunt/search?q=boar"],
     ["GET", "/api/rooms/hunt/contracts"],
     ["GET", "/api/rooms"],

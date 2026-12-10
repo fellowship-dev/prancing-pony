@@ -1078,6 +1078,42 @@ fn room_note(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     }
 }
 
+fn taking(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    const USAGE: &str = "usage: pony taking <room> [one [--minutes N] | shared]";
+    let Some(room) = args.first().map(|room| room_name(room)) else {
+        return fail(USAGE, 2);
+    };
+    let how = args.get(1).map(|how| how.as_str());
+    if !matches!(how, None | Some("one") | Some("shared")) {
+        return fail(USAGE, 2);
+    }
+    let minutes = if how == Some("one") { flags.value("minutes") } else { None };
+    if minutes.is_some_and(|asked| asked.is_empty() || asked.len() > 5 || !asked.chars().all(|digit| digit.is_ascii_digit())) {
+        return fail(USAGE, 2);
+    }
+    let inn = pick_inn(ctx, flags)?;
+    let path = format!("/api/rooms/{}/taking", uri_component(&room));
+    let taking = match how {
+        None => ask(&inn, "GET", &path, None)?,
+        Some(how) => {
+            let mut body = serde_json::Map::new();
+            body.insert("one_taker".into(), json!(how == "one"));
+            if let Some(asked) = minutes {
+                body.insert("claim_minutes".into(), json!(asked.parse::<i64>().unwrap_or(0)));
+            }
+            ask(&inn, "POST", &path, Some(&Value::Object(body)))?
+        }
+    };
+    let rule = if !truthy(taking.get("one_taker")) {
+        "several may take one piece of work and share it".to_string()
+    } else if truthy(taking.get("claim_minutes")) {
+        format!("one taker a piece of work; a claim with no proof goes stale after {}m", int_of(&taking, "claim_minutes"))
+    } else {
+        "one taker a piece of work; a claim stands until let go".to_string()
+    };
+    Ok(format!("#{}: {rule}", text_of(&taking, "room")))
+}
+
 fn react(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let [room, line, emoji, ..] = args else {
         return fail("usage: pony react <room> <line number> <emoji> [--off]", 2);
@@ -1690,6 +1726,7 @@ fn help(ctx: &Ctx) -> String {
   pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
+  pony taking <room> [one | shared]   how work is taken in a room: one taker a piece (--minutes N: a claim with no proof goes stale after N minutes), or shared by several; a bounded room's opener or a moderator changes it
   pony open <room> --goal G --minutes N --reward R   open a bounded room: a goal, a time limit and a reward name
   pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N
@@ -1760,6 +1797,7 @@ fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) -> Outcome<
         "react" => react(ctx, args, flags),
         "hide" | "show" => hide(ctx, args, flags, command),
         "room-note" => room_note(ctx, args, flags),
+        "taking" => taking(ctx, args, flags),
         "work" => work(ctx, args, flags),
         "pints" => pints(ctx, args, flags),
         "board" => board(ctx, args, flags),

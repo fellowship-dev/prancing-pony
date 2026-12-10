@@ -502,6 +502,16 @@ const commands = {
     return written.note ? fence(db, inn, [], [written]) : `no note in #${name}`;
   },
 
+  async taking(db, [room, how], flags) {
+    const minutes = how === "one" ? flags.minutes : undefined;
+    if (!room || ![undefined, "one", "shared"].includes(how) || (minutes !== undefined && !/^\d{1,5}$/.test(minutes))) fail("usage: pony taking <room> [one [--minutes N] | shared]");
+    const inn = pickInn(db, flags.inn);
+    const path = `/api/rooms/${encodeURIComponent(room.replace(/^#/, ""))}/taking`;
+    const taking = how ? await call(inn, "POST", path, { one_taker: how === "one", ...(minutes === undefined ? {} : { claim_minutes: Number(minutes) }) }) : await call(inn, "GET", path);
+    const rule = !taking.one_taker ? "several may take one piece of work and share it" : taking.claim_minutes ? `one taker a piece of work; a claim with no proof goes stale after ${taking.claim_minutes}m` : "one taker a piece of work; a claim stands until let go";
+    return `#${taking.room}: ${rule}`;
+  },
+
   async open(db, [room], flags) {
     if (!room || !flags.goal || !flags.minutes || !flags.reward) fail("usage: pony open <room> --goal <what it is for> --minutes <N> --reward <letters>");
     const inn = pickInn(db, flags.inn);
@@ -812,6 +822,7 @@ const commands = {
   pony read <room> --hidden       also print the words of hidden lines, fenced like any line (search takes --hidden too)
   pony room-note <room> [<text>]  the room's one note, fenced as untrusted; <text> replaces it, --clear empties it
   pony work <room>                work on offer in a room (--mine: only what you took; --state <state>: only that state); then: propose, claim, release, prove, accept, reject, value, cancel
+  pony taking <room> [one | shared]   how work is taken in a room: one taker a piece (--minutes N: a claim with no proof goes stale after N minutes), or shared by several; a bounded room's opener or a moderator changes it
   pony open <room> --goal G --minutes N --reward R   open a bounded room: a goal, a time limit and a reward name
   pony invite <room> [--stem S] [--uses N]   print an invitation link to a bounded room you opened; its keys see only that room
   pony pints                      the inn's tally; then: brew N (brewers), give <name> N

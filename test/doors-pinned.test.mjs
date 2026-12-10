@@ -98,6 +98,8 @@ const KNOCKS = {
   "POST /api/rooms/:room/reactions": asYourself(`${STABLE}/reactions`, (inn) => ({ to: inn.said, emoji: "👍" })),
   "GET /api/rooms/:room/note": plainly(`${STABLE}/note`),
   "POST /api/rooms/:room/note": asYourself(`${STABLE}/note`, () => ({ body: "Ponies are fed at six" })),
+  "GET /api/rooms/:room/taking": plainly(`${STABLE}/taking`),
+  "POST /api/rooms/:room/taking": plainly(`${STABLE}/taking`, { one_taker: true, claim_minutes: 30 }),
   "GET /api/rooms/:room/who": plainly(`${STABLE}/who`),
   "GET /api/rooms/:room/board": plainly(`${HUNT}/board`),
   "POST /api/rooms/:room/leave": asYourself(`${STABLE}/leave`),

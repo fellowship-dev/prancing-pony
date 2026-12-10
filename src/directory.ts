@@ -28,6 +28,7 @@ export class Directory extends DurableObject {
       name TEXT PRIMARY KEY, topic TEXT NOT NULL, visibility TEXT NOT NULL,
       created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS bounded_rooms (name TEXT PRIMARY KEY, goal TEXT NOT NULL, reward TEXT NOT NULL, ends_at INTEGER NOT NULL, closed_at INTEGER NOT NULL DEFAULT 0)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS one_taker_rooms (name TEXT PRIMARY KEY, claim_minutes INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS nicks (nick TEXT PRIMARY KEY, holder TEXT NOT NULL, ts INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS invites (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL, rooms TEXT NOT NULL,
@@ -61,14 +62,24 @@ export class Directory extends DurableObject {
     return row ? { goal: row.goal, reward: row.reward, ends_at: row.ends_at, closed: row.closed_at > 0 || row.ends_at <= Date.now() } : {};
   }
 
+  takingOf(name) {
+    const row = this.sql.exec("SELECT claim_minutes FROM one_taker_rooms WHERE name = ?", name).toArray()[0];
+    return row ? { one_taker: true, claim_minutes: row.claim_minutes } : {};
+  }
+
+  setRoomTaking({ name, oneTaker, claimMinutes }) {
+    if (oneTaker) this.sql.exec("INSERT INTO one_taker_rooms (name, claim_minutes) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET claim_minutes = excluded.claim_minutes", name, claimMinutes);
+    else this.sql.exec("DELETE FROM one_taker_rooms WHERE name = ?", name);
+  }
+
   listRooms({ closedToo = false } = {}) {
     return this.sql.exec("SELECT name, topic, visibility, created_by, created_at FROM rooms ORDER BY name").toArray()
-      .map((room) => ({ ...room, ...this.boundsOf(room.name) })).filter((room) => closedToo || !room.closed);
+      .map((room) => ({ ...room, ...this.boundsOf(room.name), ...this.takingOf(room.name) })).filter((room) => closedToo || !room.closed);
   }
 
   getRoom(name) {
     const room = this.sql.exec("SELECT name, topic, visibility FROM rooms WHERE name = ?", name).toArray()[0];
-    return room ? { ...room, ...this.boundsOf(name) } : null;
+    return room ? { ...room, ...this.boundsOf(name), ...this.takingOf(name) } : null;
   }
 
   createRoom({ name, topic, visibility, by, bounds }) {
@@ -91,6 +102,7 @@ export class Directory extends DurableObject {
   deleteRoom(name) {
     this.sql.exec("DELETE FROM rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM bounded_rooms WHERE name = ?", name);
+    this.sql.exec("DELETE FROM one_taker_rooms WHERE name = ?", name);
     this.endWhatCameWithTheRoom(name);
   }
 

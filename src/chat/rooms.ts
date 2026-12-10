@@ -46,6 +46,11 @@ export async function roomBoard(env, auth, { room } = {}) {
   return board;
 }
 
+async function mustHaveOpenedItOrModerate(env, auth, found, what) {
+  const openedIt = found.reward && (await directory(env).roomOpenedBy(found.name)) === auth.label;
+  if (!openedIt) await mustHold(env, auth, [MODERATOR], what);
+}
+
 const MAX_NOTE = 1000;
 
 export async function roomNote(env, auth, { room } = {}) {
@@ -57,11 +62,27 @@ export async function setRoomNote(env, auth, { room, as, body } = {}) {
   const found = await findRoom(env, auth, room);
   if (auth.guest) throw new HttpError(403, "guests cannot set a room's note; ask the innkeeper for a key");
   const nick = await nickFrom(env, auth, as);
-  const openedIt = found.reward && (await directory(env).roomOpenedBy(found.name)) === auth.label;
-  if (!openedIt) await mustHold(env, auth, [MODERATOR], "replacing a room's note");
+  await mustHaveOpenedItOrModerate(env, auth, found, "replacing a room's note");
   const note = String(body || "").trim();
   if (note.length > MAX_NOTE) throw new HttpError(400, `keep a room's note within ${MAX_NOTE} characters`);
   return orRefuse(await roomStub(env, found.name).setNote({ room: found.name, nick, note, ...rateLimitFor(auth, nick) }));
+}
+
+export async function roomTaking(env, auth, { room }) {
+  const found = await findRoom(env, auth, room);
+  return { room: found.name, one_taker: !!found.one_taker, claim_minutes: found.claim_minutes || 0 };
+}
+
+export async function setRoomTaking(env, auth, { room, one_taker, claim_minutes }) {
+  const found = await findRoom(env, auth, room);
+  await mustHaveOpenedItOrModerate(env, auth, found, "changing how a room's work is taken");
+  if (typeof one_taker !== "boolean") throw new HttpError(400, "say one_taker as true or false");
+  const minutes = one_taker ? Number(claim_minutes ?? 0) : 0;
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > WEEK_OF_MINUTES) {
+    throw new HttpError(400, `claim_minutes is a whole number of minutes up to ${WEEK_OF_MINUTES}, or 0 for a claim that stands until let go`);
+  }
+  await directory(env).setRoomTaking({ name: found.name, oneTaker: one_taker, claimMinutes: minutes });
+  return { room: found.name, one_taker, claim_minutes: minutes };
 }
 
 export async function leave(env, auth, { room, as } = {}) {

@@ -23,9 +23,10 @@ async function innWithWork(extra = { PINTS: "true" }) {
   return { call, max, sam, pip, at, open, contract };
 }
 
-test("where work has one taker, a second claim waits until the first lets it go", async () => {
-  const { call, sam, pip, at, open, contract } = await innWithWork({ PINTS: "true", ONE_TAKER: "true" });
-  assert.equal((await call("GET", "/api/rooms", sam.key)).data.one_taker, true);
+test("in a room where work has one taker, a second claim waits until the first lets it go", async () => {
+  const { call, sam, pip, at, open, contract } = await innWithWork();
+  assert.equal((await call("POST", "/api/rooms/works/taking", OWNER, { one_taker: true })).status, 200);
+  assert.equal((await call("GET", "/api/rooms", sam.key)).data.rooms.find((room) => room.name === "works").one_taker, true, "the room list says so, on the room");
   const n = await open();
   assert.equal((await at(sam, `/${n}/claim`)).status, 200);
   const second = await at(pip, `/${n}/claim`);
@@ -38,9 +39,10 @@ test("where work has one taker, a second claim waits until the first lets it go"
   assert.deepEqual((await contract(n)).claimed_by, ["pippin"]);
 });
 
-test("unless the inn says so, several may take one piece of work, and any of them may let it go", async () => {
+test("unless the room says so, several may take one piece of work, and any of them may let it go", async () => {
   const { call, max, sam, pip, at, open, contract } = await innWithWork();
-  assert.equal((await call("GET", "/api/rooms", sam.key)).data.one_taker, false);
+  const listed = (await call("GET", "/api/rooms", sam.key)).data;
+  assert.deepEqual([listed.one_taker, listed.rooms.find((room) => room.name === "works").one_taker], [undefined, undefined], "one taker is no setting of the inn, and a room has it only once someone turns it on");
   const n = await open(4);
   await at(sam, `/${n}/claim`);
   assert.equal((await at(pip, `/${n}/claim`)).status, 200);

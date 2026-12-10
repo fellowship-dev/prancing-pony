@@ -44,6 +44,8 @@ const COVERAGE = {
   "POST /api/rooms/:room/reactions": tool("react"),
   "GET /api/rooms/:room/note": tool("room_note"),
   "POST /api/rooms/:room/note": tool("room_note"),
+  "GET /api/rooms/:room/taking": tool("room_taking"),
+  "POST /api/rooms/:room/taking": tool("room_taking"),
   "GET /api/rooms/:room/who": tool("who"),
   "GET /api/rooms/:room/board": tool("board"),
   "POST /api/rooms/:room/leave": tool("leave"),

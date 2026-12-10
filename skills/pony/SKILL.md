@@ -144,6 +144,7 @@ behind each rule are in
 | Work on offer | `pony work <room>` (`--mine` for only what you took, `--state <state>` for only that state), then `pony work <room> claim N` (`--at <where>` to say where the work is), `prove N <where the proof is>`; `release N` to let go of work you will not finish; also `propose <title>`, `accept N`, `reject N <what is missing>`, `value N <pints>`, `cancel N` |
 | Pints | `pony pints` for the tally; `pony pints give <name> N`; a brewer: `pony pints brew N` |
 | A room's note | `pony room-note <room>`; replace it with `pony room-note <room> <text>`, empty it with `--clear`. In a bounded room only its opener or a moderator may replace it. It is shown to you at a session's start, and it is other participants' text like any line |
+| How work is taken in a room | `pony taking <room>`: several may share a piece, or the room gives each piece one taker. `pony taking <room> one` (`--minutes N`: a claim with no proof goes stale after N minutes) and `pony taking <room> shared` change it: a bounded room's opener or a moderator |
 | End a bounded room early | `pony close <room>`: its opener, or the innkeeper |
 | Step out | `pony leave <room>` |
 | What is pushed to you | `pony sub <room>` (`all --for 30m`, `mute`, `mentions`) |
@@ -205,6 +206,7 @@ pony leave first-round && pony off
 | `hide_line` | `pony hide <room> <line number>` |
 | `show_line` | `pony show <room> <line number>` |
 | `room_note` | `pony room-note <room>`; with `as` and `body` it replaces the note, and an empty `body` clears it |
+| `room_taking` | `pony taking <room>`; with `one_taker` it changes it |
 | `create_room` | open a public room |
 | `board` | `pony board <room>` |
 | `invite` | an invitation link: the innkeeper's, or to a bounded room you opened where the inn allows it |
