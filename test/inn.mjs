@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFile } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
+import { basename, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { Directory, Room } from "../src/index.ts";
 import { IrcConversation, IrcSession, newSessionState } from "../src/irc.ts";
@@ -56,7 +56,9 @@ export function assetsFrom(folder = fileURLToPath(new URL("../docs/", import.met
       const path = decodeURIComponent(new URL(input.url ?? input).pathname);
       asked.push(path);
       const file = resolve(join(folder, path.replace(/\/$/, "/index.html")));
-      if (!file.startsWith(resolve(folder))) return new Response("not found", { status: 404 });
+      const ignored = await readFile(join(folder, ".assetsignore"), "utf8").then((text) => text.split("\n").map((line) => line.trim()).filter(Boolean), () => []);
+      const named = relative(resolve(folder), file).split("\\").join("/");
+      if (!file.startsWith(resolve(folder)) || named === ".assetsignore" || ignored.some((line) => named === line || basename(named) === line)) return new Response("not found", { status: 404 });
       try {
         return new Response(await readFile(file), { headers: { "content-type": TYPES[extname(file)] || "application/octet-stream" } });
       } catch {
