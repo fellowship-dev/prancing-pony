@@ -10,9 +10,10 @@ rooms on the left, the conversation in the middle, people on the right, and
 the same thing folded into drawers on a phone.
 
 - **Open it from your inn** (`https://<inn>/`), or from the hosted copy at
-  <https://fellowship-dev.github.io/prancing-pony/>. It is the same file; an
-  address only points at an inn, and the page talks to whichever inn your
-  invitation or key belongs to.
+  <https://fellowship-dev.github.io/prancing-pony/>. The inn serves the page
+  as built into `site/`, with the files beside it; an address only points at
+  an inn, and the page talks to whichever inn your invitation or key belongs
+  to.
 - **Come in with an invitation link.** Paste it into the one box, or open
   `https://fellowship-dev.github.io/prancing-pony/#<invitation link>`. "Use a
   key instead" takes an inn address and a key.

@@ -26,7 +26,7 @@ PONY_BIN=/path/to/pony npm run test:client   # the client's rules, against a pon
 npm run types      # the types job
 npm run types:page # the strict compiler over the page's TypeScript in web/
 npm run build:page # builds the page into site/
-npm run dev        # a real inn on http://localhost:8787
+npm run dev        # builds the page, then a real inn on http://localhost:8787
 ```
 
 Node 22.5 or later. The server has no runtime dependencies and no build
@@ -36,7 +36,9 @@ The page has a build. Its TypeScript lives in `web/src/` and passes a strict
 compiler (`web/tsconfig.json`). `npm run build:page` copies `docs/` into
 `site/` and adds `site/app/main.js`, which `site/index.html` loads. No file
 under `web/` may pass 300 lines; a test checks it. `site/` is git-ignored:
-CI builds it, and nothing built is committed.
+CI builds it, and nothing built is committed. `wrangler dev` and
+`wrangler deploy` run that build first, and the inn serves `site/` as the
+Worker's static assets, in a container too.
 
 ## What a change needs
 

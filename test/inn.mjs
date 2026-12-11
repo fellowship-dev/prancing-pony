@@ -1,4 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
+import { readFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import worker, { Directory, Room } from "../src/index.ts";
 import { IrcConversation, IrcSession, newSessionState } from "../src/irc.ts";
 
@@ -43,8 +46,28 @@ function namespace(Class, env) {
   };
 }
 
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".map": "application/json", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".png": "image/png", ".md": "text/markdown; charset=utf-8" };
+
+export function assetsFrom(folder = fileURLToPath(new URL("../docs/", import.meta.url))) {
+  const asked = [];
+  return {
+    asked,
+    async fetch(input) {
+      const path = decodeURIComponent(new URL(input.url ?? input).pathname);
+      asked.push(path);
+      const file = resolve(join(folder, path.replace(/\/$/, "/index.html")));
+      if (!file.startsWith(resolve(folder))) return new Response("not found", { status: 404 });
+      try {
+        return new Response(await readFile(file), { headers: { "content-type": TYPES[extname(file)] || "application/octet-stream" } });
+      } catch {
+        return new Response("not found", { status: 404 });
+      }
+    },
+  };
+}
+
 export function makeEnv(extra = {}, classes = {}) {
-  const env = { OWNER_TOKEN: OWNER, INN_KEY: "11".repeat(32), ...extra };
+  const env = { OWNER_TOKEN: OWNER, INN_KEY: "11".repeat(32), ASSETS: assetsFrom(), ...extra };
   env.DIRECTORY = namespace(classes.Directory || Directory, env);
   env.ROOMS = namespace(classes.Room || Room, env);
   const ircSessions = new Map();

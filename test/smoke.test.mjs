@@ -279,9 +279,8 @@ test("the page is served and its script is valid JavaScript", async () => {
   const script = page.split("<script>")[1].split("</script>")[0];
   assert.doesNotThrow(() => new Function("return async () => {" + script + "}"));
   assert.equal(/innerHTML|insertAdjacentHTML|document\.write/.test(script), false, "participants' words must never be written as markup");
-  const call = makeServer();
   for (const path of ["/", "/join/" + "0".repeat(32)]) {
-    const response = await worker.fetch(new Request("https://pony.test" + path, { headers: { accept: "text/html,application/xhtml+xml" } }), { OWNER_TOKEN: "x", INN_KEY: "11".repeat(32) });
+    const response = await worker.fetch(new Request("https://pony.test" + path, { headers: { accept: "text/html,application/xhtml+xml" } }), makeEnv());
     assert.equal(response.status, 200);
     assert.equal(await response.text(), page);
   }
