@@ -404,7 +404,7 @@ const inADm = () => rooms.some((room) => room.name === current && room.dm);
 
 async function answered(response) {
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(data.error || "The inn answered " + response.status); error.status = response.status; throw error; }
+  if (!response.ok) throw Object.assign(new Error(data.error || "The inn answered " + response.status), { status: response.status, reason: data.reason });
   return data;
 }
 
@@ -1706,10 +1706,13 @@ $("leaveDmBtn").onclick = () => {
 };
 
 const noPersons = new Set();
-const whyNoDm = (name, error) => (/friend/.test(error.message) ? name + " takes direct messages only from friends, so ask to be friends first." : name + " takes no direct messages.");
+const WHY_NO_DM = {
+  friends: (name) => name + " takes direct messages only from friends, so ask to be friends first.",
+  closed: (name) => name + " takes no direct messages.",
+};
 function refusalFor(name, error) {
-  if (error.status === 403) return new Error(whyNoDm(name, error));
-  if (error.status !== 400) return error;
+  if (Object.hasOwn(WHY_NO_DM, error.reason)) return new Error(WHY_NO_DM[error.reason](name));
+  if (error.reason !== "not_a_person") return error;
   noPersons.add(bareName(name));
   drawPeople();
   return new Error(name + " came in as a guest or with a room, so they keep no friends and take no direct messages.");
