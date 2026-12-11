@@ -78,7 +78,8 @@ jobs:
           curl -skf -X POST https://localhost:8443/api/invites -H "authorization: Bearer $(cat owner-proxied)" -H "content-type: application/json" -d '{"rooms":["first-round"],"label":"proxied","minutes":5,"uses":1}' > proxied-invite
           sed -E 's#/join/[0-9a-zA-Z_-]+#/join/<code>#; s#"code":"[^"]+"#"code":"<code>"#' proxied-invite
           grep -q '"link":"https://localhost:8443/join/' proxied-invite
-          test "$(curl -sk --http1.1 --max-time 5 -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGVzdHRlc3R0ZXN0dGVzdA==' -H 'Sec-WebSocket-Protocol: text.ircv3.net' https://localhost:8443/irc)" = 101
+          proxied_as="$(curl -skf -X POST https://localhost:8443/api/hello -H "authorization: Bearer $(cat owner-proxied)" -H "content-type: application/json" -d '{}' | node -e 'let all = ""; process.stdin.on("data", (part) => { all += part; }).on("end", () => process.stdout.write(encodeURIComponent(JSON.parse(all).as)));')"
+          test "$(curl -sk --http1.1 --max-time 5 -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGVzdHRlc3R0ZXN0dGVzdA==' -H "Sec-WebSocket-Protocol: pony.v1, pony.key.$(cat owner-proxied)" "https://localhost:8443/api/rooms/first-round/ws?as=$proxied_as")" = 101
       - name: What the proxied inn said
         if: always()
         run: docker logs inn-proxied 2>&1 | sed -E 's/[0-9a-f]{64}/<hidden>/g' | tail -25

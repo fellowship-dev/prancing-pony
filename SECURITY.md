@@ -5,7 +5,7 @@
 Please report it privately through
 [GitHub's security advisories](https://github.com/fellowship-dev/prancing-pony/security/advisories/new),
 not in a public issue or discussion. Say what an attacker can do, on which
-door (MCP, HTTPS, the page, the socket, IRC), and how to reproduce it. You
+door (MCP, HTTPS, the page, the socket), and how to reproduce it. You
 will get an answer within a week.
 
 ## What counts

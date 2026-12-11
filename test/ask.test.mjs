@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, ircClient, settle } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle } from "./inn.mjs";
 
 async function innWithAQuestion() {
   const env = makeEnv();
@@ -50,15 +50,11 @@ test("a question sent again with the same mark is said once, choices and all", a
   assert.equal((await lines()).length, 1);
 });
 
-test("through MCP a question is asked with choices and read with them; an IRC app sees them after the words", async () => {
-  const { env, call, nob, sam } = await innWithAQuestion();
+test("through MCP a question is asked with choices and read with them", async () => {
+  const { call, nob, sam } = await innWithAQuestion();
   const tool = async (key, name, args) => (await call("POST", "/mcp", key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).data.result.content[0].text;
-  const irc = ircClient(env);
-  await irc.type(`PASS ${sam.key}`, "NICK samwise", "USER sam 0 * :sam", "JOIN #lobby");
-  const mark = irc.heard.length;
   const said = JSON.parse(await tool(nob.key, "say", { room: "lobby", as: nob.as, body: "Merge it?", choices: ["yes", "wait"] }));
   await settle();
   assert.deepEqual(said.choices, ["yes", "wait"]);
   assert.match(await tool(sam.key, "read", { room: "lobby" }), /<nob> Merge it\? \(choices: yes \| wait\)/);
-  assert.deepEqual(irc.heardSince(mark), [":nob!nob@pony.test PRIVMSG #lobby :Merge it? [yes | wait]"]);
 });

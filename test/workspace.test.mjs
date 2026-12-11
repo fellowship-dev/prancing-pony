@@ -16,12 +16,12 @@ const NOON = new Date("2026-12-10T12:00:00.000Z");
 const ACCOUNT = "made-up-account";
 const CLOUDFLARE = { CLOUDFLARE_API_TOKEN: FAKE_CLOUDFLARE_TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT };
 const NO_CLOUDFLARE = { CLOUDFLARE_API_TOKEN: undefined, CLOUDFLARE_ACCOUNT_ID: undefined };
-const NAMESPACES = ["namespace-of-the-directory", "namespace-of-the-rooms", "namespace-of-irc"];
+const NAMESPACES = ["namespace-of-the-directory", "namespace-of-the-rooms", "namespace-of-the-watches"];
 const NAMESPACES_CLOUDFLARE_LISTS = [
   { id: NAMESPACES[0], name: "pony-acme_Directory", script: "pony-acme", class: "Directory" },
   { id: "namespace-of-another-worker", name: "someone-elses-worker_Directory", script: "someone-elses-worker", class: "Directory" },
   { id: NAMESPACES[1], name: "pony-acme_Room", script: "pony-acme", class: "Room" },
-  { id: NAMESPACES[2], name: "pony-acme_IrcSession", script: "pony-acme", class: "IrcSession" },
+  { id: NAMESPACES[2], name: "pony-acme_NameWatch", script: "pony-acme", class: "NameWatch" },
 ];
 
 const WRANGLER = "wrangler@" + WRANGLER_VERSION_WITHOUT_A_LOCKFILE;

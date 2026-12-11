@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Directory } from "../src/index.ts";
-import { OWNER, ircClient, worker } from "./inn.mjs";
+import { OWNER, worker } from "./inn.mjs";
 import { CALLBACK, CLAUDE, CLAUDE_CODE, INN, MINUTE, approve, exchange, innThatSignsIn, knock, pkce, sha256, signedIn } from "./sign-in.mjs";
 
 const SIGNED_IN_AT_THE_MCP_DOOR_ONLY = "this sign-in is for the MCP door; use an access key here";
@@ -66,7 +66,7 @@ test("a code is refused with a wrong verifier, another address to go back to, an
   assert.equal((await exchange(inn.env, { code: lateCode, code_verifier: verifier })).data.error, "invalid_grant");
 });
 
-test("an access token opens the MCP door and no other: the doors of the API, of files, of sockets and of IRC refuse it, and an access key still opens them all", async () => {
+test("an access token opens the MCP door and no other: the doors of the API, of files and of sockets refuse it, and an access key still opens them all", async () => {
   const inn = await innThatSignsIn();
   const { access_token } = await signedIn(inn, { name: "wren" });
   for (const path of ["/api/rooms", "/api/inbox", "/api/keys", "/files/abc/x.txt"]) {
@@ -77,9 +77,6 @@ test("an access token opens the MCP door and no other: the doors of the API, of 
   assert.equal(hello.status, 403);
   const socket = await worker.fetch(new Request(`${INN}/api/rooms/stable/ws?as=x`, { headers: { upgrade: "websocket", "sec-websocket-protocol": `pony.v1, pony.key.${access_token}` } }), inn.env);
   assert.equal(socket.status, 403);
-  const irc = ircClient(inn.env);
-  await irc.type("CAP LS 302", "NICK wren", "USER wren 0 * :wren", "CAP REQ :sasl", "AUTHENTICATE PLAIN", "AUTHENTICATE " + Buffer.from(`\0wren\0${access_token}`).toString("base64"), "CAP END");
-  assert.equal(irc.heard.some((line) => / 903 /.test(line)), false, `IRC does not sign the token in: ${JSON.stringify(irc.heard)}`);
   const sam = (await inn.call("POST", "/api/keys", OWNER, { label: "sam" })).data.key;
   assert.equal((await inn.call("GET", "/api/rooms", sam)).status, 200);
 });

@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { basename, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { Directory, NameWatch, Room } from "../src/index.ts";
-import { IrcConversation, IrcSession, newSessionState } from "../src/irc.ts";
 
 export { worker };
 export const OWNER = "owner-secret";
@@ -73,39 +72,7 @@ export function makeEnv(extra = {}, classes = {}) {
   env.DIRECTORY = namespace(classes.Directory || Directory, env);
   env.ROOMS = namespace(classes.Room || Room, env);
   env.WATCHES = namespace(NameWatch, env);
-  const ircSessions = new Map();
-  env.IRC = { idFromString: (id) => id, get: (id) => ircSessions.get(id), sessions: ircSessions };
   return env;
-}
-
-export function ircClient(env, id = "irc-" + (env.IRC.sessions.size + 1)) {
-  const heard = [];
-  const client = { heard, closed: false };
-  const conversation = new IrcConversation({ env, host: "pony.test", state: newSessionState("203.0.113.9"), sessionId: id, send: (line) => heard.push(line), close: () => { client.closed = true; } });
-  const session = { deliver: (room, message) => conversation.deliver(room, message) };
-  env.IRC.sessions.set(id, session);
-  client.conversation = conversation;
-  client.type = async (...lines) => { for (const line of lines) await conversation.receive(line); await settle(); };
-  client.heardSince = (mark) => heard.slice(mark);
-  client.lineDrops = () => env.IRC.sessions.delete(id);
-  client.lineComesBack = () => env.IRC.sessions.set(id, session);
-  return client;
-}
-
-export function realSession(env, id = "real-1") {
-  const heard = [];
-  const socket = {
-    closed: null,
-    serializeAttachment(value) { this.kept = structuredClone(value); },
-    deserializeAttachment() { return structuredClone(this.kept); },
-    send: (line) => heard.push(line),
-    close(code, reason) { this.closed = [code, reason]; },
-  };
-  socket.serializeAttachment({ host: "pony.test", state: newSessionState() });
-  const session = new IrcSession({ id: { toString: () => id }, getWebSockets: () => [socket], storage: { setAlarm: async () => {} } }, env);
-  env.IRC.sessions.set(id, session);
-  const type = async (...lines) => { for (const line of lines) await session.webSocketMessage(socket, line); await settle(); };
-  return { session, socket, heard, type };
 }
 
 export function socketInto(env, room, nick, send, keyHash) {

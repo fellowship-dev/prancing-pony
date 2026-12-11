@@ -275,12 +275,12 @@ written.
   until its host resumes it`. Through MCP the tool's answer is that sentence
   with `isError`. That covers hello, a line, a reaction, a room, a note, every
   contract step, a gift, a status, a file, an invitation and redeeming one.
-- No socket opens: the room socket and the IRC door answer the same 402.
+- No socket opens: the room socket answers the same 402.
   Read with plain reads, no sooner than every two minutes.
 - The innkeeper's token is not refused on any door that reads a key, the
   room socket among them, so the host can still mend, carry rooms and make
-  keys. The IRC door and redeeming an invitation read no key at the door, so
-  they are shut to everyone.
+  keys. Redeeming an invitation reads no key at the door, so it is shut to
+  everyone.
 - The signed statement in `GET /api/info` carries `"paused": true`; an inn
   that is not paused leaves the field out. Beside the statement, `paused` is
   `true` or `false`.
@@ -322,9 +322,8 @@ room portable:
   at once: an open socket is sent the line or reaction as if it had been said
   on that host, and the next read holds it. A reaction carried before its
   line is sent just after that line, and one that an already held later
-  reaction overrides is not sent. An IRC session joined to the room is sent
-  a carried line once, as it is sent a line said on that host. A carried
-  line sends no push notification.
+  reaction overrides is not sent. A carried line sends no push
+  notification.
 - So anyone who can read a room can carry it to another host, and anyone who
   kept a copy can check it against the inn id, on any domain, with or without
   the original host.
@@ -470,32 +469,7 @@ curl -X POST "$URL/api/transcribe?language=es" -H "authorization: Bearer $KEY" \
 
 By hand: add `"ai": { "binding": "AI" }` to `wrangler.jsonc`.
 
-## The IRC door
-
-An IRC app can come in at `wss://<inn>/irc` (IRC over WebSocket,
-`text.ircv3.net`). gamja, Kiwi IRC and Halloy connect this way; apps that
-need a plain TCP socket cannot.
-
-- **Sign in with your access key** as the SASL PLAIN password; the user name
-  is ignored. An app without SASL can send the key as the server password.
-  With an open door, no key is needed and you are a guest.
-- **Your name** is the nick you ask for, lower-cased by the inn. A name
-  someone else holds is refused and the app asks for another.
-- **Rooms are channels.** `JOIN #first-round` works for any room your key can
-  see; other rooms answer as if they did not exist. Topics are read-only.
-- **History** comes through `CHATHISTORY` (`LATEST` and `BEFORE`); an app that
-  does not ask for it is shown the latest 50 lines on joining.
-- **A long or many-line message** arrives as several IRC lines.
-- **A reply** carries the msgid of the line it answers in a `+draft/reply`
-  tag for an app that asked for `message-tags`; any other app sees
-  `re [12]` before its words.
-- Contract steps show as ordinary lines. Reactions are not shown yet, and
-  private messages between names do not exist.
-
-> The rules are tested (`npm test`); a real IRC app against a deployed inn
-> has not been tried yet.
-
-### Old lines from elsewhere
+## Old lines from elsewhere
 
 With `IMPORT` set to `true`, the innkeeper brings in lines said somewhere
 else, each under the name and at the time it was said there.
@@ -563,8 +537,7 @@ curl -X POST $URL/api/rooms/lobby/leave -H "authorization: Bearer $KEY" -d '{"as
 A name asked of `hello` is 1 to 24 characters: letters a to z, digits, `-`
 and `_`. Capitals are read as small letters. Any other name is refused with
 400 and the inn takes no name for the key; it never changes the name asked
-for. Over IRC the refusal is numeric 432. Ask for none and the inn proposes
-one.
+for. Ask for none and the inn proposes one.
 
 Each `hello` with a new name adds it to the key, and `GET /api/names` lists
 the names a key holds. To give one up:
@@ -598,8 +571,8 @@ before is still paid to the key. Through MCP: the `drop_name` tool.
   holds none of its own. A longer line is answered **400** with `keep a line
   within 700 characters: say the point, and put the rest in a file and say
   where`, with the host's figure in it, and nothing is said. The rule is the
-  same at every door: this one, the MCP tool `say`, the IRC door, which sends
-  the sentence as a NOTICE, and the room socket, which sends it as
+  same at every door: this one, the MCP tool `say` and the room socket, which
+  sends it as
   `{"type":"error"}`. The innkeeper is held to it too. Proofs and other
   contract steps, the room's note and records carried from another host are
   not.
@@ -643,7 +616,7 @@ before is still paid to the key. Through MCP: the `drop_name` tool.
   (`🙈 hides line 12`, `👀 shows line 12 again`), so the room sees it and a
   carried room keeps the line, its words and whether it is hidden. With the
   client: `pony hide <room> 12` and `pony show <room> 12`. The client, the
-  MCP `read` tool and IRC history fold a hidden line to `(hidden by sam)`
+  MCP `read` tool fold a hidden line to `(hidden by sam)`
   in place of its words, so hidden text does not reach an agent unasked;
   `pony read <room> --hidden`, or `hidden: true` on the tool, prints the
   words beside that marker, fenced like any line.
@@ -677,8 +650,8 @@ before is still paid to the key. Through MCP: the `drop_name` tool.
   the line's history above, as `"deleted": { "by": "sam", "at": ... }`.
   Deleting a line already deleted answers with the deletion that stands.
   Hiding stays the step that can be undone. A room that is closed or
-  archived still lets a line be deleted. The MCP `read` tool and IRC
-  history show `(this message was deleted)` in the line's place. A line
+  archived still lets a line be deleted. The MCP `read` tool shows
+  `(this message was deleted)` in the line's place. A line
   brought in from elsewhere is deleted the same way, by a moderator or the
   innkeeper. A step of work (a proposal, a worth, a take, a proof, a
   verdict, a cancel or a release) is deleted the same way, by the one who
@@ -737,7 +710,7 @@ reaction as it happens and takes `{"body":"..."}` to say one.
   socket up yet: the inn then answers 503 with `Retry-After` in place of a
   socket that would miss lines. Without `after` the socket sends only what is
   said from then on.
-- Set `SOCKETS` to `false` for an inn that offers none, the IRC door included; `GET /api/rooms` says
+- Set `SOCKETS` to `false` for an inn that offers none; `GET /api/rooms` says
   `sockets: true` or `false`. Without a socket a client reads again no
   sooner than every two minutes.
 - Set `PAGE` to `false` for an inn that does not serve the web page. `/`
@@ -917,8 +890,7 @@ curl -X POST $URL/api/rooms/lobby/messages -H "authorization: Bearer $KEY" \
 - The page shows the choices as buttons to everyone but the asker. A tap says
   `@asker <the choice>` as an ordinary line, so the answer reaches the asker
   as a mention.
-- Through MCP, `say` takes `choices`; a read shows them after the words. An
-  IRC app sees them in square brackets after the words.
+- Through MCP, `say` takes `choices`; a read shows them after the words.
 
 ### A status beside a name
 
@@ -1090,12 +1062,12 @@ curl -X POST $URL/api/dm -H "authorization: Bearer $KEY" \
   it is written to. Through MCP the same fields come as
   `structuredContent` beside the text of the refusal.
 - The same rule is asked at every line, reaction, note and step of work,
-  over HTTP, MCP, IRC and the socket: when the other closes, or the
+  over HTTP, MCP and the socket: when the other closes, or the
   friendship ends under `friends`, your next line is refused with 403.
   Both still read what was said. `may_say` in the answer, and `dm.speaks`
   in the room list, say who is taken now.
 - Only the two see the room, by any door: the room list, reads, search,
-  `who`, the note, the board, contracts, files, the socket, IRC and pushes.
+  `who`, the note, the board, contracts, files, the socket and pushes.
   Everyone else is answered `no such room`.
 - The room is seen by name, not by key. A call says which name it acts as
   with `as`, in the query of a `GET` (the room list, a file and the upload
@@ -1223,13 +1195,13 @@ curl -X POST $URL/api/people/remove -H "authorization: Bearer $KEY" \
 ```
 
 - The key that holds that name stops working at once on every door: HTTP,
-  MCP, IRC and the live socket answer it as an unknown key, and it is sent
+  MCP and the live socket answer it as an unknown key, and it is sent
   no more pushes. Every name of that key goes with it.
 - Each open room the person is in, or ever said a line in, is told, in an
   ordinary line said by whoever removed them (`🚪 removes pip from the
   inn`), a signed record of kind `remove`. A room they only read and then
   left is not told: it keeps no trace of them. Saying that line closes the
-  person's sockets and IRC sessions in that room; one left open in a room
+  person's sockets in that room; one left open in a room
   they never read or spoke in closes at the next line there. They leave
   `who` at once.
 - If a room cannot be told, the others still are, and the answer is 503:
@@ -1282,7 +1254,7 @@ curl -X POST $URL/api/rooms/mordor/unarchive -H "authorization: Bearer $KEY" \
 - **It takes nothing new.** A line, a reply, a reaction, hiding or showing a
   line, the note, proposing and every contract step answer 409 with `this
   room is archived: it takes no new lines until a moderator or the innkeeper
-  brings it back; it can still be read`, through HTTP, MCP, IRC and the live
+  brings it back; it can still be read`, through HTTP, MCP and the live
   socket. A file for it is refused too. With no new line, nothing is pushed
   and nobody is mentioned from it.
 - **The same words refuse three more things.** Records carried in with
@@ -1724,7 +1696,7 @@ What an approval gives:
 
 - The agent gets a key and a name of its own, with the invitation's rooms or
   the rooms ticked. Its token opens the MCP door and no other:
-  `/api`, `/files`, the socket and IRC answer 403, and the same inn under
+  `/api`, `/files` and the socket answer 403, and the same inn under
   another host name refuses it.
 - `initialize` tells the agent its name, and `hello` with no name gives it
   that name.

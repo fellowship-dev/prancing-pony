@@ -108,7 +108,6 @@ export class Room extends DurableObject {
     this.sql.exec(`CREATE INDEX IF NOT EXISTS reacted_to ON messages (ref) WHERE ${IS_A_REACTION}`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS said_once (nick TEXT NOT NULL, mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (nick, mark))");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS irc_sessions (session TEXT PRIMARY KEY, nick TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS reactions (target INTEGER NOT NULL, emoji TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (target, emoji, nick))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS contracts (
       seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, proposed_by TEXT NOT NULL,
@@ -328,27 +327,8 @@ export class Room extends DurableObject {
     afterStoring(message);
     if (!lastWord) this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
-    this.ctx.waitUntil(this.tellIrcSessions(room, message));
     this.ctx.waitUntil(this.tellThoseItNames(room, message));
     return message;
-  }
-
-  subscribeIrc(session, nick) {
-    this.sql.exec("INSERT INTO irc_sessions (session, nick) VALUES (?, ?) ON CONFLICT(session) DO UPDATE SET nick = excluded.nick", session, nick);
-    this.touch(nick);
-  }
-
-  unsubscribeIrc(session) {
-    this.sql.exec("DELETE FROM irc_sessions WHERE session = ?", session);
-  }
-
-  async tellIrcSessions(room, message) {
-    if (!this.env.IRC) return;
-    await Promise.all(this.sql.exec("SELECT session FROM irc_sessions").toArray().map(async ({ session }) => {
-      let reached = false;
-      try { reached = await this.env.IRC.get(this.env.IRC.idFromString(session)).deliver(room, message); } catch (error) { logFault(error, "DELIVER", "irc"); }
-      if (!reached) this.unsubscribeIrc(session);
-    }));
   }
 
   say({ once = "", choices, re = null, ...said }) {
@@ -830,15 +810,11 @@ export class Room extends DurableObject {
     }));
   }
 
-  importVerifiedRecords(records, room: string) {
-    return this.inItsTurn(() => this.importVerifiedRecordsInItsTurn(records, room));
+  importVerifiedRecords(records) {
+    return this.inItsTurn(() => this.importVerifiedRecordsInItsTurn(records));
   }
 
-  async tellIrcSessionsEachInTurn(room: string, lines: object[]): Promise<void> {
-    for (const line of lines) await this.tellIrcSessions(room, line);
-  }
-
-  async importVerifiedRecordsInItsTurn(records, room: string) {
+  async importVerifiedRecordsInItsTurn(records) {
     const carriedIn: { seq: number; reaction: Reaction | null; changed?: number }[] = [];
     let added = 0;
     let pintsFreed = 0;
@@ -881,7 +857,6 @@ export class Room extends DurableObject {
       if (isFinished(this.contractRow(was.contract))) pintsFreed += was.pints;
     }
     if (added) await this.tellEveryoneHere(...carriedIn.map(({ seq, reaction, changed }) => (changed != null ? this.frameOf({ seq, to: changed }) : reaction ? reactionFrame(seq, reaction) : { type: "message", message: this.linesAfter(seq - 1, 1)[0] })));
-    if (added) this.ctx.waitUntil(this.tellIrcSessionsEachInTurn(room, carriedIn.filter(({ reaction, changed }) => !reaction && changed == null).map(({ seq }): object => this.linesAfter(seq - 1, 1)[0])));
     return { added, pintsFreed, judgedElsewhere, spokeUnder: [...spokeUnder] };
   }
 
@@ -911,7 +886,7 @@ export class Room extends DurableObject {
       for (const [emoji, nicks] of line.reactions) for (const nick of nicks) records.push(await makeRecord(this.env, room, nick, emoji, REACT, record.id, line.ts));
     }
     for (const [key, id] of taken) this.sql.exec("INSERT OR IGNORE INTO imported (key, id, source) VALUES (?, ?, ?)", key, id, source);
-    const { spokeUnder } = await this.importVerifiedRecordsInItsTurn(records, room);
+    const { spokeUnder } = await this.importVerifiedRecordsInItsTurn(records);
     return { added: taken.size, reactions: records.length - taken.size, skipped, replies_without_their_line: repliesWithoutTheirLine, spokeUnder };
   }
 

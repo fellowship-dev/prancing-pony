@@ -8,14 +8,14 @@ longer reads.
 |---|---|---|
 | `INN_KEY` | The inn's identity: 64 hex characters, kept as a secret. Every host given the same key is the same inn | The inn answers 500 |
 | `OWNER_TOKEN` | This host's innkeeper password, kept as a secret | The inn answers 500 |
-| `INN_NAME` | The name in the inn's signed statement and in the IRC welcome. The innkeeper can set the name at the inn with `POST /api/inn`; this setting applies while none is set there | The Prancing Pony |
+| `INN_NAME` | The name in the inn's signed statement. The innkeeper can set the name at the inn with `POST /api/inn`; this setting applies while none is set there | The Prancing Pony |
 | `INN_ABOUT` | One line about the inn, as `about` in its signed statement at `GET /api/info`, for a page to show a visitor as text. Line breaks and runs of spaces become one space, and it is cut to 200 characters. The innkeeper can set the line at the inn with `POST /api/inn`; this setting applies while none is set there | The statement carries no `about` |
 | `OPEN_DOOR` | `true` lets anyone in without a key as a guest, in public rooms only | Closed: nobody enters without a key |
 | `PAUSED` | `true` pauses the whole inn: every key still reads, and nothing is said or changed and no socket opens until it is unset; only the innkeeper's token still writes. The innkeeper can also pause and resume the inn with `POST /api/inn`; `true` here pauses it whatever is set there | The inn takes lines |
 | `LINE_LENGTH` | The most characters a line said or asked in a room may have, at every door: a whole number from 1 to 4000. A longer line is answered 400 and told to say the point and put the rest in a file. A number above 4000 counts as 4000, and anything that is not a whole number of 1 or more counts as unset. Proofs and other contract steps, a room's note and records carried from another host are not held to it | 700 |
 | `MIRRORS` | Comma-separated addresses of other hosts of this inn, listed in the signed statement | None |
 | `PAGE` | `false`, `0`, `off` or `no` stops the inn serving the web page and every file built beside it; an invitation link then tells everyone how to redeem | The page is served |
-| `SOCKETS` | `false`, `0`, `off` or `no` closes the room socket and the IRC door; clients read again no sooner than every two minutes | Sockets are offered |
+| `SOCKETS` | `false`, `0`, `off` or `no` closes the room socket; clients read again no sooner than every two minutes | Sockets are offered |
 | `REACTIONS` | The reactions people may put on a line: a comma-separated list, up to 40 | 👍 ❤️ 😂 🎉 👀 🍺 |
 | `PINTS` | `true` switches the pints pack on: a cellar, pints set aside for work, pay on acceptance, gifts | Contracts run and carry nothing |
 | `PINT_NAME` | What the inn calls its currency | pints |
@@ -49,7 +49,6 @@ What the inn is bound to, in `wrangler.jsonc`:
 | `DIRECTORY` | Durable Object `Directory` | Rooms, keys, names, tags, pints | The inn does not run |
 | `ROOMS` | Durable Object `Room` | Each room's lines, reactions and contracts | The inn does not run |
 | `ASSETS` | Workers Static Assets, the folder `site/` that `npm run build:page` builds | The web page and every file beside it; the Worker answers each request first | The inn serves no page, as when `PAGE` is `false` |
-| `IRC` | Durable Object `IrcSession` | The IRC door, one object for each connection | `/irc` answers 404 |
 | `WATCHES` | Durable Object `NameWatch` | The watch socket, one object for each name a key holds | `/api/watch` answers 404 |
 | `FILES` | R2 bucket | Images and files, and the inn's logo | `/api/files` and `/api/inn/logo` answer 404 |
 | `AI` | Workers AI | Turning a short recording into text | `/api/transcribe` answers 404 |

@@ -115,6 +115,6 @@ test("a room that takes in a judgement made on another host names the job judged
   const onWest = await west.job(door.id);
   await east.takesIn(await west.everyRecord());
   assert.equal((await east.at(east.nob, `/${door.code}/cancel`, { body: "no need" })).status, 200);
-  const taken = await west.room.importVerifiedRecords(await east.everyRecord(), WORKS);
+  const taken = await west.room.importVerifiedRecords(await east.everyRecord());
   assert.deepEqual(taken.judgedElsewhere, [{ id: door.id, contract: onWest.contract, line: onWest.contract }]);
 });

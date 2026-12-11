@@ -1,7 +1,7 @@
 import * as chat from "./chat.ts";
 import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
-import { PAUSED_INN, doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
+import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
 import { watchOf } from "./watch.ts";
@@ -9,7 +9,6 @@ import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, s
 
 export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
-export { IrcSession } from "./irc.ts";
 export { NameWatch } from "./watch.ts";
 
 const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
@@ -120,7 +119,6 @@ async function route(request, env) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   const signedIn: Response | null = signInIsOn(env) && isASignInPath(path) ? await signInDoor(request, env, path, ip) : null;
   if (signedIn) return signedIn;
-  if (path === "/irc" && env.IRC && offersSockets(env)) return (await chat.isPaused(env)) ? Response.json({ error: PAUSED_INN }, { status: 402 }) : env.IRC.get(env.IRC.newUniqueId()).fetch(request);
   if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
   const asksForAFile = path.startsWith("/files/") && method === "GET";
   const postsToAHook = path.startsWith("/hook/") && method === "POST";

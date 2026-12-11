@@ -5,7 +5,7 @@ import { DOORS } from "../src/actions.ts";
 import { OWNER, makeServer } from "./inn.mjs";
 
 const PINNED = JSON.parse(readFileSync(new URL("./doors-pinned.json", import.meta.url), "utf8"));
-const SERVED_BEFORE_THE_TABLE = ["GET /", "GET /nowhere", "GET /.well-known/oauth-protected-resource/mcp", "GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-authorization-server", "GET /oauth/authorize", "POST /oauth/approve", "POST /oauth/token", "POST /oauth/revoke", "GET /join/:code", "HEAD /join/:code", "GET /files/:id/:name", "GET /irc", "GET /mcp", "POST /mcp", "OPTIONS /api/rooms", "GET /api/nowhere"];
+const SERVED_BEFORE_THE_TABLE = ["GET /", "GET /nowhere", "GET /.well-known/oauth-protected-resource/mcp", "GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-authorization-server", "GET /oauth/authorize", "POST /oauth/approve", "POST /oauth/token", "POST /oauth/revoke", "GET /join/:code", "HEAD /join/:code", "GET /files/:id/:name", "GET /mcp", "POST /mcp", "OPTIONS /api/rooms", "GET /api/nowhere"];
 const REFUSED_FOR_NO_KEY = 401;
 
 const asPinned = (door) => `${door.method} ${door.path.replace(":contract", ":n")}`;

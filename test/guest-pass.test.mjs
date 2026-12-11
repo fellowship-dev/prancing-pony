@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, settle, ircClient, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle, worker } from "./inn.mjs";
 
 const BOUNDED = { goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" };
 const NINE_DAYS_MS = 9 * 24 * 60 * 60 * 1000;
@@ -155,23 +155,6 @@ test("a pass is pushed a mention from its own room and from no other", async () 
   } finally {
     globalThis.fetch = realFetch;
   }
-});
-
-test("a pass signs in over IRC, lists its one room and joins no other", async () => {
-  const { env, passFor } = await innWithACustomerRoom();
-  const { pass } = await passFor();
-  const irc = ircClient(env);
-  await irc.type("CAP LS 302", `NICK ${pass.nick}`, `USER ${pass.nick} 0 * :${pass.nick}`, "CAP REQ :sasl message-tags batch draft/chathistory", "AUTHENTICATE PLAIN", "AUTHENTICATE " + Buffer.from(`\0${pass.nick}\0${pass.key}`).toString("base64"), "CAP END");
-  assert.ok(irc.heard.some((line) => / 001 /.test(line)), `the pass signs in at the IRC door: ${JSON.stringify(irc.heard)}`);
-  let mark = irc.heard.length;
-  await irc.type("LIST");
-  const listed = irc.heardSince(mark).filter((line) => / 322 /.test(line));
-  assert.equal(listed.length, 1, `LIST shows one room to a pass: ${JSON.stringify(listed)}`);
-  assert.match(listed[0], / #acme /);
-  mark = irc.heard.length;
-  await irc.type("JOIN #lobby", "CHATHISTORY LATEST #lobby * 50");
-  const heard = JSON.stringify(irc.heardSince(mark));
-  assert.ok(/ 403 \S+ #lobby /.test(heard) && !heard.includes("SECRET-OF-lobby"), `the public lobby is not there for it: ${heard}`);
 });
 
 test("a pass reads a file left in its room and none left in a public room", async () => {

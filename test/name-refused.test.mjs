@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, ircClient } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn } from "./inn.mjs";
 
 const WHAT_A_NAME_MAY_HOLD = /a name is 1 to 24 characters, each a letter a to z, a digit, - or _/;
 
@@ -42,17 +42,4 @@ test("the MCP door's hello refuses the same names in the same words", async () =
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, WHAT_A_NAME_MAY_HOLD);
   assert.deepEqual(await namesHeld(), []);
-});
-
-test("the IRC door answers 432 to a name that is not valid as given, and the next name asked for is taken", async () => {
-  const { env, key, namesHeld } = await innWithOneKey();
-  const burr = ircClient(env);
-  await burr.type(`PASS ${key}`, "NICK bad.name!", "USER burr 0 * :burr");
-  assert.match(burr.heard.at(-1), /^:pony\.test 432 \* bad\.name! :a name is 1 to 24 characters/);
-  assert.deepEqual(await namesHeld(), []);
-  await burr.type("NICK Burr");
-  assert.ok(burr.heard.some((line) => line.startsWith(":pony.test 001 burr :Welcome")), "the session registers under the name it asked for next");
-  await burr.type("NICK worse.name!");
-  assert.match(burr.heard.at(-1), /^:pony\.test NOTICE burr :a name is 1 to 24 characters/, "a session already in keeps its name and is told why the new one was refused");
-  assert.deepEqual(await namesHeld(), ["burr"]);
 });

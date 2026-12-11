@@ -16,7 +16,6 @@
     "bindings": [
       { "name": "DIRECTORY", "class_name": "Directory" },
       { "name": "ROOMS", "class_name": "Room" },
-      { "name": "IRC", "class_name": "IrcSession" },
       { "name": "WATCHES", "class_name": "NameWatch" }
     ]
   },
@@ -24,6 +23,7 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Directory", "Room"] },
     { "tag": "v2", "new_sqlite_classes": ["IrcSession"] },
-    { "tag": "v3", "new_sqlite_classes": ["NameWatch"] }
+    { "tag": "v3", "new_sqlite_classes": ["NameWatch"] },
+    { "tag": "v4", "deleted_classes": ["IrcSession"] }
   ]
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, ircClient, socketInto, settle } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, socketInto, settle } from "./inn.mjs";
 import { sha256 } from "../src/chat.ts";
 
 const tooLong = (most) => `keep a line within ${most} characters: say the point, and put the rest in a file and say where`;
@@ -45,18 +45,6 @@ test("the MCP door refuses a line of 701 characters with the same sentence", asy
   const refused = await tool(sam, "say", { room: "lobby", as: sam.as, body: words(701) });
   assert.deepEqual([refused.isError, refused.content[0].text], [true, tooLong(700)]);
   assert.deepEqual(await lengthsSaidBy(sam.nick), [700]);
-});
-
-test("the IRC door refuses a line of 701 characters with the same sentence", async () => {
-  const { env, call, lengthsSaidBy } = await innWithALobby();
-  const pipKey = (await call("POST", "/api/keys", OWNER, { label: "pip" })).data.key;
-  const pip = ircClient(env);
-  await pip.type("CAP LS 302", "NICK pippin", "USER pippin 0 * :pippin", "CAP REQ :sasl", "AUTHENTICATE PLAIN", "AUTHENTICATE " + Buffer.from(`\0pip\0${pipKey}`).toString("base64"), "CAP END", "JOIN #lobby");
-  await pip.type(`PRIVMSG #lobby :${words(700)}`);
-  const mark = pip.heard.length;
-  await pip.type(`PRIVMSG #lobby :${words(701)}`);
-  assert.deepEqual(pip.heardSince(mark), [`:pony.test NOTICE pippin :${tooLong(700)}`]);
-  assert.deepEqual(await lengthsSaidBy("pippin"), [700]);
 });
 
 test("the room socket refuses a line of 701 characters with the same sentence", async () => {

@@ -50,8 +50,6 @@ async function anInnWithALobby(settings = {}) {
     head: async (key) => (kept.has(key) ? { httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
     delete: async (key) => { kept.delete(key); },
   };
-  env.IRC.newUniqueId = () => "irc-door";
-  env.IRC.sessions.set("irc-door", { fetch: async () => new Response("the session would upgrade here") });
   const call = serverOn(env);
   const setUp = async (method, path, key, body) => {
     const answer = await call(method, path, key, body);
@@ -134,13 +132,11 @@ test("a paused inn still takes the innkeeper's hand", async () => {
   assert.notEqual((await socket(max)).status, 402, "and opens a socket");
 });
 
-test("a paused inn says so in its signed statement, and the IRC door is shut", async () => {
-  const { call, raw, pause } = await anInnWithALobby();
+test("a paused inn says so in its signed statement", async () => {
+  const { call, pause } = await anInnWithALobby();
   assert.equal("paused" in JSON.parse((await call("GET", "/api/info")).data.manifest), false, "an inn that is not paused does not speak of it");
-  assert.equal((await raw("GET", "/irc")).status, 200, "the IRC door is there before the pause");
   pause();
   assert.equal(JSON.parse((await call("GET", "/api/info")).data.manifest).paused, true);
-  refused(await raw("GET", "/irc"), "the IRC door");
 });
 
 test("an inn is paused only by the exact word true", async () => {

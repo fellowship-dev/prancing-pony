@@ -91,14 +91,12 @@ test("the key never reaches the room, and must come with the protocol the inn an
   assert.equal(await knock("ops", { as: sam.as, headers: { "sec-websocket-protocol": `pony.key.${samKey}` } }), 400, "a caller that offers only the key would be dropped by its own browser, so it is told why");
 });
 
-test("the settings are off for any plain way of saying no, and no sockets means no IRC door either", async () => {
+test("the settings are off for any plain way of saying no", async () => {
   for (const no of ["false", "False", "0", "off", false]) {
     const { env, call, samKey, sam, knock } = await innWithItsRoomsListening({ SOCKETS: no, PAGE: no });
     assert.equal(await knock("ops", { key: samKey, as: sam.as }), 404, `SOCKETS=${no}`);
     assert.equal((await call("GET", "/api/rooms", samKey)).data.sockets, false);
     assert.equal((await worker.fetch(new Request("https://pony.test/"), env)).status, 404, `PAGE=${no}`);
-    env.IRC = { newUniqueId: () => "one", get: () => ({ fetch: async () => new Response("the door") }) };
-    assert.equal((await worker.fetch(new Request("https://pony.test/irc"), env)).status, 404);
   }
   const { env } = await innWithItsRoomsListening({ PAGE: "false" });
   const told = await (await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32), { headers: { accept: "text/html" } }), env)).text();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, socketInto, ircClient, settle, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, socketInto, settle, worker } from "./inn.mjs";
 import { openInn, relayOnce } from "./client-helpers.mjs";
 import { sha256 } from "../src/chat.ts";
 import { Directory } from "../src/index.ts";
@@ -297,8 +297,8 @@ test("a key that holds several names and does not say which sees no direct messa
   assert.equal(sent.status, 201, "and leaves a file there");
 });
 
-test("what is said in a direct message reaches the inbox, the devices and the IRC session of the name it is between, and not those of another name of the same key", async () => {
-  const { env, call, sam, pip, harry, room, says, leaves, inboxOf } = await innWhereOneKeyHoldsTwoNames();
+test("what is said in a direct message reaches the inbox and the devices of the name it is between, and not those of another name of the same key", async () => {
+  const { call, sam, pip, harry, room, says, leaves, inboxOf } = await innWhereOneKeyHoldsTwoNames();
   assert.equal((await leaves(sam, room)).status, 200, "samwise steps out, so a line there is pushed to it");
   const deviceOf = deviceOn(call);
   const [samPhone, harryPhone] = [await deviceOf(sam), await deviceOf(harry)];
@@ -307,21 +307,6 @@ test("what is said in a direct message reaches the inbox, the devices and the IR
   assert.deepEqual(sent, [samPhone], "a line that names both is pushed to the name the room is between and not to the other name of its key");
   assert.deepEqual(await inboxOf(sam), [`${room} pippin: @harry @samwise SECRET-FOR-SAMWISE`]);
   assert.deepEqual(await inboxOf(harry), [], "and it is not in the other name's inbox");
-
-  const other = ircClient(env);
-  await sit(other, harry.nick, harry.key);
-  const mark = other.heard.length;
-  await other.type("LIST", `JOIN #${room}`, `NAMES #${room}`, `WHO #${room}`, `CHATHISTORY LATEST #${room} * 50`, `PRIVMSG #${room} :harry was here`);
-  const kept = other.heardSince(mark);
-  const text = JSON.stringify(kept);
-  assert.ok(kept.some((line) => new RegExp(` 403 \\S+ #${room} `).test(line)), `JOIN as harry is met by 403: ${text}`);
-  assert.ok(!kept.some((line) => new RegExp(` JOIN :?#${room}`).test(line) || / (322|353|352) /.test(line)) && !text.includes("SECRET"), `nothing of the room reaches harry over IRC: ${text}`);
-  const own = ircClient(env);
-  await sit(own, sam.nick, sam.key);
-  const from = own.heard.length;
-  await own.type("LIST", `JOIN #${room}`, `CHATHISTORY LATEST #${room} * 50`);
-  const heard = own.heardSince(from);
-  assert.ok(heard.some((line) => new RegExp(` 322 \\S+ #${room} `).test(line)) && heard.some((line) => line.includes("SECRET")), `samwise lists, joins and reads it over IRC: ${JSON.stringify(heard)}`);
 });
 
 test("a line in a direct message, with a mention or without, is pushed to the other of the two and to nobody else", async () => {
@@ -373,40 +358,6 @@ test("over a socket held open, a line is refused once the other closes, and the 
   assert.equal((await call("POST", "/api/names/move", OWNER, { name: "samwise", to: "merry" })).status, 200);
   assert.equal(await held.keyStillOpensTheDoor(socket), false, "a key that no longer holds one of the two names hears nothing more");
   assert.deepEqual(closed, ["your key no longer opens this door"]);
-});
-
-const CAPS = "sasl message-tags batch draft/chathistory";
-const sit = (client, name, key) => client.type("CAP LS 302", `NICK ${name}`, `USER ${name} 0 * :${name}`, `CAP REQ :${CAPS}`, "AUTHENTICATE PLAIN", "AUTHENTICATE " + Buffer.from(`\0${name}\0${key}`).toString("base64"), "CAP END");
-
-test("over IRC the two list, join and read their direct messages, and another key is met by the wall at that channel", async () => {
-  const { env, call, pip, merry, room, saidIn } = await innWhereSamAndPipWrite();
-  const outsider = ircClient(env);
-  await sit(outsider, merry.nick, merry.key);
-  assert.ok(outsider.heard.some((line) => / 001 /.test(line)), `merry signs in at the IRC door: ${JSON.stringify(outsider.heard)}`);
-  let mark = outsider.heard.length;
-  await outsider.type("LIST", `JOIN #${room}`, `NAMES #${room}`, `WHO #${room}`, `TOPIC #${room}`, `CHATHISTORY LATEST #${room} * 50`, `PRIVMSG #${room} :merry was here`);
-  const kept = outsider.heardSince(mark);
-  const text = JSON.stringify(kept);
-  assert.ok(kept.some((line) => new RegExp(` 403 \\S+ #${room} `).test(line)), `JOIN is met by 403: ${text}`);
-  assert.ok(!kept.some((line) => new RegExp(` JOIN :?#${room}`).test(line) || / (322|353|352|332) /.test(line) || line.includes(" PRIVMSG ")), `nothing of the room reaches merry: ${text}`);
-  assert.ok(!text.includes("SECRET"), `no line of it reaches merry: ${text}`);
-  assert.deepEqual(outsider.conversation.state.rooms, []);
-  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET], "and merry's line was not said");
-
-  const one = ircClient(env);
-  await sit(one, pip.nick, pip.key);
-  mark = one.heard.length;
-  await one.type("LIST", `JOIN #${room}`, `CHATHISTORY LATEST #${room} * 50`, `PRIVMSG #${room} :pippin over irc`);
-  const own = one.heardSince(mark);
-  assert.ok(own.some((line) => new RegExp(` 322 \\S+ #${room} `).test(line)), `LIST shows one of the two its room: ${JSON.stringify(own)}`);
-  assert.ok(own.some((line) => new RegExp(` JOIN :?#${room}`).test(line)) && own.some((line) => line.includes("SECRET")), "it joins and reads the history");
-  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET, "pippin: pippin over irc"]);
-
-  assert.equal((await call("POST", "/api/names/move", OWNER, { name: "pippin", to: "merry" })).status, 200);
-  mark = one.heard.length;
-  await one.conversation.deliver(room, { seq: 99, id: "x", nick: "samwise", body: "SECRET-AFTER-THE-NAME-MOVED", ts: Date.now() });
-  assert.ok(!JSON.stringify(one.heardSince(mark)).includes("SECRET-AFTER"), "a session whose key no longer holds one of the two names is delivered no more of the room");
-  assert.deepEqual(one.conversation.state.rooms, [], "and is no longer in it");
 });
 
 test("a name that leaves its key leaves the room to the other to read; whoever holds the name next neither sees it nor opens it again", async () => {
@@ -710,35 +661,6 @@ test("over a socket held open in direct messages between three, a line is taken 
   assert.equal((await leaves(pip, room)).status, 200);
   assert.equal(await held.keyStillOpensTheDoor(socket), false, "a name that left hears nothing more");
   assert.deepEqual(closed, ["your key no longer opens this door"]);
-});
-
-test("over IRC a name lists, joins and reads direct messages between three, another key is met by the wall at that channel, and a name that left is delivered no more", async () => {
-  const { env, pip, frodo, room, leaves, saidIn } = await innWhereThreeWrite();
-  const outsider = ircClient(env);
-  await sit(outsider, frodo.nick, frodo.key);
-  let mark = outsider.heard.length;
-  await outsider.type("LIST", `JOIN #${room}`, `NAMES #${room}`, `WHO #${room}`, `TOPIC #${room}`, `CHATHISTORY LATEST #${room} * 50`, `PRIVMSG #${room} :frodo was here`);
-  const kept = outsider.heardSince(mark);
-  const text = JSON.stringify(kept);
-  assert.ok(kept.some((line) => new RegExp(` 403 \\S+ #${room} `).test(line)), `JOIN is met by 403: ${text}`);
-  assert.ok(!kept.some((line) => new RegExp(` JOIN :?#${room}`).test(line) || / (322|353|352|332) /.test(line) || line.includes(" PRIVMSG ")), `nothing of the room reaches frodo: ${text}`);
-  assert.ok(!text.includes("SECRET"), `no line of it reaches frodo: ${text}`);
-  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET], "and frodo's line was not said");
-
-  const one = ircClient(env);
-  await sit(one, pip.nick, pip.key);
-  mark = one.heard.length;
-  await one.type("LIST", `JOIN #${room}`, `CHATHISTORY LATEST #${room} * 50`, `PRIVMSG #${room} :pippin over irc`);
-  const own = one.heardSince(mark);
-  assert.ok(own.some((line) => new RegExp(` 322 \\S+ #${room} `).test(line)), `LIST shows one of the three its room: ${JSON.stringify(own)}`);
-  assert.ok(own.some((line) => new RegExp(` JOIN :?#${room}`).test(line)) && own.some((line) => line.includes("SECRET")), "it joins and reads the history");
-  assert.deepEqual(await saidIn(room), ["samwise: " + SECRET, "pippin: pippin over irc"]);
-
-  assert.equal((await leaves(pip, room)).status, 200);
-  mark = one.heard.length;
-  await one.conversation.deliver(room, { seq: 99, id: "x", nick: "samwise", body: "SECRET-AFTER-PIPPIN-LEFT", ts: Date.now() });
-  assert.ok(!JSON.stringify(one.heardSince(mark)).includes("SECRET-AFTER"), "a session whose name left is delivered no more of the room");
-  assert.deepEqual(one.conversation.state.rooms, [], "and is no longer in it");
 });
 
 test("the MCP door opens direct messages between three with the same answer, and their room is read and written like any other", async () => {

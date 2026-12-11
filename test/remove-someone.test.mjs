@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, worker, makeEnv, serverOn, socketInto, ircClient, settle } from "./inn.mjs";
+import { OWNER, worker, makeEnv, serverOn, socketInto, settle } from "./inn.mjs";
 import { sha256 } from "../src/chat.ts";
 
 const SAYS_WHO_REMOVED = (by, name) => `${by}: 🚪 removes ${name} from the inn`;
@@ -159,25 +159,6 @@ test("a socket the removed key holds open is closed as the room is told, hears n
   assert.deepEqual(await lines("lobby"), ["@max: supper at six", SAYS_WHO_REMOVED("nob", "pippin")], "a removed key says nothing through a socket it opened earlier");
   assert.deepEqual(await lines("attic"), [], "in any room");
   assert.deepEqual(inTheAttic.closed, [NO_LONGER_OPENS], "and the frame it sent closed the other socket");
-});
-
-test("at the IRC door a session of the removed key is sent away as the room is told, and cannot sign in again", async () => {
-  const { env, remove, nob, pip } = await anInn();
-  const sit = (client) => client.type("CAP LS 302", "NICK pippin", "USER pippin 0 * :pippin", "CAP REQ :sasl message-tags batch draft/chathistory", "AUTHENTICATE PLAIN", "AUTHENTICATE " + Buffer.from(`\0pippin\0${pip.key}`).toString("base64"), "CAP END");
-  const joined = ircClient(env);
-  await sit(joined);
-  await joined.type("JOIN #lobby");
-  assert.deepEqual(joined.conversation.state.rooms, ["lobby"], `the key signs in and joins before it is removed: ${JSON.stringify(joined.heard)}`);
-
-  await remove(nob, "pippin");
-  assert.ok(joined.heard.includes("ERROR :Your key no longer opens this door"), `the session is told its key no longer opens the door: ${JSON.stringify(joined.heard.slice(-3))}`);
-  assert.ok(joined.closed, "and the connection is closed");
-  assert.ok(!joined.heard.some((line) => line.includes("removes pippin")), "without being sent the line that says so");
-
-  const again = ircClient(env);
-  await sit(again);
-  assert.ok(again.heard.some((line) => / 904 /.test(line)), `the key no longer signs in over SASL: ${JSON.stringify(again.heard)}`);
-  assert.ok(!again.heard.some((line) => / 001 /.test(line) || / 903 /.test(line)), "and the session is never welcomed");
 });
 
 test("a removed key's devices are sent no more pushes", async () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, ircClient } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn } from "./inn.mjs";
 
 async function innWithALobby(extra) {
   const env = makeEnv(extra);
@@ -133,20 +133,4 @@ test("the MCP door folds a hidden line, and unfolds it when asked", async () => 
 
   assert.deepEqual((await throughMcp("search", { q: "mat" }))[2], "(no matching lines)", "the search tool leaves hidden lines out");
   assert.ok((await throughMcp("search", { q: "mat", hidden: true }))[2].endsWith("<samwise> (hidden by samwise) the key is ⏎ under the mat"), "and finds them when asked, marked and unfolded");
-});
-
-test("the IRC door sends a hidden line in history folded", async () => {
-  const { env, keyFor, sam, says, hides } = await innWithALobby();
-  const slip = await says(sam, "the key is under the mat");
-  await says(sam, "evening all");
-  await hides(sam, slip.seq);
-
-  const merry = ircClient(env);
-  const sasl = "AUTHENTICATE " + Buffer.from(`\0merry\0${await keyFor("merry")}`).toString("base64");
-  await merry.type("CAP LS 302", "NICK merry", "USER merry 0 * :merry", "CAP REQ :sasl batch draft/chathistory", "AUTHENTICATE PLAIN", sasl, "CAP END", "JOIN #lobby");
-  const mark = merry.heard.length;
-  await merry.type("CHATHISTORY LATEST #lobby * 10");
-  const history = merry.heardSince(mark).filter((heard) => heard.includes(" PRIVMSG #lobby :")).map((heard) => heard.split(" PRIVMSG #lobby :")[1]);
-  assert.deepEqual(history, ["(hidden by samwise)", "evening all", `🙈 hides line ${slip.seq}`], "an IRC app is sent the marker in place of the hidden words, as the other doors show it by default");
-  assert.doesNotMatch(merry.heard.join("\n"), /under the mat/, "and the words are in nothing the app was sent");
 });

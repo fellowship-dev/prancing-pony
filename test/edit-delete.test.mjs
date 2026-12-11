@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { OWNER, makeEnv, serverOn, socketInto, ircClient, settle, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, socketInto, settle, worker } from "./inn.mjs";
 import { Room } from "../src/index.ts";
 import { openInn, relayOnce } from "./client-helpers.mjs";
 
@@ -169,7 +169,7 @@ test("a line is deleted by the key that said it or by a moderator: its number st
 });
 
 test("the words of a deleted line are gone from every door that returned them and from what the room keeps", async () => {
-  const { env, call, keyFor, sam, pip, says, edits, deletes, reads, history, throughMcp, stored } = await innWithALobby();
+  const { env, call, sam, pip, says, edits, deletes, reads, history, throughMcp, stored } = await innWithALobby();
   const GONE = /under the mat|in the shed|behind the barrel|by the well/;
   const slip = await says(sam, "@pippin the key is under the mat");
   await edits(sam, slip.seq, "@pippin the key is in the shed");
@@ -183,9 +183,6 @@ test("the words of a deleted line are gone from every door that returned them an
   assert.equal((await deletes(sam, slip.seq)).status, 200);
   assert.equal((await deletes(sam, question.seq)).status, 200);
 
-  const merry = ircClient(env);
-  const sasl = "AUTHENTICATE " + Buffer.from(`\0merry\0${await keyFor("merry")}`).toString("base64");
-  await merry.type("CAP LS 302", "NICK merry", "USER merry 0 * :merry", "CAP REQ :sasl batch draft/chathistory", "AUTHENTICATE PLAIN", sasl, "CAP END", "JOIN #lobby", "CHATHISTORY LATEST #lobby * 10");
   const caughtUp = [];
   const room = env.ROOMS.get(env.ROOMS.idFromName("lobby"));
   room.catchUp({ send: (text) => caughtUp.push(JSON.parse(text)), serializeAttachment() {} }, 0, room.newestSeq());
@@ -203,7 +200,6 @@ test("the words of a deleted line are gone from every door that returned them an
     "the MCP read": await throughMcp(pip, "read", { hidden: true }),
     "the MCP search": await throughMcp(pip, "search", { q: "key", hidden: true }),
     "the MCP inbox": await throughMcp(pip, "inbox"),
-    "IRC history": merry.heard,
     "a socket catching up": caughtUp,
     "what the room keeps": stored(),
   };
@@ -213,8 +209,7 @@ test("the words of a deleted line are gone from every door that returned them an
   assert.deepEqual((await inboxOf(pip)).messages.map((m) => m.body), [], "a deleted line names nobody");
   const fenced = everyDoor["the MCP read"].split("\n");
   assert.ok(fenced[2].endsWith("<samwise> (this message was deleted)"), `an agent reading the room sees that the line was deleted, and not by whom: ${fenced[2]}`);
-  assert.ok(merry.heard.some((heard) => heard.endsWith(" PRIVMSG #lobby :(this message was deleted)")), "and so does an IRC app");
-  assert.doesNotMatch(JSON.stringify([everyDoor["a read"], everyDoor["the inbox"], everyDoor["a socket catching up"], everyDoor["the MCP read"], everyDoor["IRC history"]]), /deleted by|"by":"samwise"/, "no reader is told who deleted a line");
+  assert.doesNotMatch(JSON.stringify([everyDoor["a read"], everyDoor["the inbox"], everyDoor["a socket catching up"], everyDoor["the MCP read"]]), /deleted by|"by":"samwise"/, "no reader is told who deleted a line");
   assert.equal(everyDoor["a read"].messages.find((m) => m.seq === question.seq).choices.length, 0, "a deleted question offers no choices");
 
   const kept = stored();

@@ -29,8 +29,6 @@ async function anInnMidEvening() {
     head: async (key) => (kept.has(key) ? { httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
     delete: async (key) => { kept.delete(key); },
   };
-  env.IRC.newUniqueId = () => "irc-door";
-  env.IRC.sessions.set("irc-door", { fetch: async () => new Response("the session would upgrade here") });
   const call = async (method, path, key, body, type) => {
     const response = await knock(env, { method, path, key, body, type });
     const data = await response.json().catch(() => null);
@@ -89,7 +87,6 @@ const KNOCKS = {
   "GET /join/:code": { at: (inn) => `/join/${inn.code}` },
   "HEAD /join/:code": { at: (inn) => `/join/${inn.code}` },
   "GET /files/:id/:name": { at: (inn) => new URL(inn.file).pathname },
-  "GET /irc": plainly("/irc"),
   "GET /mcp": plainly("/mcp"),
   "POST /mcp": plainly("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }),
   "OPTIONS /api/rooms": plainly("/api/rooms"),
