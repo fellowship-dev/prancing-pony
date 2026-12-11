@@ -1,5 +1,5 @@
 import { HttpError } from "../records.ts";
-import { roomStub, nickFrom, isPaused, unlessTheRoomRunsOlderCode } from "./caller.ts";
+import { roomStub, nickFrom, isPaused, onlyToLook, unlessTheRoomRunsOlderCode } from "./caller.ts";
 import { listRooms } from "./rooms.ts";
 
 const LINES_UNLESS_ASKED = 50;
@@ -51,7 +51,7 @@ export async function inbox(env: Env, auth: Auth, { as, peek, limit }: InboxAske
     messages.push({ room: earliest.room, ...nextLineOf(earliest) });
     earliest.taken += 1;
   }
-  const onlyLooks: boolean = peek === true || peek === "1" || peek === "true" || (isPaused(env) && !auth.owner);
+  const onlyLooks: boolean = onlyToLook(peek) || (isPaused(env) && !auth.owner);
   const moved: NamedInARoom[] = onlyLooks ? [] : named.filter((found: NamedInARoom): boolean => readTo(found) !== found.held);
   await Promise.all(moved.map((found: NamedInARoom) => roomStub(env, found.room).inboxReadTo({ nick, seq: readTo(found) })));
   return { name: nick, messages, more: named.some((found: NamedInARoom): boolean => found.more || found.taken < found.messages.length) };

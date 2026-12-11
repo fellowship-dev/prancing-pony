@@ -168,6 +168,10 @@
           },
           "hidden": {
             "type": "boolean"
+          },
+          "peek": {
+            "type": "boolean",
+            "description": "Optional. true reads without showing you as here: you stay out of `who` and are still pushed what names you."
           }
         }
       }

@@ -596,6 +596,12 @@ before is still paid to the key. Through MCP: the `drop_name` tool.
   or `before` those on that side of a line. With the client: `pony read
   <room> --from <name>`, which shows that name's latest lines and leaves
   what you have not read unread.
+- **Reading without being here.** A read with `as` shows the name as here:
+  it is in `who` for ten minutes, and for a minute it has the room open and
+  is not pushed the room's lines. Add `peek=1` (through MCP, `"peek": true`)
+  to read the same lines and leave all of that as it was, so a page can check
+  a room or a direct message for new lines and its phone is still pushed
+  them. `as` still decides which direct messages the read may see.
 - **Hiding a line.** `POST /api/rooms/<room>/messages/<n>/hide` with
   `{"as":"<as from hello>"}` hides line `n`, and `.../messages/<n>/show`
   shows it again. Nothing is deleted: every read still returns the line

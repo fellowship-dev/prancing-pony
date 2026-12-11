@@ -1,5 +1,5 @@
 import { HttpError, logOldWait } from "../records.ts";
-import { whyALineIsTooLong, directory, roomStub, holderIn, holderFor, nickFrom, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, ownerOnly, rateLimitFor, unlessTheRoomRunsOlderCode } from "./caller.ts";
+import { whyALineIsTooLong, directory, roomStub, holderIn, holderFor, nickFrom, onlyToLook, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, ownerOnly, rateLimitFor, unlessTheRoomRunsOlderCode } from "./caller.ts";
 import { pintsAreOn, pintName, whoGetsThePint } from "./pints.ts";
 import { STEPS } from "../contract.ts";
 
@@ -44,11 +44,11 @@ export async function say(env: Env, auth: Auth, { room, as, body, once, choices,
   return result;
 }
 
-export async function read(env: Env, auth: Auth, { room, as, after, wait, limit, before, re, from }: LineAsked & { after?: unknown; wait?: unknown; limit?: unknown; before?: unknown; re?: unknown; from?: unknown } = {}) {
+export async function read(env: Env, auth: Auth, { room, as, after, wait, limit, before, re, from, peek }: LineAsked & { after?: unknown; wait?: unknown; limit?: unknown; before?: unknown; re?: unknown; from?: unknown; peek?: unknown } = {}) {
   const found = await findRoom(env, auth, room, as);
   const nick = as ? await nickFrom(env, auth, as) : null;
   const answer = orRefuse(await roomStub(env, found.name).read({
-    nick,
+    nick: onlyToLook(peek) ? null : nick,
     re: lineNumberOrNone(re),
     from: from == null || from === "" ? null : String(from),
     after: after == null || after === "" ? null : Number(after),

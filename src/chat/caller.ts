@@ -53,6 +53,7 @@ export const roomStub = (env: Env, name: string) => env.ROOMS.get(env.ROOMS.idFr
 
 export const doorIsOpen = (env: Env): boolean => env.OPEN_DOOR === "true";
 export const isPaused = (env: Env): boolean => env.PAUSED === "true";
+export const onlyToLook = (peek: unknown): boolean => peek === true || peek === "1" || peek === "true";
 
 const SIGNED_IN_AT_THE_MCP_DOOR_ONLY = "this sign-in is for the MCP door; use an access key here";
 
