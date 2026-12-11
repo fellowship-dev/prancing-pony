@@ -25,7 +25,10 @@ const IS_SAID = "kind IN ('say', 'ask', 'hook')";
 const IS_A_STEP = `kind IN (${STEPS.map((kind) => `'${kind}'`).join(", ")})`;
 const IS_DELETED_BY_ITS_AUTHOR = `(${IS_SAID} OR ${IS_A_STEP})`;
 const LATEST_EDIT = "FROM messages step WHERE step.kind = 'edit' AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1";
-const WORDS = `COALESCE((SELECT step.body ${LATEST_EDIT}), messages.body)`;
+const NAMED_THE_WORK_BY_ITS_TITLE = `messages.kind IN ('${VALUE}', '${CLAIM}', '${RELEASE}')`;
+const ITS_WORK_WAS_DELETED = "EXISTS (SELECT 1 FROM messages gone WHERE gone.kind = 'delete' AND gone.ref = json_extract(messages.ref, '$.contract'))";
+const AS_SHOWN = `CASE WHEN NOT ${NAMED_THE_WORK_BY_ITS_TITLE} OR instr(messages.body, ': ') = 0 THEN messages.body WHEN ${ITS_WORK_WAS_DELETED} THEN substr(messages.body, 1, instr(messages.body, ': ') + 1) || '${DELETED_WORDS}' ELSE messages.body END`;
+const WORDS = `COALESCE((SELECT step.body ${LATEST_EDIT}), ${AS_SHOWN})`;
 const EDITED = `(SELECT json_object('at', step.ts) ${LATEST_EDIT})`;
 const DELETED = "(SELECT json_object('by', step.nick, 'at', step.ts) FROM messages step WHERE step.kind = 'delete' AND step.ref = messages.id ORDER BY step.ts, step.id LIMIT 1)";
 const IS_NO_EDIT_A_LATER_ONE_REPLACED = "NOT (kind = 'edit' AND EXISTS (SELECT 1 FROM messages later WHERE later.kind = 'edit' AND later.ref = messages.ref AND (later.ts > messages.ts OR (later.ts = messages.ts AND later.id > messages.id))))";
@@ -480,7 +483,7 @@ export class Room extends DurableObject {
 
   value({ pints, unit, takers, caller, setsAside, ...line }) {
     const moved = (c) => (setsAside ? pints - c.pints : 0);
-    return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}: ${c.title}`,
+    return this.contractStep({ ...line, kind: VALUE, step: { pints }, say: (c) => `🍺 contract ${c.contract} is worth ${pints} ${unit}`,
       check: (c) => (c.proof && c.validated ? "its proof is in, so its worth is settled" : takersChanged(c, takers) ? "its takers changed as you valued it; value it again" : null),
       rule: async (c) => (tookItThemselves(caller, await this.takersOf(line.room, c)) ? VALUING_WORK_YOU_TOOK : this.setAsideFor(line.room, c, moved(c), unit)),
       undo: (c) => this.setAsideFor(line.room, c, -moved(c), unit) });
@@ -498,7 +501,7 @@ export class Room extends DurableObject {
 
   claim({ oneTaker, staleMs = 0, at, valuedBy, caller, ...line }) {
     const stale = staleMs > 0 ? { stale_after: staleMs } : {};
-    return this.contractStep({ ...line, kind: CLAIM, step: { ...(at ? { at } : {}), ...stale }, say: (c) => `🙋 takes contract ${c.contract}: ${c.title}`,
+    return this.contractStep({ ...line, kind: CLAIM, step: { ...(at ? { at } : {}), ...stale }, say: (c) => `🙋 takes contract ${c.contract}`,
       check: (c) => (c.claimed_by.includes(line.nick) ? "you have taken it already"
         : c.proof ? "its proof is in; ask to share it instead"
         : c.valued_by !== valuedBy ? "its worth was set as you took it; take it again"
@@ -508,7 +511,7 @@ export class Room extends DurableObject {
   }
 
   release(line) {
-    return this.contractStep({ ...line, kind: RELEASE, say: (c) => `🤲 lets contract ${c.contract} go: ${c.title}`,
+    return this.contractStep({ ...line, kind: RELEASE, say: (c) => `🤲 lets contract ${c.contract} go`,
       check: (c) => (!c.claimed_by.includes(line.nick) ? "you have not taken it"
         : c.proof ? "its proof is in; it is let go only after it is sent back"
         : null) });
@@ -645,7 +648,7 @@ export class Room extends DurableObject {
   }
 
   lineHistory(seq: number) {
-    const [said] = this.sql.exec(`SELECT seq, id, ts, nick, body, ${DELETED} AS deleted FROM messages WHERE seq = ? AND ${IS_A_LINE}`, seq).toArray();
+    const [said] = this.sql.exec(`SELECT seq, id, ts, nick, ${AS_SHOWN} AS body, ${DELETED} AS deleted FROM messages WHERE seq = ? AND ${IS_A_LINE}`, seq).toArray();
     if (!said) return NO_SUCH_LINE;
     if (said.deleted) return { line: said.seq, nick: said.nick, versions: [], deleted: JSON.parse(said.deleted) };
     const edits: { body: string; by: string; at: number }[] = this.sql.exec("SELECT body, nick AS by, ts AS at FROM messages WHERE kind = 'edit' AND ref = ? ORDER BY ts, id", said.id).toArray();

@@ -666,8 +666,11 @@ before is still paid to the key. Through MCP: the `drop_name` tool.
   took it or a moderator: its words go (a title, a proof, a reason, a
   place) and what it did to the work stays. The work keeps its state, its
   worth, its takers and its pay, and the contracts list shows `(this
-  message was deleted)` where its title, proof or place was. A step of
-  work is still never edited.
+  message was deleted)` where its title, proof or place was. A line that
+  values, takes or lets go a piece of work names it by its number, not its
+  title; once its proposal is deleted, an older such line that carried the
+  title reads `(this message was deleted)` in its place, and its record
+  stays as it was signed. A step of work is still never edited.
 - **Edits and deletions on the socket and between hosts.** A socket sends
   `{"type":"changed","seq":<number of the step>,"line":{...}}` with the
   line as a read now returns it, and a socket opened with `after` is sent

@@ -220,7 +220,7 @@ test("carried work brings no pints with it, and anyone who can read a room may s
   const [carried] = (await there("GET", "/api/rooms/works/contracts", carrier)).data.contracts;
   assert.deepEqual([carried.state, carried.validated, carried.pints], ["open", true, 0], "it arrives valued, and worth nothing here until this host sets pints aside for it");
   assert.deepEqual((await there("GET", "/api/pints", carrier)).data, { unit: "pints", cellar: 0, set_aside: 0, balances: {} }, "nothing was promised from a cellar that never agreed to it");
-  assert.equal((await there("GET", "/api/rooms/works/messages", carrier)).data.messages[1].body, `🍺 contract ${n} is worth 9 pints: Rebuild the bridge`, "the line saying what it was worth elsewhere is still part of the history");
+  assert.equal((await there("GET", "/api/rooms/works/messages", carrier)).data.messages[1].body, `🍺 contract ${n} is worth 9 pints`, "the line saying what it was worth elsewhere is still part of the history");
 });
 
 test("work finished on another host gives back the pints set aside for it here", async () => {
