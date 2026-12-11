@@ -161,7 +161,6 @@ const lineText = new LineText({
   me: () => me,
   current: () => current,
   hasRoom: (name) => rooms.some((room) => room.name === name),
-  inADm: () => inADm(),
   withMe: (path) => withMe(path),
   openWork: (named) => openWork(named),
   goToRoom: (name) => goToRoom(name),
@@ -1449,7 +1448,7 @@ function putInBox(text) {
 async function attach(file) {
   $("attach").disabled = true;
   const leaving = "/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current);
-  try { putInBox((await hand(inADm() ? withMe(leaving) : leaving, file, file.type)).url); }
+  try { putInBox((await hand(withMe(leaving), file, file.type)).url); }
   catch (error) { note("Not attached: " + error.message); }
   $("attach").disabled = false;
 }

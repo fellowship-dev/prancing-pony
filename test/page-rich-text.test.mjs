@@ -6,7 +6,7 @@ import { clicked, find, holder, html, inner, observers } from "./page-dom.mjs";
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const pageScript = (read("docs/index.html").split('<script type="module">')[1] || "").split("</script>")[0];
 
-const state = { me: { nick: "sam" }, rooms: [{ name: "lobby" }], base: "https://inn.test", key: "k1", current: "lobby", dm: false };
+const state = { me: { nick: "sam" }, as: "sam", rooms: [{ name: "lobby" }], base: "https://inn.test", key: "k1", current: "lobby" };
 const opened = [], notes = [], fetched = [], blobs = [], revoked = [];
 let answer = async () => ({ ok: true, status: 200, blob: async () => new Blob(["drawn"]), json: async () => ({}) });
 Object.defineProperty(globalThis, "fetch", { value: (...asked) => { fetched.push(asked); return answer(); }, configurable: true, writable: true });
@@ -21,8 +21,7 @@ const drawing = new LineText({
   me: () => state.me,
   current: () => state.current,
   hasRoom: (name) => state.rooms.some((room) => room.name === name),
-  inADm: () => state.dm,
-  withMe: (path) => path + "?as=sam",
+  withMe: (path) => path + (state.as ? "?as=" + state.as : ""),
   openWork: (named) => opened.push(named),
   goToRoom: () => {},
   note: (text) => notes.push(text),
@@ -105,7 +104,7 @@ test("a picture kept by the inn is fetched with the key once it comes near, then
   assert.deepEqual(fetched, [], "nothing is fetched before the picture comes near");
   pictures.comeIntoView();
   await settle();
-  assert.deepEqual(fetched, [[AT_THE_INN + "a.png", { headers: { authorization: "Bearer k1" } }]]);
+  assert.deepEqual(fetched, [[AT_THE_INN + "a.png?as=sam", { headers: { authorization: "Bearer k1" } }]]);
   assert.equal(blobs.at(-1).type, "image/png");
   const blob = "blob:" + blobs.length;
   assert.equal(inner(box), `<p><a href="${blob}" ${LINK}><img alt="a.png" class="shot" src="${blob}"></a></p>`);
@@ -123,18 +122,18 @@ test("a picture kept by the inn is fetched with the key once it comes near, then
   assert.equal(pictures.watched.size, 0, "pictures from the log just forgotten are no longer watched");
 });
 
-test("in a direct message the picture is fetched as you, and a guest sends no key", async () => {
+test("a picture is fetched as you in every room, whether or not the page knows the room is a direct message, and a guest sends no key", async () => {
   fetched.length = 0;
-  state.dm = true;
   drawn(AT_THE_INN + "b.png");
   pictures.comeIntoView();
   await settle();
-  state.dm = false;
   state.key = "";
+  state.as = "";
   drawn(AT_THE_INN + "c.png");
   pictures.comeIntoView();
   await settle();
   state.key = "k1";
+  state.as = "sam";
   assert.deepEqual(fetched, [[AT_THE_INN + "b.png?as=sam", { headers: { authorization: "Bearer k1" } }], [AT_THE_INN + "c.png", { headers: {} }]]);
 });
 

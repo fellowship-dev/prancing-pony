@@ -1757,11 +1757,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sayAndSee(pictured, `${pictured} ${keptPicture} and https://example.com/elsewhere.png (test line)`);
       await soon(`[...${lineWith(pictured)}.querySelectorAll('img')].some((i) => i.naturalWidth > 0)`);
       const pictures = await run(`(() => { const b = ${lineWith(pictured)}; const shown = [...b.querySelectorAll('img')].filter((i) => i.naturalWidth > 0); return { shown: shown.length, width: shown[0] ? shown[0].naturalWidth : 0, from: shown[0] ? shown[0].src.split(':')[0] : '', links: b.querySelectorAll('a').length, words: b.textContent }; })()`);
-      const askedFor = requested.filter((one) => one.address === keptPicture && one.method === "GET");
-      check(size.name, "a picture kept by this inn is fetched with the key in a header, once, and drawn; one from elsewhere stays a link", pictures.shown === 1 && pictures.width === 96 && pictures.from === "blob" && pictures.links === 2 && askedFor.length === 1 && askedFor[0].withKey, JSON.stringify({ ...pictures, askedFor }));
+      const seatedPicture = keptPicture + "?as=" + encodeURIComponent(await run("ponyWalk.me.as"));
+      const askedFor = requested.filter((one) => one.address === seatedPicture && one.method === "GET");
+      check(size.name, "a picture kept by this inn is fetched with the key in a header and as the name the page speaks as, once, and drawn; one from elsewhere stays a link", pictures.shown === 1 && pictures.width === 96 && pictures.from === "blob" && pictures.links === 2 && askedFor.length === 1 && askedFor[0].withKey, JSON.stringify({ ...pictures, askedFor }));
       await run(`ponyWalk.fillBody(${lineWith(pictured)}, ponyWalk.shown.find((line) => String(line.body).includes(${JSON.stringify(pictured + " ")})))`);
       await soon(`[...${lineWith(pictured)}.querySelectorAll('img')].some((i) => i.naturalWidth > 0)`);
-      const again = requested.filter((one) => one.address === keptPicture && one.method === "GET").length;
+      const again = requested.filter((one) => one.address === seatedPicture && one.method === "GET").length;
       check(size.name, "the same picture drawn a second time is not fetched a second time", again === 1 && (await run(`[...${lineWith(pictured)}.querySelectorAll('img')].filter((i) => i.naturalWidth > 0).length`)) === 1, `${again} requests`);
     } else console.log(`note ${size.name}: this inn keeps no files, so attaching, pictures and saved files were not walked`);
     const carried = { addresses: requested.filter((one) => one.address.includes(key)).map((one) => one.address.replace(key, "<the key>")), marks: await run(`[...document.querySelectorAll('[href], [src]')].filter((node) => String(node.href || node.src).includes(${JSON.stringify(key)})).length`) };

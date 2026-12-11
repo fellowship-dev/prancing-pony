@@ -3,7 +3,6 @@ import { el } from "./dom.ts";
 
 export interface Shelf {
   door(): Door;
-  inADm(): boolean;
   withMe(path: string): string;
   note(text: string): void;
 }
@@ -47,7 +46,7 @@ export class Pictures {
   }
 
   async fetchFile(address: string): Promise<string> {
-    const shelf = this.shelf, at = shelf.inADm() ? shelf.withMe(address) : address, key = shelf.door().key;
+    const shelf = this.shelf, at = shelf.withMe(address), key = shelf.door().key;
     let answer: Response;
     try { answer = await fetch(at, { headers: key ? { authorization: "Bearer " + key } : {} }); }
     catch { throw new Unreached("the inn could not be reached"); }
