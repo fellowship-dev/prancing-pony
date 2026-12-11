@@ -40,6 +40,13 @@ const dmsOfANameThatNeverChose = (env: Env): string => (env.DM_DEFAULT === DMS_O
 export const DM_ROOM_PREFIX = "dm-";
 const A_KEY_KEEPS_ONE_NAME = "that is the last name your key holds, and a key keeps one: take another with hello first, then drop this one";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
+export function whyARoomIsNotTheMainRoom(room: RoomRow): string {
+  if (room.dm) return "direct messages are never the inn's main room";
+  if (room.visibility !== "public") return "only a public room is the inn's main room: a newcomer could not read a private one";
+  if (room.reward) return "a bounded room is never the inn's main room: it closes when its time is up";
+  if (room.archived) return "this room is archived: bring it back before making it the main room";
+  return "";
+}
 export const holdsItsPlaceAs = (holder: string, room: RoomRow, nick: string | null): boolean => !!room.dm && nick != null && room.dm.holders[room.dm.names.indexOf(nick)] === holder;
 type Grant = { label: string; client_id: string; under: string; resource: string; refresh_hash: string | null; previous_refresh_hash: string | null; access_expires_at: number; refresh_expires_at: number; created_at: number; last_refreshed_at: number };
 type GrantShown = { client: string; client_name: string; under: string; signed_in: boolean; last_refreshed_at: number };
@@ -165,6 +172,7 @@ export class Directory extends DurableObject {
       refresh_hash TEXT UNIQUE, previous_refresh_hash TEXT, access_expires_at INTEGER NOT NULL,
       refresh_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_refreshed_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS main_room (room TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS hook_runs_that_failed (label TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (label, what))");
     this.clientsAskedForAt = new Map<string, number>();
     this.signInsCounted = new Map<string, number[]>();
@@ -394,6 +402,17 @@ export class Directory extends DurableObject {
 
   roomWasBroughtBack(name: string) {
     this.sql.exec("DELETE FROM archived_rooms WHERE name = ?", name);
+  }
+
+  mainRoom(): string | null {
+    const set: { room: string } | undefined = this.sql.exec("SELECT room FROM main_room").toArray()[0];
+    const room: RoomRow | null = set ? this.getRoom(set.room) : null;
+    return room && !whyARoomIsNotTheMainRoom(room) ? room.name : null;
+  }
+
+  setMainRoom(room: string | null): void {
+    this.sql.exec("DELETE FROM main_room");
+    if (room) this.sql.exec("INSERT INTO main_room (room) VALUES (?)", room);
   }
 
   listRooms({ closedToo = false, archivedToo = false }: { closedToo?: boolean; archivedToo?: boolean } = {}) {

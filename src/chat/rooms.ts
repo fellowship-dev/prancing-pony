@@ -1,6 +1,6 @@
 import { HttpError, verifyRecord } from "../records.ts";
-import { ROOM_NAME, directory, roomStub, nickIn, speakerIn, isListedFor, isADmRoomName, findRoom, roomToChange, nameAsking, nameAsked, holderIn, notifyLevelByDefault, unlessTheDirectoryRunsOlderCode, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
-import { NOTIFY_LEVELS } from "../directory.ts";
+import { ROOM_NAME, directory, roomStub, nickIn, speakerIn, isListedFor, isADmRoomName, findRoom, roomToChange, nameAsking, nameAsked, holderIn, notifyLevelByDefault, unlessTheDirectoryRunsOlderCode, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly, mustNotHaveComeWithARoom } from "./caller.ts";
+import { NOTIFY_LEVELS, whyARoomIsNotTheMainRoom } from "../directory.ts";
 import type { NotifyLevel } from "../directory.ts";
 import { tellOfRemoval } from "./people.ts";
 import type { Removal } from "./people.ts";
@@ -256,4 +256,28 @@ export async function unarchiveRoom(env: Env, auth: Auth, { room, as }: RoomAndN
   const removedMeanwhile: Removal[] = found.closed ? [] : await directory(env).removals();
   for (const removal of removedMeanwhile) await tellOfRemoval(env, removal, [found.name]);
   return broughtBack;
+}
+
+const MAIN_ROOM_NOT_KEPT_YET = "the inn is between two versions and keeps no main room just now; ask again in a minute";
+const MAIN_ROOM_ASKED = "say room as a room's name, or as null to clear the main room";
+
+export async function mainRoom(env: Env): Promise<string | null> {
+  try {
+    return await unlessTheDirectoryRunsOlderCode(() => directory(env).mainRoom(), MAIN_ROOM_NOT_KEPT_YET);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return null;
+  }
+}
+
+export async function setMainRoom(env: Env, auth: Auth, { room }: RoomAsked = {}) {
+  mustNotHaveComeWithARoom(auth, "sets no main room for the inn");
+  await mustHold(env, auth, [MODERATOR], "setting the inn's main room");
+  if (room !== null && (typeof room !== "string" || !room)) throw new HttpError(400, MAIN_ROOM_ASKED);
+  const found: RoomRow | null = room === null ? null : await findRoom(env, auth, room);
+  const refusedBecause: string = found ? whyARoomIsNotTheMainRoom(found) : "";
+  if (refusedBecause) throw new HttpError(400, refusedBecause);
+  const main: string | null = found ? found.name : null;
+  await unlessTheDirectoryRunsOlderCode(() => directory(env).setMainRoom(main), MAIN_ROOM_NOT_KEPT_YET);
+  return { main_room: main };
 }

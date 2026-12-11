@@ -1,5 +1,5 @@
 export { HttpError, sha256, info, directory, roomStub, doorIsOpen, isPaused, authenticate, authenticateByHash, canSee, nameAsked, nameAKeyWatches, holderIn, sees, findRoom, roomToChange, isADmRoomName } from "./chat/caller.ts";
-export { listRooms, roomOfYourKey, createRoom, roomBoard, roomNote, setRoomNote, roomTaking, setRoomTaking, withNotifyLevels, roomNotify, setRoomNotify, leave, enter, importRecords, deleteRoom, closeRoom, archiveRoom, unarchiveRoom } from "./chat/rooms.ts";
+export { listRooms, roomOfYourKey, createRoom, roomBoard, roomNote, setRoomNote, roomTaking, setRoomTaking, withNotifyLevels, roomNotify, setRoomNotify, leave, enter, importRecords, deleteRoom, closeRoom, archiveRoom, unarchiveRoom, mainRoom, setMainRoom } from "./chat/rooms.ts";
 export { say, read, hide, show, edit, deleteLine, lineHistory, search, reactionPalette, pintReaction, react } from "./chat/lines.ts";
 export { whoMayAccept, listContracts, proposeContract, valueContract, claimContract, releaseContract, proveContract, acceptContract, rejectContract, cancelContract } from "./chat/work.ts";
 export { pintsAreOn, pintName, pintTally, brewPints, givePints } from "./chat/pints.ts";

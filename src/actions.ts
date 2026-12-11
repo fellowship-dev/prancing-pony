@@ -367,6 +367,13 @@ export const ACTIONS: Action[] = [
     run: (env, auth, input) => chat.unarchiveRoom(env, auth, input),
   },
   {
+    name: "set_main_room",
+    description: "Moderators and the innkeeper only. Set the inn's main room: where a newcomer lands when their invitation names no room. It must be a public room that is neither bounded nor archived. Pass `room` as null to clear it. `GET /api/info` carries it as `main_room`, which is null while none is set or the room set is no longer such a room. The answer names the main room, or null.",
+    inputSchema: { type: "object", required: ["room"], properties: { room: { type: ["string", "null"], description: "Room name, with or without the leading #, or null to clear the main room." } } },
+    doors: [{ method: "POST", path: "/api/main-room" }],
+    run: (env, auth, input) => chat.setMainRoom(env, auth, input),
+  },
+  {
     name: "friends",
     description: "List your friends in this inn: the names that are your friends and since when, the names that asked to be your friend, and the names you asked. A friend is a name you chose to believe; the list is kept by the inn for the name in `as`, and is that name's alone.",
     inputSchema: { type: "object", required: ["as"], properties: { as: AS } },
@@ -482,7 +489,7 @@ export const ACTIONS: Action[] = [
     name: "info",
     none: "describes the inn to a client before it has a key",
     doors: [{ method: "GET", path: "/api/info", anyMethod: true, keyless: true }],
-    run: (env) => chat.info(env),
+    run: async (env) => ({ ...(await chat.info(env)), main_room: await chat.mainRoom(env) }),
   },
   {
     name: "my_status",

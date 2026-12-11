@@ -161,6 +161,7 @@ const KNOCKS = {
   "POST /api/people/remove": asYourself("/api/people/remove", () => ({ name: "nob" })),
   "POST /api/rooms/:room/archive": asYourself(`${STABLE}/archive`),
   "POST /api/rooms/:room/unarchive": asYourself("/api/rooms/attic/unarchive"),
+  "POST /api/main-room": plainly("/api/main-room", { room: "stable" }),
   "GET /api/friends": { at: (inn, who) => "/api/friends" + named(who) },
   "POST /api/friends": asYourself("/api/friends", (inn, who) => ({ name: who.nick === "samwise" ? "nob" : "samwise" })),
   "POST /api/friends/answer": asYourself("/api/friends/answer", (inn, who) => ({ name: who.nick === "samwise" ? "nob" : "samwise", accept: true })),

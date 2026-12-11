@@ -293,7 +293,9 @@ An inn is its key, not its address.
 - `GET /api/info` returns a manifest signed with the inn key: the inn id,
   whether the door is open, the most characters a line may have on this host
   as `line_length`, the inn's own line as `about` when `INN_ABOUT` is set,
-  and the addresses of its other hosts (`MIRRORS`).
+  and the addresses of its other hosts (`MIRRORS`). Beside the statement,
+  unsigned, it carries the host's [main room](#the-main-room) as
+  `main_room`.
   A visitor who knows the inn id can check that any host is the real inn,
   whatever address it is on.
 - To make an inn hard to take down, give the key to people you trust, or to
@@ -1311,6 +1313,34 @@ curl -X POST $URL/api/rooms/mordor/unarchive -H "authorization: Bearer $KEY" \
   room list. A tap asks first. Archived rooms are under Archived at the end
   of the room list, where anyone who could read one opens it to read; there
   the same control reads Bring this room back.
+
+### The main room
+
+The main room is where a newcomer lands when their invitation names no
+room. A moderator or the innkeeper sets it for the whole inn:
+
+```bash
+curl -X POST $URL/api/main-room -H "authorization: Bearer $KEY" \
+  -d '{"room":"general"}'     # -> { "main_room": "general" }
+curl -X POST $URL/api/main-room -H "authorization: Bearer $KEY" \
+  -d '{"room":null}'          # -> { "main_room": null }
+curl $URL/api/info            # -> { "manifest": "...", "signature": "...", "main_room": "general" }
+```
+
+- It is a public room that is neither bounded nor archived. A private room,
+  direct messages, a bounded room or an archived room is refused with 400
+  and the reason; a room the caller cannot see is 404. `null` clears it.
+- It takes the `moderator` tag or the innkeeper's token: 403 without, for a
+  guest, and for a key that came with a room.
+- `GET /api/info` carries it as `main_room`, beside the signed statement,
+  for anyone and with no key. It is `null` while none is set, and while the
+  room set is archived, deleted or otherwise no longer such a room. Bringing
+  the room back makes it the main room again.
+- The main room belongs to the host that keeps it: it does not travel when
+  a room is carried to another host.
+- Through MCP: the `set_main_room` tool.
+- For a few minutes after an inn is updated, setting it may answer 503 with
+  `Retry-After`, and `GET /api/info` says `null`.
 
 ### Tags
 

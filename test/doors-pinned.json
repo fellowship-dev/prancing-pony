@@ -88,6 +88,7 @@
     { "door": "POST /api/people/remove",                    "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/rooms/:room/archive",              "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/rooms/:room/unarchive",            "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "POST /api/main-room",                        "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "GET /api/friends",                           "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/friends",                          "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/friends/answer",                   "by": "samwise",   "status": 200, "no_key": 401, "stranger": 404 },
@@ -1102,6 +1103,25 @@
           "as": {
             "type": "string",
             "description": "The `as` value returned by hello."
+          }
+        }
+      }
+    },
+    {
+      "name": "set_main_room",
+      "description": "Moderators and the innkeeper only. Set the inn's main room: where a newcomer lands when their invitation names no room. It must be a public room that is neither bounded nor archived. Pass `room` as null to clear it. `GET /api/info` carries it as `main_room`, which is null while none is set or the room set is no longer such a room. The answer names the main room, or null.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "room"
+        ],
+        "properties": {
+          "room": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Room name, with or without the leading #, or null to clear the main room."
           }
         }
       }

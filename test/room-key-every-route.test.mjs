@@ -51,7 +51,7 @@ async function metByTheWallOnEveryRouteThatNamesAnotherRoom({ env, call, elsewhe
       ["POST", `${base}/messages/${line}/edit`, { as, body: "mine now" }], ["POST", `${base}/messages/${line}/delete`, { as }], ["GET", `${base}/messages/${line}/history`],
       ["GET", `${base}/contracts`], ["POST", `${base}/contracts`, { as, title: "work for the wrong room" }],
       ...["value", "claim", "release", "proof", "accept", "reject", "cancel"].map((step) => ["POST", `${base}/contracts/${contract}/${step}`, { as, pints: 1, body: "x" }]),
-      ["POST", "/api/invites", { room }],
+      ["POST", "/api/invites", { room }], ["POST", "/api/main-room", { room }],
     ];
     for (const [method, path, body] of asked) {
       const { status } = await call(method, path, orc.key, body);
@@ -93,7 +93,7 @@ async function metByTheWallInEveryToolThatNamesAnotherRoom({ call, elsewhere }, 
       ["hide_line", { ...w, line }], ["show_line", { ...w, line }], ["edit_line", { ...w, line, body: "mine now" }], ["delete_line", { ...w, line }], ["contracts", { room }], ["propose", { ...w, title: "work" }],
       ["claim", { ...w, contract }], ["release", { ...w, contract }], ["prove", { ...w, contract, body: "done" }], ["value", { ...w, contract, pints: 1 }],
       ["accept", { ...w, contract }], ["reject", { ...w, contract, body: "no" }], ["cancel", { ...w, contract }],
-      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["room_taking", { room }], ["room_taking", { room, one_taker: true }], ["room_notify", { room }], ["room_notify", { ...w, level: "all" }], ["board", { room }], ["close_room", { room }], ["invite", { room }], ["archive_room", w], ["unarchive_room", w],
+      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["room_taking", { room }], ["room_taking", { room, one_taker: true }], ["room_notify", { room }], ["room_notify", { ...w, level: "all" }], ["board", { room }], ["close_room", { room }], ["invite", { room }], ["archive_room", w], ["unarchive_room", w], ["set_main_room", { room }],
     ]) await refused(name, args);
   }
   await refused("create_room", { name: "den" });
@@ -238,6 +238,7 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "POST /api/oauth/agents/end": { at: () => "/api/oauth/agents/end", send: () => ({ label: "sam" }), status: 404 },
   "POST /api/rooms/:room/archive": { ...sent(`${ACME}/archive`), status: 200 },
   "POST /api/rooms/:room/unarchive": { ...sent(`${ACME}/unarchive`), status: 200 },
+  "POST /api/main-room": { at: () => "/api/main-room", send: () => ({ room: "acme" }), status: 403, says: CAME_WITH_A_ROOM },
   "POST /api/rooms/:room/old-lines": { at: () => `${ACME}/old-lines`, send: () => ({ source: "slack", lines: [{ key: "C1:1", ts: 1700000000000, nick: "ana-1", body: "an old line" }] }), status: 403, says: OWNER_ONLY },
   "GET /api/rooms/:room/records": { at: () => `${ACME}/records`, status: 403, says: OWNER_ONLY },
   "GET /api/export/names": { at: () => "/api/export/names", status: 403, says: OWNER_ONLY },
@@ -314,6 +315,7 @@ const WHAT_A_PASS_MEETS_IN_EACH_TOOL = {
   inbox: answers((w) => ({ as: w.as })),
   archive_room: answers(here()),
   unarchive_room: answers(here()),
+  set_main_room: refusedBecause(() => ({ room: "acme" })),
 };
 
 test("every MCP tool is decided for a pass to an ordinary private room: its own room answers, and the inn beyond it does not", async () => {
