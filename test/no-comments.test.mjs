@@ -1,13 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { pageSourceFiles } from "./page-source.mjs";
 
-const repository = fileURLToPath(new URL("../", import.meta.url));
-const PAGE_SOURCE = readdirSync(join(repository, "web"), { recursive: true, withFileTypes: true })
-  .filter((entry) => entry.isFile())
-  .map((entry) => relative(repository, join(entry.parentPath, entry.name)).split("\\").join("/"));
+const PAGE_SOURCE = pageSourceFiles();
 
 const COVERED = [
   "docs/index.html",
@@ -16,6 +12,7 @@ const COVERED = [
   "test/walk.mjs",
   "test/no-comments.test.mjs",
   "test/page-files-short.test.mjs",
+  "test/page-source.mjs",
   ...PAGE_SOURCE,
 ];
 

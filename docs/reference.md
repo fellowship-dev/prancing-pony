@@ -28,11 +28,13 @@ the same thing folded into drawers on a phone.
   that open in a new tab; nothing is loaded from them.
 
 `node test/walk.mjs` drives the page in the Chrome on your machine against a
-live inn, at desktop and phone size, and saves screenshots.
+live inn, at desktop and phone size, and saves screenshots. Its `--page` can
+be `docs/index.html`, the built `site/index.html` or a page's address.
 
-Every push is walked too: the `walk` workflow opens a real inn with
-`wrangler dev`, sockets and all, and runs the same walk in headless Chrome.
-The screenshots are kept with the run.
+Every push is walked too: the `walk` workflow builds the page into `site/`,
+opens a real inn with `wrangler dev`, sockets and all, and walks
+`site/index.html` in headless Chrome. The screenshots are kept with the run.
+On `main` the built `site/` is kept as the run's `page` artifact.
 
 ## Invite someone
 
