@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { runInNewContext } from "node:vm";
 import { crc32, deflateSync } from "node:zlib";
 
@@ -13,7 +13,18 @@ if (!args.page || !args.inn || !args.room || !args["key-file"]) {
   process.exit(2);
 }
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const page = args.page.startsWith("http") ? args.page : pathToFileURL(resolve(args.page)).href;
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+const docs = dirname(resolve(args.page));
+const server = args.page.startsWith("http") ? null : createServer((asked, answer) => {
+  let file = "";
+  try { file = resolve(join(docs, decodeURIComponent(new URL(asked.url, "http://127.0.0.1").pathname).replace(/\/$/, "/index.html"))); } catch {}
+  let body = null;
+  try { if (file.startsWith(docs + sep)) body = readFileSync(file); } catch {}
+  answer.writeHead(body ? 200 : 404, { "content-type": body ? TYPES[extname(file)] || "application/octet-stream" : "text/plain", "cache-control": "no-store" });
+  answer.end(body || "not found");
+});
+if (server) await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const page = server ? `http://127.0.0.1:${server.address().port}/${basename(args.page)}` : args.page;
 const innBase = args.inn.replace(/\/+$/, "");
 const room = args.room;
 const key = readFileSync(args["key-file"], "utf8").trim();
@@ -1094,7 +1105,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       if (!size.mobile && !args.page.startsWith("http")) {
         const titles = [], heard = {};
         const self = { addEventListener: (kind, run) => { heard[kind] = run; }, skipWaiting() {}, clients: { claim() {}, matchAll: async () => [] }, registration: { showNotification: async (title) => { titles.push(title); } } };
-        runInNewContext(readFileSync(join(dirname(resolve(args.page)), "sw.js"), "utf8"), { self });
+        runInNewContext(readFileSync(join(docs, "sw.js"), "utf8"), { self });
         for (const data of [{ nick: pal.nick, room: "dm-" + "0a".repeat(12), body: "x" }, { nick: pal.nick, room, body: "x" }]) { let waited; heard.push({ data: { json: () => data }, waitUntil: (promise) => { waited = promise; } }); await waited; }
         check(size.name, "a push from direct messages is titled by the sender's name alone, and one from a room names the room", titles.join() === `${pal.nick},${pal.nick} in #${room}`, JSON.stringify(titles));
       }
@@ -2113,6 +2124,7 @@ for (const problem of [...problems, ...slowed]) console.log("note " + problem);
 writeFileSync(join(out, "results.json"), JSON.stringify({ page, inn: innBase, room, at: new Date().toISOString(), results, problems }, null, 2));
 socket.close();
 chrome.kill();
+if (server) { server.close(); server.closeAllConnections(); }
 await sleep(300);
 rmSync(profile, { recursive: true, force: true });
 process.exitCode = results.every((r) => r.pass) ? 0 : 1;
