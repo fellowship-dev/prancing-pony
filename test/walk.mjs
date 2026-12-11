@@ -1244,6 +1244,30 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
       await tapDmRow(pal.nick);
       await until(`ponyWalk.current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('composer').hidden`, "direct messages open from their row");
+
+      const crowdLabels = [...Array(8).keys()].map((n) => `crowd${n}-${size.name}-${made}`);
+      const crowd = await Promise.all(crowdLabels.map((label) => seat(label, label.split("-")[0] + "-" + made)));
+      await Promise.all(crowd.map((one) => knock(one.key, "/api/dm/setting", { as: one.as, dms: "open" })));
+      const crowded = await knock(key, "/api/dm", { as: myAs, names: crowd.map((one) => one.nick) });
+      const crowdRoom = (crowded.data && crowded.data.room) || "";
+      await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again before a crowd of direct messages comes in");
+      const crowdSaid = (await Promise.all(crowd.map(async (one) => { let said = 0; for (let n = 0; n < 26; n++) if ((await knock(one.key, `/api/rooms/${crowdRoom}/messages`, { as: one.as, body: `${one.nick} says line ${n}, ${made} (test line)` })).status < 300) said++; return said; }))).reduce((all, said) => all + said, 0);
+      const afterTheCrowd = `after the crowd, ${made} (test line)`;
+      await knock(pal.key, `/api/rooms/${opened.room}/messages`, { as: pal.as, body: afterTheCrowd });
+      const inInbox = ((await knock(key, `/api/inbox?peek=1&limit=200&as=${encodeURIComponent(myAs)}`)).data.messages || []).some((m) => m.body === afterTheCrowd);
+      await run("(() => { window.walkAsked = []; window.walkFetch = window.fetch; window.fetch = (asked, how) => { window.walkAsked.push(String(asked)); return window.walkFetch(asked, how); }; })()");
+      await run("ponyWalk.checkUnread()");
+      const busyMarked = await soon(`[...document.querySelectorAll('#dmList .row.unread .name')].some((n) => n.textContent === ${JSON.stringify(pal.nick)})`, 6000);
+      const askedFor = await run("(() => { window.fetch = window.walkFetch; return window.walkAsked; })()");
+      const peekedRooms = askedFor.filter((one) => /\/api\/rooms\/[^/]+\/messages\?peek=1&after=/.test(one)).length;
+      const crowdSees = ((await knock(crowd[0].key, `/api/rooms/${crowdRoom}/who?as=${encodeURIComponent(crowd[0].as)}`)).data.here || []).map((one) => one.nick);
+      check(size.name, "a new line in direct messages is marked unread even when more lines name you than the inbox returns at once, by reading each room with peek, so you are not here in the rooms checked", crowdSaid >= 200 && !inInbox && busyMarked && peekedRooms >= 3 && !askedFor.some((one) => one.includes("/api/inbox")) && !crowdSees.includes(myName), JSON.stringify({ crowdSaid, inInbox, busyMarked, peekedRooms, crowdSees }));
+      await knock(ownerKey, `/api/rooms/${crowdRoom}/delete`, {});
+      for (const label of crowdLabels) await knock(ownerKey, "/api/keys/revoke", { label });
+      await run("ponyWalk.loadRooms()");
+      await tapDmRow(pal.nick);
+      await until(`ponyWalk.current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('composer').hidden`, "direct messages open from their row again");
       await knock(pal.key, "/api/dm/setting", { as: pal.as, dms: "closed" });
       const refusedLine = `refused once ${pal.nick} closed, ${made} (test line)`;
       await typeAndSend(refusedLine);
