@@ -154,7 +154,7 @@ const wire = new Link({
   arrive: (line) => arrive(line),
   applyReaction: (reaction) => applyReaction(reaction),
 });
-const { api, hand, meetInn, withMe, reading, stepOut, hangUp, connect, catchUp, socketAgain } = wire;
+const { api, hand, meetInn, withMe, read, postHere, stepOut, hangUp, connect, catchUp, socketAgain } = wire;
 const inADm = () => rooms.some((room) => room.name === current && room.dm);
 const lineText = new LineText({
   door: () => ({ base, key }),
@@ -542,7 +542,7 @@ async function openRoom(name) {
   unread.delete(name); mentioned.delete(name); drawRooms();
   keepRoom(slot, name);
   try {
-    const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?limit=200&as=" + encodeURIComponent(me.as));
+    const data = await read("/api/rooms/" + encodeURIComponent(name) + "/messages?limit=200");
     if (current !== name || turn !== innTurn) return;
     if (!data.messages.length) $("log").append(el("div", "note", "Nothing has been said here yet."));
     data.messages.forEach(draw);
@@ -635,7 +635,7 @@ function applyReaction({ to, emoji, nick, on }) {
 async function react(seq, emoji, on) {
   closePicker();
   if (archivedHere) return;
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
+  try { await postHere("/api/rooms/" + encodeURIComponent(current) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
   catch (error) { note("Reaction not saved: " + error.message); }
 }
 
@@ -778,7 +778,7 @@ function offerEarlier() {
     const first = shown[0].seq, room = current;
     button.disabled = true;
     try {
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100" + reading());
+      const data = await read("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
       const older = data.messages.filter((m) => m.seq < first);
       if (room !== current) return;
       const log = $("log"), from = log.scrollHeight - log.scrollTop;
@@ -831,7 +831,7 @@ const unsent = new Map();
 async function say(text) {
   const failed = unsent.get(text);
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); $("log").querySelectorAll(".note.unsent").forEach((notice) => notice.remove()); return true; }
+  try { await postHere("/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); $("log").querySelectorAll(".note.unsent").forEach((notice) => notice.remove()); return true; }
   catch (error) {
     unsent.set(text, { once, at: Date.now() });
     const noAnswerAtAll = !("status" in error) || navigator.onLine === false;
@@ -866,7 +866,7 @@ function foldOrUnfold(step) {
 
 async function hideOrShow(seq, what) {
   closePicker();
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/messages/" + seq + "/" + what, { as: me.as }); await catchUp(current); }
+  try { await postHere("/api/rooms/" + encodeURIComponent(current) + "/messages/" + seq + "/" + what, { as: me.as }); await catchUp(current); }
   catch (error) { note((what === "hide" ? "Not hidden: " : "Not shown again: ") + error.message); }
 }
 
@@ -897,7 +897,7 @@ function openNote() {
   if (!current) return;
   if (!mayWriteNote()) sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
   else sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
-    await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
+    await postHere("/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
     await loadNote(current);
   }, "Saving…");
   $("sheet").dataset.kind = "note";
@@ -1301,7 +1301,7 @@ async function openWork(aim, again) {
   const can = (tag) => owner || mine.includes(tag);
   const step = async (run) => { try { await run(); await openWork(aim, true); } catch (error) { alert(error.message); } };
   const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
-  const post = (c, what, body) => api("POST", path + "/" + jobAtTheDoor(c) + "/" + what, { as: me.as, ...body });
+  const post = (c, what, body) => postHere(path + "/" + jobAtTheDoor(c) + "/" + what, { as: me.as, ...body });
   const fitting = aim ? jobsFitting(list, aim) : [];
 
   box.replaceChildren(el("h3", null, "Work in #" + room));
@@ -1364,7 +1364,7 @@ async function openWork(aim, again) {
   const foot = el("div", "acts");
   const done = el("button", null, "Done"); done.type = "button"; done.onclick = closeSheet;
   foot.append(done);
-  if (!guest && !archivedHere) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await api("POST", path, { as: me.as, title }); }, true));
+  if (!guest && !archivedHere) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await postHere(path, { as: me.as, title }); }, true));
   box.append(foot);
   box.hidden = false; syncShade();
   const aimed = box.querySelector(".work.aim");
