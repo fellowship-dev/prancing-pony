@@ -22,14 +22,14 @@ export function listRooms(list: Room[]) {
   });
 }
 
-export function mark(marks: Marks, name: string) {
+function mark(marks: Marks, name: string) {
   if (onTheList(name) && !marks.value.has(name)) marks.value = new Set(marks.value).add(name);
 }
 
 export function markRooms(fresh: Iterable<string>, named: Iterable<string>) {
   batch(() => {
-    for (const name of fresh) if (name !== current.value) mark(unread, name);
-    for (const name of named) if (name !== current.value) mark(mentioned, name);
+    for (const name of fresh) mark(unread, name);
+    for (const name of named) mark(mentioned, name);
   });
 }
 
@@ -47,7 +47,6 @@ export function holdRooms() {
 }
 
 export function showRooms() {
-  if (!held) return;
   held = false;
   shown.value++;
 }
