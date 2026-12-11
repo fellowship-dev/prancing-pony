@@ -34,7 +34,10 @@ step; please keep it that way.
 
 The page has a build. Its TypeScript lives in `web/src/` and passes a strict
 compiler (`web/tsconfig.json`). `npm run build:page` copies `docs/` into
-`site/` and adds `site/app/main.js`, which `site/index.html` loads. No file
+`site/` and adds `site/app/main.js` and `site/app/page.css`, which
+`site/index.html` loads. The page's styles live in `web/css/`: `page.css`
+imports the others in order, and `tokens.css` holds every colour, radius and
+font as a custom property, named as in the design system (`design/`). No file
 under `web/` may pass 300 lines; a test checks it. `site/` is git-ignored:
 CI builds it, and nothing built is committed. `wrangler dev` and
 `wrangler deploy` run that build first, and the inn serves `site/` as the

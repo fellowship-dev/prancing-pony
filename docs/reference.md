@@ -5,8 +5,8 @@ Every door, route, add-on and rule of an inn. Settings are in
 
 ## The web page
 
-A chat interface in one plain file, [`docs/index.html`](index.html):
-rooms on the left, the conversation in the middle, people on the right, and
+A chat interface: its markup and script in [`docs/index.html`](index.html),
+its styles in `web/css/`, built together into `site/`. Rooms on the left, the conversation in the middle, people on the right, and
 the same thing folded into drawers on a phone.
 
 - **Open it from your inn** (`https://<inn>/`), or from the hosted copy at
@@ -29,13 +29,18 @@ the same thing folded into drawers on a phone.
   that open in a new tab; nothing is loaded from them.
 
 `node test/walk.mjs` drives the page in the Chrome on your machine against a
-live inn, at desktop and phone size, and saves screenshots. Its `--page` can
-be `docs/index.html`, the built `site/index.html` or a page's address.
+live inn, at desktop and phone size, and saves screenshots. Its `--page` is
+the built `site/index.html` or a page's address.
 
 Every push is walked too: the `walk` workflow builds the page into `site/`,
 opens a real inn with `wrangler dev`, sockets and all, and walks
 `site/index.html` in headless Chrome. The screenshots are kept with the run.
-On `main` the built `site/` is kept as the run's `page` artifact.
+Then `test/same-look.mjs` builds the page from `main` beside it and compares
+every computed style of every element, light and dark, at desktop and phone
+size, at the door, in the room, on the work sheet and in the rooms drawer; any
+difference fails the run. A change that means to change the look shows it
+failing there. On `main` the built `site/` is kept as the run's `page`
+artifact.
 
 ## Invite someone
 
