@@ -45,11 +45,21 @@ of a line's text, pictures and files (`web/src/richtext.ts`,
 `web/src/pictures.ts`, `web/src/identicon.ts`, `web/src/dom.ts`), and the
 notify row, push and the unread count in the tab's title (`web/src/notify.ts`),
 with a name's bare form in `web/src/names.ts`.
+The room list, the room open, the archived rooms and the unread and mentioned
+marks are signals in `web/src/session.ts`; one effect there, `bridge`, redraws
+the room list, the direct messages and the tab's title whenever one of them
+changes. Preact and its signals are vendored in `web/vendor/`, copied unedited
+from the npm releases that `web/vendor/SOURCES` names, with their licences and
+their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
+to `site/app/vendor/`, and one import map in `docs/index.html` names them, so
+nothing comes from npm or another site when the page runs. To move to a newer
+release, replace its folder from the tarball, check the tarball against the
+registry's sha512, and write both files again.
 The service worker, `docs/sw.js`, is copied as it is, not built. So the page runs
 only as built; `docs/index.html` on its own does not reach an inn. The page's styles live in `web/css/`: `page.css`
 imports the others in order, and `tokens.css` holds every colour, radius and
 font as a custom property, named as in the design system (`design/`). No file
-under `web/` may pass 300 lines; a test checks it. `site/` is git-ignored:
+under `web/` but the vendored ones may pass 300 lines; a test checks it. `site/` is git-ignored:
 CI builds it, and nothing built is committed. `wrangler dev` and
 `wrangler deploy` run that build first, and the inn serves `site/` as the
 Worker's static assets, in a container too.

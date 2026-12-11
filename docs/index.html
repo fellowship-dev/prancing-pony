@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <title>The Prancing Pony</title>
 <link rel="stylesheet" href="/app/page.css">
+<script type="importmap">{ "imports": { "preact": "/app/vendor/preact/dist/preact.mjs", "preact/hooks": "/app/vendor/preact/hooks/dist/hooks.mjs", "preact/jsx-runtime": "/app/vendor/preact/jsx-runtime/dist/jsxRuntime.mjs", "@preact/signals": "/app/vendor/signals/dist/signals.mjs", "@preact/signals-core": "/app/vendor/signals-core/dist/signals-core.mjs" } }</script>
 </head>
 <body>
 
@@ -129,7 +130,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, bareName, carryOver, colour, dropDoor, el, forgetEveryInn, forgetKept, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, mark, mentioned, nameAt, newMark, newsAt, pushScopeOf, roomAt, rooms, sameDoor, seenAt, store, tabTitle, unmark, unread, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -147,11 +148,11 @@ function icon(name) {
 }
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
-let rooms = [], current = null, lastSeq = 0, lastShown = null, missed = 0;
-let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], present = [], listed = new Set();
+let lastSeq = 0, lastShown = null, missed = 0;
+let seen = {}, timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
-let archived = [], archivedWord = "", archivedHere = false, noteAnswer = null;
+let archivedHere = false, noteAnswer = null;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
@@ -159,19 +160,19 @@ const wire = new Link({
   door: () => ({ base, key }),
   pins: store,
   me: () => me,
-  current: () => current,
+  current: () => current.value,
   lastSeq: () => lastSeq,
-  inAGroupDm: () => isGroupDm(rooms.find((room) => room.name === current)),
+  inAGroupDm: () => isGroupDm(rooms.value.find((room) => room.name === current.value)),
   arrive: (line) => arrive(line),
   applyReaction: (reaction) => applyReaction(reaction),
 });
 const { api, hand, meetInn, withMe, read, postHere, stepOut, hangUp, connect, catchUp, socketAgain } = wire;
-const inADm = () => rooms.some((room) => room.name === current && room.dm);
+const inADm = () => rooms.value.some((room) => room.name === current.value && room.dm);
 const lineText = new LineText({
   door: () => ({ base, key }),
   me: () => me,
-  current: () => current,
-  hasRoom: (name) => rooms.some((room) => room.name === name),
+  current: () => current.value,
+  hasRoom: (name) => rooms.value.some((room) => room.name === name),
   inADm: () => inADm(),
   withMe: (path) => withMe(path),
   openWork: (named) => openWork(named),
@@ -182,10 +183,10 @@ const { rich, mentionsMe, forgetKeptFiles } = lineText;
 const notices = new Notices({
   door: () => ({ base, key }),
   me: () => me,
-  current: () => current,
+  current: () => current.value,
   note: (text) => note(text),
   closeSheet: () => closeSheet(),
-  canOpen: (room) => !!inn && rooms.some((r) => r.name === room),
+  canOpen: (room) => !!inn && rooms.value.some((r) => r.name === room),
   openRoom: (room) => openRoom(room),
   switchInn: (one, room) => switchInn(one, room),
 });
@@ -366,10 +367,10 @@ async function open(known, landIn = []) {
   drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
-  const last = asked || landIn.find((name) => rooms.some((room) => room.name === name)) || roomAt(slot);
+  const last = asked || landIn.find((name) => rooms.value.some((room) => room.name === name)) || roomAt(slot);
   notices.renewPush();
-  let toOpen = rooms.find((room) => room.name === last);
-  if (!toOpen && asked) { await loadArchived(); if (stale()) return; toOpen = archived.find((room) => room.name === asked); }
+  let toOpen = rooms.value.find((room) => room.name === last);
+  if (!toOpen && asked) { await loadArchived(); if (stale()) return; toOpen = archived.value.find((room) => room.name === asked); }
   if (toOpen) await openRoom(toOpen.name); else await openFirstRoom();
   if (stale()) return;
   if (toOpen && asked === toOpen.name && askedJob()) openWork(askedJob());
@@ -437,11 +438,11 @@ async function checkInns() {
 
 function leaveInnHere() {
   innTurn += 1;
-  if (current && me) stepOut();
-  timers.forEach(clearInterval); timers = []; current = null; wire.startOver();
+  if (current.value && me) stepOut();
+  timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
-  rooms = []; archived = []; archivedWord = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
-  unread.clear(); mentioned.clear(); forgetKeptFiles(); present = [];
+  listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
+  forgetKeptFiles(); present = [];
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
@@ -473,7 +474,7 @@ async function switchInn(one, room, back = { base, key }) {
   closeSheet();
   try {
     await swapInn(async () => { base = one.base; key = one.key; await open(); }, back);
-    if (room && current !== room && rooms.some((r) => r.name === room)) await openRoom(room);
+    if (room && current.value !== room && rooms.value.some((r) => r.name === room)) await openRoom(room);
   } catch (error) { note(error.message); }
 }
 
@@ -522,13 +523,13 @@ async function loadRooms() {
   const turn = innTurn;
   const data = await api("GET", withMe("/api/rooms"));
   if (turn !== innTurn) return;
-  owner = data.owner; guest = data.guest; rooms = data.rooms;
+  owner = data.owner; guest = data.guest; listRooms(data.rooms);
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
-  $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
+  $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   offerArchive();
-  if ($("archivedList").hidden) drawRooms(); else await loadArchived();
+  if (!$("archivedList").hidden) await loadArchived();
   keepDmShutTrue();
 }
 
@@ -537,17 +538,15 @@ async function loadArchived() {
   try {
     const listed = await api("GET", withMe("/api/rooms?archived=1"));
     if (turn !== innTurn) return;
-    archived = listed.rooms.filter((room) => room.archived);
-    archivedWord = archived.length ? "" : "No room is archived.";
-  } catch (error) { if (turn !== innTurn) return; archivedWord = "The archive could not be read: " + error.message; }
-  drawRooms();
+    archived.value = listed.rooms.filter((room) => room.archived);
+    archivedWord.value = archived.value.length ? "" : "No room is archived.";
+  } catch (error) { if (turn !== innTurn) return; archivedWord.value = "The archive could not be read: " + error.message; }
 }
 $("archivedToggle").onclick = async () => {
   const unfolding = $("archivedList").hidden;
   $("archivedList").hidden = !unfolding; $("archivedToggle").setAttribute("aria-expanded", String(unfolding));
   if (!unfolding) return;
-  archived = []; archivedWord = "Looking…";
-  drawRooms();
+  archived.value = []; archivedWord.value = "Looking…";
   await loadArchived();
   if (!$("archivedList").hidden) $("archivedList").scrollIntoView({ block: "nearest" });
 };
@@ -560,31 +559,25 @@ async function refreshRooms() {
 }
 
 function roomRow(room) {
-  const row = el("button", "row" + (room.name === current ? " on" : "") + (unread.has(room.name) ? " unread" : "") + (mentioned.has(room.name) ? " mentioned" : ""));
+  const row = el("button", "row" + (room.name === current.value ? " on" : "") + (unread.value.has(room.name) ? " unread" : "") + (mentioned.value.has(room.name) ? " mentioned" : ""));
   const glyph = el("span", "glyph");
   glyph.append(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"));
   row.append(glyph, el("span", "name", roomLabel(room)));
-  if (mentioned.has(room.name)) row.append(el("span", "badge", "@"));
+  if (mentioned.value.has(room.name)) row.append(el("span", "badge", "@"));
   row.title = [room.archived ? "Archived by " + String(room.archived.by).replace("@", "") : "", room.topic || ""].filter(Boolean).join(" · ");
   row.onclick = () => openRoom(room.name);
   return row;
 }
 
-function forgetMarksOffTheList() {
-  const onTheList = new Set(rooms.map((room) => room.name));
-  for (const marks of [unread, mentioned]) for (const name of marks) if (!onTheList.has(name)) marks.delete(name);
-}
-
 function drawRooms() {
-  forgetMarksOffTheList();
   $("roomList").replaceChildren(...rooms.filter((room) => !room.dm).map(roomRow));
   drawDms();
   $("archivedList").replaceChildren(...archived.map(roomRow));
-  if (archivedWord) $("archivedList").append(el("div", "label", archivedWord));
-  document.title = tabTitle(mentioned, unread, current ? headingOf(current) : null, inn ? inn.name : null);
+  if (archivedWord.value) $("archivedList").append(el("div", "label", archivedWord.value));
+  document.title = tabTitle(mentioned.value, unread.value, current.value ? headingOf(current.value) : null, inn ? inn.name : null);
 }
 
-async function openFirstRoom() { const first = rooms.find((room) => !room.dm) || rooms[0]; if (first) await openRoom(first.name); else showEmpty(); }
+async function openFirstRoom() { const first = rooms.value.find((room) => !room.dm) || rooms.value[0]; if (first) await openRoom(first.name); else showEmpty(); }
 
 function showEmpty() {
   $("roomTitle").textContent = ""; $("roomTopic").textContent = "";
@@ -607,8 +600,8 @@ function showWhetherArchived() {
 
 async function openRoom(name) {
   const turn = innTurn;
-  current = name; lastSeq = 0; wire.heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; wire.catching = null;
-  const room = rooms.find((r) => r.name === name) || archived.find((r) => r.name === name) || { name, topic: "" };
+  current.value = name; lastSeq = 0; wire.heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; wire.catching = null;
+  const room = rooms.value.find((r) => r.name === name) || archived.value.find((r) => r.name === name) || { name, topic: "" };
   archivedHere = !!room.archived; dmShut = whyDmTakesNothing(room);
   $("roomTitle").replaceChildren(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"), el("span", "name", roomLabel(room)));
   $("roomTopic").textContent = room.dm ? "Direct messages" : room.topic || "";
@@ -618,11 +611,11 @@ async function openRoom(name) {
   if (!$("find").hidden) closeFind();
   $("log").replaceChildren(); forgetKeptFiles();
   closeDrawers();
-  unread.delete(name); mentioned.delete(name); drawRooms();
+  unmark(name);
   keepRoom(slot, name);
   try {
     const data = await read("/api/rooms/" + encodeURIComponent(name) + "/messages?limit=200");
-    if (current !== name || turn !== innTurn) return;
+    if (current.value !== name || turn !== innTurn) return;
     if (!data.messages.length) $("log").append(el("div", "note", "Nothing has been said here yet."));
     data.messages.forEach(draw);
     if (data.messages.length >= 200) offerEarlier();
@@ -635,38 +628,37 @@ async function openRoom(name) {
 }
 
 function markSeen(seq) {
-  if (current && !document.hidden) clearNotices(current);
+  if (current.value && !document.hidden) clearNotices(current.value);
   if (!seq) return;
   lastSeq = Math.max(lastSeq, seq);
-  seen[current] = lastSeq;
+  seen[current.value] = lastSeq;
   keepSeen(slot, seen);
 }
 
 async function checkUnread() {
   const turn = innTurn;
-  for (const room of rooms) {
-    if (room.name === current || room.dm) continue;
+  for (const room of rooms.value) {
+    if (room.name === current.value || room.dm) continue;
     try {
       const data = await api("GET", "/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seen[room.name] || 0) + "&limit=50");
       if (turn !== innTurn) return;
       const fresh = data.messages.filter((m) => m.nick !== me.nick);
-      if (fresh.length) unread.add(room.name);
-      if (fresh.some((m) => mentionsMe(m.body))) mentioned.add(room.name);
+      if (fresh.length) mark(unread, room.name);
+      if (fresh.some((m) => mentionsMe(m.body))) mark(mentioned, room.name);
     } catch (error) {}
   }
   await checkUnreadDms();
-  drawRooms();
 }
 
 async function checkUnreadDms() {
   if (guest) return;
   const turn = innTurn;
-  for (const room of rooms) {
-    if (!room.dm || room.name === current) continue;
+  for (const room of rooms.value) {
+    if (!room.dm || room.name === current.value) continue;
     try {
       const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room.name) + "/messages?peek=1&after=" + (seen[room.name] || 0) + "&limit=50"));
       if (turn !== innTurn) return;
-      if (data.messages.some((m) => !isMe(m.nick))) unread.add(room.name);
+      if (data.messages.some((m) => !isMe(m.nick))) mark(unread, room.name);
     } catch (error) {}
   }
 }
@@ -680,8 +672,8 @@ function jobAtTheDoor(c) { return encodeURIComponent(c.id || jobName(c)); }
 function jobsFitting(list, named) { return list.filter((c) => (typeof named === "number" ? jobLine(c) === named : String(c.id || c.code || "").startsWith(named))); }
 function askedJob() { return jobNamedIn(new URLSearchParams(location.search).get("job")); }
 async function goToRoom(name) {
-  if (!rooms.some((room) => room.name === name)) await loadRooms();
-  if (rooms.some((room) => room.name === name)) { closeSheet(); await openRoom(name); }
+  if (!rooms.value.some((room) => room.name === name)) await loadRooms();
+  if (rooms.value.some((room) => room.name === name)) { closeSheet(); await openRoom(name); }
   else note("There is no room called " + name + " that you can see.");
 }
 
@@ -714,7 +706,7 @@ function applyReaction({ to, emoji, nick, on }) {
 async function react(seq, emoji, on) {
   closePicker();
   if (archivedHere) return;
-  try { await postHere("/api/rooms/" + encodeURIComponent(current) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
+  try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
   catch (error) { note("Reaction not saved: " + error.message); }
 }
 
@@ -751,7 +743,7 @@ function innLets(answer, otherwise) { return !guest && !archivedHere && (answer 
 function mayWriteNote() { return innLets(noteAnswer, moderates()); }
 function offerNote() { $("noteBtn").hidden = !mayWriteNote(); }
 function offerArchive() {
-  const may = !!current && !guest && moderates();
+  const may = !!current.value && !guest && moderates();
   $("archiveBtn").hidden = !may; $("bringBack").hidden = !may;
   $("archiveBtn").querySelector(".name").textContent = archivedHere ? "Bring this room back" : "Archive this room";
 }
@@ -823,7 +815,7 @@ function paint(message) {
         event.stopPropagation();
         offered.querySelectorAll("button").forEach((button) => (button.disabled = true));
         const answer = "@" + message.nick.replace("@", "") + " " + choice;
-        if ((await say(answer)) && current) await catchUp(current); else offered.querySelectorAll("button").forEach((button) => (button.disabled = false));
+        if ((await say(answer)) && current.value) await catchUp(current.value); else offered.querySelectorAll("button").forEach((button) => (button.disabled = false));
       };
       offered.append(pick);
     }
@@ -854,12 +846,12 @@ function offerEarlier() {
   if ($("earlier") || !shown.length) return;
   const button = el("button", null, "Load earlier lines"); button.id = "earlier"; button.type = "button";
   button.onclick = async () => {
-    const first = shown[0].seq, room = current;
+    const first = shown[0].seq, room = current.value;
     button.disabled = true;
     try {
       const data = await read("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
       const older = data.messages.filter((m) => m.seq < first);
-      if (room !== current) return;
+      if (room !== current.value) return;
       const log = $("log"), from = log.scrollHeight - log.scrollTop;
       shown = older.concat(shown);
       log.replaceChildren(); lastShown = null;
@@ -896,10 +888,10 @@ function arrive(message) {
   if (message.nick === me.nick && unsent.has(message.body) && $("text").value === message.body) { $("text").value = ""; grow(); }
   draw(message);
   if (WORK_STEPS.includes(message.kind) && sheetShows("work")) openWork(workAim, true);
-  if (message.kind === "note") loadNote(current);
+  if (message.kind === "note") loadNote(current.value);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
   if (message.kind === "remove") loadPeople();
-  if (message.kind === "archive" || message.kind === "unarchive") { refreshRooms(); if (sheetShows("work")) openWork(workAim, true); loadNote(current).then(() => { if (sheetShows("note")) openNote(); }); }
+  if (message.kind === "archive" || message.kind === "unarchive") { refreshRooms(); if (sheetShows("work")) openWork(workAim, true); loadNote(current.value).then(() => { if (sheetShows("note")) openNote(); }); }
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
@@ -910,7 +902,7 @@ const unsent = new Map();
 async function say(text) {
   const failed = unsent.get(text);
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
-  try { await postHere("/api/rooms/" + encodeURIComponent(current) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); $("log").querySelectorAll(".note.unsent").forEach((notice) => notice.remove()); return true; }
+  try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); $("log").querySelectorAll(".note.unsent").forEach((notice) => notice.remove()); return true; }
   catch (error) {
     unsent.set(text, { once, at: Date.now() });
     const noAnswerAtAll = !("status" in error) || navigator.onLine === false;
@@ -945,7 +937,7 @@ function foldOrUnfold(step) {
 
 async function hideOrShow(seq, what) {
   closePicker();
-  try { await postHere("/api/rooms/" + encodeURIComponent(current) + "/messages/" + seq + "/" + what, { as: me.as }); await catchUp(current); }
+  try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/messages/" + seq + "/" + what, { as: me.as }); await catchUp(current.value); }
   catch (error) { note((what === "hide" ? "Not hidden: " : "Not shown again: ") + error.message); }
 }
 
@@ -962,7 +954,7 @@ $("replyOff").onclick = () => replyTo(null);
 async function loadNote(room) {
   let kept = null;
   try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); } catch (error) {}
-  if (room !== current) return;
+  if (room !== current.value) return;
   noteAnswer = kept; offerNote();
   const bar = $("roomNote"), stick = pinned();
   bar.hidden = !(kept && kept.note);
@@ -973,11 +965,11 @@ async function loadNote(room) {
 }
 function openNote() {
   const bar = $("roomNote");
-  if (!current) return;
+  if (!current.value) return;
   if (!mayWriteNote()) sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
   else sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
-    await postHere("/api/rooms/" + encodeURIComponent(current) + "/note", { as: me.as, body: words });
-    await loadNote(current);
+    await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/note", { as: me.as, body: words });
+    await loadNote(current.value);
   }, "Saving…");
   $("sheet").dataset.kind = "note";
 }
@@ -985,10 +977,10 @@ $("noteBtn").onclick = openNote;
 $("roomNote").onclick = openNote;
 
 async function loadPeople() {
-  if (!current) return;
+  if (!current.value) return;
   const turn = innTurn;
   try {
-    const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(current) + "/who"));
+    const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(current.value) + "/who"));
     if (turn !== innTurn) return;
     present = data.here;
     const meHere = data.here.find((person) => person.nick === me.nick);
@@ -1035,12 +1027,12 @@ function askToRemove(name) {
     try { removedFromThisPage.add(String((await api("POST", "/api/people/remove", { as: me.as, name })).removed || name)); }
     catch (error) { throw onOlderInn(error, "remove people"); }
     await loadPeople();
-    if (current) await catchUp(current);
+    if (current.value) await catchUp(current.value);
   }, "Removing…");
 }
 
 function askToArchive() {
-  const name = current, path = "/api/rooms/" + encodeURIComponent(name) + "/";
+  const name = current.value, path = "/api/rooms/" + encodeURIComponent(name) + "/";
   if (!name) return;
   if (archivedHere) return sheet("Bring #" + name + " back?", [
     { type: "note", label: "It returns to everyone’s room list and takes lines again, with everything it held." },
@@ -1048,7 +1040,7 @@ function askToArchive() {
     try { await api("POST", path + "unarchive", { as: me.as }); }
     catch (error) { throw onOlderInn(error, "bring rooms back"); }
     try { await loadRooms(); } catch (error) {}
-    if (current !== name) return;
+    if (current.value !== name) return;
     archivedHere = false; showWhetherArchived();
     await catchUp(name);
   }, "Bringing back…");
@@ -1059,9 +1051,9 @@ function askToArchive() {
   ], "Archive", async () => {
     try { await api("POST", path + "archive", { as: me.as }); }
     catch (error) { throw onOlderInn(error, "archive rooms"); }
-    const wasHere = current === name;
-    if (wasHere) { current = null; hangUp(); }
-    rooms = rooms.filter((room) => room.name !== name);
+    const wasHere = current.value === name;
+    if (wasHere) { current.value = null; hangUp(); }
+    listRooms(rooms.value.filter((room) => room.name !== name));
     try { await loadRooms(); } catch (error) {}
     if (!wasHere) return;
     await openFirstRoom();
@@ -1107,7 +1099,7 @@ function roomLabel(room) {
   return (others.length ? others : room.dm.left && room.dm.left.length ? room.dm.left : room.dm.names).map(bareName).join(" · ");
 }
 function headingOf(name) {
-  const room = rooms.find((one) => one.name === name);
+  const room = rooms.value.find((one) => one.name === name);
   return room && room.dm ? roomLabel(room) : "#" + name;
 }
 function whyDmTakesNothing(room) {
@@ -1117,26 +1109,26 @@ function whyDmTakesNothing(room) {
   return roomLabel(room) + " is not taking messages from you now, because their messages are closed or kept to friends, or the name has left the inn.";
 }
 function keepDmShutTrue() {
-  const here = rooms.find((room) => room.name === current);
+  const here = rooms.value.find((room) => room.name === current.value);
   if (!here || !here.dm || whyDmTakesNothing(here) === dmShut) return;
   dmShut = whyDmTakesNothing(here);
   showWhetherArchived();
 }
 function drawDms() {
-  const dms = rooms.filter((room) => room.dm);
+  const dms = rooms.value.filter((room) => room.dm);
   $("dmList").replaceChildren(...(dms.length ? dms.map(roomRow) : [el("div", "label", "None yet. Tap a name under People to send a message.")]));
 }
 $("leaveDmBtn").onclick = () => {
-  const name = current, room = rooms.find((one) => one.name === name);
+  const name = current.value, room = rooms.value.find((one) => one.name === name);
   if (!isGroupDm(room)) return;
   sheet("Leave your direct messages with " + roomLabel(room) + "?", [
     { type: "note", label: "You no longer see them by any door, and the others go on without you." },
     { type: "note", label: "This cannot be undone." },
   ], "Leave", async () => {
     await api("POST", "/api/rooms/" + encodeURIComponent(name) + "/leave", { as: me.as });
-    if (current === name) { current = null; hangUp(); }
+    if (current.value === name) { current.value = null; hangUp(); }
     await loadRooms();
-    if (!current) await openFirstRoom();
+    if (!current.value) await openFirstRoom();
   }, "Leaving…");
 };
 
@@ -1354,7 +1346,7 @@ function askHowWorkIsTaken(room, taking) {
   ], "Save", async ({ oneTaker, minutes }) => {
     try { await api("POST", "/api/rooms/" + encodeURIComponent(room) + "/taking", { one_taker: oneTaker, claim_minutes: /^\d+$/.test(minutes) ? Number(minutes) : minutes || 0 }); }
     catch (error) { throw onOlderInn(error, "change how work is taken"); }
-    if (current !== room) return;
+    if (current.value !== room) return;
     await openWork(workAim);
     return false;
   }, "Saving…");
@@ -1364,9 +1356,9 @@ function askHowWorkIsTaken(room, taking) {
 
 let workAim = null;
 async function openWork(aim, again) {
-  if (!current) return;
+  if (!current.value) return;
   closeDrawers();
-  const box = $("sheet"), room = current, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
+  const box = $("sheet"), room = current.value, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
   const unfolded = again && sheetShows("work") ? [...box.querySelectorAll("details.group")].filter((group) => group.open).map((group) => group.dataset.name) : null;
   box.dataset.kind = "work"; workAim = aim || null;
   let list, tally = null, mine = [], taking = null;
@@ -1376,7 +1368,7 @@ async function openWork(aim, again) {
     try { mine = ((await api("GET", "/api/tags")).tags || {})[me.nick.replace("@", "")] || []; } catch (error) {}
     if (currency) { try { tally = await api("GET", "/api/pints"); } catch (error) {} }
   } catch (error) { note(error.message); return; }
-  if (room !== current) return;
+  if (room !== current.value) return;
   const can = (tag) => owner || mine.includes(tag);
   const step = async (run) => { try { await run(); await openWork(aim, true); } catch (error) { alert(error.message); } };
   const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
@@ -1416,7 +1408,7 @@ async function openWork(aim, again) {
     const brief = briefOf(c.title), head = el("h4", null, brief), top = el("div", "top");
     head.dataset.full = c.title;
     if (brief !== c.title) { head.style.cursor = "pointer"; head.onclick = () => { head.textContent = head.textContent === brief ? c.title : brief; }; }
-    const ref = el("a", "ref", "#" + jobName(c)); ref.href = jobAddress(current, jobName(c)); ref.onclick = (event) => event.preventDefault();
+    const ref = el("a", "ref", "#" + jobName(c)); ref.href = jobAddress(current.value, jobName(c)); ref.onclick = (event) => event.preventDefault();
     top.append(ref, head);
     if (fitting.length === 1 && fitting[0] === c) { card.classList.add("aim"); group.open = true; }
     card.append(top);
@@ -1485,9 +1477,9 @@ $("find").onkeydown = (event) => {
 
 async function searchRoom(words) {
   let found;
-  try { found = (await api("GET", withMe("/api/rooms/" + encodeURIComponent(current) + "/search?q=" + encodeURIComponent(words)))).messages; }
+  try { found = (await api("GET", withMe("/api/rooms/" + encodeURIComponent(current.value) + "/search?q=" + encodeURIComponent(words)))).messages; }
   catch (error) { return note("Search did not work: " + error.message); }
-  sheet("\u201c" + words + "\u201d in #" + current, [{ type: "note", label: found.length ? "Newest first, from everything said in this room." : "Nothing in this room has all of those words." }]);
+  sheet("\u201c" + words + "\u201d in #" + current.value, [{ type: "note", label: found.length ? "Newest first, from everything said in this room." : "Nothing in this room has all of those words." }]);
   const box = $("sheet"), acts = box.querySelector(".acts");
   for (const line of found) {
     const hit = el("button", "found"); hit.type = "button";
@@ -1514,11 +1506,11 @@ $("composer").onsubmit = async (event) => {
   event.preventDefault();
   const box = $("text");
   const text = box.value.trim();
-  if (!text || !current) return;
+  if (!text || !current.value) return;
   box.value = ""; grow();
-  const room = current, shownAsSending = showAsSending(text);
+  const room = current.value, shownAsSending = showAsSending(text);
   const sent = await say(text);
-  if (sent && current === room) await catchUp(room);
+  if (sent && current.value === room) await catchUp(room);
   shownAsSending.forget();
   if (!sent) { box.value = box.value ? box.value + "\n" + text : text; grow(); }
   if (!touch) box.focus();
@@ -1532,7 +1524,7 @@ function putInBox(text) {
 
 async function attach(file) {
   $("attach").disabled = true;
-  const leaving = "/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current);
+  const leaving = "/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current.value);
   try { putInBox((await hand(inADm() ? withMe(leaving) : leaving, file, file.type)).url); }
   catch (error) { note("Not attached: " + error.message); }
   $("attach").disabled = false;
@@ -1632,7 +1624,7 @@ $("meBtn").onclick = () => {
       keepName(slot, name);
       $("me").textContent = me.nick;
       keptOfMe = { display: "", status: "" };
-      if (current) connect(current);
+      if (current.value) connect(current.value);
       notices.renewPush();
       loadFriends();
     });
@@ -1669,9 +1661,9 @@ $("newRoom").onclick = () => {
 };
 
 $("inviteBtn").onclick = () => {
-  const room = rooms.find((r) => r.name === current);
-  const grants = room && room.visibility === "private" ? [current] : [];
-  sheet("Invite someone", [{ type: "note", label: grants.length ? "They will get their own key for #" + current + " and every public room." : "They will get their own key for every public room." }, { type: "text", name: "label", label: "Who is it for? (optional)" }], "Create link", async ({ label }) => {
+  const room = rooms.value.find((r) => r.name === current.value);
+  const grants = room && room.visibility === "private" ? [current.value] : [];
+  sheet("Invite someone", [{ type: "note", label: grants.length ? "They will get their own key for #" + current.value + " and every public room." : "They will get their own key for every public room." }, { type: "text", name: "label", label: "Who is it for? (optional)" }], "Create link", async ({ label }) => {
     const made = await api("POST", "/api/invites", { rooms: grants, label: label || "guest", minutes: 24 * 60, uses: 1 });
     const link = base ? location.origin + location.pathname + "#" + made.link : made.link;
     const shown = sheet("Invitation link", [{ type: "note", label: "Works once, for a day." }, { type: "text", name: "link", label: "", value: link, readOnly: true }], "Copy", async ({ link: value }, button) => {
@@ -1684,8 +1676,8 @@ $("inviteBtn").onclick = () => {
 };
 
 $("closeBtn").onclick = async () => {
-  if (!current || !confirm("Close #" + current + " and erase everything said in it?")) return;
-  try { await api("POST", "/api/rooms/" + encodeURIComponent(current) + "/delete"); current = null; hangUp(); await loadRooms(); await openFirstRoom(); }
+  if (!current.value || !confirm("Close #" + current.value + " and erase everything said in it?")) return;
+  try { await api("POST", "/api/rooms/" + encodeURIComponent(current.value) + "/delete"); current.value = null; hangUp(); await loadRooms(); await openFirstRoom(); }
   catch (error) { note(error.message); }
 };
 
@@ -1704,11 +1696,11 @@ function takeInvitation(link) {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && current && me) stepOut();
+  if (document.hidden && current.value && me) stepOut();
   if (!document.hidden && inn) refreshRooms();
-  if (document.hidden || !current) return;
+  if (document.hidden || !current.value) return;
   socketAgain();
-  catchUp(current);
+  catchUp(current.value);
   if (pinned()) markSeen(lastSeq);
 });
 
@@ -1728,26 +1720,28 @@ keepComposerAndSheetAboveKeyboard();
 
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
+bridge(drawRooms);
+
 window.ponyWalk = {
   askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, fillBody, forgetInn, hideOrShow, innsKept, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
   get base() { return base; },
   get catching() { return wire.catching; },
   get chipRows() { return chipRows; },
   get currency() { return currency; },
-  get current() { return current; },
+  get current() { return current.value; },
   get displayOf() { return displayOf; },
   get friendsNow() { return friendsNow; },
   get inn() { return inn; },
   get key() { return key; },
   get me() { return me; },
-  get mentioned() { return mentioned; },
-  get rooms() { return rooms; },
+  get mentioned() { return mentioned.value; },
+  get rooms() { return rooms.value; },
   get shown() { return shown; },
   get slot() { return slot; },
   get socket() { return wire.socket; },
   get tagsOf() { return tagsOf; },
   get timers() { return timers; },
-  get unread() { return unread; },
+  get unread() { return unread.value; },
   get watch() { return wire.watch; },
   get arrive() { return arrive; }, set arrive(value) { arrive = value; },
   get guest() { return guest; }, set guest(value) { guest = value; },

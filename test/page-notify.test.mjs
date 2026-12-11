@@ -100,7 +100,7 @@ test("the page's own script takes its notifications from the built /app/main.js 
   assert.deepEqual(defined, [], "these are defined in web/src/notify.ts; the page uses them from there");
   assert.equal(/Notification|serviceWorker|PushManager|"notify"|mentioned\.size/.test(pageScript), false, "the page shows no notice, registers no worker, keeps no notify choice and counts no unread of its own");
   assert.match(read("web/src/main.ts"), /export \{ Notices, tabTitle \} from "\.\/notify\.ts";/);
-  assert.ok(pageScript.includes("document.title = tabTitle(mentioned, unread, current ? headingOf(current) : null, inn ? inn.name : null);"), "the page names the tab as the title test below does");
+  assert.ok(pageScript.includes("document.title = tabTitle(mentioned.value, unread.value, current.value ? headingOf(current.value) : null, inn ? inn.name : null);"), "the page names the tab as the title test below does");
   assert.match(pageScript, /^\s*import \{ [^}]*\bbareName\b[^}]*\binnHere\b[^}]* \} from "\/app\/main\.js";/);
   assert.equal(/(?:const|let)\s+bareName\s*=|function\s+bareName\s*\(/.test(pageScript), false, "the page takes bareName from web/src/names.ts");
 });

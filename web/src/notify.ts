@@ -32,7 +32,7 @@ const notifying = (kept: string | null): boolean => (kept === "push" || kept ===
 
 const notifyLabel = (kept: string | null): string => (!notifying(kept) ? NOTIFY_OFF : kept === "push" ? NOTIFY_CLOSED : NOTIFY_OPEN);
 
-export function tabTitle(mentioned: Set<string>, unread: Set<string>, heading: string | null, innName: string | null): string {
+export function tabTitle(mentioned: ReadonlySet<string>, unread: ReadonlySet<string>, heading: string | null, innName: string | null): string {
   const total = mentioned.size || unread.size;
   return (total ? "(" + total + ") " : "") + (heading !== null ? heading + " · " : "") + (innName !== null ? innName : "The Prancing Pony");
 }
