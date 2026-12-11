@@ -4,7 +4,8 @@ export { el } from "./dom.ts";
 export { colour, identicon } from "./identicon.ts";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
 export { Notices, tabTitle } from "./notify.ts";
-export { carryOver, dropDoor, forgetKept, hostOf, innAt, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
+export { bareName } from "./names.ts";
+export { carryOver, dropDoor, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
 
 const root: HTMLElement = document.documentElement;
 root.dataset.app = "1";

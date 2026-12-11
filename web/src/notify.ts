@@ -1,5 +1,6 @@
 import { apiAt, fromBase64url, type Door } from "./api.ts";
-import { innsKept, nameAt, pushScopeOf, sameDoor, store, type Inn } from "./inns.ts";
+import { innHere, innsKept, nameAt, pushScopeOf, sameDoor, store, type Inn } from "./inns.ts";
+import { bareName } from "./names.ts";
 
 export interface Bell {
   door(): Door;
@@ -26,7 +27,6 @@ const NOTIFY_OFF = "Notify me of mentions", NOTIFY_OPEN = "Notifying you while t
 const REFUSED = "This browser is not allowing notifications for this page.";
 
 const row = (): HTMLElement => document.getElementById("notifyBtn")!;
-const bareName = (name: string) => String(name).replace("@", "");
 
 const notifying = (kept: string | null): boolean => (kept === "push" || kept === "on") && "Notification" in window && Notification.permission === "granted";
 
@@ -100,9 +100,9 @@ export class Notices {
         const subscription = registration && (await registration.pushManager.getSubscription());
         if (!subscription) continue;
         const name = nameAt(one.id) || String(one.nick || "").replace(/^@/, "");
-        if (this.isHere(one) || name) {
+        if (sameDoor(one, this.bell.door()) || name) {
           try {
-            const as = this.isHere(one) ? this.bell.me()!.as : (await apiAt<{ as: string }>(one, "POST", "/api/hello", { name })).as;
+            const as = sameDoor(one, this.bell.door()) ? this.bell.me()!.as : (await apiAt<{ as: string }>(one, "POST", "/api/hello", { name })).as;
             await apiAt(one, "POST", "/api/push/unsubscribe", { as, endpoint: subscription.endpoint });
           } catch {}
         }
@@ -132,17 +132,13 @@ export class Notices {
   };
 
   private here(): Inn | undefined {
-    return innsKept().find((one) => this.isHere(one));
-  }
-
-  private isHere(one: Inn): boolean {
-    return sameDoor(one, this.bell.door());
+    return innHere(this.bell.door());
   }
 
   private openPushed({ openRoom: room, scope }: Pushed): void {
     this.bell.closeSheet();
     const one = scope && innsKept().find((kept) => pushScopeOf(kept) === scope);
-    if (one && !this.isHere(one)) return this.bell.switchInn(one, room);
+    if (one && !sameDoor(one, this.bell.door())) return this.bell.switchInn(one, room);
     if (room && this.bell.canOpen(room)) this.bell.openRoom(room);
   }
 }

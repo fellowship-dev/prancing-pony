@@ -118,7 +118,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, carryOver, colour, dropDoor, el, forgetKept, hostOf, identicon, innAt, innFromPush, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, bareName, carryOver, colour, dropDoor, el, forgetKept, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -279,7 +279,7 @@ async function open(known) {
   const met = known || (await meetInn());
   if (stale()) return;
   inn = met;
-  const kept = innsKept().find((one) => isHere(one));
+  const kept = innHere({ base, key });
   slot = kept ? kept.id : newMark();
   if (kept && kept.older) carryOver(kept, inn.inn);
   let wanted = nameAt(slot) || "";
@@ -420,7 +420,7 @@ async function backTo(one, error) {
 }
 
 async function openAnotherInn(failed, error) {
-  const named = innsKept().find((one) => isHere(one, failed)) || failed;
+  const named = innHere(failed) || failed;
   for (const one of innsKept()) {
     if (isHere(one, failed)) continue;
     leaveInnHere(); base = one.base; key = one.key;
@@ -1020,7 +1020,6 @@ function drawPeople() {
   if (!people.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
 }
 
-const bareName = (name) => String(name).replace("@", "");
 const isMe = (name) => !!me && bareName(name) === bareName(me.nick);
 const isGroupDm = (room) => !!(room && room.dm && room.dm.left);
 function roomLabel(room) {
@@ -1425,7 +1424,7 @@ $("shade").onclick = () => { closeSheet(); closeDrawers(); };
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeSheet(); closeDrawers(); } });
 $("pill").onclick = () => { toBottom(); markSeen(lastSeq); };
 $("log").onscroll = () => { if (pinned() && !$("pill").hidden) { $("pill").hidden = true; missed = 0; markSeen(lastSeq); } };
-$("leaveBtn").onclick = () => forgetInn(innsKept().find((one) => isHere(one)) || { base, key, name: inn ? inn.name : "" });
+$("leaveBtn").onclick = () => forgetInn(innHere({ base, key }) || { base, key, name: inn ? inn.name : "" });
 
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
