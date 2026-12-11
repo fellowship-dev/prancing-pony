@@ -1114,6 +1114,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const answered = { fan: (await friendsOf(fan)).friends.some((one) => one.name === myName), stranger: (await friendsOf(stranger)).you_asked.length, rows: await run(friendRows) };
       check(size.name, "Accept makes a friend and Decline drops the ask, at the inn and in the list; a friend's row offers Remove", answered.fan && answered.stranger === 0 && answered.rows.some((one) => one.name === fan.nick && one.buttons.join() === "Remove") && !answered.rows.some((one) => one.name === stranger.nick), JSON.stringify(answered));
 
+      const fromFan = await knock(fan.key, "/api/dm", { as: fan.as, to: myName });
+      const fanRoom = (fromFan.data && fromFan.data.room) || "";
+      await knock(fan.key, `/api/rooms/${fanRoom}/messages`, { as: fan.as, body: `${fan.nick} writes first, ${made} (test line)` });
+      await run("loadRooms()");
+      await run("checkUnread()");
+      const fanMarked = await soon(`[...document.querySelectorAll('#dmList .row.unread .name')].some((n) => n.textContent === ${JSON.stringify(fan.nick)})`, 6000);
+      const fanSees = ((await knock(fan.key, `/api/rooms/${fanRoom}/who?as=${encodeURIComponent(fan.as)}`)).data.here || []).map((one) => one.nick);
+      check(size.name, "direct messages someone else opened and wrote in are marked unread, and checking for that leaves you not here in them", fromFan.status < 300 && fanMarked && !fanSees.includes(myName), JSON.stringify({ status: fromFan.status, fanMarked, fanSees }));
+
       const staleFirst = await run(`(async () => { const real = window.fetch; let held = null; window.fetch = (asked, how) => { if (!held && String(asked).includes("/api/friends?")) { window.fetch = real; return new Promise((answer) => { held = () => answer(new Response(JSON.stringify({ name: me.nick, friends: [], asked_you: [], you_asked: [] }), { status: 200, headers: { "content-type": "application/json" } })); }); } return real(asked, how); }; const older = loadFriends(); await loadFriends(); held(); await older; return ${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)}); })()`);
       check(size.name, "an older answer about friends that comes in after a newer one does not overwrite the list", staleFirst);
 
@@ -1273,6 +1282,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const tidied = {
         unfriendPal: (await knock(pal.key, "/api/friends/remove", { as: pal.as, name: myName })).status,
         pairDeleted: (await knock(ownerKey, `/api/rooms/${opened.room}/delete`, {})).status,
+        fanDeleted: fanRoom ? (await knock(ownerKey, `/api/rooms/${fanRoom}/delete`, {})).status : 0,
         groupDeleted: groupRoom ? (await knock(ownerKey, `/api/rooms/${groupRoom}/delete`, {})).status : 0,
         setting: (await knock(key, "/api/dm/setting", { as: myAs, dms: settingBefore })).status,
       };
