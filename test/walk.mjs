@@ -354,13 +354,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       return (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent.includes(${JSON.stringify(text)})).length`)) === 1;
     };
     const deadSocket = "(() => { const dead = { readyState: 3, close() {} }; setTimeout(() => dead.onclose && dead.onclose(), 0); return dead; })()";
-    if (await run("sockets && !!socket")) {
+    if (await run("ponyWalk.sockets && !!ponyWalk.socket")) {
       for (const [how, back] of [["comes back to the front", "document.dispatchEvent(new Event('visibilitychange'))"], ["hears it is online", "window.dispatchEvent(new Event('online'))"]]) {
         await run(`(() => { const real = window.WebSocket; window.WebSocket = function () { window.WebSocket = real; return ${deadSocket}; }; window.dispatchEvent(new Event('online')); })()`);
-        await until("!sockets", "a first socket try that fails leaves the page without a socket");
+        await until("!ponyWalk.sockets", "a first socket try that fails leaves the page without a socket");
         await sleep(600);
         await run(back);
-        const again = await soon("sockets && socket && socket.readyState === 1", 8000);
+        const again = await soon("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", 8000);
         check(size.name, `a tab whose first socket try failed is on a socket again once it ${how}`, again);
         await sleep(600);
         const from = requested.length;
@@ -368,13 +368,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const asked = readsSince(from), says = await statusSays();
         check(size.name, `once it ${how}, a line said by someone else is shown exactly once`, once);
         check(size.name, `once it ${how}, it reads nothing on a timer, and no longer says it has no live connection`, asked === 0 && says === "", `${asked} reads after the line, status says "${says}"`);
-        if (!again) { await run("sockets = true; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
+        if (!again) { await run("ponyWalk.sockets = true; ponyWalk.connect(ponyWalk.current)"); await until("ponyWalk.socket && ponyWalk.socket.readyState === 1", "the walk puts the page back on its socket"); }
       }
     }
     const shownTimes = (text) => run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent.includes(${JSON.stringify(text)})).length`);
     const shownBefore = (first, second) => run(`(() => { const said = [...document.querySelectorAll('#log .body')].map((b) => b.textContent); const at = (text) => said.findIndex((t) => t.includes(text)); return at(${JSON.stringify(first)}) >= 0 && at(${JSON.stringify(first)}) < at(${JSON.stringify(second)}); })()`);
     const isShown = (text) => `[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(text)}))`;
-    if (!(await run("sockets"))) {
+    if (!(await run("ponyWalk.sockets"))) {
       await readsEvery(READS_AGAIN_EVERY_MS);
       await run("document.dispatchEvent(new Event('visibilitychange'))");
       await sleep(1500);
@@ -388,7 +388,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run("document.dispatchEvent(new Event('visibilitychange'))");
       const onReturn = await soon(isShown(unheard), 8000);
       await sleep(1500);
-      const returned = { onReturn, shown: await shownTimes(unheard), tried: socketsTriedSince(tries), reads: readsSince(tries), waitingReads: waitingReadsSince(tries), sockets: await run("sockets"), says: await statusSays() };
+      const returned = { onReturn, shown: await shownTimes(unheard), tried: socketsTriedSince(tries), reads: readsSince(tries), waitingReads: waitingReadsSince(tries), sockets: await run("ponyWalk.sockets"), says: await statusSays() };
       check(size.name, "on an inn that serves no socket, a page come back to the front tries the socket once more and reads once, with no reload: the line said meanwhile is shown exactly once, and it still says it has no live connection", returned.onReturn && returned.shown === 1 && returned.tried === 1 && returned.reads === 1 && returned.waitingReads === 0 && !returned.sockets && returned.says === NOT_LIVE, JSON.stringify(returned));
       const beforeMine = `no-socket-before-${size.name}-${Date.now()}: said before the page sent a line`;
       const mineThen = `no-socket-mine-${size.name}-${Date.now()}: sent by the page with no socket`;
