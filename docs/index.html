@@ -118,9 +118,8 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { Link, apiAt, carryOver, dropDoor, forgetKept, fromBase64url, hostOf, innAt, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "/app/main.js";
+import { LineText, Link, apiAt, carryOver, colour, dropDoor, el, forgetKept, fromBase64url, hostOf, identicon, innAt, innFromPush, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
-const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
 const SHAPES = {
@@ -157,6 +156,18 @@ const wire = new Link({
 });
 const { api, hand, meetInn, withMe, reading, stepOut, hangUp, connect, catchUp, socketAgain } = wire;
 const inADm = () => rooms.some((room) => room.name === current && room.dm);
+const lineText = new LineText({
+  door: () => ({ base, key }),
+  me: () => me,
+  current: () => current,
+  hasRoom: (name) => rooms.some((room) => room.name === name),
+  inADm: () => inADm(),
+  withMe: (path) => withMe(path),
+  openWork: (named) => openWork(named),
+  goToRoom: (name) => goToRoom(name),
+  note: (text) => note(text),
+});
+const { rich, mentionsMe, forgetKeptFiles } = lineText;
 
 function gateError(text) { $("gateError").textContent = text || ""; }
 
@@ -586,208 +597,15 @@ async function checkUnreadDms() {
 const pinned = () => { const log = $("log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 80; };
 const toBottom = () => { $("log").scrollTop = $("log").scrollHeight; $("pill").hidden = true; missed = 0; };
 
-function hashOf(text) {
-  let h = 2166136261;
-  for (const c of text) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-function colour(nick) { return "hsl(" + (hashOf(nick) % 360) + ", 45%, 40%)"; }
-
-function identicon(nick) {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 7 7"); svg.setAttribute("class", "ident"); svg.setAttribute("aria-hidden", "true");
-  const cell = (x, y, fill) => { const r = document.createElementNS(NS, "rect"); r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", 1.02); r.setAttribute("height", 1.02); r.setAttribute("fill", fill); svg.append(r); };
-  const back = document.createElementNS(NS, "rect");
-  back.setAttribute("width", 7); back.setAttribute("height", 7); back.setAttribute("fill", colour(nick)); svg.append(back);
-  let bits = hashOf("picture:" + nick);
-  for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
-    if (bits & 1) { cell(1 + x, 1 + y, "rgba(255,255,255,.9)"); if (x < 2) cell(5 - x, 1 + y, "rgba(255,255,255,.9)"); }
-    bits >>>= 1;
-  }
-  return svg;
-}
-
-const NAME = /^@[a-z0-9_-]+/i;
-const FILE_KEPT_BY_THE_INN = /^\/files\/[0-9a-f]{32}\/[A-Za-z0-9._-]{1,80}$/;
-const PICTURE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif" };
-const pictureType = (address) => PICTURE_TYPES[address.split(".").pop().toLowerCase()];
-let keptFiles = new Map();
-function keptFile(address) {
-  if (!keptFiles.has(address)) {
-    const kept = keptFiles, fetched = (async () => {
-      let answer;
-      try { answer = await fetch(inADm() ? withMe(address) : address, { headers: key ? { authorization: "Bearer " + key } : {} }); }
-      catch (error) { throw Object.assign(new Error("the inn could not be reached"), { unanswered: true }); }
-      if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error || "the inn answered " + answer.status);
-      return URL.createObjectURL(new Blob([await answer.blob()], { type: pictureType(address) || "application/octet-stream" }));
-    })();
-    fetched.catch(() => { if (kept.get(address) === fetched) kept.delete(address); });
-    keptFiles.set(address, fetched);
-  }
-  return keptFiles.get(address);
-}
-function forgetKeptFiles() {
-  for (const fetched of keptFiles.values()) fetched.then((held) => URL.revokeObjectURL(held), () => {});
-  keptFiles = new Map();
-}
-const picturesToCome = new IntersectionObserver((seen) => {
-  for (const one of seen) if (one.isIntersecting) { picturesToCome.unobserve(one.target); one.target.fetchIt(); }
-}, { rootMargin: "300px" });
-function showKeptPicture(link, address) {
-  const name = address.split("/").pop(), picture = el("img", "shot");
-  const unshown = (reason) => link.replaceWith(el("span", "unshown", "Picture " + name + " is not shown: " + reason));
-  picture.alt = name;
-  picture.fetchIt = async () => {
-    picture.onerror = () => unshown("this page cannot draw it");
-    try { picture.src = link.href = await keptFile(address); }
-    catch (error) {
-      if (!error.unanswered) return unshown(error.message);
-      picture.onerror = () => unshown(error.message);
-      picture.src = link.href = address;
-    }
-  };
-  link.removeAttribute("href");
-  link.replaceChildren(picture);
-  picturesToCome.observe(picture);
-}
-async function saveKeptFile(address) {
-  const save = el("a"); save.download = address.split("/").pop();
-  try { save.href = await keptFile(address); }
-  catch (error) {
-    if (!error.unanswered) return note("Not opened: " + error.message);
-    save.href = address; save.target = "_blank"; save.rel = "noopener noreferrer";
-  }
-  save.click();
-}
-function mentionsMe(body) {
-  if (!me) return false;
-  const name = me.nick.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp("(^|[^a-z0-9_-])@(" + name + "|all|everyone|here)(?![a-z0-9_-])", "i").test(String(body));
-}
-
-const A_JOB_CODE = "[0-9a-f]{8,64}", A_JOB_NUMBER = "\\d{1,7}";
-const JOB = new RegExp("(?<![\\w\\/.@#-])((?:job|contract) #?(?:" + A_JOB_CODE + "|" + A_JOB_NUMBER + "))\\b", "i");
-const ONLY_A_JOB_CODE = new RegExp("^" + A_JOB_CODE + "$"), ONLY_A_JOB_NUMBER = new RegExp("^" + A_JOB_NUMBER + "$");
-const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
-function roomAddress(name) { return "?room=" + encodeURIComponent(name); }
 function jobLine(c) { return c.line ?? c.contract ?? null; }
 function jobName(c) { return c.code || String(jobLine(c) || ""); }
 function jobAtTheDoor(c) { return encodeURIComponent(c.id || jobName(c)); }
-function jobNamedIn(text) {
-  const written = String(text || "").split(/[\s#]/).pop().toLowerCase();
-  if (ONLY_A_JOB_NUMBER.test(written)) return Number(written) || null;
-  return ONLY_A_JOB_CODE.test(written) ? written : null;
-}
 function jobsFitting(list, named) { return list.filter((c) => (typeof named === "number" ? jobLine(c) === named : String(c.id || c.code || "").startsWith(named))); }
-function jobAddress(named) { return roomAddress(current) + "&job=" + encodeURIComponent(named); }
 function askedJob() { return jobNamedIn(new URLSearchParams(location.search).get("job")); }
 async function goToRoom(name) {
   if (!rooms.some((room) => room.name === name)) await loadRooms();
   if (rooms.some((room) => room.name === name)) { closeSheet(); await openRoom(name); }
   else note("There is no room called " + name + " that you can see.");
-}
-function words(text) {
-  const frag = document.createDocumentFragment();
-  String(text).split(JOB).forEach((part, index) => {
-    const named = index % 2 ? jobNamedIn(part) : null;
-    if (!named) return frag.append(plainWords(part));
-    const link = el("a", "jump", part);
-    link.href = jobAddress(named);
-    link.onclick = (event) => { event.preventDefault(); openWork(named); };
-    frag.append(link);
-  });
-  return frag;
-}
-function plainWords(text) {
-  const frag = document.createDocumentFragment();
-  for (const part of String(text).split(/(\s+)/)) {
-    if (part.startsWith("http://") || part.startsWith("https://")) {
-      try {
-        const url = new URL(part);
-        const a = el("a", null, part);
-        a.href = url.href; a.target = "_blank"; a.rel = "noopener noreferrer nofollow";
-        if (url.origin === (base || location.origin) && FILE_KEPT_BY_THE_INN.test(url.pathname)) {
-          const address = url.origin + url.pathname;
-          if (pictureType(address)) showKeptPicture(a, address);
-          else a.onclick = (event) => { event.preventDefault(); saveKeptFile(address); };
-        }
-        frag.append(a);
-        continue;
-      } catch (error) {}
-    }
-    const place = part.match(ROOM);
-    if (place && rooms.some((room) => room.name === place[0].slice(1))) {
-      const name = place[0].slice(1), link = el("a", "jump", place[0]);
-      link.href = roomAddress(name);
-      link.onclick = (event) => { event.preventDefault(); goToRoom(name); };
-      frag.append(link, document.createTextNode(part.slice(place[0].length)));
-      continue;
-    }
-    const tag = part.match(NAME);
-    if (tag) {
-      const name = tag[0].slice(1).toLowerCase();
-      const mine = me && (name === me.nick.replace("@", "").toLowerCase() || name === "all" || name === "everyone" || name === "here");
-      frag.append(el("span", "tag" + (mine ? " me" : ""), tag[0]), document.createTextNode(part.slice(tag[0].length)));
-      continue;
-    }
-    frag.append(document.createTextNode(part));
-  }
-  return frag;
-}
-
-function rich(text) {
-  const frag = document.createDocumentFragment();
-  const parts = String(text).split("```");
-  parts.forEach((part, index) => {
-    if (index % 2 === 1 && index < parts.length - (parts.length % 2 === 0 ? 1 : 0)) {
-      let code = part;
-      const firstLine = code.indexOf("\n");
-      if (firstLine > -1 && /^[a-z0-9+#.-]*$/i.test(code.slice(0, firstLine).trim())) code = code.slice(firstLine + 1);
-      const pre = el("pre", "code");
-      const copy = el("button", null, "Copy"); copy.type = "button";
-      copy.onclick = async () => { try { await navigator.clipboard.writeText(code.replace(/\n$/, "")); copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1500); } catch (error) {} };
-      pre.append(copy, el("code", null, code.replace(/\n$/, "")));
-      frag.append(pre);
-      return;
-    }
-    if (index % 2 === 1) part = "```" + part;
-    frag.append(prose(part));
-  });
-  return frag;
-}
-
-function inline(text) {
-  const frag = document.createDocumentFragment();
-  String(text).split(/(`[^`\n]+`)/).forEach((piece) => {
-    if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) return frag.append(el("code", "inline", piece.slice(1, -1)));
-    piece.split(/(\*\*[^*\n]+\*\*)/).forEach((bit) => {
-      if (bit.length > 4 && bit.startsWith("**") && bit.endsWith("**")) { const strong = el("strong"); strong.append(words(bit.slice(2, -2))); frag.append(strong); }
-      else frag.append(words(bit));
-    });
-  });
-  return frag;
-}
-
-const BULLET = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/;
-function prose(text) {
-  const frag = document.createDocumentFragment();
-  for (const block of String(text).split(/\n[ \t]*\n/)) {
-    if (!block.trim()) continue;
-    let list = null, lines = [];
-    const flush = () => { if (lines.length) { const p = el("p"); p.append(inline(lines.join("\n"))); frag.append(p); lines = []; } };
-    for (const line of block.split("\n")) {
-      if (BULLET.test(line)) {
-        flush();
-        if (!list) { list = el(/^\s*\d/.test(line) ? "ol" : "ul"); frag.append(list); }
-        const item = el("li"); item.append(inline(line.replace(BULLET, ""))); list.append(item);
-      } else if (list && /^\s{2,}\S/.test(line) && list.lastChild) {
-        list.lastChild.append(document.createTextNode(" "), inline(line.trim()));
-      } else { list = null; lines.push(line); }
-    }
-    flush();
-  }
-  return frag;
 }
 
 function drawChips(seq) {
@@ -1522,7 +1340,7 @@ async function openWork(aim, again) {
     const brief = briefOf(c.title), head = el("h4", null, brief), top = el("div", "top");
     head.dataset.full = c.title;
     if (brief !== c.title) { head.style.cursor = "pointer"; head.onclick = () => { head.textContent = head.textContent === brief ? c.title : brief; }; }
-    const ref = el("a", "ref", "#" + jobName(c)); ref.href = jobAddress(jobName(c)); ref.onclick = (event) => event.preventDefault();
+    const ref = el("a", "ref", "#" + jobName(c)); ref.href = jobAddress(current, jobName(c)); ref.onclick = (event) => event.preventDefault();
     top.append(ref, head);
     if (fitting.length === 1 && fitting[0] === c) { card.classList.add("aim"); group.open = true; }
     card.append(top);

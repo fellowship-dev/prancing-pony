@@ -13,18 +13,20 @@ Object.defineProperty(globalThis, "fetch", { value: (...asked) => { fetched.push
 Object.defineProperty(URL, "createObjectURL", { value: (blob) => { blobs.push(blob); return "blob:" + blobs.length; }, configurable: true, writable: true });
 Object.defineProperty(URL, "revokeObjectURL", { value: (address) => revoked.push(address), configurable: true, writable: true });
 
-const elLine = pageScript.match(/^const el = .*$/m)[0];
-const oldSource = pageScript.slice(pageScript.indexOf("function hashOf(text)"), pageScript.indexOf("function drawChips("));
-const oldDrawing = new Function("inADm", "withMe", "openWork", "note", "closeSheet", "loadRooms", "openRoom",
-  `${elLine}\nlet me = null, rooms = [], base = "", key = "", current = null;\n${oldSource}\nreturn { see(now) { ({ me, rooms, base, key, current } = now); }, rich, mentionsMe, identicon, colour, forgetKeptFiles };`,
-)(() => state.dm, (path) => path + "?as=sam", (named) => opened.push(named), (text) => notes.push(text), () => {}, async () => {}, async () => {});
-const drawing = {
-  rich: (body) => { oldDrawing.see(state); return oldDrawing.rich(body); },
-  mentionsMe: (body) => { oldDrawing.see(state); return oldDrawing.mentionsMe(body); },
-  identicon: (nick) => oldDrawing.identicon(nick),
-  colour: (nick) => oldDrawing.colour(nick),
-  forgetKeptFiles: () => oldDrawing.forgetKeptFiles(),
-};
+const MOVED = ["el", "hashOf", "colour", "identicon", "keptFile", "forgetKeptFiles", "showKeptPicture", "saveKeptFile", "mentionsMe", "jobNamedIn", "jobAddress", "roomAddress", "plainWords", "rich", "inline", "prose", "pictureType"];
+const { LineText } = await import("../web/src/richtext.ts");
+const { colour, identicon } = await import("../web/src/identicon.ts");
+const drawing = new LineText({
+  door: () => ({ base: state.base, key: state.key }),
+  me: () => state.me,
+  current: () => state.current,
+  hasRoom: (name) => state.rooms.some((room) => room.name === name),
+  inADm: () => state.dm,
+  withMe: (path) => path + "?as=sam",
+  openWork: (named) => opened.push(named),
+  goToRoom: () => {},
+  note: (text) => notes.push(text),
+});
 
 const pictures = observers.at(-1);
 const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise((done) => setImmediate(done)); };
@@ -61,6 +63,14 @@ const BODIES = [
   ["https://other.test/files/" + FILE + "/shot.png", `<p><a href="https://other.test/files/${FILE}/shot.png" ${LINK}>https://other.test/files/${FILE}/shot.png</a></p>`],
 ];
 
+test("the page's own script takes line drawing from the built /app/main.js and defines none of it", () => {
+  assert.match(pageScript, /^\s*import \{ [^}]*\bLineText\b[^}]* \} from "\/app\/main\.js";/);
+  const defined = MOVED.filter((name) => new RegExp(`(?:^|\\n)\\s*(?:async\\s+)?function\\s+${name}\\s*\\(|(?:^|\\n)\\s*(?:const|let)\\s+${name}\\s*=`).test(pageScript));
+  assert.deepEqual(defined, [], "these are defined in web/src/dom.ts, identicon.ts, pictures.ts and richtext.ts; the page uses them from there");
+  assert.equal(/IntersectionObserver|createObjectURL|split\("```"\)/.test(pageScript), false, "the page draws no picture or rich text of its own");
+  assert.match(read("web/src/main.ts"), /export \{ LineText, jobAddress, jobNamedIn \} from "\.\/richtext\.ts";/);
+});
+
 test("each body draws as the page drew it, with hostile text kept as text", () => {
   for (const [body, expected] of BODIES) assert.equal(inner(drawn(body)), expected, JSON.stringify(body));
 });
@@ -79,10 +89,10 @@ test("a job link opens that job and a mention of someone else is not yours", () 
 });
 
 test("everyone keeps the same picture and colour", () => {
-  assert.equal(drawing.colour("sam"), "hsl(356, 45%, 40%)");
+  assert.equal(colour("sam"), "hsl(356, 45%, 40%)");
   const WHITE = (x, y) => `<rect fill="rgba(255,255,255,.9)" height="1.02" width="1.02" x="${x}" y="${y}"></rect>`;
-  assert.equal(html(drawing.identicon("sam")), '<svg aria-hidden="true" class="ident" viewBox="0 0 7 7"><rect fill="hsl(356, 45%, 40%)" height="7" width="7"></rect>' + [[2, 2], [4, 2], [3, 2], [2, 4], [4, 4], [3, 4], [1, 5], [5, 5]].map(([x, y]) => WHITE(x, y)).join("") + "</svg>");
-  assert.equal(html(drawing.identicon("@max")), '<svg aria-hidden="true" class="ident" viewBox="0 0 7 7"><rect fill="hsl(351, 45%, 40%)" height="7" width="7"></rect>' + [[1, 1], [5, 1], [2, 1], [4, 1], [2, 3], [4, 3], [3, 3], [1, 5], [5, 5]].map(([x, y]) => WHITE(x, y)).join("") + "</svg>");
+  assert.equal(html(identicon("sam")), '<svg aria-hidden="true" class="ident" viewBox="0 0 7 7"><rect fill="hsl(356, 45%, 40%)" height="7" width="7"></rect>' + [[2, 2], [4, 2], [3, 2], [2, 4], [4, 4], [3, 4], [1, 5], [5, 5]].map(([x, y]) => WHITE(x, y)).join("") + "</svg>");
+  assert.equal(html(identicon("@max")), '<svg aria-hidden="true" class="ident" viewBox="0 0 7 7"><rect fill="hsl(351, 45%, 40%)" height="7" width="7"></rect>' + [[1, 1], [5, 1], [2, 1], [4, 1], [2, 3], [4, 3], [3, 3], [1, 5], [5, 5]].map(([x, y]) => WHITE(x, y)).join("") + "</svg>");
 });
 
 test("a picture kept by the inn is fetched with the key once it comes near, then drawn from a blob", async () => {
