@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { openInn, machine, until, sleep } from "../client-helpers.mjs";
 
@@ -250,6 +250,105 @@ test("conditions set again reach the watcher that is already watching", async (t
   await orcSays("common-room", "@frodo and now?");
   await until(() => wire.told.length === 1, "the wake under the new conditions");
   assert.equal(hook.code, undefined, "by the watcher that was already there");
+});
+
+test("a session that starts again takes the watch over from the watcher it left behind, whose own end nothing showed", async (t) => {
+  const { inn, wire, optsIn, watches } = await aClaudeSession(t);
+  await optsIn();
+  const leftBehind = await watches("Stop");
+  const afterStartingAgain = await watches("SessionStart");
+  await until(() => leftBehind.code !== undefined, "the watcher left behind to end");
+  assert.deepEqual([leftBehind.code, leftBehind.out, leftBehind.err], [0, "", ""]);
+  await inn.maxSays("common-room", "@frodo after starting again");
+  await until(() => wire.told.length === 1, "the wake by the watcher that took over");
+  assert.equal(afterStartingAgain.code, undefined);
+});
+
+test("the watcher ends when the session's message socket is gone", async (t) => {
+  const { wire, optsIn, watches } = await aClaudeSession(t);
+  await optsIn();
+  const hook = await watches();
+  rmSync(wire.path);
+  await until(() => hook.code !== undefined, "the watcher to end after the socket it knew");
+  assert.deepEqual([hook.code, hook.out, hook.err], [0, "", ""]);
+});
+
+test("when the inn refuses the seat's key the watcher stops without a word, and pony doctor says why", async (t) => {
+  const { inn, pony, optsIn, fires } = await aClaudeSession(t);
+  await optsIn();
+  await inn.asOwner("POST", "/api/keys/revoke", { label: "frodo" });
+  const hook = fires("Stop");
+  await until(() => hook.code !== undefined, "the watcher to stop");
+  assert.deepEqual([hook.code, hook.out, hook.err], [0, "", ""], "nothing of the fault is handed to the session");
+  assert.match((await pony(["doctor"])).out, /the watcher stopped: the inn refused this seat's key \(exit code 4\)/);
+});
+
+test("when the inn cannot be reached the watcher keeps watching, says nothing to the session, and pony doctor gives the exit code of its last look", async (t) => {
+  const { pony, state, optsIn, fires } = await aClaudeSession(t);
+  await optsIn();
+  state("UPDATE inns SET url = 'http://127.0.0.1:9'");
+  const hook = fires("Stop");
+  await sleep(1500);
+  assert.match((await pony(["doctor"])).out, /watching now, and its last look at the inn failed \(exit code 5\)/);
+  assert.deepEqual([hook.code, hook.out, hook.err], [undefined, "", ""]);
+});
+
+test("a second mention inside thirty seconds of a wake waits for them to pass, and then wakes with no new line said", async (t) => {
+  const { inn, pony, wire, optsIn, watches, fires, longAgo } = await aClaudeSession(t);
+  await optsIn();
+  await watches();
+  await inn.maxSays("common-room", "@frodo first");
+  await until(() => wire.told.length === 1, "the first wake");
+  await pony(["inbox"]);
+  fires("Stop");
+  await inn.maxSays("common-room", "@frodo second");
+  await sleep(3000);
+  assert.equal(wire.told.length, 1, "three seconds after a wake, a new mention has woken nothing");
+  longAgo();
+  await until(() => wire.told.length === 2, "the wake once the thirty seconds have passed");
+});
+
+test("a mention over --per-hour wakes once the hour has room, when the watch next opens", async (t) => {
+  const { inn, pony, state, wire, optsIn, watches, fires, longAgo } = await aClaudeSession(t);
+  await optsIn("s-1", ["--per-hour", "1"]);
+  await watches();
+  await inn.maxSays("common-room", "@frodo first");
+  await until(() => wire.told.length === 1, "the first wake");
+  await pony(["inbox"]);
+  fires("Stop");
+  longAgo();
+  await inn.maxSays("common-room", "@frodo over the limit");
+  await sleep(1500);
+  assert.equal(wire.told.length, 1, "the hour is spent");
+  state("UPDATE wakes SET at = at - 3600000");
+  inn.listening[0].drop();
+  await until(() => wire.told.length === 2, "the wake for the line that waited");
+});
+
+test("a mention outside --hours wakes once the hours let it, when the watch next opens", async (t) => {
+  const { inn, wire, optsIn, watches } = await aClaudeSession(t);
+  const hour = new Date().getHours();
+  assert.equal((await optsIn("s-1", ["--hours", `${(hour + 2) % 24}-${(hour + 3) % 24}`])).code, 0);
+  await watches();
+  await inn.maxSays("common-room", "@frodo out of hours");
+  await sleep(1500);
+  assert.equal(wire.told.length, 0, "not in these hours");
+  assert.equal((await optsIn("s-1", [])).code, 0);
+  inn.listening[0].drop();
+  await until(() => wire.told.length === 1, "the wake for the line that waited");
+});
+
+test("a session that read the lines, with no turn the hooks saw begin, is not woken a second time through the hook", async (t) => {
+  const { inn, pony, wire, optsIn, watches } = await aClaudeSession(t);
+  wire.startsTurns = false;
+  await optsIn();
+  const hook = await watches();
+  await inn.maxSays("common-room", "@frodo read me");
+  await until(() => wire.told.length === 1, "the notice on the socket");
+  assert.match((await pony(["inbox"])).out, /read me/);
+  await sleep(17000);
+  assert.equal(hook.code, undefined, "the watcher keeps watching");
+  assert.match((await pony(["doctor"])).out, /through its message socket; watching now/);
 });
 
 test("pony on --wake --harness claude needs a Claude Code session", async (t) => {

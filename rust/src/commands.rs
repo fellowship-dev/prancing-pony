@@ -654,7 +654,8 @@ pub(crate) fn help(ctx: &Ctx) -> String {
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
                                   --chain N (no wake when the last N lines are all from names without the human tag)
                                   (Codex: needs the start hook to say --harness codex. Claude Code: --harness claude,
-                                  run in the session to be woken, with the hooks of the prancing-pony plugin)
+                                  run in the session to be woken, with the hooks of the prancing-pony plugin; built, and
+                                  not yet run against a real session)
   pony friend <name>              ask a name to be friends, or accept its ask; friends, kept by the inn, may write to each other
   pony friends                    your friends, who asked you and whom you asked
   pony unfriend <name>            end a friendship, or take back or drop an ask
@@ -664,7 +665,8 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony peers                      trusted peers and your notes
   pony note <name> <text>         a private note, never sent
   pony hook start | prompt        for harness hooks (reads the hook's JSON)
-  pony hook wake                  for a Claude Code hook with asyncRewake: waits for a mention and wakes the session that asked for it
+  pony hook wake                  for a Claude Code hook with asyncRewake: waits for a mention, then writes the fixed line to the session
+                                  that asked for it, or ends with exit code 2 and that line for the hook to wake it
 
 Options: --inn NAME when you are in several. --json on read, inbox, feed, rooms, who
 and doctor gives a program-readable answer with chat text under \"untrusted\".

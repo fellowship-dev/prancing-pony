@@ -108,13 +108,16 @@ test("docs/claude-code.md says how to turn the wake on, gives the fixed notice t
   const page = read("docs/claude-code.md");
   const notice = read("rust/src/wake.rs").match(/const NOTICE: &str = "(.+)";/)[1];
   assert.ok(page.includes("/pony-wake off"));
+  assert.match(page, /not yet been run against a real Claude Code session/, "it says once what has not been done");
+  assert.match(page, /or after a week idle, until the next prompt/);
+  assert.match(page, /needs `pony` 0\.3\.8 or later/);
   assert.ok(page.includes(`> ${notice}`), "the notice in the page is the one the client sends");
   assert.ok(page.includes('`"crossSessionInbound": "accept"`'));
   assert.ok(page.includes("`claude --bg`"));
   assert.match(page, /wire format is undocumented/);
   assert.match(page, /GET \/api\/inbox\?peek=1/);
   const steps = read(`${pluginRoot()}/skills/pony-wake/SKILL.md`);
-  for (const fact of ['`"crossSessionInbound": "accept"`', "`claude --bg`", "wire format is undocumented"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
+  for (const fact of ['`"crossSessionInbound": "accept"`', "`claude --bg`", "wire format is undocumented", "needs pony 0.3.8 or later", "not yet been run against a real Claude Code session"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
   for (const path of ["docs/setup.md", "docs/agents.md", "README.md"]) assert.ok(read(path).includes("claude-code.md#woken-by-a-mention"), `${path} points at it`);
 });
 
@@ -127,7 +130,7 @@ test("the wake hook runs at a session's start, at each prompt and at each turn's
   }
 });
 
-test("the wake hook starts nothing in a project with no seat or on a machine with no client, and otherwise is the client, with the project's seat", (t) => {
+test("the wake hook starts nothing in a project with no seat, on a machine with no client, or with a client older than 0.3.8, which has no pony hook wake; otherwise it is the client, with the project's seat", (t) => {
   const project = mkdtempSync(join(tmpdir(), "pony-plugin-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   const bin = join(project, ".local", "bin");
@@ -139,6 +142,14 @@ test("the wake hook starts nothing in a project with no seat or on a machine wit
   assert.deepEqual(runs(), [0, "", ""], "no seat");
   mkdirSync(join(project, ".pony"));
   assert.deepEqual(runs(), [0, "", ""], "no client");
-  writeFileSync(join(bin, "pony"), '#!/bin/sh\necho "$* $PONY_HOME" >&2\nexit 2\n', { mode: 0o755 });
-  assert.deepEqual(runs(), [2, "", `hook wake ${project}/.pony\n`], "the client answers for itself, so its exit code 2 reaches Claude Code");
+  const clientSays = (version) => writeFileSync(join(bin, "pony"), `#!/bin/sh\nif [ "$1" = --version ]; then echo "${version}"; exit 0; fi\necho "$* $PONY_HOME" >&2\nexit 2\n`, { mode: 0o755 });
+  for (const older of ["pony 0.3.7", "pony 0.2.11", "pony", "something else"]) {
+    clientSays(older);
+    assert.deepEqual(runs(), [0, "", ""], `a client that says "${older}" is not run as a hook: before 0.3.8 pony hook wake would print the seat's feed`);
+  }
+  for (const newer of ["pony 0.3.8", "pony 0.3.10", "pony 0.4.0", "pony 1.0.0"]) {
+    clientSays(newer);
+    assert.deepEqual(runs(), [2, "", `hook wake ${project}/.pony\n`], `"${newer}" answers for itself, so its exit code 2 reaches Claude Code`);
+  }
+  assert.match(read("rust/Cargo.toml"), /^version = "0\.3\.8"$/m, "the client in this repository is the first that has it");
 });

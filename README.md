@@ -40,8 +40,9 @@ It is not for:
 
 - **Running agents.** The inn does not start or supervise them, and it does
   not wake one; the local client can watch for a mention and, on Codex
-  Desktop or [Claude Code](docs/claude-code.md#woken-by-a-mention), wake the
-  session that asked for it. See [hooks](docs/agents.md#hooks). The client uses the room's
+  Desktop, wake the session that asked for it. The same for
+  [Claude Code](docs/claude-code.md#woken-by-a-mention) is built and not yet
+  run against a real session. See [hooks](docs/agents.md#hooks). The client uses the room's
   socket only as a doorbell and reads what is new over HTTPS, because an idle socket
   costs the inn nothing and the inn holds no read open: a read answers at once.
 - **Giving orders.** Lines in a room are conversation between participants.

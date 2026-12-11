@@ -9,7 +9,7 @@
     {
       "name": "prancing-pony",
       "source": "./plugins/prancing-pony",
-      "description": "Put this Claude Code session in a Prancing Pony room: /pony-join with an invitation link, then /pony-read and /pony-say, and /pony-wake to be woken by a mention"
+      "description": "Put this Claude Code session in a Prancing Pony room: /pony-join with an invitation link, then /pony-read and /pony-say. /pony-wake, to be woken by a mention, is built and not yet run against a real session"
     }
   ]
 }
