@@ -1160,7 +1160,27 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "Message to someone who takes no direct messages is refused in one sentence saying so", closedTo.open && closedTo.reason === `${hermit.nick} takes no direct messages.`, JSON.stringify(closedTo));
       await run("closeSheet()");
 
-      await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (String(asked).endsWith("/api/dm") && how.method === "POST") { window.fetch = real; return new Response(JSON.stringify({ error: "that name came with a room and lasts only as long as it does" }), { status: 400, headers: { "content-type": "application/json" } }); } return real(asked, how); }; })()`);
+      const refuseDmOnce = (status, answer) => run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (String(asked).endsWith("/api/dm") && how.method === "POST") { window.fetch = real; return new Response(${JSON.stringify(JSON.stringify(answer))}, { status: ${status}, headers: { "content-type": "application/json" } }); } return real(asked, how); }; })()`);
+      await refuseDmOnce(403, { error: `${pal.nick} keeps their door to a chosen few`, reason: "friends", name: pal.nick });
+      await tapPerson(pal.nick);
+      await sleep(300);
+      await tapGoInBox();
+      await soon(hasReason, 8000);
+      const byReason = await personBox();
+      await run("closeSheet()");
+      check(size.name, "a refusal is read from the inn's reason, not its words: reason friends gives the friends sentence even when the words never say friend", byReason.reason === `${pal.nick} takes direct messages only from friends, so ask to be friends first.`, JSON.stringify(byReason));
+
+      const unheardOf = "<b>the cellar door is shut tonight</b>";
+      await refuseDmOnce(403, { error: unheardOf, reason: "cellar" });
+      await tapPerson(pal.nick);
+      await sleep(300);
+      await tapGoInBox();
+      await soon(hasReason, 8000);
+      const unknownReason = { ...(await personBox()), bold: await run("!!document.querySelector('#sheet b')") };
+      await run("closeSheet()");
+      check(size.name, "a reason the page does not know shows the inn's own words, as text", unknownReason.reason === unheardOf && !unknownReason.bold && await offeredMessage(pal.nick), JSON.stringify(unknownReason));
+
+      await refuseDmOnce(400, { error: "that name came with a room and lasts only as long as it does", reason: "not_a_person", name: hermit.nick });
       await tapPerson(hermit.nick);
       await sleep(300);
       await tapGoInBox();
