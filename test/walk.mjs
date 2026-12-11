@@ -127,6 +127,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await cdp("Emulation.setTouchEmulationEnabled", { enabled: size.mobile });
     await cdp("Page.navigate", { url: page });
     await until("document.readyState === 'complete'", "page load");
+    const served = await run("Promise.all(['sw.js', 'manifest.webmanifest', 'icon.svg'].map((name) => fetch(name).then((r) => r.ok && r.headers.get('content-type'), () => false))).then((types) => ({ protocol: location.protocol, types }))");
+    check(size.name, "the page is served over http, and its address serves the files beside it with their types", served.protocol === "http:" && /javascript/.test(served.types[0]) && /manifest\+json/.test(served.types[1]) && /svg/.test(served.types[2]), JSON.stringify(served));
     await run("localStorage.clear()");
     await cdp("Page.navigate", { url: page });
     await until("document.readyState === 'complete' && !!document.getElementById('invite')", "entry screen");
