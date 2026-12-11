@@ -17,7 +17,7 @@ const LOOK = `(() => {
   const names = [...getComputedStyle(document.documentElement)].filter((name) => !name.startsWith("--"));
   const valuesOf = (style) => names.map((name) => style.getPropertyValue(name));
   const drawn = (style) => style.content !== "none" && style.content !== "normal";
-  return { names, elements: [...document.querySelectorAll("*")].map((element) => {
+  return { names, elements: [...document.querySelectorAll("html, body, body *")].map((element) => {
     const before = getComputedStyle(element, "::before"), after = getComputedStyle(element, "::after");
     return { what: element.tagName.toLowerCase() + (element.id ? "#" + element.id : "") + [...element.classList].map((name) => "." + name).join(""), self: valuesOf(getComputedStyle(element)), before: drawn(before) ? valuesOf(before) : null, after: drawn(after) ? valuesOf(after) : null };
   }) };
