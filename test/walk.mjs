@@ -1087,7 +1087,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const listDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
       const shutBar = "(() => { const bar = document.getElementById('dmShut'), r = bar.getBoundingClientRect(); return { box: !document.getElementById('composer').hidden, shown: !bar.hidden && r.width > 0, says: bar.textContent, inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, lines: document.querySelectorAll('#log .msg').length, unread: document.querySelectorAll('#dmList .row.unread').length, leave: !document.getElementById('leaveDmBtn').hidden }; })()";
       const tapDmRow = (label) => run(`(() => { const row = [...document.querySelectorAll('#dmList .row')].find((one) => one.querySelector('.name').textContent === ${JSON.stringify(label)}); if (!row) return false; row.click(); return true; })()`);
-      const myRoomsAtInn = async () => ((await knock(key, "/api/rooms")).data.rooms || []).map((one) => one.name);
+      const myRoomsAtInn = async () => ((await knock(key, "/api/rooms?as=" + encodeURIComponent(myAs))).data.rooms || []).map((one) => one.name);
 
       if (!size.mobile && !args.page.startsWith("http")) {
         const titles = [], heard = {};
