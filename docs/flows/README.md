@@ -73,7 +73,7 @@ out of control" and "text goes in a separate row of the buttons".
 | File | Flow | First state |
 | --- | --- | --- |
 | [settings.md](settings.md) | Your avatar at the foot of the room list, a short menu, a settings page | `settings.sidebar` |
-| [composer.md](composer.md) | Writing a line: text on its own row, every button in one row below | `composer.empty` |
+| [composer.md](composer.md) | Writing a line: one row while empty; once there is text, the text on its own row and every button in one row below | `composer.empty` |
 
 ## The mockups
 

@@ -5,25 +5,32 @@ attach, mic and send buttons, so the more buttons a room offers, the
 narrower the text ([index.html:341-347](../index.html#L341-L347)). Max,
 December 11: "how codex and also Claude code behave: before you type and
 after you type, text goes in a separate row of the buttons; the buttons are
-all in a bottom row so you can write to either end [of the] screen." This
-flow gives the text a row of its own, full width, and puts every button in
-one row under it that never moves.
+all in a bottom row so you can write to either end [of the] screen." On
+his phone the same day, typing in a direct message, the text wrapped at
+about three fifths of the box beside the clip, mic and send buttons; the
+line he was typing said "the buttons are cramming my writing box" (Max's
+screenshot, December 11). This flow keeps one slim row while the box is
+empty, as the ChatGPT app does, and the moment there is text gives it a row
+of its own, full width, with every button in one row under it.
 
 Clickable: [mockups/composer.html](mockups/composer.html#composer.empty).
 
 ## How others do it
 
-| App | Text | Buttons |
-| --- | --- | --- |
-| Codex (ChatGPT's coding agent), web and phone | A box with the text across its full width at the top | A row inside the box, under the text: add and settings at the left, the mic and send at the right |
-| Claude Code on the web and in the Claude app | The same: text first, full width | Under it, inside the box: a plus at the left; model, mic and send at the right. [A Claude Code issue](https://claudeissues.com/issue/47009-microphone-and-submit-buttons-are-too-close-together-causing-accidental-taps) reports the mic and send buttons are close enough to tap the wrong one |
-| WhatsApp, Telegram, Slack (phone) | Text in one row with the buttons, as Pony today | Slack's phone app puts a formatting and attach row under the text once you type **[unverified on today's build]** |
+The reference is the ChatGPT app on Max's Android phone, from his two
+screenshots of December 11:
 
-The two Max names are described from use and from Max's words; no current
-screenshot of either was checked, and OpenAI's and Anthropic's help pages
-found do not describe the layout **[unverified in detail]**. What matters,
-and what both share, is the shape: the text owns the top row, before and
-after typing; the buttons own the row below.
+| State | What the box shows |
+| --- | --- |
+| Empty | **One row**: a plus at the left, the placeholder "Ask ChatGPT" in the middle, a mic at the right. No send button |
+| Typing | **Two rows** in one rounded box. Top: the text alone, full width. Below: the plus and a model chip at the left; the mic and send, send in a filled blue circle, at the right |
+
+So the box grows by one row on the first letter, and send appears only once
+there is something to send. Codex and Claude Code, which Max named first,
+were not checked against screenshots; Max's description of them matches the
+typing state above **[unverified]**. A
+[Claude Code issue](https://claudeissues.com/issue/47009-microphone-and-submit-buttons-are-too-close-together-causing-accidental-taps)
+reports people tapping the wrong one of a mic and send that sit together.
 
 ## Before and after
 
@@ -34,7 +41,7 @@ after typing; the buttons own the row below.
 
 ```mermaid
 stateDiagram-v2
-    state "today.pill<br/>M1 text, clip, mic, send in one row" as pill
+    state "today.pill<br/>M1 text, clip, mic, send in one row<br/>text wraps at three fifths of the box" as pill
     state "today.typing<br/>grows to 160px" as typing
     state "today.suggest<br/>names after @" as suggest
     state "today.uploading<br/>clip greyed" as up
@@ -69,15 +76,15 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    state "composer.empty<br/>text row, tool row below" as empty
-    state "composer.one_line" as one
+    state "composer.empty<br/>one row: plus, placeholder, mic" as empty
+    state "composer.one_line<br/>two rows: text, then plus, mic, send" as one
     state "composer.many_lines<br/>grows to six lines, then scrolls" as many
     state "composer.mention<br/>names above the box" as mention
     state "composer.attach_menu<br/>photo, camera, file" as menu
     state "composer.attached<br/>a tile above the text" as att
     state "composer.recording<br/>time, level, Cancel, Stop" as rec
     state "composer.writing_down" as wd
-    state "composer.keyboard_up<br/>both rows over the keyboard" as kb
+    state "composer.keyboard_up<br/>the one row over the keyboard" as kb
     state "composer.replying<br/>reply bar above the text" as reply
     state "composer.read_only<br/>no rows, the reason" as ro
 
@@ -111,8 +118,10 @@ stateDiagram-v2
 </tr>
 </table>
 
-Faults marked: **M1** every button takes width from the text: with attach
-and mic shown, a 390px phone leaves the text about 230px
+Faults marked: **M1** every button takes width from the text. On Max's
+phone (screenshot, December 11) a five-line message wrapped at about three
+fifths of the box, the clip, mic and send filling the rest of the bottom
+line: "the buttons are cramming my writing box"
 ([index.html:194-200](../index.html#L194-L200),
 [245](../index.html#L245), [343-346](../index.html#L343-L346)). **M2** the
 mic sits next to send, the pair Claude Code users report tapping by mistake
@@ -131,14 +140,14 @@ Code at commit `5341b5e`.
 
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
-| `composer.empty` | One rounded box at the foot. Top row: the text, full width, "Message #deploys". Bottom row: plus and mic at the left; send at the right, dimmed until there is something to send | Form [index.html:341-347](../index.html#L341-L347); send is never dimmed today ([2076](../index.html#L2076) only ignores an empty line) |
-| `composer.keyboard_up` | The phone's keyboard up; the box sits on it with both rows; the log above shrinks and keeps its last line in view | The page follows `env(safe-area-inset-bottom)` only ([index.html:194](../index.html#L194)); with the keyboard up the browser does the rest. Sizing to the visual viewport: **not built** |
-| `composer.one_line` | The line in the top row; send lit | [index.html:2169-2170](../index.html#L2169-L2170) |
+| `composer.empty` | One rounded box at the foot, one row high: plus at the left, "Message #deploys", mic at the right. No send button | Form [index.html:341-347](../index.html#L341-L347); send always shows today ([2076](../index.html#L2076) only ignores an empty line) |
+| `composer.keyboard_up` | The phone's keyboard up; the one-row box sits on it; the log above shrinks and keeps its last line in view | The page follows `env(safe-area-inset-bottom)` only ([index.html:194](../index.html#L194)); with the keyboard up the browser does the rest. Sizing to the visual viewport: **not built** |
+| `composer.one_line` | On the first letter the box grows a row: the text alone on top, full width; below, plus at the left, mic and send at the right with a clear gap between them | [index.html:2169-2170](../index.html#L2169-L2170) |
 | `composer.many_lines` | The text row grows up to six lines, then scrolls inside itself; the tool row stays where it was. Past 300 characters the count of the inn's 700 shows in the tool row's middle | Grows to 160px ([index.html:2169](../index.html#L2169)) |
 | `composer.mention` | Names in the room after `@`, best first, in a list above the box | [index.html:2138-2161](../index.html#L2138-L2161), unchanged |
 | `composer.attach_menu` | A small sheet from the plus: Photo or video; Camera; File | One file picker ([index.html:2100-2101](../index.html#L2100-L2101)) |
-| `composer.attached` | A tile above the text: a thumbnail or the file's kind, its name and size, a bar while it uploads, an x to remove it. Send is lit even with no text. The link is added to the line when it is sent | The link is put in the text ([index.html:2093-2097](../index.html#L2093-L2097)) |
-| `composer.recording` | The text row becomes a strip: a red dot, the time (0:07 of 0:50), a level meter. The tool row: Cancel at the left, Stop at the right in send's place. "Writing it down when you stop" | [index.html:2110-2133](../index.html#L2110-L2133) with only `.live` |
+| `composer.attached` | A tile above the text: a thumbnail or the file's kind, its name and size, a bar while it uploads, an x to remove it. The box has two rows and send even with no text. The link is added to the line when it is sent | The link is put in the text ([index.html:2093-2097](../index.html#L2093-L2097)) |
+| `composer.recording` | The text row becomes a strip: a red dot, the time (0:07 of 0:50), a level meter. Under it: Cancel at the left, Stop at the right in send's place. "Writing it down when you stop" | [index.html:2110-2133](../index.html#L2110-L2133) with only `.live` |
 | `composer.writing_down` | The strip says "Writing it down…" with a spinner; Cancel stays | `mic.disabled` ([index.html:2126-2129](../index.html#L2126-L2129)) |
 | `composer.replying` | "Replying to Ana: the contract draft…" with an x, above the text row | `#replying` ([index.html:340](../index.html#L340)) |
 | `composer.read_only` | No box; one line saying why: archived, or this person takes no messages | [index.html:857-859](../index.html#L857-L859), [348-349](../index.html#L348-L349) |
@@ -164,17 +173,17 @@ Code at commit `5341b5e`.
 
 - **The design system.** `.pony-composer` today draws the field and the
   buttons in one `__row` ([design/components.md](../../design/components.md#composer--pony-composer--chatcss)).
-  After agreement it gains `__tools` under `__field`, the box carries the
-  border, and `__send` keeps its look; the hint line moves into the tool
-  row's middle.
-- **Desktop.** The same two rows. Enter sends, Shift+Enter makes a new line,
+  After agreement it gains `__tools` under `__field`, shown once the field
+  holds text or a file, the box carries the border, and `__send` keeps its
+  look; the hint line moves into the tool row's middle.
+- **Desktop.** The same: one row empty, two with text. Enter sends, Shift+Enter makes a new line,
   as today ([index.html:2180](../index.html#L2180)); on a phone Return makes
   a new line and only the button sends.
 - **Mentions.** The `@` list opens above the box, as today
   ([index.html:2138-2161](../index.html#L2138-L2161)).
 - **Add-ons.** The files add-on shows the plus; the speech add-on shows the
-  mic ([index.html:787](../index.html#L787)). A room with neither shows a
-  tool row with send alone, so the box keeps its shape.
+  mic ([index.html:787](../index.html#L787)). In a room with neither, the
+  empty box is the placeholder alone, and send appears once there is text.
 - **Agents.** Nothing changes for them: a line is text, and an attachment
   is still a link in the line the inn stores.
 
@@ -182,26 +191,33 @@ Code at commit `5341b5e`.
 
 **FL-29. One row or two before typing.**
 
-- A. Two rows always, empty or not, as Codex and Claude Code.
-- B. One row while empty, two once typing starts.
+- A. Two rows always, empty or not.
+- B. One row while empty, two once there is text or a file, as the ChatGPT
+  app in Max's screenshots.
 
-Recommend **A**. Basis: Max's words, "before you type and after you type";
-buttons that never move are found without looking (Fitts's law, a fixed
-target) **[principle]**. B saves about 40px on an empty screen and makes
-everything jump on the first letter.
+Recommend **B**. Basis: it is the reference Max sent, and the one he uses
+daily **[ours: Max's screenshots]**; an empty box gives the log about 48px
+more on a phone, where the keyboard already takes half the screen. The cost
+is that the box grows on the first letter; ChatGPT shows that this reads as
+the box making room, not a jump, because the text starts where the
+placeholder was. Not a strong enough reason to choose A. Test: in the walk,
+type one letter and check the log keeps its last line in view.
 
 **FL-30. Where the mic goes.**
 
 - A. Plus and mic at the left, send alone at the right.
-- B. Plus at the left, mic and send together at the right.
+- B. Plus at the left, mic and send together at the right, as the ChatGPT
+  app, with at least 12px between them and 44px targets.
 - C. One button at the right: a mic while empty, send once there is text.
 
-Recommend **A**. Basis: Claude Code users report tapping send for the mic
-and the other way round when the two sit together
+Recommend **B**, changed from A once FL-29 became one row when empty. Basis:
+in the one-row empty box the mic sits at the right, as in Max's reference;
+moving it to the left on the first letter would make it jump. Claude Code
+users report tapping send for the mic when the two sit close
 ([issue report](https://claudeissues.com/issue/47009-microphone-and-submit-buttons-are-too-close-together-causing-accidental-taps))
-**[evidence, others' users]**; C loses dictating more words into a line
-already started, which the page allows today
-([index.html:2088-2090](../index.html#L2088-L2090)).
+**[evidence, others' users]**, so B keeps a clear gap and full-size
+targets. C loses dictating more words into a line already started, which
+the page allows today ([index.html:2088-2090](../index.html#L2088-L2090)).
 
 **FL-31. What the mic records.**
 
@@ -221,6 +237,5 @@ if people ask for one.
 - B. As today, the link in the text.
 
 Recommend **A**. Basis: M3, and the open proposal "Attaching a picture,
-redone" in the wiki's proposals; the tile is the shape Slack, WhatsApp and
-the two Max names all use **[principle]**. It touches only the page: the
+redone" in the wiki's proposals; the tile is the shape Slack and WhatsApp use **[principle]**. It touches only the page: the
 inn still stores a link.
