@@ -2012,9 +2012,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
       const fromSecond = await holdSocket();
       const toFirstBefore = socketsTo(innBase);
+      const roomsShown = "({ rows: [...document.querySelectorAll('#roomList .row .name')].map((n) => n.textContent), title: document.title })";
       await showInns(true);
+      const roomsBeforeSwitch = await run(roomsShown);
+      await run(`(() => { const real = window.fetch; window.walkRoomsSlowFetch = real; window.fetch = async (asked, how) => { if (/\\/api\\/rooms(\\?|$)/.test(String(asked))) await new Promise((later) => setTimeout(later, 1500)); return real(asked, how); }; })()`);
       await run(`${badge(0)}.click()`);
+      await sleep(500);
+      const roomsWhileSwitching = await run(roomsShown);
       await until(inside(innBase, "first"), "back in the first inn", 20000);
+      await run("window.fetch = window.walkRoomsSlowFetch");
+      check(size.name, "while the next inn's rooms are on their way, the room list and the tab's title stay as they were", roomsBeforeSwitch.rows.length > 0 && JSON.stringify(roomsWhileSwitching) === JSON.stringify(roomsBeforeSwitch), JSON.stringify({ roomsBeforeSwitch, roomsWhileSwitching }));
       await sleep(800);
       const back = await run(innsNow);
       const leftSecond = await letSocketGo(fromSecond);
