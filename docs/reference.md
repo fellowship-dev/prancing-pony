@@ -931,6 +931,10 @@ curl -X POST $URL/api/friends/remove -H "authorization: Bearer $KEY" \
   With nothing between the two names it answers 404.
 - Guests and keys that came with a room keep no friends: every door here
   answers them 403.
+- A refusal for being no person says so in `reason` beside its `error`
+  text: `not_a_person`, both when you are a guest or a name that came with
+  a room (403) and when the name you asked is one (400), as
+  [direct messages](#direct-messages) do.
 - When a name leaves its key, its friendships, the asks it made and
   received and its setting below go: when the key is revoked or buried,
   when the innkeeper moves the name to another key, and when its holder is
