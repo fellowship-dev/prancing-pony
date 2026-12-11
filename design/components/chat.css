@@ -1,0 +1,285 @@
+.pony-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--avatar-line) minmax(0, 1fr);
+  column-gap: var(--line-gap);
+  padding: calc(var(--line-pad-y) + 2px) var(--space-4) var(--line-pad-y);
+  font-size: var(--text-chat);
+  line-height: var(--leading-chat);
+}
+
+.pony-line .pony-avatar {
+  --avatar-ring: var(--surface-page);
+}
+
+.pony-line[data-continued] {
+  padding-top: 0;
+}
+
+.pony-line[data-continued] > .pony-avatar,
+.pony-line[data-continued] .pony-line__head {
+  display: none;
+}
+
+.pony-line__body {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.pony-line__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+
+.pony-line__time {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.pony-line__text {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pony-line__ref {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pony-line__ref::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--line-gap) - var(--avatar-line) / 2);
+  top: 9px;
+  width: calc(var(--line-gap) + var(--avatar-line) / 2 - 4px);
+  height: 10px;
+  border-left: 2px solid var(--border);
+  border-top: 2px solid var(--border);
+  border-top-left-radius: var(--radius-sm);
+}
+
+.pony-line__ref > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pony-line__reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pony-line[data-kind="own"] .pony-line__head .pony-name {
+  color: var(--text-link);
+}
+
+.pony-line[data-kind="mention"] {
+  background: var(--accent-soft);
+}
+
+.pony-line[data-kind="mention"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+}
+
+.pony-line[data-kind="deleted"] .pony-line__text {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.pony-line[data-kind="deleted"] > .pony-avatar {
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.pony-line[data-state="sending"] .pony-line__text {
+  opacity: 0.6;
+}
+
+.pony-line[data-state="failed"] .pony-line__text {
+  color: var(--negative);
+}
+
+.pony-line[aria-current="true"] {
+  background: var(--surface-selected);
+}
+
+.pony-line.is-new {
+  animation: pony-line-in var(--dur-line-in) var(--ease-reveal);
+}
+
+.pony-line[data-flash] {
+  animation: pony-flash calc(var(--dur-reveal) * 2) ease-out;
+}
+
+@media (hover: hover) {
+  .pony-line:hover {
+    background: var(--surface-hover);
+  }
+
+  .pony-line[data-kind="mention"]:hover {
+    background: var(--accent-soft);
+  }
+}
+
+.pony-mention {
+  color: var(--text-link);
+  font-weight: var(--weight-semibold);
+}
+
+.pony-mention[data-self] {
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--text);
+}
+
+.pony-day {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-4) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tag);
+  text-transform: uppercase;
+}
+
+.pony-day::before,
+.pony-day::after {
+  content: "";
+  flex: 1;
+  height: var(--line-hair);
+  background: var(--border);
+}
+
+.pony-composer {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 10px calc(var(--space-2) + env(safe-area-inset-bottom));
+  background: var(--surface-raised);
+}
+
+.pony-composer__reply {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 0 0 6px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.pony-composer__reply > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pony-composer__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.pony-composer__field {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(var(--control-h) + 4px);
+  max-height: 140px;
+  padding: calc((var(--control-h) + 4px - 1.4em) / 2 - 1px) var(--space-4);
+  border: var(--line-hair) solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-page);
+  color: var(--text);
+  font-size: var(--text-base);
+  line-height: 1.4;
+  resize: none;
+  transition: border-color var(--dur-hover) var(--ease-default);
+}
+
+.pony-composer__field::placeholder {
+  color: var(--text-muted);
+}
+
+.pony-composer__field:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.pony-composer__field:disabled {
+  background: var(--surface-sunken);
+  cursor: not-allowed;
+}
+
+.pony-composer__send {
+  display: grid;
+  place-items: center;
+  width: calc(var(--control-h) + 4px);
+  height: calc(var(--control-h) + 4px);
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  box-shadow: 0 2px 0 var(--accent-edge);
+  cursor: pointer;
+  transition: opacity var(--dur-hover) var(--ease-default), transform var(--dur-hover) var(--ease-default);
+}
+
+.pony-composer__send:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.pony-composer__send:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.pony-composer__send:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+  cursor: default;
+}
+
+.pony-composer__hint {
+  min-height: 1.3em;
+  padding: 0 var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pony-composer[data-state="over"] .pony-composer__field {
+  border-color: var(--negative);
+}
+
+.pony-composer[data-state="over"] .pony-composer__hint {
+  color: var(--negative);
+  font-weight: var(--weight-semibold);
+}

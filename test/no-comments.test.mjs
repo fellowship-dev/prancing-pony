@@ -8,6 +8,16 @@ const COVERED = [
   "docs/sw.js",
   "test/walk.mjs",
   "test/no-comments.test.mjs",
+  "test/design-tokens.test.mjs",
+  "design/index.html",
+  "design/pony.css",
+  "design/tokens.css",
+  "design/base.css",
+  "design/components/actions.css",
+  "design/components/identity.css",
+  "design/components/chat.css",
+  "design/components/navigation.css",
+  "design/components/surfaces.css",
 ];
 
 const A_VALUE = "value";
