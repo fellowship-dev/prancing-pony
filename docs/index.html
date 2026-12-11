@@ -570,9 +570,9 @@ function roomRow(room) {
 }
 
 function drawRooms() {
-  $("roomList").replaceChildren(...rooms.filter((room) => !room.dm).map(roomRow));
+  $("roomList").replaceChildren(...rooms.value.filter((room) => !room.dm).map(roomRow));
   drawDms();
-  $("archivedList").replaceChildren(...archived.map(roomRow));
+  $("archivedList").replaceChildren(...archived.value.map(roomRow));
   if (archivedWord.value) $("archivedList").append(el("div", "label", archivedWord.value));
   document.title = tabTitle(mentioned.value, unread.value, current.value ? headingOf(current.value) : null, inn ? inn.name : null);
 }
