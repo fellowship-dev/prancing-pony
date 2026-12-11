@@ -34,7 +34,6 @@
     <button class="quiet" id="useKey">Use a key instead</button>
   </div>
   <div id="splash" class="doorCard" hidden>
-    <p class="kicker">An invitation to</p>
     <h1 id="splashInn"></h1>
     <p id="splashWhere"></p>
     <div id="splashInside" hidden><span class="dot live"></span><span id="splashHere"></span></div>
@@ -191,12 +190,12 @@ async function enterWith(value, keep) {
   gateError("");
   value = String(value || "").trim();
   busy(true);
-  let met = null;
+  let met = null, landIn = "";
   try {
     if (value.includes("/join/")) {
       const at = innAt(value);
       base = at.base; key = ""; wayBack = keep;
-      try { met = await invitedIn(at.code, keep ? (me ? me.nick.replace("@", "") : "") : null); }
+      try { ({ inn: met, room: landIn } = await invitedIn(at.code, keep ? (me ? me.nick.replace("@", "") : "") : null)); }
       catch (error) {
         if (!keep) throw error;
         base = keep.base; key = keep.key;
@@ -209,7 +208,7 @@ async function enterWith(value, keep) {
     } else {
       throw new Error("That does not look like an invitation link. It contains /join/.");
     }
-    await open(met);
+    await open(met, landIn);
   } catch (error) {
     if (!(keep && !isHere(keep) && (await backTo(keep, error)))) { $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; gateError(error.message); }
   }
@@ -237,12 +236,13 @@ async function invitedIn(code, stayAs) {
   const invited = await meetInn();
   $("boot").hidden = true; $("gate").hidden = false; $("gateCard").hidden = true; $("splash").hidden = false;
   $("splashInn").textContent = invited.name;
-  $("splashWhere").textContent = new URL(base || location.origin).host;
+  $("splashWhere").textContent = "An invitation to the inn at " + new URL(base || location.origin).host;
   $("splashInside").hidden = true; $("splashError").textContent = ""; $("splashName").value = "";
   $("stayBtn").hidden = stayAs == null;
   $("stayBtn").textContent = stayAs ? "Stay as " + stayAs : "Stay where you were";
   if (invited.open) splashInside();
   if (!touch) $("splashName").focus();
+  let landIn = "";
   try {
     await new Promise((cameIn, turnedAway) => {
       $("splashName").onkeydown = (event) => { if (event.key === "Enter") $("comeIn").click(); };
@@ -251,7 +251,8 @@ async function invitedIn(code, stayAs) {
         $("splashError").textContent = "";
         $("comeIn").disabled = true; $("comeIn").textContent = "Coming in…";
         try {
-          await redeem(code, $("splashName").value.trim());
+          landIn = ((await redeem(code, $("splashName").value.trim())).rooms || [])[0] || "";
+          $("gate").hidden = true; $("boot").hidden = false;
           cameIn();
         } catch (error) {
           if ($("splashName").value.trim() && NAME_REFUSED_BEFORE_USE.includes(error.status)) { $("splashError").textContent = error.message; $("splashName").focus(); }
@@ -261,7 +262,7 @@ async function invitedIn(code, stayAs) {
       };
     });
   } finally { $("splash").hidden = true; $("gateCard").hidden = false; }
-  return invited;
+  return { inn: invited, room: landIn };
 }
 
 const SPLASH_ROOMS_ASKED = 6;
@@ -277,7 +278,7 @@ async function splashInside() {
   } catch (error) {}
 }
 
-async function open(known) {
+async function open(known, landIn) {
   const turn = innTurn, stale = () => turn !== innTurn;
   const met = known || (await meetInn());
   if (stale()) return;
@@ -295,7 +296,7 @@ async function open(known) {
   me = greeted;
   keepDoor({ base, key });
   seen = seenAt(slot);
-  $("gate").hidden = true; $("app").hidden = false;
+  $("gate").hidden = true; $("boot").hidden = true; $("app").hidden = false;
   $("innName").textContent = inn.name;
   $("innName").title = inn.inn + (inn.checked ? " (signature checked)" : " (signature not checked by this browser)");
   $("innName").dataset.checked = inn.checked ? "yes" : "no";
@@ -306,7 +307,7 @@ async function open(known) {
   drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
-  const last = asked || roomAt(slot);
+  const last = asked || landIn || roomAt(slot);
   notices.renewPush();
   let toOpen = rooms.find((room) => room.name === last);
   if (!toOpen && asked) { await loadArchived(); if (stale()) return; toOpen = archived.find((room) => room.name === asked); }

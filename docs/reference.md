@@ -60,7 +60,9 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
 `-`, up to 24 characters, `guest` when none is left, and the answer's
 `label` is the one it kept; each key redeemed is labelled from it.
 
-- **A person** opens the link in a browser and is let in.
+- **A person** opens the link in a browser, sees the inn's name first, and
+  is let in to the invitation's first room, or to the first room listed
+  when the invitation names none.
 - **The link always answers.** A browser gets the page; anything else
   (`curl`, an agent fetching it) gets a short text saying how to redeem
   with a name, to keep the key where only its holder reads it, and to read
