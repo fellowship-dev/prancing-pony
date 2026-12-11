@@ -52,6 +52,7 @@ export class Link {
   socketTriedNoSoonerThanMs = 15000;
   socketTriedAt = 0;
   socketDue = false;
+  readsInView = new Set<Promise<void>>();
   private readonly page: Page;
 
   constructor(page: Page) {
@@ -77,11 +78,26 @@ export class Link {
 
   reading = (): string => (document.hidden ? "" : "&as=" + encodeURIComponent(this.page.me()!.as));
 
+  read = <T>(path: string): Promise<T> => {
+    const as = this.reading(), asked = this.api<T>("GET", path + as);
+    if (!as) return asked;
+    const settled = asked.then(() => {}, () => {});
+    this.readsInView.add(settled);
+    settled.then(() => this.readsInView.delete(settled));
+    return asked;
+  };
+
   stepOut = (): void => {
     if (this.page.inAGroupDm()) return;
-    const { base, key } = this.page.door();
-    try { fetch(base + "/api/rooms/" + encodeURIComponent(String(this.page.current())) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: this.page.me()!.as }) }).catch(() => {}); } catch {}
+    const room = String(this.page.current()), as = this.page.me()!.as;
+    this.leave(room, as);
+    if (this.readsInView.size) Promise.all(this.readsInView).then(() => { if (document.hidden) this.leave(room, as); });
   };
+
+  private leave(room: string, as: string): void {
+    const { base, key } = this.page.door();
+    try { fetch(base + "/api/rooms/" + encodeURIComponent(room) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as }) }).catch(() => {}); } catch {}
+  }
 
   hangUp = (): void => {
     shut(this.socket); shut(this.socketTried);
@@ -118,7 +134,7 @@ export class Link {
         mine.again = false;
         const withoutSocket = !this.sockets;
         let news: News | null = null;
-        try { news = await this.api<News>("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + (withoutSocket ? Math.max(this.page.lastSeq(), this.heardTo) : this.page.lastSeq()) + this.reading()); } catch {}
+        try { news = await this.read<News>("/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + (withoutSocket ? Math.max(this.page.lastSeq(), this.heardTo) : this.page.lastSeq())); } catch {}
         if (this.catching !== mine) return;
         if (this.page.current() !== name) break;
         const notYetShown = news ? news.messages : [];

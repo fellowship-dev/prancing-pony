@@ -154,7 +154,7 @@ const wire = new Link({
   arrive: (line) => arrive(line),
   applyReaction: (reaction) => applyReaction(reaction),
 });
-const { api, hand, meetInn, withMe, reading, stepOut, hangUp, connect, catchUp, socketAgain } = wire;
+const { api, hand, meetInn, withMe, read, stepOut, hangUp, connect, catchUp, socketAgain } = wire;
 const inADm = () => rooms.some((room) => room.name === current && room.dm);
 const lineText = new LineText({
   door: () => ({ base, key }),
@@ -778,7 +778,7 @@ function offerEarlier() {
     const first = shown[0].seq, room = current;
     button.disabled = true;
     try {
-      const data = await api("GET", "/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100" + reading());
+      const data = await read("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
       const older = data.messages.filter((m) => m.seq < first);
       if (room !== current) return;
       const log = $("log"), from = log.scrollHeight - log.scrollTop;
