@@ -26,8 +26,8 @@ its state table says so.
 
 Chart marks: **F1** to **F6** are the faults Max hit on his phone on
 December 11; **C1** to **C5** are faults found in the code while drawing
-these; **S1** to **S5** are the settings' faults and **M1** to **M4** the
-composer's. In "Before" charts a fault's state is filled red. In "After" charts a
+these; **S1** to **S5** are the settings' faults, **M1** to **M4** the
+composer's and **A1** to **A4** the artifacts'. In "Before" charts a fault's state is filled red. In "After" charts a
 state with a dashed border is not built yet.
 
 ## The flows
@@ -75,6 +75,13 @@ out of control" and "text goes in a separate row of the buttons".
 | [settings.md](settings.md) | Your avatar at the foot of the room list, a short menu, a settings page | `settings.sidebar` |
 | [composer.md](composer.md) | Writing a line: text on its own row, every button in one row below | `composer.empty` |
 
+**Artifacts**: Max, December 11: "Can you do HTML artifacts hosted in pony
+so they open here on a big modal or something?"
+
+| File | Flow | First state |
+| --- | --- | --- |
+| [artifacts.md](artifacts.md) | A page left in a room as a file, opened in a modal on a separate address | `artifacts.card` |
+
 ## The mockups
 
 Every "After" state has a phone screen in one static page,
@@ -85,7 +92,8 @@ names the state, says what can happen next, including the inn's answers you
 cannot click, and links back here. `mockups/index.html#join.splash` opens
 that state directly. Settings and the composer have a page each,
 [mockups/settings.html](mockups/settings.html) and
-[mockups/composer.html](mockups/composer.html), with the same panel, and a
+[mockups/composer.html](mockups/composer.html), with the same panel; artifacts too,
+[mockups/artifacts.html](mockups/artifacts.html); and a
 switch for light and dark; the settings page's Appearance section changes
 the phone's palette, theme and density as you tap.
 
@@ -111,7 +119,7 @@ the phone's palette, theme and density as you tap.
 `<flow>.<state>`: lower case, a dot, words joined by `_`. The flow part is
 `today`, `login`, `device`, `logout`, `lostkey`, `join`, `inside`, `pass`,
 `agent`, `desk`, `keep`, `first`, `firstagent`, `switch`, `leave`,
-`settings` or `composer`. An id
+`settings`, `composer` or `artifacts`. An id
 is stable: once a state is built, renaming it changes this folder, the page
 and the walk together. A removed state is struck from its table, never
 reused.
