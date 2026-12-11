@@ -137,6 +137,17 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "the page is served over http, and its address serves the files beside it with their types", served.protocol === "http:" && /javascript/.test(served.types[0]) && /manifest\+json/.test(served.types[1]) && /svg/.test(served.types[2]), JSON.stringify(served));
     const styled = await run("({ sheets: document.styleSheets.length, rules: [...document.styleSheets].reduce((sum, sheet) => sum + sheet.cssRules.length, 0), bodyOverflow: getComputedStyle(document.body).overflow })");
     check(size.name, "the page's stylesheet loaded and styles it", styled.sheets === 1 && styled.rules > 100 && styled.bodyOverflow === "hidden", JSON.stringify(styled));
+    const JOINED_STYLED = "an invitation link opened at the inn itself serves the page with its stylesheet and its built module, read from the inn's root";
+    const joinAddress = innBase + "/join/" + "0".repeat(32);
+    const innServesPage = /^text\/html/.test((await fetch(joinAddress, { headers: { accept: "text/html" } })).headers.get("content-type") || "");
+    if (innServesPage) {
+      await cdp("Page.navigate", { url: joinAddress });
+      await until("document.readyState === 'complete' && document.documentElement.dataset.app === '1'", "the page at the inn's invitation link", 20000).catch(() => {});
+      const joined = await run("({ rules: [...document.styleSheets].reduce((sum, sheet) => sum + sheet.cssRules.length, 0), bodyOverflow: getComputedStyle(document.body).overflow, app: document.documentElement.dataset.app || '', sheet: [...document.styleSheets].map((sheet) => new URL(sheet.href).pathname).join() })");
+      check(size.name, JOINED_STYLED, joined.rules > 100 && joined.bodyOverflow === "hidden" && joined.app === "1" && joined.sheet === "/app/page.css", JSON.stringify(joined));
+      await cdp("Page.navigate", { url: page });
+      await until("document.readyState === 'complete'", "page load");
+    } else console.log(`ok   ${size.name} ${JOINED_STYLED}: skipped, the inn serves no page`);
     const BUILT_RAN = "the page's built module ran: it marks the document as the app";
     if (builtPage) {
       const built = await run("document.documentElement.dataset.app || ''");

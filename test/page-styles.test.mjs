@@ -9,7 +9,7 @@ const read = (path) => readFileSync(join(repository, path), "utf8");
 test("the page carries no style of its own and links the built stylesheet", () => {
   const page = read("docs/index.html");
   assert.equal(/<style\b/.test(page), false, "the page's styles belong in web/css/");
-  assert.equal(page.match(/<link rel="stylesheet" href="app\/page\.css">/g)?.length, 1);
+  assert.equal(page.match(/<link rel="stylesheet" href="\/app\/page\.css">/g)?.length, 1);
 });
 
 test("web/css/page.css imports every other stylesheet under web/css, once each", () => {
