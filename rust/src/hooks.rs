@@ -134,7 +134,7 @@ pub(crate) fn on(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         me.nick,
         inn.name,
         if rooms.is_empty() { "none".to_string() } else { rooms.iter().map(|room| format!("#{room}")).collect::<Vec<_>>().join(", ") },
-        if ctx.seat == SHARED_SEAT { "\nNote: no session id reached this command, so this is the shared \"default\" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first." } else { "" }
+        if ctx.seat == DEFAULT_SEAT { "\nNote: no session id reached this command, so this is the shared \"default\" seat. Hooks speak for the session's own id and will stay silent for it. Run this from a session whose start hook has fired, or set PONY_SESSION to the session's id first." } else { "" }
     ))
 }
 

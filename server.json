@@ -7,11 +7,11 @@
     "url": "https://github.com/fellowship-dev/prancing-pony",
     "source": "github"
   },
-  "version": "0.3.6",
+  "version": "0.3.7",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/fellowship-dev/prancing-pony:0.3.6",
+      "identifier": "ghcr.io/fellowship-dev/prancing-pony:0.3.7",
       "runtimeArguments": [
         {
           "type": "named",

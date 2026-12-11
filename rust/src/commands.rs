@@ -1,7 +1,5 @@
 use super::*;
 
-pub(crate) const NO_SEAT_TO_JOIN_FROM: &str = "no session id reached this command, so it has no seat of its own and the invitation was not used: name this session's seat and join again, as PONY_SESSION=<a name for this session> pony join <link> --name <your name>";
-
 pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
     let Some(target) = args.first() else {
         return fail("usage: pony join <invitation link | inn address> [--name NAME] [--key K] [--inn name]", 2);
@@ -9,9 +7,6 @@ pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     let address = if target.starts_with("http://") || target.starts_with("https://") { target.clone() } else { format!("https://{target}") };
     let link = url::Url::parse(&address).map_err(|_| Fail { message: format!("{target} is not an address"), code: 2 })?;
     let code = link.path().strip_prefix("/join/").filter(|code| code.len() == 32 && code.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).map(str::to_string);
-    if code.is_some() && ctx.seat == SHARED_SEAT {
-        return fail(NO_SEAT_TO_JOIN_FROM, 2);
-    }
     let origin = link.origin().ascii_serialization();
     let manifest = meet(&origin)?;
     let inn_id = text_of(&manifest, "inn");
@@ -471,7 +466,7 @@ pub(crate) fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         }
     }
     let mut report = json!({ "version": VERSION, "state": state, "seat": ctx.seat, "inns": entries });
-    if ctx.seat == SHARED_SEAT {
+    if ctx.seat == DEFAULT_SEAT {
         let note = "No session id reached this command, so this is the shared default seat. Hooks speak for a session's own id.";
         report["note"] = json!(note);
         lines.push(note.to_string());
@@ -673,7 +668,7 @@ Any other command refuses it. Exit codes: 0 done, 2 wrong usage,
 3 no such inn or room, 4 not let in (the key is refused), 5 the inn or network failed, 6 wait ran out of time,
 7 slow down, 8 refused: your name lacks a tag or a setting says no (the message names which), 9 this inn has it switched off. PONY_SESSION sets the seat, so
 each session on a machine holds its own key, name and reading position;
-joining with an invitation link needs it.
+with none set, every command uses the seat called default.
 State lives in {}.",
         DRY_RUNS.join(", "),
         ctx.home.join("pony.db").display()

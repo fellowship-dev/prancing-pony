@@ -32,9 +32,9 @@ use wake::*;
 use work::*;
 
 const AGENT: &str = "prancing-pony-cli/0.1";
-const VERSION: &str = "0.3.6";
+const VERSION: &str = "0.3.7";
 const INTERNAL: i32 = 1;
-const SHARED_SEAT: &str = "default";
+const DEFAULT_SEAT: &str = "default";
 const REFUSED_FOR_WANT_OF_A_TAG: i32 = 8;
 const SWITCHED_OFF_HERE: i32 = 9;
 const LINE_LENGTH_UNLESS_THE_INN_SAYS: i64 = 700;
@@ -309,7 +309,7 @@ fn main() {
         return;
     }
     let home = std::env::var("PONY_HOME").ok().filter(|home| !home.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local").join("share").join("prancing-pony"));
-    let seat = std::env::var("PONY_SESSION").ok().filter(|seat| !seat.is_empty()).unwrap_or_else(|| SHARED_SEAT.to_string());
+    let seat = std::env::var("PONY_SESSION").ok().filter(|seat| !seat.is_empty()).unwrap_or_else(|| DEFAULT_SEAT.to_string());
     let rest: &[String] = if positional.len() > 1 { &positional[1..] } else { &[] };
     let outcome = open_db_shared_with_other_pony_processes(&home).and_then(|db| {
         let mut ctx = Ctx { db, home: home.clone(), seat, exit_code: 0 };

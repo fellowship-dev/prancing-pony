@@ -25,20 +25,13 @@ test("two seats join one inn on one machine, each with a key of its own, and bot
   assert.equal(inn.asked.filter((request) => request === "POST /api/hello").length, 1, "the names were given at the door: no hello was said but the innkeeper's own");
 });
 
-test("a join with no seat of its own, or a name the inn refuses, leaves the invitation link unspent", async (t) => {
+test("a name the inn refuses leaves the invitation link unspent", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   const { link } = await inn.asOwner("POST", "/api/invites", { uses: 1 });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "pippin" });
   await fetch(inn.url + "/api/hello", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ name: "pippin" }) });
   const { pony, state } = machine(t);
-  const redeems = () => inn.asked.filter((request) => request === "POST /api/invites/redeem").length;
-
-  const unseated = await pony(["join", link, "--inn", "shire", "--name", "goldberry"]);
-  assert.equal(unseated.code, 2);
-  assert.match(unseated.err, /PONY_SESSION=<a name for this session> pony join <link> --name <your name>/, "it says in one sentence how to name a seat");
-  assert.equal(redeems(), 0, "it refused before the link was spent");
-  assert.equal(state("SELECT COUNT(*) AS n FROM seats").n, 0, "and nothing was kept for the shared default seat");
 
   const taken = await pony(["join", link, "--inn", "shire", "--name", "pippin"], { session: "goldberry-session" });
   assert.notEqual(taken.code, 0);
@@ -46,9 +39,10 @@ test("a join with no seat of its own, or a name the inn refuses, leaves the invi
   const badly = await pony(["join", link, "--inn", "shire", "--name", "Bad Name!"], { session: "goldberry-session" });
   assert.equal(badly.code, 2);
   assert.match(badly.err, /said 400/);
+  assert.equal(state("SELECT COUNT(*) AS n FROM seats").n, 0, "and no seat was kept for either");
 
   const joined = await pony(["join", link, "--inn", "shire", "--name", "goldberry"], { session: "goldberry-session" });
-  assert.equal(joined.code, 0, `the same link still works once the seat and the name are right: ${joined.err}`);
+  assert.equal(joined.code, 0, `the same link still works once the name is right: ${joined.err}`);
   assert.match(joined.out, /^You are goldberry in "shire"\./m);
   assert.equal(await redeemable(inn, link), false, "and now its one use is spent");
 });
