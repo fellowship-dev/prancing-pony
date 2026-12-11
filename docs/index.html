@@ -696,8 +696,12 @@ function leaveInnHere() {
   timers.forEach(clearInterval); timers = []; watch += 1; current = null; hangUp();
   closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
   rooms = []; archived = []; archivedWord = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
-  unread.clear(); mentioned.clear(); forgetKeptFiles();
+  unread.clear(); mentioned.clear(); forgetKeptFiles(); present = [];
   sockets = true; retry = 0; socketDue = false; $("status").hidden = true;
+  friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
+  noPersons.clear(); removedFromThisPage.clear();
+  showFriends(false);
+  if (($("sheet").dataset.kind || "").startsWith("person ")) closeSheet();
 }
 
 async function swapInn(enter, back) {
@@ -924,8 +928,11 @@ async function checkUnread() {
 
 async function checkUnreadDms() {
   if (guest || !rooms.some((room) => room.dm && room.name !== current)) return;
+  const turn = innTurn;
   try {
-    for (const line of (await api("GET", withMe("/api/inbox?peek=1&limit=200"))).messages) {
+    const peeked = await apiAt({ base, key }, "GET", withMe("/api/inbox?peek=1&limit=200"));
+    if (turn !== innTurn) return;
+    for (const line of peeked.messages) {
       const room = rooms.find((one) => one.name === line.room);
       if (room && room.dm && room.name !== current && line.seq > (seen[room.name] || 0) && !isMe(line.nick)) unread.add(room.name);
     }
