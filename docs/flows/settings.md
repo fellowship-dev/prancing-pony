@@ -36,6 +36,9 @@ room's or server's own menu, never in the personal one. Exact menu rows on
 today's builds were not checked against the live apps; the table is from
 the help pages linked and from use **[unverified in detail]**.
 
+- **Value moment:** The change shows where you made it, and you are back
+  where you were (`settings.saved`).
+
 ## Before and after
 
 <table>
@@ -86,6 +89,7 @@ stateDiagram-v2
     state "settings.inns<br/>log out or leave each inn" as inns
     state "settings.room_menu<br/>the room's own rows" as room
     state "settings.room_notify<br/>all, mentions, friends, none" as level
+    state "settings.saved<br/>the change shows where you made it" as saved
 
     [*] --> side
     side --> menu : tap the panel
@@ -95,7 +99,7 @@ stateDiagram-v2
     menu --> notes : Notifications
     menu --> msgs : Friend asks
     menu --> page : Settings
-    status --> side : Save or Clear
+    status --> saved : Save or Clear
     menu --> [*] : Log out, logout.confirm
     page --> profile
     page --> notes
@@ -110,9 +114,16 @@ stateDiagram-v2
     [*] --> room : the room's name
     room --> level : Notifications
     notes --> level : a room's level
+    profile --> saved : Save
+    notes --> saved : a switch
+    msgs --> saved : a choice
+    look --> saved : a palette, theme or density
+    level --> saved : a level
+    saved --> side : Back, from the short menu
+    saved --> page : Back, from a section
 
     classDef todo stroke-dasharray:5 4
-    class side,menu,status,page,profile,notes,msgs,look,keys,inns,room,level todo
+    class side,menu,status,page,profile,notes,msgs,look,keys,inns,room,level,saved todo
 ```
 
 </td>
@@ -173,6 +184,7 @@ is a section of the settings page.
 | `settings.inns` | Each inn on this phone with its tint and the name you use there; under each "Log out of Brightwater on this phone" and "Leave Brightwater" in red. At the end "Log out on this phone · all inns" | [index.html:765-774](../index.html#L765-L774) under its right name; Leave is inn work ([leave-room.md](leave-room.md)) |
 | `settings.room_menu` | From the room's name in its header: Notifications · Mentions; Room note; Archive this room; Leave #deploys; Close this room (innkeeper, red). Rows the reader may not use are absent, as today | The rows of [index.html:313-318](../index.html#L313-L318), moved |
 | `settings.room_notify` | Four choices with a line each: All lines; Mentions of you (default); Friends' lines and mentions; Nothing | Inn side built at `841171c`; page **not built** |
+| `settings.saved` | The new value, where you changed it: the status under your name, the level beside the room, the palette on the page. No box to close | **Not built** as one behaviour |
 
 ## Transitions after
 
@@ -181,7 +193,10 @@ is a section of the settings page.
 | `settings.sidebar` | `settings.user_menu` / `settings.page` | you: tap the panel / tap the cog |
 | `settings.user_menu` | `settings.status` / `settings.profile` / `settings.notifications` / `settings.messages` / `settings.page` | you: a row |
 | `settings.user_menu` | `logout.confirm` | you: Log out on this phone |
-| `settings.status` | `settings.sidebar` | you: Save or Clear |
+| `settings.status` | `settings.saved` | you: Save or Clear |
+| `settings.profile` | `settings.saved` | you: Save |
+| `settings.notifications` / `settings.messages` / `settings.appearance` / `settings.room_notify` | `settings.saved` | you: a switch, a choice, a palette or a level; it holds at once |
+| `settings.saved` | `settings.sidebar` / `settings.page` | you: Back, from the short menu / Back, from a section |
 | `settings.page` | each section | you: a row; Back returns |
 | `settings.inns` | `logout.confirm_one` / `leave.inn_confirm` / `logout.confirm` | you: Log out of one inn / Leave it / Log out of all |
 | `settings.keys` | `device.you_menu` | you: Add a device |

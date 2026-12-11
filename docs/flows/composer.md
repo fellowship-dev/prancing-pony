@@ -25,6 +25,9 @@ found do not describe the layout **[unverified in detail]**. What matters,
 and what both share, is the shape: the text owns the top row, before and
 after typing; the buttons own the row below.
 
+- **Value moment:** Your line (text, picture or voice) is in the room, and
+  the others see it (`composer.sent`).
+
 ## Before and after
 
 <table>
@@ -79,6 +82,7 @@ stateDiagram-v2
     state "composer.writing_down" as wd
     state "composer.keyboard_up<br/>both rows over the keyboard" as kb
     state "composer.replying<br/>reply bar above the text" as reply
+    state "composer.sent<br/>your line, in the room" as sent
     state "composer.read_only<br/>no rows, the reason" as ro
 
     [*] --> empty
@@ -97,15 +101,17 @@ stateDiagram-v2
     rec --> empty : Cancel
     rec --> wd : Stop, or 50 s
     wd --> one : the words, in the text
-    one --> empty : send
-    many --> empty : send
-    att --> empty : send
+    one --> sent : send
+    many --> sent : send
+    att --> sent : send
     empty --> reply : Reply on a line
-    reply --> empty : x, or send
+    reply --> empty : x
+    reply --> sent : send
+    sent --> empty : the box is ready again
     empty --> ro : room archived or DM shut
 
     classDef todo stroke-dasharray:5 4
-    class empty,one,many,menu,att,rec,wd,kb,reply todo
+    class empty,one,many,menu,att,rec,wd,kb,reply,sent todo
 ```
 
 </td>
@@ -142,6 +148,7 @@ Code at commit `5341b5e`.
 | `composer.recording` | The text row becomes a strip: a red dot, the time (0:07 of 0:50), a level meter. The tool row: Cancel at the left, Stop at the right in send's place. "Writing it down when you stop" | [index.html:2110-2133](../index.html#L2110-L2133) with only `.live` |
 | `composer.writing_down` | The strip says "Writing it down…" with a spinner; Cancel stays | `mic.disabled` ([index.html:2126-2129](../index.html#L2126-L2129)) |
 | `composer.replying` | "Replying to Ana: the contract draft…" with an x, above the text row | `#replying` ([index.html:340](../index.html#L340)) |
+| `composer.sent` | Your line at the foot of the log, under your name, as everyone in the room sees it; the box is empty | The line is drawn grey, then settles when the inn answers: `today.sending` |
 | `composer.read_only` | No box; one line saying why: archived, or this person takes no messages | [index.html:857-859](../index.html#L857-L859), [348-349](../index.html#L348-L349) |
 
 ## Transitions after
@@ -157,12 +164,13 @@ Code at commit `5341b5e`.
 | `composer.one_line` | `composer.recording` | you: mic, to add spoken words |
 | `composer.empty` | `composer.attach_menu` / `composer.recording` | you: plus / mic |
 | `composer.attach_menu` | `composer.attached` | you: a photo, the camera or a file |
-| `composer.attached` | `composer.empty` | you: x, or send |
+| `composer.attached` | `composer.empty` / `composer.sent` | you: x / send |
 | `composer.recording` | `composer.writing_down` / `composer.empty` | you: Stop, or 50 seconds pass / Cancel |
 | `composer.writing_down` | `composer.one_line` | inn: the words, added to the text |
-| `composer.one_line` / `composer.many_lines` | `composer.empty` | you: send; inn: refused puts the line back, as today ([index.html:2083](../index.html#L2083)) |
+| `composer.one_line` / `composer.many_lines` | `composer.sent` | you: send; inn: refused puts the line back, as today ([index.html:2083](../index.html#L2083)) |
 | `composer.empty` | `composer.replying` | you: Reply on a line |
-| `composer.replying` | `composer.empty` | you: x, or send |
+| `composer.replying` | `composer.empty` / `composer.sent` | you: x / send |
+| `composer.sent` | `composer.empty` | page: the box is ready for the next line |
 | any | `composer.read_only` | inn: the room is archived, or the DM is shut |
 
 ## How it touches what exists

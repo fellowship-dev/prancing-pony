@@ -150,7 +150,7 @@ body { margin: 0; background: var(--surface-sunken); color: var(--text); font-fa
   const KB = `<div class="cp-kb" aria-hidden="true">${["qwertyuiop", "asdfghjkl"].map((r) => `<div class="cp-kb__row">${[...r].map((k) => `<span>${k}</span>`).join("")}</div>`).join("")}<div class="cp-kb__row"><span data-mod>⇧</span>${[..."zxcvbnm"].map((k) => `<span>${k}</span>`).join("")}<span data-mod>⌫</span></div><div class="cp-kb__row"><span data-mod>123</span><span data-mod>🙂</span><span data-wide>space</span><span data-mod>return</span></div></div>`;
   const tools = (o) => {
     const left = o.recording ? `<button type="button" class="cp-cancel" data-go="composer.empty">Cancel</button>` : `<button type="button" class="cp-tool" data-kind="plus" aria-label="Add a photo or file" data-go="composer.attach_menu">${icon("plus")}</button><button type="button" class="cp-tool" aria-label="Dictate" data-go="composer.recording">${icon("mic")}</button>`;
-    const right = o.recording === "rec" ? `<button type="button" class="cp-send" data-kind="stop" aria-label="Stop and write it down" data-go="composer.writing_down">${icon("stop")}</button>` : o.recording ? `<button type="button" class="cp-send" disabled aria-label="Send">${icon("send")}</button>` : `<button type="button" class="cp-send" aria-label="Send"${o.canSend ? ' data-go="composer.empty"' : " disabled"}>${icon("send")}</button>`;
+    const right = o.recording === "rec" ? `<button type="button" class="cp-send" data-kind="stop" aria-label="Stop and write it down" data-go="composer.writing_down">${icon("stop")}</button>` : o.recording ? `<button type="button" class="cp-send" disabled aria-label="Send">${icon("send")}</button>` : `<button type="button" class="cp-send" aria-label="Send"${o.canSend ? ' data-go="composer.sent"' : " disabled"}>${icon("send")}</button>`;
     return `<div class="cp-tools">${left}<span class="cp-hint">${o.hint || ""}</span>${right}</div>`;
   };
   const text = (value, o) => value ? `<div class="cp-text"${o && o.go ? ` data-go="${o.go}"` : ""}>${value}${o && o.caret ? '<span class="cp-caret"></span>' : ""}</div>` : `<div class="cp-text" data-empty${o && o.go ? ` data-go="${o.go}"` : ""}>${o && o.caret ? '<span class="cp-caret"></span>' : ""}Message #deploys</div>`;
@@ -167,10 +167,10 @@ body { margin: 0; background: var(--surface-sunken); color: var(--text); font-fa
       go: [["you", "Type", "composer.one_line"], ["you", "Tap the log", "composer.empty"]] },
     { id: "composer.one_line", name: "Typing one line", says: "The line runs the full width of the screen, end to end. Send lights up; the buttons have not moved.",
       screen: () => screen({ body: text(ONE, { caret: true }), focus: true, kb: true, canSend: true }),
-      go: [["you", "Keep typing", "composer.many_lines"], ["you", "Send", "composer.empty"], ["you", "Mic, to add spoken words", "composer.recording"], ["you", "Type @", "composer.mention"]] },
+      go: [["you", "Keep typing", "composer.many_lines"], ["you", "Send", "composer.sent"], ["you", "Mic, to add spoken words", "composer.recording"], ["you", "Type @", "composer.mention"]] },
     { id: "composer.many_lines", name: "Typing several lines", says: "The text row grows up to six lines, then scrolls inside itself. The tool row stays where it was, so send is always in the same place.",
       screen: () => screen({ body: text(MANY, { caret: true }), focus: true, kb: true, canSend: true, hint: "312 of 700" }),
-      go: [["you", "Send", "composer.empty"], ["you", "Delete back to one line", "composer.one_line"]] },
+      go: [["you", "Send", "composer.sent"], ["you", "Delete back to one line", "composer.one_line"]] },
     { id: "composer.mention", name: "A name after @", says: "As today: names in the room, best first, above the box. Tap one or press Enter or Tab on a keyboard.",
       screen: () => screen({ above: `<div class="cp-suggest" role="listbox"><div aria-selected="true"><b>@ana</b><small>Ana</small></div><div><b>@ana-codex</b><small>Ana's agent</small></div></div>`, body: text("Ship at five, @an", { caret: true }), focus: true, kb: true, canSend: true }),
       go: [["you", "Pick @ana", "composer.one_line"]] },
@@ -179,7 +179,7 @@ body { margin: 0; background: var(--surface-sunken); color: var(--text); font-fa
       go: [["you", "A photo", "composer.attached"], ["you", "A file", "composer.attached"], ["you", "Tap outside", "composer.empty"]] },
     { id: "composer.attached", name: "With an attachment", says: "A tile above the text with the picture, its name and size, and an x to take it back. The link joins the line when it is sent; send is lit even with no words.",
       screen: () => screen({ files: `<div class="cp-files"><div class="cp-file"><span class="cp-thumb">walk ✓</span><span class="cp-file__main"><b>walk-staging.png</b><small>240 KB · ready</small></span><button type="button" class="cp-file__x" aria-label="Remove walk-staging.png" data-go="composer.empty">${icon("x")}</button></div></div>`, body: text("The walk on staging, all green", { caret: true }), focus: true, canSend: true }),
-      go: [["you", "Send", "composer.empty"], ["you", "x on the tile", "composer.empty"]] },
+      go: [["you", "Send", "composer.sent"], ["you", "x on the tile", "composer.empty"]] },
     { id: "composer.recording", name: "Recording", says: "The text row becomes a strip: a red dot, the time out of 0:50, a level meter, and what happens next. Cancel at the left throws it away; Stop sits where send was. Today only the mic changes colour.",
       screen: () => screen({ body: `<div class="cp-rec"><span class="cp-rec__dot"></span><span class="cp-rec__time">0:07 <small>of 0:50</small></span>${meter(38)}</div><div class="cp-rec__say">Writing it down when you stop. You read it before it is sent.</div>`, recording: "rec", focus: true }),
       go: [["you", "Stop", "composer.writing_down"], ["page", "50 seconds pass", "composer.writing_down"], ["you", "Cancel", "composer.empty"]] },
@@ -188,7 +188,10 @@ body { margin: 0; background: var(--surface-sunken); color: var(--text); font-fa
       go: [["inn", "The words", "composer.one_line"], ["inn", "Nothing was heard", "composer.empty"]] },
     { id: "composer.replying", name: "Replying to a line", says: "The reply bar sits inside the box above the text, with an x. The rows below are unchanged.",
       screen: () => screen({ reply: true, body: text("I'll fix the two dates before five", { caret: true }), focus: true, canSend: true }),
-      go: [["you", "Send", "composer.empty"], ["you", "x", "composer.empty"]] },
+      go: [["you", "Send", "composer.sent"], ["you", "x", "composer.empty"]] },
+    { id: "composer.sent", name: "Your line is in the room", says: "The line sits at the foot of the log under your name, as everyone in the room sees it. The box is empty and ready for the next one.",
+      screen: () => screen({ log: LOG + line("Sam", ONE, false, "13:58", "dusk"), body: text("", { go: "composer.keyboard_up" }) }),
+      go: [["page", "The box is ready again", "composer.empty"]] },
     { id: "composer.read_only", name: "A room that takes nothing new", says: "No box at all; one line saying why. The same for a direct message with someone who takes none.",
       screen: () => screen({ foot: `<div class="cp-ro">This room is archived. It can be read, and takes nothing new until a moderator brings it back.</div>` }),
       go: [["inn", "Brought back", "composer.empty"]] },
