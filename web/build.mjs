@@ -11,6 +11,7 @@ const appScript = `<script type="module" src="/app/main.js" onerror="${sayNotLoa
 
 rmSync(site, { recursive: true, force: true });
 cpSync(at("docs"), site, { recursive: true });
+cpSync(at("web/vendor"), at("site/app/vendor"), { recursive: true });
 
 await build({
   entryPoints: { main: at("web/src/main.ts"), page: at("web/css/page.css") },
@@ -28,4 +29,4 @@ const page = readFileSync(indexPage, "utf8");
 const heads = page.split("</head>").length - 1;
 if (heads !== 1) throw new Error(`site/index.html has ${heads} closing head tags; the build puts its script before exactly one`);
 writeFileSync(indexPage, page.replace("</head>", `${appScript}\n</head>`));
-console.log(`built ${site}: docs plus app/main.js and app/page.css, loaded by index.html`);
+console.log(`built ${site}: docs plus app/main.js and app/page.css, loaded by index.html, and app/vendor`);

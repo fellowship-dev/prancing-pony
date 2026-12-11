@@ -17,7 +17,14 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "preact": ["./vendor/preact/src/index.d.ts"],
+      "preact/hooks": ["./vendor/preact/hooks/src/index.d.ts"],
+      "preact/jsx-runtime": ["./vendor/preact/jsx-runtime/src/index.d.ts"],
+      "@preact/signals": ["./vendor/signals/dist/signals.d.ts"],
+      "@preact/signals-core": ["./vendor/signals-core/dist/signals-core.d.ts"]
+    }
   },
   "include": ["src"]
 }
