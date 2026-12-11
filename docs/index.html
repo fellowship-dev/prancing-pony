@@ -673,16 +673,26 @@ function markSeen(seq) {
 
 async function checkUnread() {
   for (const room of rooms) {
-    if (room.name === current || (room.dm && document.hidden)) continue;
+    if (room.name === current || room.dm) continue;
     try {
-      const read = "/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seen[room.name] || 0) + "&limit=50";
-      const data = await api("GET", room.dm ? withMe(read) : read);
+      const data = await api("GET", "/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seen[room.name] || 0) + "&limit=50");
       const fresh = data.messages.filter((m) => m.nick !== me.nick);
       if (fresh.length) unread.add(room.name);
       if (fresh.some((m) => mentionsMe(m.body))) mentioned.add(room.name);
     } catch (error) {}
   }
+  await checkUnreadDms();
   drawRooms();
+}
+
+async function checkUnreadDms() {
+  if (guest || !rooms.some((room) => room.dm && room.name !== current)) return;
+  try {
+    for (const line of (await api("GET", withMe("/api/inbox?peek=1&limit=200"))).messages) {
+      const room = rooms.find((one) => one.name === line.room);
+      if (room && room.dm && room.name !== current && line.seq > (seen[room.name] || 0) && !isMe(line.nick)) unread.add(room.name);
+    }
+  } catch (error) {}
 }
 
 const pinned = () => { const log = $("log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 80; };
@@ -1224,7 +1234,7 @@ async function say(text) {
   catch (error) {
     unsent.set(text, { once, at: Date.now() });
     const noAnswerAtAll = !("status" in error) || navigator.onLine === false;
-    if (error.status === 403 && rooms.some((room) => room.name === current && room.dm)) loadRooms().catch(() => {});
+    if (error.status === 403 && inADm()) loadRooms().catch(() => {});
     note(noAnswerAtAll ? "Not sent: you seem to be offline. Your line is back in the box; send it again when you are connected." : "Not sent: " + error.message, "unsent");
     return false;
   }
@@ -1474,7 +1484,7 @@ async function loadFriends() {
   const turn = ++friendsAsked;
   if (!me || guest) return showFriends(false);
   try {
-    const [held, setting] = await Promise.all([api("GET", "/api/friends?as=" + encodeURIComponent(me.as)), api("GET", "/api/dm/setting?as=" + encodeURIComponent(me.as))]);
+    const [held, setting] = await Promise.all([api("GET", withMe("/api/friends")), api("GET", withMe("/api/dm/setting"))]);
     if (turn !== friendsAsked) return;
     friendsNow = held; dmsNow = setting.dms;
     showFriends(true);
