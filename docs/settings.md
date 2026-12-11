@@ -51,5 +51,5 @@ What the inn is bound to, in `wrangler.jsonc`:
 | `ASSETS` | Workers Static Assets, the folder `site/` that `npm run build:page` builds | The web page and every file beside it; the Worker answers each request first | The inn serves no page, as when `PAGE` is `false` |
 | `IRC` | Durable Object `IrcSession` | The IRC door, one object for each connection | `/irc` answers 404 |
 | `WATCHES` | Durable Object `NameWatch` | The watch socket, one object for each name a key holds | `/api/watch` answers 404 |
-| `FILES` | R2 bucket | Images and files | `/api/files` answers 404 |
+| `FILES` | R2 bucket | Images and files, and the inn's logo | `/api/files` and `/api/inn/logo` answer 404 |
 | `AI` | Workers AI | Turning a short recording into text | `/api/transcribe` answers 404 |

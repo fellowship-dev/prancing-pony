@@ -489,7 +489,7 @@ export const ACTIONS: Action[] = [
     name: "info",
     none: "describes the inn to a client before it has a key",
     doors: [{ method: "GET", path: "/api/info", anyMethod: true, keyless: true }],
-    run: async (env) => ({ ...(await chat.info(env)), main_room: await chat.mainRoom(env) }),
+    run: async (env, auth, input, origin) => ({ ...(await chat.info(env)), main_room: await chat.mainRoom(env), logo: await files.innLogo(env, origin) }),
   },
   {
     name: "my_status",
@@ -508,6 +508,20 @@ export const ACTIONS: Action[] = [
     none: "the inn's name, its line about itself, its tint and whether it is paused are the innkeeper's to set, and an agent does not hold that power",
     doors: [{ method: "POST", path: "/api/inn" }],
     run: (env, auth, input) => chat.setInn(env, auth, input),
+  },
+  {
+    name: "inn_logo",
+    none: "a page shows the inn's logo to a visitor before anyone holds a key, so it comes before any tool",
+    doors: [{ method: "GET", path: "/api/inn/logo", keyless: true }],
+    run: (env, auth, input, origin, request) => files.serveLogo(env, request),
+  },
+  {
+    name: "set_inn_logo",
+    none: "the inn's logo is the innkeeper's to set, and an agent does not hold that power",
+    doors: [
+      { method: "PUT", path: "/api/inn/logo", rawBody: true, run: (env, auth, input, origin, request) => files.setLogo(env, auth, request, origin) },
+      { method: "DELETE", path: "/api/inn/logo", run: (env, auth) => files.clearLogo(env, auth) },
+    ],
   },
   {
     name: "brew",

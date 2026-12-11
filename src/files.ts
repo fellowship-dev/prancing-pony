@@ -1,16 +1,26 @@
 import { HttpError } from "./records.ts";
-import { directory, canSee, sees, roomToChange } from "./chat.ts";
+import { directory, canSee, sees, roomToChange, hex, ownerOnly } from "./chat.ts";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_BYTES_A_DAY_A_KEY = 100 * 1024 * 1024;
 const SHOWN_IN_THE_PAGE = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "text/plain"];
 const FILE_PATH = /^\/files\/([0-9a-f]{32})\/([A-Za-z0-9._-]{1,80})$/;
 const megabytes = (bytes: number): number => Math.round(bytes / 1024 / 1024);
+const NO_FILES = "this inn keeps no files";
+const LOGO_KEY = "inn/logo";
+const MAX_LOGO_BYTES = 1024 * 1024;
+const LOGO_ADDRESS = "/api/inn/logo";
+const LOGO_ASKED = "send the logo as the body of the request: a PNG, JPEG or WebP image, with content-type image/png, image/jpeg or image/webp to match its bytes";
+const NO_LOGO = "this inn has no logo";
+const LOGO_OF_THIS_VERSION_KEPT = "public, max-age=31536000, immutable";
+const LOGO_KEPT_AND_ASKED_AGAIN = "public, no-cache";
+const VERSION_LENGTH = 12;
 
 interface Kept {
   by?: string;
   room?: string;
   room_opened_at?: string;
+  version?: string;
 }
 
 interface StoredFile {
@@ -38,6 +48,10 @@ interface LeftIn {
   room_opened_at: string;
 }
 
+interface Logo {
+  logo: string | null;
+}
+
 interface Uploaded {
   url: string;
   name: string;
@@ -45,6 +59,14 @@ interface Uploaded {
   bytes: number;
   room: string;
 }
+
+const begins = (bytes: Uint8Array, at: number, marks: number[]): boolean => marks.every((mark: number, offset: number): boolean => bytes[at + offset] === mark);
+
+const IS_AN_IMAGE_OF_ITS_TYPE: Map<string, (bytes: Uint8Array) => boolean> = new Map([
+  ["image/png", (bytes: Uint8Array): boolean => begins(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+  ["image/jpeg", (bytes: Uint8Array): boolean => begins(bytes, 0, [0xff, 0xd8, 0xff])],
+  ["image/webp", (bytes: Uint8Array): boolean => begins(bytes, 0, [0x52, 0x49, 0x46, 0x46]) && begins(bytes, 8, [0x57, 0x45, 0x42, 0x50])],
+]);
 
 const safeName = (name: unknown): string => String(name || "").split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]/g, "-").replace(/^\.+/, "").slice(-80) || "file";
 const safeType = (type: unknown): string => {
@@ -69,7 +91,7 @@ async function mayRead(env: Env, auth: FilesAuth, kept: Kept, as: string | null)
 }
 
 export async function upload(env: Env, auth: FilesAuth, request: Request, origin: string): Promise<Uploaded> {
-  if (!env.FILES) throw new HttpError(404, "this inn keeps no files");
+  if (!env.FILES) throw new HttpError(404, NO_FILES);
   if (auth.guest) throw new HttpError(403, "guests cannot leave files; ask the innkeeper for a key");
   const asked = new URL(request.url).searchParams;
   const leftIn = await roomToLeaveAFileIn(env, auth, asked.get("room"), asked.get("as"));
@@ -113,7 +135,7 @@ export async function serve(env: Env, auth: FilesAuth, path: string, as: string 
 }
 
 export async function remove(env: Env, auth: FilesAuth, { url }: { url?: string } = {}): Promise<{ removed: string }> {
-  if (!env.FILES) throw new HttpError(404, "this inn keeps no files");
+  if (!env.FILES) throw new HttpError(404, NO_FILES);
   let path = "";
   try { path = new URL(String(url), "https://inn.invalid").pathname; } catch {}
   const found = FILE_PATH.exec(path);
@@ -124,4 +146,52 @@ export async function remove(env: Env, auth: FilesAuth, { url }: { url?: string 
   if (!auth.owner && (auth.guest || leftBy !== auth.label)) throw new HttpError(403, "only the key that left a file, or the innkeeper, removes it");
   await env.FILES.delete(key);
   return { removed: `/files/${key}` };
+}
+
+const logoAddress = (origin: string, version: string): string => `${origin}${LOGO_ADDRESS}?v=${version}`;
+
+export async function innLogo(env: Env, origin: string): Promise<string | null> {
+  const stored = env.FILES ? await env.FILES.head(LOGO_KEY) : null;
+  const version: string | undefined = stored?.customMetadata?.version;
+  return version ? logoAddress(origin, version) : null;
+}
+
+export async function setLogo(env: Env, auth: Auth, request: Request, origin: string): Promise<Logo> {
+  if (!env.FILES) throw new HttpError(404, NO_FILES);
+  ownerOnly(auth);
+  const tooBig = new HttpError(413, `a logo is at most ${megabytes(MAX_LOGO_BYTES)} MB`);
+  if (Number(request.headers.get("content-length")) > MAX_LOGO_BYTES) throw tooBig;
+  const body: ArrayBuffer = await request.arrayBuffer();
+  if (body.byteLength > MAX_LOGO_BYTES) throw tooBig;
+  const type: string = safeType(request.headers.get("content-type"));
+  const isOfItsType = IS_AN_IMAGE_OF_ITS_TYPE.get(type);
+  if (!isOfItsType || !isOfItsType(new Uint8Array(body))) throw new HttpError(400, LOGO_ASKED);
+  const version: string = hex(await crypto.subtle.digest("SHA-256", body)).slice(0, VERSION_LENGTH);
+  await env.FILES.put(LOGO_KEY, body, { httpMetadata: { contentType: type }, customMetadata: { by: auth.label, version } });
+  return { logo: logoAddress(origin, version) };
+}
+
+export async function clearLogo(env: Env, auth: Auth): Promise<Logo> {
+  if (!env.FILES) throw new HttpError(404, NO_FILES);
+  ownerOnly(auth);
+  await env.FILES.delete(LOGO_KEY);
+  return { logo: null };
+}
+
+export async function serveLogo(env: Env, request: Request): Promise<Response> {
+  if (!env.FILES) throw new HttpError(404, NO_FILES);
+  const stored = await env.FILES.get(LOGO_KEY);
+  const version: string | undefined = stored?.customMetadata?.version;
+  if (!stored || !version) throw new HttpError(404, NO_LOGO);
+  const etag = `"${version}"`;
+  const headers: Record<string, string> = {
+    "content-type": safeType(stored.httpMetadata && stored.httpMetadata.contentType),
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; sandbox",
+    "cross-origin-resource-policy": "cross-origin",
+    "cache-control": new URL(request.url).searchParams.get("v") === version ? LOGO_OF_THIS_VERSION_KEPT : LOGO_KEPT_AND_ASKED_AGAIN,
+    "etag": etag,
+  };
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  return new Response(stored.body, { headers });
 }

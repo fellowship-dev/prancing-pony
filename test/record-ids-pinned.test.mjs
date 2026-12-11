@@ -13,6 +13,7 @@ const INN = {
   tint: "hall",
   paused: false,
   main_room: null,
+  logo: null,
 };
 
 const PINNED = [

@@ -299,8 +299,9 @@ An inn is its key, not its address.
   set, and the addresses of its other hosts (`MIRRORS`). The name and the
   line are the innkeeper's [settings](#the-inns-settings), else `INN_NAME`
   and `INN_ABOUT`. Beside the statement, unsigned, it carries the host's
-  [main room](#the-main-room) as `main_room`, its `tint`, and whether it is
-  `paused`.
+  [main room](#the-main-room) as `main_room`, its `tint`, whether it is
+  `paused`, and the address of its [logo](#the-inns-logo) as `logo`, or
+  `null`.
   A visitor who knows the inn id can check that any host is the real inn,
   whatever address it is on.
 - To make an inn hard to take down, give the key to people you trust, or to
@@ -1383,6 +1384,38 @@ curl -X POST $URL/api/inn -H "authorization: Bearer $OWNER_TOKEN" \
   a room is carried to another host.
 - For a few minutes after an inn is updated, setting them may answer 503
   with `Retry-After`, and the inn goes by its host's settings.
+
+### The inn's logo
+
+The innkeeper puts a picture as the inn's logo, for a page to show a
+visitor before they hold a key:
+
+```bash
+curl -X PUT $URL/api/inn/logo -H "authorization: Bearer $OWNER_TOKEN" \
+  -H "content-type: image/png" --data-binary @logo.png
+# -> { "logo": "https://<inn>/api/inn/logo?v=3f2a9c01b7de" }
+curl $URL/api/info                # -> { ..., "logo": "https://<inn>/api/inn/logo?v=3f2a9c01b7de" }
+curl -X DELETE $URL/api/inn/logo -H "authorization: Bearer $OWNER_TOKEN"
+# -> { "logo": null }
+```
+
+- The body is the picture: a PNG, JPEG or WebP of up to 1 MB, sent with
+  `content-type` `image/png`, `image/jpeg` or `image/webp`. Bytes that are
+  not the type they are sent as, an SVG and any other type are refused
+  with 400; a larger picture with 413. The logo in force stays.
+- `GET /api/inn/logo` serves it to anyone, with no key, and answers 404
+  while none is set. The address in the answer and in `GET /api/info`
+  carries the logo's version: a browser keeps that address's picture for
+  good, and a new logo has a new address. The plain address is kept and
+  asked again before it is shown.
+- It takes the innkeeper's token: 403 for every other key, moderators
+  among them. It has no MCP tool. A [paused inn](#a-paused-inn) still
+  takes it from the innkeeper.
+- It is kept in the inn's [`FILES` bucket](#images-and-files). An inn
+  without one keeps no logo: setting it answers 404, and `GET /api/info`
+  says `null`.
+- The logo belongs to the host that keeps it: it does not travel when a
+  room is carried to another host.
 
 ### Tags
 

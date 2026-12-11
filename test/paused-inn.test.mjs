@@ -21,6 +21,7 @@ const DOORS_THAT_ONLY_READ = [
   "GET /api/gravestones",
   "GET /api/rooms/:room/board",
   "GET /api/info",
+  "GET /api/inn/logo",
   "GET /api/status",
   "GET /api/display",
   "GET /api/push/key",

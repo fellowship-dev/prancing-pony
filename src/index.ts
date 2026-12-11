@@ -17,7 +17,7 @@ const bearer = (request) => (request.headers.get("authorization") || "").replace
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type",
-  "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+  "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
   "access-control-max-age": "86400",
 };
 const LETS_A_PAGE_READ_THE_SIGN_IN_HEADER = { "access-control-expose-headers": "www-authenticate" };

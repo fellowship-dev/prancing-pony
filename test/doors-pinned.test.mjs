@@ -9,12 +9,14 @@ const HUNT = "/api/rooms/hunt";
 const SUBSCRIPTION = { endpoint: "https://fcm.googleapis.com/fcm/send/stable-door", keys: { p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64url"), auth: Buffer.alloc(16, 2).toString("base64url") } };
 const named = (who) => "?as=" + encodeURIComponent(who.as);
 
-function knock(env, { method, path, key, body, socket = false }) {
+const A_LOGO = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+function knock(env, { method, path, key, body, type = "application/json", socket = false }) {
   const carried = !key ? {} : socket ? { "sec-websocket-protocol": `pony.v1, pony.key.${key}` } : { authorization: "Bearer " + key };
   return worker.fetch(new Request("https://pony.test" + path, {
     method,
-    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.1", ...(socket ? { upgrade: "websocket" } : {}), ...carried },
-    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+    headers: { "content-type": type, "cf-connecting-ip": "203.0.113.1", ...(socket ? { upgrade: "websocket" } : {}), ...carried },
+    body: body === undefined ? undefined : typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body),
   }), env);
 }
 
@@ -29,8 +31,8 @@ async function anInnMidEvening() {
   };
   env.IRC.newUniqueId = () => "irc-door";
   env.IRC.sessions.set("irc-door", { fetch: async () => new Response("the session would upgrade here") });
-  const call = async (method, path, key, body) => {
-    const response = await knock(env, { method, path, key, body });
+  const call = async (method, path, key, body, type) => {
+    const response = await knock(env, { method, path, key, body, type });
     const data = await response.json().catch(() => null);
     assert.ok(response.status < 300, `setting the inn up, ${method} ${path} was answered ${response.status}: ${JSON.stringify(data)}`);
     return data;
@@ -48,6 +50,7 @@ async function anInnMidEvening() {
   const hidden = (await call("POST", `${STABLE}/messages`, sam.key, { as: sam.as, body: "said in haste" })).seq;
   await call("POST", `${STABLE}/messages/${hidden}/hide`, sam.key, { as: sam.as });
   await call("POST", "/api/pints/brew", OWNER, { pints: 20 });
+  await call("PUT", "/api/inn/logo", OWNER, A_LOGO, "image/png");
   const work = async (title, ...steps) => {
     const { contract } = await call("POST", `${STABLE}/contracts`, OWNER, { as: max.as, title });
     for (const [who, step, body] of steps) await call("POST", `${STABLE}/contracts/${contract}/${step}`, who.key, { as: who.as, ...body });
@@ -145,6 +148,9 @@ const KNOCKS = {
   "GET /api/gravestones": plainly("/api/gravestones"),
   "GET /api/pints": plainly("/api/pints"),
   "POST /api/inn": plainly("/api/inn", { name: "The Green Dragon", tint: "moss" }),
+  "GET /api/inn/logo": plainly("/api/inn/logo"),
+  "PUT /api/inn/logo": { at: () => "/api/inn/logo", send: () => A_LOGO, type: "image/png" },
+  "DELETE /api/inn/logo": plainly("/api/inn/logo"),
   "POST /api/pints/brew": plainly("/api/pints/brew", { pints: 1 }),
   "POST /api/pints/give": asYourself("/api/pints/give", (inn, who) => ({ to: who.nick === "samwise" ? "nob" : "samwise", pints: 1 })),
   "GET /api/status": { at: (inn, who) => "/api/status" + named(who) },
@@ -183,8 +189,8 @@ async function answerTo(door, by, caller) {
   const inn = await anInnMidEvening();
   const rightful = inn[CALLERS[by]];
   const who = caller === "no_key" ? { ...rightful, key: null } : caller === "stranger" ? inn.nob : rightful;
-  const { at, send, socket } = KNOCKS[door];
-  const response = await knock(inn.env, { method: door.split(" ")[0], path: at(inn, who), key: who.key, body: send ? send(inn, who) : undefined, socket });
+  const { at, send, type, socket } = KNOCKS[door];
+  const response = await knock(inn.env, { method: door.split(" ")[0], path: at(inn, who), key: who.key, body: send ? send(inn, who) : undefined, type, socket });
   return response.status;
 }
 
