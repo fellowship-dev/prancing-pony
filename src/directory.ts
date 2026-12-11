@@ -8,7 +8,8 @@ const CELLAR = "#cellar";
 const SET_ASIDE = "#set-aside";
 export const INNKEEPER_HOLDER = "owner";
 const GUEST_HOLDER = "guest";
-export const ACCOUNTS_OF_THE_INN = [CELLAR, SET_ASIDE, INNKEEPER_HOLDER, GUEST_HOLDER];
+const DROPPED_BY_ITS_KEY = "#dropped";
+export const ACCOUNTS_OF_THE_INN = [CELLAR, SET_ASIDE, INNKEEPER_HOLDER, GUEST_HOLDER, DROPPED_BY_ITS_KEY];
 const NEVER_SOBER = [BREWED_FROM_NOTHING, CELLAR, SET_ASIDE, INNKEEPER_HOLDER];
 const HOUR_MS = 60 * 60 * 1000;
 const CLOCK_STOPPED_AFTER_ROUNDS = 3;
@@ -32,6 +33,7 @@ const DMS_FRIENDS = "friends";
 const DM_REFUSED_NOT_A_PERSON = "not_a_person";
 const dmsOfANameThatNeverChose = (env: Env): string => (env.DM_DEFAULT === DMS_OPEN ? DMS_OPEN : DMS_WHERE_THE_INN_SETS_NO_DEFAULT);
 export const DM_ROOM_PREFIX = "dm-";
+const A_KEY_KEEPS_ONE_NAME = "that is the last name your key holds, and a key keeps one: take another with hello first, then drop this one";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
 export const holdsItsPlaceAs = (holder: string, room: RoomRow, nick: string | null): boolean => !!room.dm && nick != null && room.dm.holders[room.dm.names.indexOf(nick)] === holder;
 type Grant = { label: string; client_id: string; under: string; resource: string; refresh_hash: string | null; previous_refresh_hash: string | null; access_expires_at: number; refresh_expires_at: number; created_at: number; last_refreshed_at: number };
@@ -291,7 +293,8 @@ export class Directory extends DurableObject {
     if (this.sql.exec("SELECT 1 FROM clock WHERE name = 'labels-kept'").toArray().length) return;
     const keptIn: string[] = ["label FROM keys", "label FROM room_keys", "created_by FROM rooms", "holder FROM contract_claims", "holder FROM awaiting_judgement", "holder FROM gravestones", "holder FROM pints", "from_holder FROM pint_ledger", "to_holder FROM pint_ledger"];
     for (const columnOfATable of keptIn) this.sql.exec(`INSERT OR IGNORE INTO labels_given (label) SELECT ${columnOfATable}`);
-    this.sql.exec("DELETE FROM labels_given WHERE label IN (?, ?, ?, ?, ?)", BREWED_FROM_NOTHING, ...ACCOUNTS_OF_THE_INN);
+    const notLabels: string[] = [BREWED_FROM_NOTHING, ...ACCOUNTS_OF_THE_INN];
+    this.sql.exec(`DELETE FROM labels_given WHERE label IN (${notLabels.map((): string => "?").join(", ")})`, ...notLabels);
     this.sql.exec("INSERT INTO clock (name, at) VALUES ('labels-kept', ?)", Date.now());
   }
 
@@ -648,6 +651,17 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT nick FROM nicks WHERE holder = ? ORDER BY ts DESC, rowid DESC LIMIT ?", holder, MAX_NICKS_LISTED).toArray().map((row) => row.nick);
   }
 
+  dropName({ nick, holder }: { nick: string; holder: string }): Refusable & { names?: string[] } {
+    if (this.holderOf(nick) !== holder) return { error: "your key holds no such name", status: 404 };
+    if (this.everyNameOf(holder).length < 2) return { error: A_KEY_KEEPS_ONE_NAME, status: 409 };
+    this.sql.exec("UPDATE nicks SET holder = ? WHERE nick = ?", DROPPED_BY_ITS_KEY, nick);
+    this.sql.exec("DELETE FROM statuses WHERE nick = ?", nick);
+    this.sql.exec("DELETE FROM display_names WHERE nick = ?", nick);
+    this.sql.exec("DELETE FROM pushes WHERE nick = ?", nick);
+    this.forgetThePersonNamed(nick);
+    return { names: this.namesOf(holder) };
+  }
+
   moveNick(nick, to) {
     const from = this.holderOf(nick);
     if (!from || from === INNKEEPER_HOLDER) return from;
@@ -919,7 +933,7 @@ export class Directory extends DurableObject {
   personNamed(name: string): Person | null {
     const username: string = name.replace(/^@/, "");
     const holder: string | null = this.holderOf(username);
-    return holder ? { name: holder === INNKEEPER_HOLDER ? "@" + username : username, holder } : null;
+    return holder && holder !== DROPPED_BY_ITS_KEY ? { name: holder === INNKEEPER_HOLDER ? "@" + username : username, holder } : null;
   }
 
   whyTheyAreNoPersonOfTheInn(holder: string): Refusable | null {

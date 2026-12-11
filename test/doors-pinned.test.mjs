@@ -99,6 +99,7 @@ const KNOCKS = {
   "POST /api/files/remove": { at: () => "/api/files/remove", send: (inn) => ({ url: inn.file }) },
   "POST /api/hello": plainly("/api/hello", { name: "gardener" }),
   "GET /api/names": plainly("/api/names"),
+  "POST /api/names/drop": plainly("/api/names/drop", { name: "samwise" }),
   "POST /api/names/move": plainly("/api/names/move", { name: "samwise", to: "nob" }),
   "GET /api/rooms": plainly("/api/rooms"),
   "POST /api/rooms": plainly("/api/rooms", { name: "kitchen" }),

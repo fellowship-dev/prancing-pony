@@ -73,7 +73,7 @@ async function taggableHolder(env: Env, body: TagBody) {
   const tag = String(body.tag || "").toLowerCase();
   if (!TAG_NAME.test(tag) || tag === INNKEEPER) throw new HttpError(400, "a tag is 1-24 characters: a-z, 0-9 and -; innkeeper is not one you can grant");
   if (isInnkeeperName(nick)) throw new HttpError(400, "the innkeeper holds every tag already");
-  const holder = await directory(env).holderOf(nick);
+  const holder: string | undefined = (await directory(env).personNamed(nick))?.holder;
   if (!holder) throw new HttpError(404, "nobody holds that name");
   if (holder === "guest") throw new HttpError(400, "guests share one key; give them a key of their own first");
   if (holder === "owner") throw new HttpError(400, "the innkeeper holds every tag already");
@@ -108,7 +108,7 @@ export async function removeSomeone(env: Env, auth: Auth, { as, name }: { as?: s
   mustNotHaveComeWithARoom(auth, "removes nobody from the inn");
   const nick = await nickFrom(env, auth, as);
   const leaving = String(name || "").toLowerCase();
-  const holder = isInnkeeperName(leaving) ? "owner" : await directory(env).holderOf(leaving);
+  const holder: string | undefined = isInnkeeperName(leaving) ? "owner" : (await directory(env).personNamed(leaving))?.holder;
   if (!holder) throw new HttpError(404, "nobody holds that name");
   if (holder === "owner") throw new HttpError(403, "nobody removes the innkeeper");
   if (holder === "guest") throw new HttpError(400, "guests share one key, so there is no key of their own to end");

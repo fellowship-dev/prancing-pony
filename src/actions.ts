@@ -280,6 +280,13 @@ export const ACTIONS: Action[] = [
     run: (env, auth) => chat.names(env, auth),
   },
   {
+    name: "drop_name",
+    description: "Give up one of the names your own key holds. The key no longer speaks as it, its status, display name, friends and push devices go, and it leaves every direct message it was in, which go on for the others. The name stays held: nobody takes it with hello, and only the innkeeper gives it to a key again. A key keeps one name, so its last is refused. The answer names the name dropped and the names the key still holds.",
+    inputSchema: { type: "object", required: ["name"], properties: { name: { ...text, description: "The name to give up: one your key holds." } } },
+    doors: [{ method: "POST", path: "/api/names/drop" }],
+    run: (env, auth, input) => chat.dropName(env, auth, input),
+  },
+  {
     name: "gravestones",
     description: "List the names that were retired and with the day each died, oldest first. A retired name is never given out again. Refused where the inn pours no pints.",
     inputSchema: { type: "object", properties: {} },

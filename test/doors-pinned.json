@@ -27,6 +27,7 @@
     { "door": "POST /api/files/remove",                     "by": "samwise",   "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/hello",                            "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/names",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/names/drop",                       "by": "samwise",   "status": 409, "no_key": 401, "stranger": 404 },
     { "door": "POST /api/names/move",                       "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "GET /api/rooms",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms",                            "by": "samwise",   "status": 201, "no_key": 401, "stranger": 201 },
@@ -831,6 +832,22 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      }
+    },
+    {
+      "name": "drop_name",
+      "description": "Give up one of the names your own key holds. The key no longer speaks as it, its status, display name, friends and push devices go, and it leaves every direct message it was in, which go on for the others. The name stays held: nobody takes it with hello, and only the innkeeper gives it to a key again. A key keeps one name, so its last is refused. The answer names the name dropped and the names the key still holds.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name to give up: one your key holds."
+          }
+        }
       }
     },
     {

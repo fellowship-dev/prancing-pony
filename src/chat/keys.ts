@@ -65,6 +65,16 @@ export async function names(env: Env, auth: Auth) {
   return { names: await directory(env).namesOf(auth.label) };
 }
 
+const NO_NAME_IS_DROPPED_YET = "the inn is between two versions and cannot drop a name just now; ask again in a minute";
+
+export async function dropName(env: Env, auth: Auth, body: { name?: unknown } = {}) {
+  if (auth.owner) throw new HttpError(403, "the innkeeper's own names are not dropped");
+  if (auth.guest) throw new HttpError(403, "guests share one key and hold no name of their own to drop");
+  const name: string = String(body.name ?? "").toLowerCase();
+  const left: Refusable & { names?: string[] } = orRefuse(await unlessTheRoomRunsOlderCode(() => directory(env).dropName({ nick: name, holder: auth.label }), NO_NAME_IS_DROPPED_YET));
+  return { dropped: name, names: left.names };
+}
+
 export async function gravestones(env: Env, auth: Auth) {
   pintsMustBeOn(env);
   mustNotHaveComeWithARoom(auth, "reads no gravestones of the inn");
@@ -146,6 +156,14 @@ async function openBoundedRoomToInviteTo(env: Env, auth: Auth, room: string): Pr
   return found;
 }
 
+const STEM = /^[a-z0-9_-]{1,20}$/;
+
+function stemAsAsked(stem: unknown): string {
+  const asked: string = String(stem || "").toLowerCase();
+  if (asked && !STEM.test(asked)) throw new HttpError(400, "`stem` is 1 to 20 characters, each a letter a to z, a digit, - or _, with capitals read as small letters, and the inn changes nothing else: ask for a stem written that way");
+  return asked;
+}
+
 async function nameToHandOver(env: Env, auth: Auth, name: unknown, stem: string): Promise<string> {
   if (name == null || name === "") return "";
   ownerOnly(auth);
@@ -200,16 +218,17 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
   if (!cameWith) ownerOnly(auth);
   const alone = cameWith || passTo;
   const granted: string[] = alone ? [alone.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
-  const handed: string = await nameToHandOver(env, auth, name, String(stem || ""));
+  const nameStem: string = stemAsAsked(stem);
+  const handed: string = await nameToHandOver(env, auth, name, nameStem);
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));
   const lifetime = Math.min(Math.max(Number(minutes) || 60, 1), 7 * 24 * 60);
   const count = handed ? 1 : Math.min(Math.max(Number(uses) || 1, 1), 100);
   if (carried.length && count !== 1) throw new HttpError(400, "an invitation that carries tags is of one use: make one for each person who is to hold them");
   const expiresAt = cameWith ? cameWith.ends_at : Date.now() + lifetime * 60000;
-  const nameStem = String(stem || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
+  const keptAs: string = String(label || handed || (alone ? alone.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest";
   const kept: { tags?: string[]; about?: string } | undefined = await directory(env).createInvite({
     hash: await sha256(code),
-    label: String(label || handed || (alone ? alone.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
+    label: keptAs,
     rooms: granted,
     password: password ? await sha256(code + ":" + password) : null,
     uses: count,
@@ -223,7 +242,7 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
   });
   if (carried.length && kept?.tags?.length !== carried.length) throw new HttpError(503, DIRECTORY_KEEPS_NO_TAGS_YET);
   if (said && kept?.about !== said) throw new HttpError(503, DIRECTORY_KEEPS_NO_ABOUT_YET);
-  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(handed ? { name: handed } : {}), ...(alone ? { only: alone.name } : {}), ...(carried.length ? { tags: carried } : {}), ...(said ? { about: said } : {}) };
+  return { code, link: `${origin}/join/${code}`, label: keptAs, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(handed ? { name: handed } : {}), ...(alone ? { only: alone.name } : {}), ...(carried.length ? { tags: carried } : {}), ...(said ? { about: said } : {}) };
 }
 
 const INVITATIONS_LOOKED_AT_A_MINUTE_FROM_ONE_ADDRESS = 30;
