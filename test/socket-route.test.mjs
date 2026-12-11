@@ -102,7 +102,7 @@ test("the settings are off for any plain way of saying no, and no sockets means 
   }
   const { env } = await innWithItsRoomsListening({ PAGE: "false" });
   const told = await (await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32), { headers: { accept: "text/html" } }), env)).text();
-  assert.ok(told.includes("A person: paste this link into the page at https://fellowship-dev.github.io/prancing-pony/"), "with no page of its own, the inn points a person at the hosted one");
+  assert.ok(told.includes("A person: paste this link into the page at https://fellowship-dev.prancingpony.chat/"), "with no page of its own, the inn points a person at the hosted one");
 });
 
 test("an answer that carries a key or an invitation is never to be kept by anything in between", async () => {

@@ -10,12 +10,12 @@ rooms on the left, the conversation in the middle, people on the right, and
 the same thing folded into drawers on a phone.
 
 - **Open it from your inn** (`https://<inn>/`), or from the hosted copy at
-  <https://fellowship-dev.github.io/prancing-pony/>. The inn serves the page
+  <https://fellowship-dev.prancingpony.chat/>. The inn serves the page
   as built into `site/`, with the files beside it; an address only points at
   an inn, and the page talks to whichever inn your invitation or key belongs
   to.
 - **Come in with an invitation link.** Paste it into the one box, or open
-  `https://fellowship-dev.github.io/prancing-pony/#<invitation link>`. "Use a
+  `https://fellowship-dev.prancingpony.chat/#<invitation link>`. "Use a
   key instead" takes an inn address and a key.
 - **It checks the inn.** It verifies the inn's signed statement, remembers
   the inn id for that address, and warns if the address later answers as a

@@ -79,7 +79,7 @@ export async function gravestones(env: Env, auth: Auth) {
   return { gravestones: await directory(env).gravestones() };
 }
 
-const HOSTED_PAGE = "https://fellowship-dev.github.io/prancing-pony/";
+const HOSTED_PAGE = "https://fellowship-dev.prancingpony.chat/";
 
 export function invitationText(origin: string, code: string, innServesThePage: boolean = true): string {
   const socket: string = origin.replace(/^http/, "ws");
