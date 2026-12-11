@@ -1,0 +1,13 @@
+#shade { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); z-index: 20; }
+#sheet { position: fixed; z-index: 30; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 32px)); background: var(--surface-page); border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+#sheet h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+#sheet p { margin: 0 0 12px; color: var(--text-muted); }
+#sheet .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+#sheet .acts button { height: 36px; padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--border); font-weight: 500; }
+#sheet .acts .go { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
+#sheet label { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+#friendList .row { padding: 2px 8px; }
+#friendList .act { flex: none; font-size: 12px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; }
+#friendList .act:hover, #friendList button.name:hover { color: var(--text); }
+#peopleList [role="button"] { cursor: pointer; }
+#sheet .choice { margin-bottom: 4px; }
