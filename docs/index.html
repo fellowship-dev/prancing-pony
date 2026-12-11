@@ -130,7 +130,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, unmark, unread, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -357,13 +357,14 @@ async function open(known, landIn = []) {
   keepDoor({ base, key });
   seen = seenAt(slot);
   $("gate").hidden = true; $("app").hidden = false; doorBack();
+  document.documentElement.dataset.tint = inn.tint;
   $("innName").textContent = inn.name;
   $("innName").title = inn.inn + (inn.checked ? " (signature checked)" : " (signature not checked by this browser)");
   $("innName").dataset.checked = inn.checked ? "yes" : "no";
   $("me").textContent = me.nick;
   await loadRooms();
   if (stale()) return;
-  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick });
+  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick, tint: inn.tint });
   drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
@@ -415,7 +416,8 @@ function drawInns() {
     const badge = el("button", "inn" + (isHere(one) ? " on" : ""), named.replace(/^the\s+/i, "").slice(0, 1));
     badge.type = "button";
     badge.title = named + " · " + hostOf(one);
-    badge.style.background = colour(one.inn || one.base);
+    const tint = tintOf(one.tint);
+    if (tint === "hall") badge.style.background = colour(one.inn || one.base); else badge.dataset.tint = tint;
     badge.setAttribute("aria-label", named + (news ? ", unread lines" : ""));
     if (isHere(one)) badge.setAttribute("aria-current", "true");
     if (news) badge.append(el("span", "news"));

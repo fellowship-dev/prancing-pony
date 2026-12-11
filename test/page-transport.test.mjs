@@ -24,6 +24,6 @@ test("web/src holds the transport the page imports, and main.ts hands it over", 
   assert.match(api, /export const fromBase64url\b/);
   assert.match(socket, /export class Link\b/);
   assert.match(socket, /new WebSocket\(/);
-  assert.match(main, /export \{ apiAt, fromBase64url \} from "\.\/api\.ts";/);
+  assert.match(main, /export \{ apiAt, fromBase64url, tintOf \} from "\.\/api\.ts";/);
   assert.match(main, /export \{ Link \} from "\.\/socket\.ts";/);
 });

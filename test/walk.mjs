@@ -2027,6 +2027,26 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const leftSecond = await letSocketGo(fromSecond);
       check(size.name, "a tap on the first badge takes the page back to the first inn, its socket and its room", leftSecond.fair && socketsTo(innBase) > toFirstBefore && back.badges[0].on && !back.badges[1].on && back.stored === innBase && back.storedHolds === "first", JSON.stringify({ ...leftSecond, back }));
 
+      const tintSeen = `(() => { const badges = [...document.querySelectorAll('#inns .inn:not(.add)')]; return { tint: document.documentElement.dataset.tint || '', page: getComputedStyle(document.body).backgroundColor, text: getComputedStyle(document.body).color, badges: badges.map((b) => getComputedStyle(b).backgroundColor), dark: matchMedia('(prefers-color-scheme: dark)').matches }; })()`;
+      await showInns(true);
+      const hallLook = await run(tintSeen);
+      await run(`(() => { const real = window.fetch; window.walkTintFetch = real; window.fetch = async (asked, how) => { const answer = await real(asked, how); if (!String(asked).startsWith(${JSON.stringify(secondBase + "/api/info")})) return answer; const info = await answer.json(); return new Response(JSON.stringify({ ...info, tint: "dusk" }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
+      await run(`${badge(1)}.click()`);
+      await until(inside(secondBase, "first"), "the second inn opens, tinted dusk", 20000);
+      await sleep(500);
+      await showInns(true);
+      const duskLook = await run(tintSeen);
+      await shot(`${size.name}-inns-dusk`);
+      await run(`${badge(0)}.click()`);
+      await until(inside(innBase, "first"), "back in the first inn, in the Great Hall", 20000);
+      await sleep(500);
+      await showInns(true);
+      const backLook = await run(tintSeen);
+      await run("window.fetch = window.walkTintFetch");
+      const dusk = duskLook.dark ? { page: "rgb(26, 32, 41)", text: "rgb(230, 236, 242)", accent: "rgb(127, 166, 204)" } : { page: "rgb(251, 252, 253)", text: "rgb(22, 32, 43)", accent: "rgb(62, 92, 122)" };
+      check(size.name, "an inn tinted dusk paints the page in the design system's Dusk palette and its badge in Dusk's accent", duskLook.tint === "dusk" && duskLook.page === dusk.page && duskLook.text === dusk.text && duskLook.badges[1] === dusk.accent && duskLook.badges[0] === hallLook.badges[0], JSON.stringify({ hallLook, duskLook }));
+      check(size.name, "switching back to an inn in the Great Hall gives the page its own look again, while the dusk inn's badge keeps its tint", backLook.tint === "hall" && backLook.page === hallLook.page && backLook.text === hallLook.text && backLook.badges[0] === hallLook.badges[0] && backLook.badges[1] === dusk.accent, JSON.stringify({ hallLook, backLook }));
+
       const friendAndDmRows = "[...document.querySelectorAll('#friendList .row, #dmList .row')].filter((row) => row.offsetParent !== null).map((row) => row.textContent)";
       const firstNick = await run("ponyWalk.me.nick.replace('@', '')");
       await knock(secondKey, "/api/friends", { as: secondMe.as, name: firstNick });

@@ -1,5 +1,6 @@
 #inns { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0; min-height: 0; overflow-y: auto; background: var(--surface-sidebar); border-right: 1px solid var(--border); }
 .inn { position: relative; flex: none; width: 40px; height: 40px; border-radius: var(--radius-round); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 15px; font-weight: 600; text-transform: uppercase; }
+.inn[data-tint] { background: var(--accent); color: var(--text-on-accent); }
 .inn.on { box-shadow: 0 0 0 2px var(--surface-sidebar), 0 0 0 4px var(--accent); }
 .inn.add { color: var(--text-muted); border: 1.5px dashed var(--border-strong); }
 .inn.add:hover { color: var(--text); border-color: var(--text); }

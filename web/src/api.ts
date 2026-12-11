@@ -18,7 +18,12 @@ interface Info {
   manifest: string;
   signature: string;
   main_room?: unknown;
+  tint?: unknown;
 }
+
+export const TINTS = ["hall", "dusk", "moss", "plum", "ember"] as const;
+export type Tint = (typeof TINTS)[number];
+export const tintOf = (asked: unknown): Tint => TINTS.find((one) => one === asked) || "hall";
 
 export async function answered<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
@@ -56,5 +61,6 @@ export async function meetInnAt(base: string, pins: Pins): Promise<Manifest> {
   pins.set(pin, manifest.inn);
   manifest.checked = checked === true;
   manifest.main_room = typeof info.main_room === "string" ? info.main_room : null;
+  manifest.tint = tintOf(info.tint);
   return manifest;
 }
