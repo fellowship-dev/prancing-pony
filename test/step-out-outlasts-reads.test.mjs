@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 const define = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise((done) => setImmediate(done)); };
@@ -16,7 +17,8 @@ define("fetch", (address, asked) => new Promise((answer) => {
 }));
 const arriveAt = (method, part) => transit.splice(transit.findIndex((one) => one.method === method && one.address.includes(part)), 1)[0].arrive();
 const arriveAll = async () => { await settle(); while (transit.length) { transit.shift().arrive(); await settle(); } };
-const presence = () => server.filter(([method, address]) => (method === "GET" && address.includes("as=")) || address.endsWith("/leave"));
+const presence = () => server.filter(([method, address]) => (method === "GET" && address.includes("as=")) || method === "POST");
+const pageScript = (readFileSync(new URL("../docs/index.html", import.meta.url), "utf8").split('<script type="module">')[1] || "").split("</script>")[0];
 
 const { Link } = await import("../web/src/socket.ts");
 const link = new Link({
@@ -48,4 +50,24 @@ test("a page out of view reads without its name, so it never comes back into the
   await arriveAll();
   assert.equal(server.length, 1);
   assert.equal(server[0][1].includes("as="), false);
+});
+
+test("a line, a reaction or a hide sent while the page was in view and arriving after the page stepped out does not leave the name in the room", async () => {
+  for (const [path, body] of [["/api/rooms/lobby/messages", { as: "as-sam", body: "hi" }], ["/api/rooms/lobby/reactions", { as: "as-sam", to: 3, emoji: "🍺", on: true }], ["/api/rooms/lobby/messages/3/hide", { as: "as-sam" }]]) {
+    server.length = 0; sight.hidden = false;
+    link.postHere(path, body);
+    await settle();
+    sight.hidden = true;
+    link.stepOut();
+    arriveAt("POST", "/leave");
+    arriveAt("POST", path);
+    await arriveAll();
+    assert.match(presence().at(-1)[1], /\/api\/rooms\/lobby\/leave$/, path);
+  }
+});
+
+test("the page sends every read that names it and every line it writes in a room through the link, so stepping out waits for them", () => {
+  assert.equal(/[?&]as=" \+/.test(pageScript), false, "the page builds no read with as= of its own");
+  const around = pageScript.match(/api\("POST", (?:"\/api\/rooms\/" \+ encodeURIComponent\((?:current|room|name)\) \+ "\/(?:messages|reactions|note)|path, |path \+ "\/")[^\n]*/g) || [];
+  assert.deepEqual(around, [], "these write a line in the room; the page sends them with postHere");
 });
