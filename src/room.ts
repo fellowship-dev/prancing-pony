@@ -907,6 +907,10 @@ export class Room extends DurableObject {
     return { here };
   }
 
+  headcount(): { here: number; lines: number } {
+    return { here: this.who().here.length, lines: this.sql.exec(`SELECT COUNT(*) AS lines FROM messages WHERE ${IS_SAID} AND ${DELETED} IS NULL`).one().lines };
+  }
+
   async fetch(request) {
     const nick = request.headers.get("x-pony-nick");
     if (request.headers.get("upgrade") !== "websocket" || !nick) return new Response("expected a websocket", { status: 426 });

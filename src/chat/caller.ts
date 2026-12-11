@@ -1,5 +1,5 @@
 import { HttpError, innKey, innKeyHex, sha256, signText } from "../records.ts";
-import { isInnkeeperName } from "../display-names.ts";
+import { displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { DM_ROOM_PREFIX, holdsItsPlaceAs } from "../directory.ts";
 
 export { HttpError, sha256 };
@@ -21,11 +21,16 @@ export const hex = (buffer: ArrayBuffer | Uint8Array): string => [...new Uint8Ar
 
 export const innName = (env: Env): string => env.INN_NAME || "The Prancing Pony";
 
+export const MOST_AN_ABOUT_SAYS = 200;
+export const aboutAsOneLine = (written: unknown): string => displayNameWithNothingHiddenInIt(written);
+const aboutTheInn = (env: Env): string => aboutAsOneLine(env.INN_ABOUT).slice(0, MOST_AN_ABOUT_SAYS);
+
 export async function info(env: Env) {
   const { id } = await innKey(env);
   const manifest = JSON.stringify({
     inn: id,
     name: innName(env),
+    ...(aboutTheInn(env) ? { about: aboutTheInn(env) } : {}),
     open: doorIsOpen(env),
     ...(isPaused(env) ? { paused: true } : {}),
     line_length: lineLength(env),

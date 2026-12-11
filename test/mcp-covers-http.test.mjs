@@ -34,7 +34,7 @@ test("no action name and no method and path is declared twice", () => {
 });
 
 test("every door in the table is found by its own method and path", () => {
-  const example = { room: "stable", contract: "7", line: "3", secret: "0f".repeat(24) };
+  const example = { room: "stable", contract: "7", line: "3", secret: "0f".repeat(24), code: "0f".repeat(16) };
   for (const door of DOORS) {
     const path = door.path.replace(/:([a-z]+)/g, (whole, name) => example[name]);
     const found = doorFor(door.method, path);

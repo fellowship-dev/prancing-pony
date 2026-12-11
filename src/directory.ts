@@ -73,6 +73,18 @@ const A_CLIENT_WITH_NO_GRANT_IS_KEPT_MS = 7 * 24 * HOUR_MS;
 const hashNobodyHolds = (): string => [...crypto.getRandomValues(new Uint8Array(32))].map((byte: number): string => byte.toString(16).padStart(2, "0")).join("");
 const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).host : address);
 const inOrder = (one: string, other: string): [string, string] => (one < other ? [one, other] : [other, one]);
+export type InvitationMaker = { name: string; display: string | null };
+export type InvitationSeen = { expires_at: number; uses_left: number; password: boolean; name: string | null; by: InvitationMaker | null; about: string | null; rooms: string[] };
+const NO_SUCH_INVITATION = "no such invitation: it is wrong, used up or over";
+const LOOKED_AT_TOO_OFTEN = "too many invitations looked at from this address in a minute; wait a minute and look again";
+
+function isOverALimitOfAMinute(counted: Map<string, number[]>, limiter: string, most: number, now: number): boolean {
+  for (const [kept, times] of counted) if (times.every((at: number): boolean => now - at >= A_MINUTE_MS)) counted.delete(kept);
+  const lately: number[] = (counted.get(limiter) ?? []).filter((at: number): boolean => now - at < A_MINUTE_MS);
+  if (lately.length >= most) return true;
+  counted.set(limiter, [...lately, now]);
+  return false;
+}
 
 export function sobrietyOf(env) {
   const everyHours = Number(env.SOBER_EVERY_HOURS);
@@ -101,6 +113,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_invites (hash TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_makers (hash TEXT PRIMARY KEY, holder TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_tags (hash TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (hash, tag))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS invite_abouts (hash TEXT PRIMARY KEY, about TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_keys (label TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
@@ -141,6 +154,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS hook_runs_that_failed (label TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (label, what))");
     this.clientsAskedForAt = new Map<string, number>();
     this.signInsCounted = new Map<string, number[]>();
+    this.invitationLooksCounted = new Map<string, number[]>();
     this.rememberLabelsGivenBeforeTheyWereKept();
   }
 
@@ -159,13 +173,7 @@ export class Directory extends DurableObject {
   }
 
   isOverTheSignInLimit({ what, who, most, now = Date.now() }: { what: string; who: string; most: number; now?: number }): boolean {
-    const counted: Map<string, number[]> = this.signInsCounted;
-    for (const [limiter, times] of counted) if (times.every((at: number): boolean => now - at >= A_MINUTE_MS)) counted.delete(limiter);
-    const limiter: string = `${what} ${who}`;
-    const lately: number[] = (counted.get(limiter) ?? []).filter((at: number): boolean => now - at < A_MINUTE_MS);
-    if (lately.length >= most) return true;
-    counted.set(limiter, [...lately, now]);
-    return false;
+    return isOverALimitOfAMinute(this.signInsCounted, `${what} ${who}`, most, now);
   }
 
   openSignIn({ requestHash, clientId, redirectUri, state, codeChallenge, resource, now = Date.now() }: SignInAsked): Refusable {
@@ -383,6 +391,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM invites WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
     this.sql.exec("DELETE FROM invite_stems WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
     this.sql.exec("DELETE FROM invite_makers WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
+    this.sql.exec("DELETE FROM invite_abouts WHERE hash IN (SELECT hash FROM room_invites WHERE room = ?)", name);
     this.sql.exec("DELETE FROM room_invites WHERE room = ?", name);
   }
 
@@ -546,7 +555,7 @@ export class Directory extends DurableObject {
     return (!heldBy || heldBy === name) && !this.labelWasEverGiven(name) && !readsAsTheInnkeeper(name);
   }
 
-  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "", name = "", tags = [] }: { hash: string; label: string; rooms: string[]; password: string | null; uses: number; expiresAt: number; stem: string; only: string | null; by?: string; name?: string; tags?: string[] }): { tags: string[] } {
+  createInvite({ hash, label, rooms, password, uses, expiresAt, stem, only, by = "", name = "", tags = [], about = "" }: { hash: string; label: string; rooms: string[]; password: string | null; uses: number; expiresAt: number; stem: string; only: string | null; by?: string; name?: string; tags?: string[]; about?: string }): { tags: string[]; about: string } {
     if (name) this.sql.exec("DELETE FROM invites WHERE hash IN (SELECT hash FROM invite_names WHERE name = ?)", name);
     this.sql.exec("DELETE FROM invites WHERE expires_at < ? OR uses_left < 1", Date.now());
     this.sql.exec("DELETE FROM invite_stems WHERE hash NOT IN (SELECT hash FROM invites)");
@@ -554,6 +563,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM room_invites WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM invite_makers WHERE hash NOT IN (SELECT hash FROM invites)");
     this.sql.exec("DELETE FROM invite_tags WHERE hash NOT IN (SELECT hash FROM invites)");
+    this.sql.exec("DELETE FROM invite_abouts WHERE hash NOT IN (SELECT hash FROM invites)");
     const carried: string[] = uses === 1 && !only && by === INNKEEPER_HOLDER ? tags : [];
     if (only) this.sql.exec("INSERT INTO room_invites (hash, room) VALUES (?, ?)", hash, only);
     this.sql.exec("INSERT INTO invites (hash, label, rooms, password, uses_left, expires_at) VALUES (?, ?, ?, ?, ?, ?)", hash, label, JSON.stringify(rooms), password, uses, expiresAt);
@@ -561,7 +571,32 @@ export class Directory extends DurableObject {
     if (name) this.sql.exec("INSERT INTO invite_names (hash, name) VALUES (?, ?)", hash, name);
     if (by) this.sql.exec("INSERT INTO invite_makers (hash, holder) VALUES (?, ?)", hash, by);
     for (const tag of carried) this.sql.exec("INSERT OR IGNORE INTO invite_tags (hash, tag) VALUES (?, ?)", hash, tag);
-    return { tags: carried };
+    if (about) this.sql.exec("INSERT INTO invite_abouts (hash, about) VALUES (?, ?)", hash, about);
+    return { tags: carried, about };
+  }
+
+  lookAtInvitation({ hash, from, most, now = Date.now() }: { hash: string; from: string; most: number; now?: number }): InvitationSeen | Refusable {
+    if (isOverALimitOfAMinute(this.invitationLooksCounted, from, most, now)) return { error: LOOKED_AT_TOO_OFTEN, status: 429 };
+    const row = this.sql.exec("SELECT rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
+    const made = this.sql.exec("SELECT holder FROM invite_makers WHERE hash = ?", hash).toArray()[0];
+    const cameWith = this.sql.exec("SELECT room FROM room_invites WHERE hash = ?", hash).toArray()[0];
+    const isOver: boolean = !row || row.uses_left < 1 || row.expires_at < now || (made && !this.keyIsAlive(made.holder)) || (cameWith && (this.roomIsOver(cameWith.room) || "archived" in this.archivalOf(cameWith.room)));
+    if (isOver) return { error: NO_SUCH_INVITATION, status: 404 };
+    const handed = this.sql.exec("SELECT name FROM invite_names WHERE hash = ?", hash).toArray()[0];
+    const about = this.sql.exec("SELECT about FROM invite_abouts WHERE hash = ?", hash).toArray()[0];
+    const rooms: string[] = JSON.parse(row.rooms).filter((name: string): boolean => {
+      const room = this.getRoom(name);
+      return !!room && !room.dm && !room.closed && !room.archived;
+    });
+    return { expires_at: row.expires_at, uses_left: row.uses_left, password: !!row.password, name: handed ? handed.name : null, by: made ? this.makerOfAnInvitation(made.holder) : null, about: about ? about.about : null, rooms };
+  }
+
+  makerOfAnInvitation(holder: string): InvitationMaker | null {
+    const newest: string | undefined = this.namesOf(holder)[0];
+    if (!newest) return null;
+    const name: string = holder === INNKEEPER_HOLDER ? "@" + newest : newest;
+    const shown = this.sql.exec("SELECT display FROM display_names WHERE nick = ?", name).toArray()[0];
+    return { name, display: shown ? shown.display : null };
   }
 
   endInvitationsMadeBy(holder: string) {
@@ -570,6 +605,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM invite_names WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM room_invites WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM invite_tags WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
+    this.sql.exec("DELETE FROM invite_abouts WHERE hash IN (SELECT hash FROM invite_makers WHERE holder = ?)", holder);
     this.sql.exec("DELETE FROM invite_makers WHERE holder = ?", holder);
   }
 

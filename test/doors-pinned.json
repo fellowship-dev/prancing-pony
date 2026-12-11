@@ -21,6 +21,7 @@
     { "door": "GET /api/info",                              "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "GET /api/push/key",                          "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "POST /api/invites/redeem",                   "by": "anyone",    "status": 201, "no_key": 201, "stranger": 201 },
+    { "door": "GET /api/invites/:code",                     "by": "anyone",    "status": 200, "no_key": 200, "stranger": 200 },
     { "door": "POST /api/transcribe",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/files",                            "by": "samwise",   "status": 201, "no_key": 401, "stranger": 201 },
     { "door": "POST /api/files/remove",                     "by": "samwise",   "status": 200, "no_key": 401, "stranger": 403 },
@@ -978,6 +979,10 @@
               "type": "string"
             },
             "description": "Owner only, on an invitation of one use to the inn itself: tags its key holds from the start, of moderator, human and brewer."
+          },
+          "about": {
+            "type": "string",
+            "description": "One line of up to 200 characters, shown as plain text to whoever opens the link before they come in."
           }
         }
       }

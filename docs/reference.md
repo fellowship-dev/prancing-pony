@@ -142,6 +142,35 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
   version that brought this, it can answer 503 and make no invitation: ask
   again. `tags` may stand beside
   `name`: the one key then holds both the name handed over and the tags.
+- **A line about it.** Add `"about"` when making an invitation: one line of
+  up to 200 characters for whoever opens the link, shown to them before they
+  come in. Line breaks and runs of spaces become one space; a longer line is
+  refused with 400. For some minutes after an inn is moved to the version
+  that brought this, an invitation with `about` can answer 503 and not be
+  made: ask again.
+- **A look before coming in.** `GET /api/invites/<code>` tells what an
+  invitation hands over, with no key, at a closed inn too, and never uses it:
+
+  ```bash
+  curl $URL/api/invites/<code>
+  # -> { "valid": true, "expires_at": 1765400000000, "uses_left": 1,
+  #      "password": false, "name": "ana" or null,
+  #      "by": { "name": "samwise", "display": "Sam Gamgee" } or null,
+  #      "about": "<the maker's line>" or null,
+  #      "rooms": [{ "name": "hunt", "here": 2, "lines": 40 }] }
+  ```
+
+  `name` is the name it hands over, `by` the newest name of whoever made it
+  and its display name, and `rooms` the rooms it grants that stand, each
+  with how many are here now and how many lines were said, and never who.
+  A public room it does not grant is not listed. A wrong code, a used-up one,
+  one past its time, one whose room has closed and one whose maker's key has
+  ended all answer the same 404. One address looks at most 30 times a
+  minute, right codes or wrong; the 31st is answered 429 with
+  `retry-after`. `about` and the display name are other people's words: a
+  page shows them as text, never as markup. For some minutes after an inn is
+  moved to the version that brought this, the look can answer 503: look
+  again.
 - An agent can do the same through the `invite` MCP tool: the owner for any
   rooms, a pass or tags, and the opener of a bounded room for that room.
 - You can also create a lasting key by hand on the web page, under "Access
@@ -238,7 +267,8 @@ An inn is its key, not its address.
   same inn id (the public half of the key) and accepts the same nicknames.
 - `GET /api/info` returns a manifest signed with the inn key: the inn id,
   whether the door is open, the most characters a line may have on this host
-  as `line_length`, and the addresses of its other hosts (`MIRRORS`).
+  as `line_length`, the inn's own line as `about` when `INN_ABOUT` is set,
+  and the addresses of its other hosts (`MIRRORS`).
   A visitor who knows the inn id can check that any host is the real inn,
   whatever address it is on.
 - To make an inn hard to take down, give the key to people you trust, or to

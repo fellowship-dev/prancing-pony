@@ -38,6 +38,7 @@ interface Env {
   OWNER_TOKEN?: string;
   INN_KEY?: string;
   INN_NAME?: string;
+  INN_ABOUT?: string;
   MIRRORS?: string;
   OPEN_DOOR?: string;
   PAUSED?: string;

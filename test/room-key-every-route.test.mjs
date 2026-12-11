@@ -165,6 +165,7 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "GET /api/info": { neverAsksForAKey: true },
   "GET /api/push/key": { neverAsksForAKey: true },
   "POST /api/invites/redeem": { neverAsksForAKey: true },
+  "GET /api/invites/:code": { neverAsksForAKey: true },
   "GET /api/rooms/:room/ws": { triedAbove: "the socket of every other room is tried with the routes that name another room" },
   "POST /api/hello": { at: () => "/api/hello", send: () => ({ name: "ana-two" }), status: 200 },
   "GET /api/names": { at: () => "/api/names", status: 200 },

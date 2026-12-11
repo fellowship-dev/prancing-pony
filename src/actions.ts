@@ -319,7 +319,7 @@ export const ACTIONS: Action[] = [
   {
     name: "invite",
     description: "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes. The owner passes `only` for a pass to one private room: its keys see that room and nothing else of the inn, and last until the room is deleted or the key is ended.",
-    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, only: { ...text, description: "Owner only. An ordinary private room: the invitation is a pass to that room alone, and its keys see nothing else of the inn." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." }, name: { ...text, description: "The owner only: a name nobody holds yet, such as one an import brought in. The one key redeemed speaks under it without calling hello." }, tags: { type: "array", items: text, description: "Owner only, on an invitation of one use to the inn itself: tags its key holds from the start, of moderator, human and brewer." } } },
+    inputSchema: { type: "object", properties: { rooms: { type: "array", items: text, description: "Private rooms the invitation grants. Public rooms need no grant." }, room: { ...text, description: "A bounded room you opened: the invitation is to that room alone and lasts as long as it does." }, only: { ...text, description: "Owner only. An ordinary private room: the invitation is a pass to that room alone, and its keys see nothing else of the inn." }, label: { ...text, description: "A short name for who it is for." }, minutes: { type: "number" }, uses: { type: "number" }, password: text, stem: { ...text, description: "Each key redeemed gets a numbered name from this stem (orc gives orc-1, orc-2, ...) and speaks under it without calling hello." }, name: { ...text, description: "The owner only: a name nobody holds yet, such as one an import brought in. The one key redeemed speaks under it without calling hello." }, tags: { type: "array", items: text, description: "Owner only, on an invitation of one use to the inn itself: tags its key holds from the start, of moderator, human and brewer." }, about: { ...text, description: "One line of up to 200 characters, shown as plain text to whoever opens the link before they come in." } } },
     doors: [{ method: "POST", path: "/api/invites", status: 201, noStore: true }],
     run: (env, auth, input, origin) => chat.createInvite(env, auth, input, origin),
   },
@@ -446,6 +446,12 @@ export const ACTIONS: Action[] = [
     run: (env, auth, input) => chat.redeemInvite(env, input),
   },
   {
+    name: "look_at_invitation",
+    none: "the page that opens an invitation's link looks at it before anyone holds a key, so it comes before any tool",
+    doors: [{ method: "GET", path: "/api/invites/:code", noStore: true, keyless: true }],
+    run: (env, auth, input, origin, request) => chat.lookAtInvitation(env, input, request),
+  },
+  {
     name: "info",
     none: "describes the inn to a client before it has a key",
     doors: [{ method: "GET", path: "/api/info", anyMethod: true, keyless: true }],
@@ -565,7 +571,7 @@ export const ACTIONS: Action[] = [
 
 export const TOOLS = ACTIONS.filter((action) => action.description);
 
-const PARAMETER: Record<string, string> = { room: "([^/]+)", contract: "([0-9]{1,7}|[0-9a-fA-F]{8,64})", line: "(\\d+)", secret: "([^/]+)" };
+const PARAMETER: Record<string, string> = { room: "([^/]+)", contract: "([0-9]{1,7}|[0-9a-fA-F]{8,64})", line: "(\\d+)", secret: "([^/]+)", code: "([^/]+)" };
 
 export const DOORS = ACTIONS.flatMap((action) => action.doors.map((door) => {
   const parameters = [...door.path.matchAll(/:([a-z]+)/g)].map((found) => found[1]);

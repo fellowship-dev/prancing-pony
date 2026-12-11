@@ -93,6 +93,7 @@ const KNOCKS = {
   "GET /api/info": plainly("/api/info"),
   "GET /api/push/key": plainly("/api/push/key"),
   "POST /api/invites/redeem": { at: () => "/api/invites/redeem", send: (inn) => ({ code: inn.code }) },
+  "GET /api/invites/:code": { at: (inn) => `/api/invites/${inn.code}` },
   "POST /api/transcribe": plainly("/api/transcribe", "a recording of a few words"),
   "POST /api/files": plainly("/api/files?room=stable&name=yard.png", "a picture of the yard"),
   "POST /api/files/remove": { at: () => "/api/files/remove", send: (inn) => ({ url: inn.file }) },

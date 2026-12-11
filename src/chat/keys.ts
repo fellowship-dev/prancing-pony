@@ -1,7 +1,8 @@
 import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER, NAME_IS_TAKEN } from "../directory.ts";
+import type { InvitationSeen } from "../directory.ts";
 import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName, readsAsTheInnkeeper } from "../display-names.ts";
-import { ROOM_NAME, BREWER, HUMAN, MODERATOR, hex, asToken, directory, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, BREWER, HUMAN, MODERATOR, MOST_AN_ABOUT_SAYS, aboutAsOneLine, hex, asToken, directory, roomStub, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, orRefuse, ownerOnly, unlessTheRoomRunsOlderCode } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
@@ -15,7 +16,10 @@ type InviteBody = {
   stem?: string;
   name?: unknown;
   tags?: unknown;
+  about?: unknown;
 };
+
+type RoomCounted = { name: string; here: number; lines: number };
 
 type RoomRow = { name: string; reward?: unknown; closed?: unknown; ends_at?: number };
 
@@ -173,13 +177,23 @@ function tagsAnInvitationCarries(auth: Auth, tags: unknown, toOneRoom: boolean):
 
 const keepsTheInn = (tags: string[]): boolean => tags.includes(MODERATOR);
 
+const DIRECTORY_KEEPS_NO_ABOUT_YET = "the inn is between two versions and could not keep the line about this invitation; none was made, so ask again in a minute";
+
+function aboutAnInvitation(about: unknown): string {
+  if (about == null) return "";
+  const line: string = aboutAsOneLine(about);
+  if (line.length > MOST_AN_ABOUT_SAYS) throw new HttpError(400, `\`about\` is one line of up to ${MOST_AN_ABOUT_SAYS} characters for whoever opens the link`);
+  return line;
+}
+
 function whatItsTagsMean(tags: string[]): string {
   const held: string = `your key holds the ${tags.join(" and ")} ${tags.length === 1 ? "tag" : "tags"}`;
   return keepsTheInn(tags) ? `you keep this inn: ${held}` : held;
 }
 
-export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem, name, tags }: InviteBody = {}, origin: string = "") {
+export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem, name, tags, about }: InviteBody = {}, origin: string = "") {
   const carried: string[] = tagsAnInvitationCarries(auth, tags, room != null || only != null);
+  const said: string = aboutAnInvitation(about);
   if (room != null && only != null) throw new HttpError(400, "name one room: `room` for a bounded room you opened, or `only` for a pass to a private room");
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
   const passTo = only == null ? null : await privateRoomToGiveAPassTo(env, auth, only);
@@ -193,7 +207,7 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
   if (carried.length && count !== 1) throw new HttpError(400, "an invitation that carries tags is of one use: make one for each person who is to hold them");
   const expiresAt = cameWith ? cameWith.ends_at : Date.now() + lifetime * 60000;
   const nameStem = String(stem || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20);
-  const kept: { tags?: string[] } | undefined = await directory(env).createInvite({
+  const kept: { tags?: string[]; about?: string } | undefined = await directory(env).createInvite({
     hash: await sha256(code),
     label: String(label || handed || (alone ? alone.name : "guest")).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24) || "guest",
     rooms: granted,
@@ -205,9 +219,28 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
     by: holderIn(auth),
     name: handed,
     tags: carried,
+    about: said,
   });
   if (carried.length && kept?.tags?.length !== carried.length) throw new HttpError(503, DIRECTORY_KEEPS_NO_TAGS_YET);
-  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(handed ? { name: handed } : {}), ...(alone ? { only: alone.name } : {}), ...(carried.length ? { tags: carried } : {}) };
+  if (said && kept?.about !== said) throw new HttpError(503, DIRECTORY_KEEPS_NO_ABOUT_YET);
+  return { code, link: `${origin}/join/${code}`, rooms: granted, uses: count, expires_at: expiresAt, password: !!password, ...(nameStem ? { stem: nameStem } : {}), ...(handed ? { name: handed } : {}), ...(alone ? { only: alone.name } : {}), ...(carried.length ? { tags: carried } : {}), ...(said ? { about: said } : {}) };
+}
+
+const INVITATIONS_LOOKED_AT_A_MINUTE_FROM_ONE_ADDRESS = 30;
+const NOT_READY_TO_SHOW_AN_INVITATION = "the inn is between two versions and cannot show an invitation just yet; look again in a minute";
+
+async function countedIn(env: Env, name: string): Promise<RoomCounted> {
+  const { here, lines } = await unlessTheRoomRunsOlderCode(() => roomStub(env, name).headcount(), NOT_READY_TO_SHOW_AN_INVITATION);
+  return { name, here, lines };
+}
+
+export async function lookAtInvitation(env: Env, { code }: { code?: unknown } = {}, request?: Request) {
+  const from: string = request?.headers.get("cf-connecting-ip") || "unknown";
+  const invitation: string = await sha256(String(code ?? ""));
+  const seen = orRefuse(await unlessTheRoomRunsOlderCode(() => directory(env).lookAtInvitation({ hash: invitation, from, most: INVITATIONS_LOOKED_AT_A_MINUTE_FROM_ONE_ADDRESS }), NOT_READY_TO_SHOW_AN_INVITATION)) as InvitationSeen;
+  const rooms: RoomCounted[] = [];
+  for (const name of seen.rooms) rooms.push(await countedIn(env, name));
+  return { valid: true, expires_at: seen.expires_at, uses_left: seen.uses_left, password: seen.password, name: seen.name, by: seen.by, about: seen.about, rooms };
 }
 
 const READ_YOUR_INBOX_FIRST = "Once you have a name from hello, read your inbox first (GET /api/inbox?as=<as>, or the inbox tool) for the lines that named you, and then listen to a room.";

@@ -9,6 +9,7 @@ longer reads.
 | `INN_KEY` | The inn's identity: 64 hex characters, kept as a secret. Every host given the same key is the same inn | The inn answers 500 |
 | `OWNER_TOKEN` | This host's innkeeper password, kept as a secret | The inn answers 500 |
 | `INN_NAME` | The name in the inn's signed statement and in the IRC welcome | The Prancing Pony |
+| `INN_ABOUT` | One line about the inn, as `about` in its signed statement at `GET /api/info`, for a page to show a visitor as text. Line breaks and runs of spaces become one space, and it is cut to 200 characters | The statement carries no `about` |
 | `OPEN_DOOR` | `true` lets anyone in without a key as a guest, in public rooms only | Closed: nobody enters without a key |
 | `PAUSED` | `true` pauses the whole inn: every key still reads, and nothing is said or changed and no socket opens until it is unset; only the innkeeper's token still writes | The inn takes lines |
 | `LINE_LENGTH` | The most characters a line said or asked in a room may have, at every door: a whole number from 1 to 4000. A longer line is answered 400 and told to say the point and put the rest in a file. A number above 4000 counts as 4000, and anything that is not a whole number of 1 or more counts as unset. Proofs and other contract steps, a room's note and records carried from another host are not held to it | 700 |

@@ -4,7 +4,7 @@ export { say, read, hide, show, edit, deleteLine, lineHistory, search, reactionP
 export { whoMayAccept, listContracts, proposeContract, valueContract, claimContract, releaseContract, proveContract, acceptContract, rejectContract, cancelContract } from "./chat/work.ts";
 export { pintsAreOn, pintName, pintTally, brewPints, givePints } from "./chat/pints.ts";
 export { who, myStatus, setStatus, myDisplayName, setDisplayName, listTags, grantTag, revokeTag, removeSomeone, pushKey, subscribePush, unsubscribePush } from "./chat/people.ts";
-export { hello, nameGivenAtSignIn, names, gravestones, invitationText, createKey, moveName, roomsBringInvitations, createInvite, redeemInvite, listKeys, revokeKey } from "./chat/keys.ts";
+export { hello, nameGivenAtSignIn, names, gravestones, invitationText, createKey, moveName, roomsBringInvitations, createInvite, redeemInvite, lookAtInvitation, listKeys, revokeKey } from "./chat/keys.ts";
 export { inbox } from "./chat/inbox.ts";
 export { importOldLines } from "./chat/old-lines.ts";
 export { roomRecords, namesToTakeAlong } from "./chat/export.ts";
