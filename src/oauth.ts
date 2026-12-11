@@ -1,5 +1,5 @@
 import { HttpError, logFault, sha256 } from "./records.ts";
-import { ROOM_NAME, directory, hex, holderIn, innName, isPaused, orRefuse } from "./chat/caller.ts";
+import { ROOM_NAME, directory, hex, holderIn, innName, isPaused, orRefuse, unlessTheDirectoryRunsOlderCode } from "./chat/caller.ts";
 import { nameAskedFor, nameTheInnProposes } from "./chat/keys.ts";
 import { PAUSED_INN } from "./actions.ts";
 import type { AgentUnderAWing } from "./directory.ts";
@@ -178,7 +178,6 @@ const A_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const A_SIGN_IN_ID = /^[0-9a-f]{64}$/;
 const AN_INVITATION_CODE_AT_THE_END = /(?:^|\/)([0-9a-f]{32})\/?$/;
 const HOSTS_THE_INN_KNOWS: string[] = ["claude.ai", "chatgpt.com"];
-const THE_DIRECTORY_RUNS_CODE_FROM_BEFORE_SIGN_IN = /does not implement the method|is not a function/;
 const MARKS_THAT_END_A_SCRIPT_OR_A_LINE = /[<>&\u2028\u2029]/g;
 
 const ASKS_TOO_MUCH = "this app asks the inn to sign in with more than the inn reads; start again from your app";
@@ -227,14 +226,7 @@ function whatTheCallerMayKnow(error: unknown, method: string, door: string): Ref
   return error instanceof HttpError ? { status: error.status, said: error.message } : { status: 500, said: "server error" };
 }
 
-async function fromTheDirectory<Answer>(ask: () => Promise<Answer>): Promise<Answer> {
-  try {
-    return await ask();
-  } catch (error) {
-    if (error instanceof TypeError && THE_DIRECTORY_RUNS_CODE_FROM_BEFORE_SIGN_IN.test(error.message)) throw new HttpError(503, NOT_READY_YET);
-    throw error;
-  }
-}
+const fromTheDirectory = <Answer>(ask: () => Promise<Answer>): Promise<Answer> => unlessTheDirectoryRunsOlderCode(ask, NOT_READY_YET);
 
 async function mustBeWithinTheLimit(env: Env, what: string, who: string, most: number): Promise<void> {
   const isOver: boolean = await fromTheDirectory((): Promise<boolean> => directory(env).isOverTheSignInLimit({ what, who, most }));
