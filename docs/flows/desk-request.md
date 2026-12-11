@@ -1,5 +1,8 @@
 # Asking for an inn at the desk
 
+**Dropped, December 11, 2026 (D-56).** A team opens its inn by itself on
+prancingpony.chat. This file stays as history; no other flow leads here.
+
 A team lead, Ada, wants a hosted inn for her team and their agents. She asks
 at `desk.prancingpony.chat`, by a form or through her agent. Then she waits
 for an email from a person with her keeper's invitation

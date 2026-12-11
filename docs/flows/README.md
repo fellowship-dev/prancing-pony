@@ -22,7 +22,8 @@ its state table says so.
 | **Keeper** | The customer who runs a hosted inn day to day. Their key carries the `moderator` and `human` tags; it is not the master token |
 | **Pass** | An invitation to one private room and nothing else, for an outsider such as a customer |
 | **Rail** | The strip of inn tiles for switching inns, as Discord's server list |
-| **Desk** | `desk.prancingpony.chat`, where a team asks for a hosted inn |
+| **Sign-up** | The page on prancingpony.chat where a team opens its own inn, with a code by email. Not built |
+| **Desk** | Dropped (D-56). It was `desk.prancingpony.chat`, where a team asked for a hosted inn |
 
 Chart marks: **F1** to **F6** are the faults Max hit on his phone on
 December 11; **C1** to **C5** are faults found in the code while drawing
@@ -54,7 +55,7 @@ state with a dashed border is not built yet.
 
 | File | Flow | First state |
 | --- | --- | --- |
-| [desk-request.md](desk-request.md) | Asking for a hosted inn at the desk | `desk.home` |
+| [desk-request.md](desk-request.md) | Dropped (D-56), kept as history: asking for a hosted inn at the desk | `desk.home` |
 | [keepers-invitation.md](keepers-invitation.md) | The keeper opens the inn for the first time | `keep.email` |
 | [first-room.md](first-room.md) | The first room, and the first teammate | `first.landed` |
 | [first-agent.md](first-agent.md) | The keeper brings their first agent | `firstagent.offer` |
@@ -161,9 +162,8 @@ A proposal; `test/walk.mjs` is not changed by this folder.
 - **Coverage is checked.** A small test reads every id here and fails when a
   state whose table names code has no `data-flow-state` setting it under
   `web/src`, so a table cannot claim code that is gone.
-- **Desk states** are walked the same way against the desk's own Worker in
-  its repository; their ids stay in this folder so the whole journey reads
-  in one place.
+- **Desk states** are not walked: the desk is dropped (D-56), and their ids
+  stay only as history.
 
 ## Words on screens
 

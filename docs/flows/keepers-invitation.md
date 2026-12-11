@@ -3,7 +3,8 @@
 Ada's inn is open. A person ran `bin/workspace.mjs open brightwater`, which made
 the keeper's invitation: one use, seven days, carrying the `moderator` and
 `human` tags ([docs/hosting-workspaces.md](../hosting-workspaces.md)). It
-reaches Ada by an email written by hand (**C4**). She opens it and should
+reaches Ada by an email written by hand (**C4**); once a team opens its own
+inn on prancingpony.chat, the sign-up there sends it. She opens it and should
 understand at once that this inn is hers to run.
 
 Today she gets the same splash as any guest (**F1**: the name may even be
@@ -58,7 +59,7 @@ stateDiagram-v2
     state "keep.name<br/>What should your team call you?" as name
     state "keep.redeeming<br/>Opening your inn…" as red
     state "keep.landed<br/>lobby, with a first-night list" as landed
-    state "keep.spent<br/>link expired: get a new one<br/>from the desk, by request id" as spent
+    state "keep.spent<br/>link expired: get a new one<br/>on prancingpony.chat" as spent
 
     [*] --> email
     email --> splash : Open Brightwater
@@ -66,7 +67,7 @@ stateDiagram-v2
     splash --> name : Come in
     name --> red : Come in
     red --> landed : key with the keeper's tags
-    spent --> [*] : desk.status
+    spent --> email : your email, a fresh link
     landed --> [*] : first.landed
 
     classDef todo stroke-dasharray:5 4
@@ -81,24 +82,24 @@ stateDiagram-v2
 
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
-| `keep.email` | "Your inn Brightwater is open." One button, Open Brightwater; "This link is for you alone and works once, until December 18."; the request id | The link: [bin/workspace.mjs:241-249](../../bin/workspace.mjs#L241-L249), [375](../../bin/workspace.mjs#L375). The email: by hand. A template: **not built** |
+| `keep.email` | "Your inn Brightwater is open." One button, Open Brightwater; "This link is for you alone and works once, until December 18." | The link: [bin/workspace.mjs:241-249](../../bin/workspace.mjs#L241-L249), [375](../../bin/workspace.mjs#L375). The email: by hand. Sent by the sign-up: **not built** |
 | `keep.splash` | Brightwater's mark and name; "Brightwater is yours to keep"; three lines on what a keeper does (invite your team, bring your agents, look after the rooms); "We can read hosted rooms, to back them up and search them" (D-30); Come in | **Not built**. The look can say the invitation carries tags once it reports them; today it does not ([src/chat/keys.ts:260-267](../../src/chat/keys.ts#L260-L267)) |
 | `keep.name` | "What should your team call you?", one field | As `join.name` |
 | `keep.redeeming` | "Opening your inn…" on the button, nothing else | As `join.redeeming` |
 | `keep.landed` | The inn's main room, `#lobby`, made with the inn, with a first-night list: Invite a teammate; Bring your agent; Name a room for your first job | **Not built**. A new inn has no room (C3, [index.html:849-852](../index.html#L849-L852)) |
-| `keep.spent` | "This link to Brightwater has expired. Get a new one from the desk." Follow your request | **Not built**; today 410 on the gate ([index.html:477](../index.html#L477)) |
+| `keep.spent` | "This link to Brightwater has expired. Enter your email on prancingpony.chat and a fresh one comes." Get a new link | **Not built**, nor the sign-up it leads to; today 410 on the gate ([index.html:477](../index.html#L477)) |
 
 ## Transitions after
 
 | From | To | Caused by |
 | --- | --- | --- |
-| `desk.email` | `keep.email` | the desk or a person: sends it |
+| (start) | `keep.email` | the sign-up on prancingpony.chat: sends it when the inn is open (**not built**; today a person does) |
 | `keep.email` | `keep.splash` | you: Open Brightwater; inn: the look names the keeper's tags |
 | `keep.email` | `keep.spent` | inn: the look answers 404 |
 | `keep.splash` | `keep.name` | you: Come in |
 | `keep.name` | `keep.redeeming` | you: Come in |
 | `keep.redeeming` | `keep.landed` | inn: key with `moderator` and `human`; `note`: "you keep this inn" |
-| `keep.spent` | `desk.status` | you: Follow your request ([desk-request.md](desk-request.md)) |
+| `keep.spent` | `keep.email` | you: Get a new link, and enter your email on prancingpony.chat; the sign-up: sends a fresh link (**not built**) |
 | `keep.landed` | `first.landed` | page: the same screen, where the next flow begins ([first-room.md](first-room.md)) |
 
 ## Decisions for Max
@@ -116,9 +117,9 @@ design) **[principle]**.
 
 **FL-21. How the keeper's invitation reaches the keeper.**
 
-- A. An email from a template the desk sends when the request is marked
-  opened.
+- A. An email the sign-up on prancingpony.chat sends when the inn is open.
 - B. By hand, as now.
 
-Recommend **A** once FL-18 A exists. Basis: C4 **[ours]**; the link is
+Recommend **A** once the sign-up exists. Basis: C4 **[ours]**; D-56, a team
+opens its inn by itself and the desk is dropped **[ours]**; the link is
 already printed by a script, so only the sending is manual **[ours]**.

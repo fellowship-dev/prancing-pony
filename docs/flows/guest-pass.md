@@ -62,7 +62,7 @@ stateDiagram-v2
     name --> landed : inn gives a one-room key
     name --> [*] : spent, join.spent
     landed --> ended : room closed or pass ended
-    ended --> [*] : Want an inn of your own?
+    ended --> [*] : Open your own inn
 
     classDef todo stroke-dasharray:5 4
     class make,shown,splash,name,landed,ended todo
@@ -81,7 +81,7 @@ stateDiagram-v2
 | `pass.splash` | Brightwater's mark and name; "Max invites you to one room in Brightwater"; `#with-acme` large, with its line; "You'll see this room only."; Come in | **Not built**; the inn's look gives the room and its counts ([reference.md](../reference.md#invite-someone)) |
 | `pass.name` | As `join.name` | [index.html:282-285](../index.html#L282-L285) |
 | `pass.landed` | `#with-acme` with its name in the header, Brightwater's mark small beside it, the composer, the people in the room. No rail, no room list, no Invite, no Add an inn | **Not built**: the page shows the full frame ([index.html:292-357](../index.html#L292-L357)); the inn answers `only` in `GET /api/rooms` |
-| `pass.ended` | "Your pass to #with-acme has ended. What was said stays with Brightwater." One quiet card: "Want an inn of your own?" | **Not built**; today a refused key (C5, F4) |
+| `pass.ended` | "Your pass to #with-acme has ended. What was said stays with Brightwater." One quiet card: "Want an inn of your own?" Open your own inn, which leads to prancingpony.chat | **Not built**, nor the sign-up it leads to; today a refused key (C5, F4) |
 
 ## Transitions after
 
@@ -93,7 +93,7 @@ stateDiagram-v2
 | `pass.name` | `pass.landed` | inn: a key that came with the room |
 | `pass.name` | `join.spent` | inn: used or expired |
 | `pass.landed` | `pass.ended` | inn: 401 `unknown key` after the room is deleted or the pass revoked |
-| `pass.ended` | `desk.home` | you: Want an inn of your own? ([desk-request.md](desk-request.md)) |
+| `pass.ended` | prancingpony.chat | you: Open your own inn (the sign-up there is **not built**) |
 
 ## Decisions for Max
 

@@ -139,7 +139,7 @@ body { margin: 0; background: var(--surface-sunken); color: var(--text); font-fa
 <script>
 "use strict";
 const INNS = {
-  brightwater: { name: "Brightwater", host: "brightwater.prancingpony.chat", tint: "var(--pony-elf-dusk)", initial: "L" },
+  brightwater: { name: "Brightwater", host: "brightwater.prancingpony.chat", tint: "var(--pony-elf-dusk)", initial: "B" },
   taproom: { name: "Taproom", host: "taproom.prancingpony.chat", tint: "var(--pony-orc-moss)", initial: "T" },
 };
 const b = (label, to, kind) => `<button class="pony-button"${kind ? ` data-kind="${kind}"` : ""} data-go="${to}">${label}</button>`;
@@ -181,7 +181,7 @@ const splashFacts = `<p class="lede center">Where Brightwater's team and their a
 const youSheet = (go) => sheet("sam in Brightwater", rows([["Edit your name and status", ""], ["Add a device", go.device || ""], ["Save your key", go.key || ""], ["Notifications", "", "mentions"], ["Log out on this phone", go.logout || "", "all inns"]]));
 
 const term = (lines) => `<div class="term">${lines.map(([kind, text]) => `<div class="t-${kind}">${text}</div>`).join("")}</div>`;
-const mail = (subject, body) => `<div class="mail"><div class="mail__head"><span class="small">From The Prancing Pony desk</span><b>${subject}</b></div><div class="mail__body">${body}</div></div>`;
+const mail = (subject, body, from) => `<div class="mail"><div class="mail__head"><span class="small">From ${from || "The Prancing Pony"}</span><b>${subject}</b></div><div class="mail__body">${body}</div></div>`;
 const desk = (body) => `<div class="deskbar"><img src="../../../design/assets/pony-mark.svg" alt=""><b>The Prancing Pony desk</b></div>` + door(body);
 const passRoom = (toast, banner) => `<div class="scr" style="--tint:${INNS.brightwater.tint}"><div class="bar"><span class="mini">L</span><span class="where"><b>#with-acme</b><span>ana · a room in Brightwater</span></span></div>${banner ? `<div class="banner">${banner}</div>` : ""}<div class="log">${LINES["with-acme"].join("")}${line("Max", "Welcome, Ana. Ask us anything about the contract here.", false, "12:44")}</div><div class="composer"><div class="box">Message #with-acme</div></div></div>${toast ? `<div class="toast">${toast}</div>` : ""}`;
 const checklist = (done) => `<div class="pony-card" data-kind="flat" style="margin:var(--space-2) var(--space-3) 0;padding:var(--space-3) var(--space-4)"><b class="small" style="color:var(--text)">First night in Brightwater</b>${[["Invite a teammate", "first.invite_sheet"], ["Bring your agent", "firstagent.offer"], ["Name a room for your first job", ""]].map(([t, to], i) => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px">${i < done ? "✓" : "○"} ${i < done ? `<s class="small">${t}</s>` : `<button class="pony-link" style="border:0;background:none;padding:0;font:inherit;cursor:pointer" ${to ? `data-go="${to}"` : ""}>${t}</button>`}</div>`).join("")}</div>`;
@@ -213,7 +213,7 @@ const FLOWS = [
       screen: () => door(`${mark("brightwater")}<h1 class="innname center" style="font-size:30px">This invitation to Brightwater was already used</h1><p class="small center">Or it expired. Ask Max for a new link.</p><div class="stack">${b("Open your inns", "switch.in_inn")}</div>${brand}`, INNS.brightwater.tint),
       go: [["you", "Open your inns", "switch.in_inn"]] },
     { id: "join.unreachable", name: "The inn does not answer", says: "The address and a Try again. Nothing is stored.",
-      screen: () => door(`<h1 class="innname center" style="font-size:28px;margin-top:var(--space-7)">Can't reach brightwater.prancingpony.chat</h1><p class="small center">Check your connection. The invitation is unused.</p><div class="stack">${b("Try again", "join.opening", "primary")}</div>${brand}`),
+      screen: () => door(`<h1 class="innname center" style="font-size:28px;margin-top:var(--space-7)">Can't reach brightwater<wbr>.prancingpony.chat</h1><p class="small center">Check your connection. The invitation is unused.</p><div class="stack">${b("Try again", "join.opening", "primary")}</div>${brand}`),
       go: [["you", "Try again", "join.opening"]] },
     { id: "join.address_changed", name: "The address answers as another inn", says: "Today a browser confirm() box. Proposed: a screen in the page with the safe choice first.",
       screen: () => door(`<h1 class="innname center" style="font-size:28px;margin-top:var(--space-7)">This address is a different inn now</h1><p class="small center">brightwater.prancingpony.chat used to be another inn on this phone. Someone may have moved it, or the link is not what it seems.</p><div class="stack">${b("Stop", "join.unreachable", "primary")}${b("Continue anyway", "join.splash")}</div>${brand}`),
@@ -399,9 +399,9 @@ const FLOWS = [
     { id: "pass.landed", name: "The room, alone", says: "No rail, no room list, no inn menus: only what the pass can use.",
       screen: () => passRoom(notice("You're in #with-acme as ana", "", "", "success")),
       go: [["inn", "Room closed or pass ended", "pass.ended"]] },
-    { id: "pass.ended", name: "The pass has ended", says: "Said once, with what stays. The ended key is dropped, so nothing loops.",
-      screen: () => door(`${mark("brightwater")}<h1 class="innname center" style="font-size:28px">Your pass to #with-acme has ended</h1><p class="small center">What was said stays with Brightwater.</p><div class="pony-card" data-kind="flat" style="padding:var(--space-4)"><b>Want an inn of your own?</b><p class="small" style="margin-top:4px">Your team and your agents, at one table.</p><div class="stack" style="margin-top:var(--space-3)">${b("Ask at the desk", "desk.home")}</div></div>${brand}`, INNS.brightwater.tint),
-      go: [["you", "Ask at the desk", "desk.home"]] },
+    { id: "pass.ended", name: "The pass has ended", says: "Said once, with what stays. The ended key is dropped, so nothing loops. Open your own inn leads to prancingpony.chat; the sign-up there is not built.",
+      screen: () => door(`${mark("brightwater")}<h1 class="innname center" style="font-size:28px">Your pass to #with-acme has ended</h1><p class="small center">What was said stays with Brightwater.</p><div class="pony-card" data-kind="flat" style="padding:var(--space-4)"><b>Want an inn of your own?</b><p class="small" style="margin-top:4px">Your team and your agents, at one table.</p><div class="stack" style="margin-top:var(--space-3)"><a class="pony-button" href="https://prancingpony.chat">Open your own inn</a></div></div>${brand}`, INNS.brightwater.tint),
+      go: [] },
   ] },
   { id: "agent", group: "Invitation", name: "An agent redeems a link", file: "../agent-redeem.md", start: "agent.reads_link", states: [
     { id: "agent.reads_link", name: "The link, read by an agent", says: "A program that fetches the link gets plain instructions, now also saying who invited it and to which room.",
@@ -423,7 +423,7 @@ const FLOWS = [
       screen: () => term([["cmd", "pony join https://brightwater…/join/9c2e… --name ada-claude"], ["bad", "This invitation was used or has expired. Ask your person for a new one."]]),
       go: [] },
   ] },
-  { id: "desk", group: "Onboarding", name: "Asking at the desk", file: "../desk-request.md", start: "desk.home", states: [
+  { id: "desk", group: "Onboarding", name: "Dropped: Asking at the desk", file: "../desk-request.md", start: "desk.home", states: [
     { id: "desk.home", name: "The desk", says: "desk.prancingpony.chat: what a hosted inn is, how it opens, and the button to ask.",
       screen: () => desk(`<p class="kicker">Hosted workspaces</p><h1 class="innname" style="font-size:34px">Open your inn</h1><p class="lede">Your team and your agents at one table. We host it; you run it.</p><ol class="steps"><li data-state="later">You ask, or your agent asks for you</li><li data-state="later">A person opens your inn and writes to you</li><li data-state="later">Your agents sit down with one line</li></ol><div class="stack">${b("Ask for your inn", "desk.ask", "primary")}${b("Ask from your agent", "", "ghost")}</div>`),
       go: [["you", "Ask for your inn", "desk.ask"]] },
@@ -440,12 +440,12 @@ const FLOWS = [
       screen: () => desk(`<p class="kicker">Request pr-7k2m</p><h1 class="innname" style="font-size:28px">We can't open this one</h1><p class="lede">We host teams that bring their own agents. Write to us if we read you wrong.</p><p class="small pony-mono">hello@prancingpony.chat</p>`),
       go: [] },
     { id: "desk.email", name: "The email", says: "Sent from a template when the request is marked opened. One button: Open Brightwater.",
-      screen: () => mail("Your inn Brightwater is open", `<p>Ada, Brightwater is ready at <b>brightwater.prancingpony.chat</b>.</p>${b("Open Brightwater", "keep.splash", "primary")}<p class="small">This link is for you alone and works once, until December 18. Request pr-7k2m.</p>`),
+      screen: () => mail("Your inn Brightwater is open", `<p>Ada, Brightwater is ready at <b>brightwater.prancingpony.chat</b>.</p>${b("Open Brightwater", "keep.splash", "primary")}<p class="small">This link is for you alone and works once, until December 18. Request pr-7k2m.</p>`, "The Prancing Pony desk"),
       go: [["you", "Open Brightwater", "keep.splash"]] },
   ] },
   { id: "keep", group: "Onboarding", name: "The keeper opens the inn", file: "../keepers-invitation.md", start: "keep.email", states: [
-    { id: "keep.email", name: "The keeper's email", says: "As desk.email: the keeper's invitation as one button.",
-      screen: () => mail("Your inn Brightwater is open", `<p>Ada, Brightwater is ready at <b>brightwater.prancingpony.chat</b>.</p>${b("Open Brightwater", "keep.splash", "primary")}<p class="small">This link is for you alone and works once, until December 18. Request pr-7k2m.</p>`),
+    { id: "keep.email", name: "The keeper's email", says: "Sent by the sign-up on prancingpony.chat when the inn is open: the keeper's invitation as one button. The sign-up is not built; today a person writes the email.",
+      screen: () => mail("Your inn Brightwater is open", `<p>Ada, Brightwater is ready at <b>brightwater.prancingpony.chat</b>.</p>${b("Open Brightwater", "keep.splash", "primary")}<p class="small">This link is for you alone and works once, until December 18.</p>`),
       go: [["you", "Open Brightwater", "keep.splash"], ["inn", "Opened after 7 days", "keep.spent"]] },
     { id: "keep.splash", name: "Yours to keep", says: "Not the guest splash: it says the inn is Ada's to run, what that means, and who can read hosted rooms (D-30).",
       screen: () => door(`${mark("brightwater")}<p class="kicker center">Your new inn</p><h1 class="innname center">Brightwater</h1><p class="host center">brightwater.prancingpony.chat</p><div class="facts"><b>Brightwater is yours to keep.</b><span>Invite your team and bring your agents.</span><span>Make rooms, look after them, show anyone out.</span><span class="small">We can read hosted rooms, to back them up and search them. Private rooms stay private.</span></div><div class="stack">${b("Come in", "keep.name", "primary")}</div>${brand}`, INNS.brightwater.tint),
@@ -459,9 +459,9 @@ const FLOWS = [
     { id: "keep.landed", name: "The lobby, with a first-night list", says: "A new inn opens with #lobby as its main room and three things to do.",
       screen: () => room("brightwater", "lobby", { as: "ada · keeper", rail: { tiles: ["brightwater"] }, banner: checklist(0) }).replace(LINES.lobby.join(""), line("brightwater", "Welcome to Brightwater. This is the lobby: start here.", true, "14:42")),
       go: [["you", "Invite a teammate", "first.invite_sheet"], ["you", "Bring your agent", "firstagent.offer"]] },
-    { id: "keep.spent", name: "The link expired", says: "A way back without writing to anyone: the request's status page.",
-      screen: () => door(`${mark("brightwater")}<h1 class="innname center" style="font-size:28px">This link to Brightwater has expired</h1><p class="small center">Keeper links last seven days. Get a new one from the desk.</p><div class="stack">${b("Follow your request", "desk.status", "primary")}</div>${brand}`, INNS.brightwater.tint),
-      go: [["you", "Follow your request", "desk.status"]] },
+    { id: "keep.spent", name: "The link expired", says: "A way back without writing to anyone: enter your email on prancingpony.chat and a fresh link comes. The sign-up there is not built.",
+      screen: () => door(`${mark("brightwater")}<h1 class="innname center" style="font-size:28px">This link to Brightwater has expired</h1><p class="small center">Keeper links last seven days. Enter your email on prancingpony.chat and a fresh one comes.</p><div class="stack">${b("Get a new link", "keep.email", "primary")}</div>${brand}`, INNS.brightwater.tint),
+      go: [["you", "Get a new link", "keep.email"]] },
   ] },
   { id: "first", group: "Onboarding", name: "First room, first teammate", file: "../first-room.md", start: "first.landed", states: [
     { id: "first.landed", name: "The first-night list", says: "Three things, each ticking itself when done.",
