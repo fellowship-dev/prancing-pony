@@ -68,6 +68,6 @@ test("a line, a reaction or a hide sent while the page was in view and arriving 
 
 test("the page sends every read that names it and every line it writes in a room through the link, so stepping out waits for them", () => {
   assert.equal(/[?&]as=" \+/.test(pageScript), false, "the page builds no read with as= of its own");
-  const around = pageScript.match(/api\("POST", (?:"\/api\/rooms\/" \+ encodeURIComponent\((?:current|room|name)\) \+ "\/(?:messages|reactions|note)|path, |path \+ "\/")[^\n]*/g) || [];
+  const around = pageScript.match(/api\("POST", (?:"\/api\/rooms\/" \+ encodeURIComponent\((?:current|room|name)\) \+ "\/(?:messages|reactions|note)|path, \{ as: me\.as, title|path \+ "\/" \+ jobAtTheDoor)[^\n]*/g) || [];
   assert.deepEqual(around, [], "these write a line in the room; the page sends them with postHere");
 });
