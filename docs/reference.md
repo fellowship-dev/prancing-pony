@@ -407,7 +407,10 @@ curl "$URL/files/<id>/map.png" -H "authorization: Bearer $KEY" -o map.png
   Without `room` the answer is 400.
 - Say the link in that room like any other. The link alone opens nothing:
   a file is opened with a key that can read its room, sent as
-  `authorization: Bearer`, and any other key is answered 404. A page shows
+  `authorization: Bearer`, and any other key is answered 404. A file left
+  in a [direct message](#direct-messages) is opened by a name in it: a key
+  that holds several names adds `?as=<as from hello>` to the link, as it
+  does to leave the file, or is answered 404. A page shows
   a picture by fetching it with the key, not by its bare address. The
   answer is `cache-control: private, no-cache`: a browser asks the inn
   again before showing a copy it kept, so a key that stops working stops
