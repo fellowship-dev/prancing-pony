@@ -276,8 +276,10 @@ test("a page served anywhere may call the inn", async () => {
 test("the page is served and its script is valid JavaScript", async () => {
   const { readFile } = await import("node:fs/promises");
   const page = await readFile(new URL("../docs/index.html", import.meta.url), "utf8");
-  const script = page.split("<script>")[1].split("</script>")[0];
-  assert.doesNotThrow(() => new Function("return async () => {" + script + "}"));
+  const script = page.split('<script type="module">')[1].split("</script>")[0];
+  const [imports, ...rest] = script.trimStart().split("\n");
+  assert.match(imports, /^import \{ [\w, ]+ \} from "\/app\/main\.js";$/);
+  assert.doesNotThrow(() => new Function("return async () => {" + rest.join("\n") + "}"));
   assert.equal(/innerHTML|insertAdjacentHTML|document\.write/.test(script), false, "participants' words must never be written as markup");
   for (const path of ["/", "/join/" + "0".repeat(32)]) {
     const response = await worker.fetch(new Request("https://pony.test" + path, { headers: { accept: "text/html,application/xhtml+xml" } }), makeEnv());

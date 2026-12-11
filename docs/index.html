@@ -117,8 +117,8 @@
 <div id="shade" hidden></div>
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
-<script>
-"use strict";
+<script type="module">
+import { Link, apiAt, fromBase64url } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
 const store = {
@@ -142,7 +142,7 @@ function icon(name) {
 }
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
-let rooms = [], current = null, socket = null, retry = 0, lastSeq = 0, heardTo = 0, lastShown = null, missed = 0;
+let rooms = [], current = null, lastSeq = 0, lastShown = null, missed = 0;
 let seen = {}, unread = new Set(), mentioned = new Set(), timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
@@ -150,48 +150,18 @@ let archived = [], archivedWord = "", archivedHere = false, noteAnswer = null;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
-async function api(method, path, body) { return apiAt({ base, key }, method, path, body); }
-
-async function apiAt(one, method, path, body) {
-  const headers = { "content-type": "application/json" };
-  if (one.key) headers.authorization = "Bearer " + one.key;
-  return answered(await fetch(one.base + path, { method, headers, body: body ? JSON.stringify(body) : undefined }));
-}
-
-const withMe = (path) => path + (me && me.as ? (path.includes("?") ? "&" : "?") + "as=" + encodeURIComponent(me.as) : "");
+const link = new Link({
+  door: () => ({ base, key }),
+  pins: store,
+  me: () => me,
+  current: () => current,
+  lastSeq: () => lastSeq,
+  inAGroupDm: () => isGroupDm(rooms.find((room) => room.name === current)),
+  arrive: (line) => arrive(line),
+  applyReaction: (reaction) => applyReaction(reaction),
+});
+const { api, hand, meetInn, withMe, reading, stepOut, hangUp, connect, catchUp, socketAgain } = link;
 const inADm = () => rooms.some((room) => room.name === current && room.dm);
-
-async function answered(response) {
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(data.error || "The inn answered " + response.status), { status: response.status, reason: data.reason });
-  return data;
-}
-
-async function hand(path, bytes, type) {
-  const headers = { "content-type": type || "application/octet-stream" };
-  if (key) headers.authorization = "Bearer " + key;
-  return answered(await fetch(base + path, { method: "POST", headers, body: bytes }));
-}
-
-const fromBase64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-
-async function meetInn() {
-  let info;
-  try { info = await (await fetch(base + "/api/info")).json(); } catch (error) { throw new Error("Could not reach an inn at " + (base || location.origin)); }
-  const manifest = JSON.parse(info.manifest);
-  let checked = false;
-  try {
-    const publicKey = await crypto.subtle.importKey("raw", fromBase64url(manifest.inn.slice(4)), { name: "Ed25519" }, false, ["verify"]);
-    checked = await crypto.subtle.verify("Ed25519", publicKey, fromBase64url(info.signature), new TextEncoder().encode(info.manifest));
-  } catch (error) { checked = null; }
-  if (checked === false) throw new Error("This address does not hold the key of the inn it claims to be.");
-  const pin = "inn." + (base || location.origin);
-  const known = store.get(pin);
-  if (known && known !== manifest.inn && !confirm("This address used to be a different inn. Continue?")) throw new Error("Stopped: the inn at this address changed.");
-  store.set(pin, manifest.inn);
-  manifest.checked = checked === true;
-  return manifest;
-}
 
 function gateError(text) { $("gateError").textContent = text || ""; }
 
@@ -452,11 +422,10 @@ async function newsAt(one) {
 function leaveInnHere() {
   innTurn += 1;
   if (current && me) stepOut();
-  timers.forEach(clearInterval); timers = []; watch += 1; current = null; hangUp();
+  timers.forEach(clearInterval); timers = []; current = null; link.startOver();
   closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
   rooms = []; archived = []; archivedWord = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
   unread.clear(); mentioned.clear(); forgetKeptFiles(); present = [];
-  sockets = true; retry = 0; socketDue = false; $("status").hidden = true;
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
@@ -626,7 +595,7 @@ function showWhetherArchived() {
 
 async function openRoom(name) {
   const turn = innTurn;
-  current = name; lastSeq = 0; heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; catching = null;
+  current = name; lastSeq = 0; link.heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; link.catching = null;
   const room = rooms.find((r) => r.name === name) || archived.find((r) => r.name === name) || { name, topic: "" };
   archivedHere = !!room.archived; dmShut = whyDmTakesNothing(room);
   $("roomTitle").replaceChildren(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"), el("span", "name", roomLabel(room)));
@@ -1123,108 +1092,6 @@ function arrive(message) {
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
   else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
-}
-
-let sockets = true, watch = 0, socketTried = null, readAgain = 0;
-const SOCKET_TRIES_BEFORE_PLAIN_READS = 3;
-const RECONNECTING = "Reconnecting…", OFFLINE = "You seem to be offline…", NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
-let readAgainEveryMs = 120000, socketTriedAgainEveryMs = 5 * 60 * 1000, socketTriedNoSoonerThanMs = 15000, socketTriedAt = 0, socketDue = false;
-
-function stepOut() {
-  if (isGroupDm(rooms.find((room) => room.name === current))) return;
-  try { fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", keepalive: true, headers: { "content-type": "application/json", ...(key ? { authorization: "Bearer " + key } : {}) }, body: JSON.stringify({ as: me.as }) }).catch(() => {}); } catch (error) {}
-}
-
-function shut(ws) { if (ws) { ws.onclose = null; ws.close(); } }
-
-function hangUp() {
-  shut(socket); shut(socketTried);
-  socket = null; socketTried = null;
-  clearTimeout(readAgain);
-}
-
-function connect(name) {
-  const turn = ++watch;
-  hangUp();
-  if (!sockets) return readInstead(name);
-  listen(name, turn, false);
-}
-
-function readInstead(name) {
-  $("status").textContent = navigator.onLine === false ? OFFLINE : NOT_LIVE; $("status").hidden = false;
-  if (!document.hidden) catchUp(name);
-}
-
-function readAgainLater(name) {
-  clearTimeout(readAgain);
-  readAgain = setTimeout(() => { if (!document.hidden && current === name) catchUp(name); }, readAgainEveryMs);
-}
-
-function socketAgain() {
-  if (sockets || document.hidden || !current || !me) return;
-  shut(socketTried);
-  socketTriedAt = Date.now();
-  listen(current, watch, true);
-}
-
-function listen(name, turn, quietly) {
-  const address = new URL(base || location.origin);
-  const ws = new WebSocket((address.protocol === "https:" ? "wss://" : "ws://") + address.host + "/api/rooms/" + encodeURIComponent(name) + "/ws?as=" + encodeURIComponent(me.as), key ? ["pony.v1", "pony.key." + key] : ["pony.v1"]);
-  if (quietly) socketTried = ws; else socket = ws;
-  let opened = false;
-  ws.onopen = async () => {
-    if (quietly) {
-      if (socketTried !== ws || current !== name || turn !== watch) return ws.close();
-      socketTried = null; turn = ++watch; hangUp(); socket = ws; sockets = true;
-    }
-    opened = true; $("status").hidden = true; $("status").textContent = RECONNECTING;
-    if (document.hidden) stepOut();
-    try { await catchUp(name); } finally { retry = 0; }
-  };
-  ws.onmessage = (event) => {
-    let data; try { data = JSON.parse(event.data); } catch (error) { return; }
-    if (current !== name || turn !== watch) return;
-    if (data.type === "message") { if (catching) catching.held.push(data.message); else arrive(data.message); }
-    if (data.type === "reaction") applyReaction(data);
-  };
-  ws.onclose = () => {
-    if (socketTried === ws) socketTried = null;
-    if (quietly && !opened) return;
-    if (current !== name || turn !== watch) return;
-    if (!opened && retry >= SOCKET_TRIES_BEFORE_PLAIN_READS) retry = 0;
-    if (!opened && !retry) { sockets = false; socket = null; socketDue = true; return readInstead(name); }
-    retry += 1; $("status").hidden = false;
-    setTimeout(() => { if (current === name && turn === watch) connect(name); }, Math.min(15000, 1000 * retry));
-  };
-}
-
-const reading = () => (document.hidden ? "" : "&as=" + encodeURIComponent(me.as));
-
-let catching = null;
-async function catchUp(name) {
-  if (!sockets) readAgainLater(name);
-  if (catching && catching.name === name) { catching.again = true; return; }
-  const mine = (catching = { name, held: [], again: true });
-  try {
-    while (mine.again) {
-      mine.again = false;
-      const withoutSocket = !sockets;
-      let news = null;
-      try { news = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?after=" + (withoutSocket ? Math.max(lastSeq, heardTo) : lastSeq) + reading()); } catch (error) {}
-      if (catching !== mine) return;
-      if (current !== name) break;
-      const notYetShown = news ? news.messages : [];
-      if (mine.again) notYetShown.forEach(arrive);
-      else { catching = null; [...notYetShown, ...mine.held].forEach(arrive); }
-      if (news && withoutSocket) heardWithoutSocket(news);
-    }
-  } finally { if (catching === mine) catching = null; }
-}
-
-function heardWithoutSocket(news) {
-  heardTo = news.last || heardTo;
-  (news.events || []).forEach((event) => { if (event.kind === "react" || event.kind === "unreact") applyReaction({ ...event, on: event.on ?? event.kind === "react" }); });
-  if (Date.now() - socketTriedAt >= (socketDue ? socketTriedNoSoonerThanMs : socketTriedAgainEveryMs)) { socketDue = false; socketAgain(); }
 }
 
 const UNSENT_KEPT_MS = 10 * 60 * 1000;
@@ -2099,12 +1966,6 @@ function takeInvitation(link) {
   return enterWith(link, keep);
 }
 
-addEventListener("online", () => {
-  $("status").textContent = RECONNECTING;
-  if (current && me) { retry = 0; connect(current); socketAgain(); }
-});
-addEventListener("offline", () => { $("status").textContent = OFFLINE; $("status").hidden = false; });
-
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && current && me) stepOut();
   if (!document.hidden && inn) refreshRooms();
@@ -2133,7 +1994,7 @@ function readHash() { try { return decodeURIComponent(location.hash.slice(1)); }
 window.ponyWalk = {
   askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, fillBody, forgetInn, hideOrShow, innsKept, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
   get base() { return base; },
-  get catching() { return catching; },
+  get catching() { return link.catching; },
   get chipRows() { return chipRows; },
   get currency() { return currency; },
   get current() { return current; },
@@ -2146,11 +2007,11 @@ window.ponyWalk = {
   get rooms() { return rooms; },
   get shown() { return shown; },
   get slot() { return slot; },
-  get socket() { return socket; },
+  get socket() { return link.socket; },
   get tagsOf() { return tagsOf; },
   get timers() { return timers; },
   get unread() { return unread; },
-  get watch() { return watch; },
+  get watch() { return link.watch; },
   get arrive() { return arrive; }, set arrive(value) { arrive = value; },
   get guest() { return guest; }, set guest(value) { guest = value; },
   get lastSeq() { return lastSeq; }, set lastSeq(value) { lastSeq = value; },
@@ -2158,11 +2019,11 @@ window.ponyWalk = {
   get owner() { return owner; }, set owner(value) { owner = value; },
   get pushOff() { return pushOff; }, set pushOff(value) { pushOff = value; },
   get pushOn() { return pushOn; }, set pushOn(value) { pushOn = value; },
-  get readAgainEveryMs() { return readAgainEveryMs; }, set readAgainEveryMs(value) { readAgainEveryMs = value; },
-  get retry() { return retry; }, set retry(value) { retry = value; },
-  get socketTriedAgainEveryMs() { return socketTriedAgainEveryMs; }, set socketTriedAgainEveryMs(value) { socketTriedAgainEveryMs = value; },
-  get socketTriedNoSoonerThanMs() { return socketTriedNoSoonerThanMs; }, set socketTriedNoSoonerThanMs(value) { socketTriedNoSoonerThanMs = value; },
-  get sockets() { return sockets; }, set sockets(value) { sockets = value; },
+  get readAgainEveryMs() { return link.readAgainEveryMs; }, set readAgainEveryMs(value) { link.readAgainEveryMs = value; },
+  get retry() { return link.retry; }, set retry(value) { link.retry = value; },
+  get socketTriedAgainEveryMs() { return link.socketTriedAgainEveryMs; }, set socketTriedAgainEveryMs(value) { link.socketTriedAgainEveryMs = value; },
+  get socketTriedNoSoonerThanMs() { return link.socketTriedNoSoonerThanMs; }, set socketTriedNoSoonerThanMs(value) { link.socketTriedNoSoonerThanMs = value; },
+  get sockets() { return link.sockets; }, set sockets(value) { link.sockets = value; },
 };
 
 (async function start() {
