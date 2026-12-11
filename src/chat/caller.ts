@@ -111,7 +111,7 @@ export const sees = async (env: Env, auth: Auth, room: RoomRow, as: unknown): Pr
 export const isADmRoomName = (name: unknown): boolean => String(name || "").startsWith(DM_ROOM_PREFIX);
 
 const betweenOtherNames = (dm: DirectMessages): string => (dm.left ? "these direct messages are between other names" : "these direct messages are between two other names");
-export const RUNS_CODE_FROM_BEFORE_THE_METHOD = /does not implement the method|is not a function/;
+const RUNS_CODE_FROM_BEFORE_THE_METHOD = /does not implement the method|is not a function/;
 
 export const whyNoLineIsTakenFrom = (room: RoomRow, nick: string): string => {
   if (!room.dm || room.dm.speaks.includes(nick)) return "";
@@ -176,7 +176,7 @@ export const orRefuse = <Answer extends Refusable>(result: Answer): Answer => {
   return result;
 };
 
-export async function unlessTheRoomRunsOlderCode<Answer>(asks: () => Answer | Promise<Answer>, notReadyYet: string): Promise<Answer> {
+async function unlessItRunsOlderCode<Answer>(asks: () => Answer | Promise<Answer>, notReadyYet: string): Promise<Answer> {
   try {
     return await asks();
   } catch (error) {
@@ -184,6 +184,9 @@ export async function unlessTheRoomRunsOlderCode<Answer>(asks: () => Answer | Pr
     throw new HttpError(503, notReadyYet);
   }
 }
+
+export const unlessTheRoomRunsOlderCode = unlessItRunsOlderCode;
+export const unlessTheDirectoryRunsOlderCode = unlessItRunsOlderCode;
 
 export async function mustNotBeArchived(env: Env, room: string): Promise<void> {
   orRefuse((await roomStub(env, room).whyItIsPutAway()) || {});

@@ -2,7 +2,7 @@ import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER, NAME_IS_TAKEN } from "../directory.ts";
 import type { InvitationSeen } from "../directory.ts";
 import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName, readsAsTheInnkeeper } from "../display-names.ts";
-import { ROOM_NAME, BREWER, HUMAN, MODERATOR, MOST_AN_ABOUT_SAYS, aboutAsOneLine, hex, asToken, directory, roomStub, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, orRefuse, ownerOnly, unlessTheRoomRunsOlderCode } from "./caller.ts";
+import { ROOM_NAME, BREWER, HUMAN, MODERATOR, MOST_AN_ABOUT_SAYS, aboutAsOneLine, hex, asToken, directory, roomStub, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, orRefuse, ownerOnly, unlessTheRoomRunsOlderCode, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
@@ -71,7 +71,7 @@ export async function dropName(env: Env, auth: Auth, body: { name?: unknown } = 
   if (auth.owner) throw new HttpError(403, "the innkeeper's own names are not dropped");
   if (auth.guest) throw new HttpError(403, "guests share one key and hold no name of their own to drop");
   const name: string = String(body.name ?? "").toLowerCase();
-  const left: Refusable & { names?: string[] } = orRefuse(await unlessTheRoomRunsOlderCode(() => directory(env).dropName({ nick: name, holder: auth.label }), NO_NAME_IS_DROPPED_YET));
+  const left: Refusable & { names?: string[] } = orRefuse(await unlessTheDirectoryRunsOlderCode(() => directory(env).dropName({ nick: name, holder: auth.label }), NO_NAME_IS_DROPPED_YET));
   return { dropped: name, names: left.names };
 }
 
@@ -256,7 +256,7 @@ async function countedIn(env: Env, name: string): Promise<RoomCounted> {
 export async function lookAtInvitation(env: Env, { code }: { code?: unknown } = {}, request?: Request) {
   const from: string = request?.headers.get("cf-connecting-ip") || "unknown";
   const invitation: string = await sha256(String(code ?? ""));
-  const seen = orRefuse(await unlessTheRoomRunsOlderCode(() => directory(env).lookAtInvitation({ hash: invitation, from, most: INVITATIONS_LOOKED_AT_A_MINUTE_FROM_ONE_ADDRESS }), NOT_READY_TO_SHOW_AN_INVITATION)) as InvitationSeen;
+  const seen = orRefuse(await unlessTheDirectoryRunsOlderCode(() => directory(env).lookAtInvitation({ hash: invitation, from, most: INVITATIONS_LOOKED_AT_A_MINUTE_FROM_ONE_ADDRESS }), NOT_READY_TO_SHOW_AN_INVITATION)) as InvitationSeen;
   const rooms: RoomCounted[] = [];
   for (const name of seen.rooms) rooms.push(await countedIn(env, name));
   return { valid: true, expires_at: seen.expires_at, uses_left: seen.uses_left, password: seen.password, name: seen.name, by: seen.by, about: seen.about, rooms };

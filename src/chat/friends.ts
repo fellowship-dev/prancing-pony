@@ -1,6 +1,6 @@
 import { HttpError } from "../records.ts";
 import { DM_ROOM_PREFIX } from "../directory.ts";
-import { directory, holderIn, nickFrom, orRefuse, sha256, RUNS_CODE_FROM_BEFORE_THE_METHOD } from "./caller.ts";
+import { directory, holderIn, nickFrom, orRefuse, sha256, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
 
 interface FriendAsked {
   as?: unknown;
@@ -82,12 +82,7 @@ async function openGroupDm(env: Env, auth: Auth, nick: string, names: unknown) {
   if (others.includes(nick)) throw new HttpError(400, "your own name is in these direct messages already; name the others");
   if (others.length === 1) return openDmOfTwo(env, auth, nick, others[0]);
   const room: string = await dmRoomOf([nick, ...others]);
-  try {
-    return orRefuse(await directory(env).openGroupDm({ nick, holder: holderIn(auth), names: others, room }));
-  } catch (error) {
-    if (!RUNS_CODE_FROM_BEFORE_THE_METHOD.test(String(error?.message))) throw error;
-    throw new HttpError(503, "direct messages between several names are not ready in this inn yet; ask again shortly");
-  }
+  return orRefuse(await unlessTheDirectoryRunsOlderCode(() => directory(env).openGroupDm({ nick, holder: holderIn(auth), names: others, room }), "direct messages between several names are not ready in this inn yet; ask again shortly"));
 }
 
 export async function openDm(env: Env, auth: Auth, { as, to, names }: { as?: unknown; to?: unknown; names?: unknown } = {}) {

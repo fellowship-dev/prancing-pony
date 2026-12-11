@@ -1,6 +1,6 @@
 import { HttpError, SAY } from "../records.ts";
 import type { NameTakenAlong } from "../directory.ts";
-import { RUNS_CODE_FROM_BEFORE_THE_METHOD, directory, roomStub, findRoom, ownerOnly } from "./caller.ts";
+import { unlessTheDirectoryRunsOlderCode, directory, roomStub, findRoom, ownerOnly } from "./caller.ts";
 
 const MOST_LINES_A_PAGE_OF_RECORDS_HOLDS = 500;
 
@@ -26,10 +26,5 @@ export async function roomRecords(env: Env, auth: Auth, { room, after, limit, dm
 
 export async function namesToTakeAlong(env: Env, auth: Auth): Promise<{ names: NameTakenAlong[] }> {
   ownerOnly(auth);
-  try {
-    return { names: await directory(env).everyNameAndWhatItHolds() };
-  } catch (error) {
-    if (!RUNS_CODE_FROM_BEFORE_THE_METHOD.test(String(error?.message))) throw error;
-    throw new HttpError(503, "the inn is between two versions and cannot list its names just now; ask again in a minute");
-  }
+  return { names: await unlessTheDirectoryRunsOlderCode(() => directory(env).everyNameAndWhatItHolds(), "the inn is between two versions and cannot list its names just now; ask again in a minute") };
 }
