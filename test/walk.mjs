@@ -133,7 +133,7 @@ await cdp("Network.enable");
 await cdp("Fetch.enable", { patterns: [{ urlPattern: INN_BEFORE_FILES_HAD_ROOMS }] });
 const READS_AGAIN_EVERY_MS = 120000, READS_HURRIED_EVERY_MS = 500, SOCKET_TRIED_HURRIED_EVERY_MS = 5000;
 const NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
-await cdp("Page.addScriptToEvaluateOnNewDocument", { source: throughTheSeam(`addEventListener("DOMContentLoaded", () => { ponyWalk.readAgainEveryMs = ${READS_HURRIED_EVERY_MS}; });`) });
+await cdp("Page.addScriptToEvaluateOnNewDocument", { source: throughTheSeam(`addEventListener("DOMContentLoaded", () => { if (window.ponyWalk) ponyWalk.readAgainEveryMs = ${READS_HURRIED_EVERY_MS}; });`) });
 const keepsFiles = (await (await fetch(innBase + "/api/rooms", { headers: asWalk })).json()).files === true;
 const leaveFile = async (name, type, bytes) => {
   const answer = await fetch(`${innBase}/api/files?name=${name}&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body: bytes });
