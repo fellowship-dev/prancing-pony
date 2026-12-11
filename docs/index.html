@@ -150,7 +150,7 @@ let archived = [], archivedWord = "", archivedHere = false, noteAnswer = null;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
-const link = new Link({
+const wire = new Link({
   door: () => ({ base, key }),
   pins: store,
   me: () => me,
@@ -160,7 +160,7 @@ const link = new Link({
   arrive: (line) => arrive(line),
   applyReaction: (reaction) => applyReaction(reaction),
 });
-const { api, hand, meetInn, withMe, reading, stepOut, hangUp, connect, catchUp, socketAgain } = link;
+const { api, hand, meetInn, withMe, reading, stepOut, hangUp, connect, catchUp, socketAgain } = wire;
 const inADm = () => rooms.some((room) => room.name === current && room.dm);
 
 function gateError(text) { $("gateError").textContent = text || ""; }
@@ -422,7 +422,7 @@ async function newsAt(one) {
 function leaveInnHere() {
   innTurn += 1;
   if (current && me) stepOut();
-  timers.forEach(clearInterval); timers = []; current = null; link.startOver();
+  timers.forEach(clearInterval); timers = []; current = null; wire.startOver();
   closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
   rooms = []; archived = []; archivedWord = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
   unread.clear(); mentioned.clear(); forgetKeptFiles(); present = [];
@@ -595,7 +595,7 @@ function showWhetherArchived() {
 
 async function openRoom(name) {
   const turn = innTurn;
-  current = name; lastSeq = 0; link.heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; link.catching = null;
+  current = name; lastSeq = 0; wire.heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; wire.catching = null;
   const room = rooms.find((r) => r.name === name) || archived.find((r) => r.name === name) || { name, topic: "" };
   archivedHere = !!room.archived; dmShut = whyDmTakesNothing(room);
   $("roomTitle").replaceChildren(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"), el("span", "name", roomLabel(room)));
@@ -1994,7 +1994,7 @@ function readHash() { try { return decodeURIComponent(location.hash.slice(1)); }
 window.ponyWalk = {
   askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, fillBody, forgetInn, hideOrShow, innsKept, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
   get base() { return base; },
-  get catching() { return link.catching; },
+  get catching() { return wire.catching; },
   get chipRows() { return chipRows; },
   get currency() { return currency; },
   get current() { return current; },
@@ -2007,11 +2007,11 @@ window.ponyWalk = {
   get rooms() { return rooms; },
   get shown() { return shown; },
   get slot() { return slot; },
-  get socket() { return link.socket; },
+  get socket() { return wire.socket; },
   get tagsOf() { return tagsOf; },
   get timers() { return timers; },
   get unread() { return unread; },
-  get watch() { return link.watch; },
+  get watch() { return wire.watch; },
   get arrive() { return arrive; }, set arrive(value) { arrive = value; },
   get guest() { return guest; }, set guest(value) { guest = value; },
   get lastSeq() { return lastSeq; }, set lastSeq(value) { lastSeq = value; },
@@ -2019,11 +2019,11 @@ window.ponyWalk = {
   get owner() { return owner; }, set owner(value) { owner = value; },
   get pushOff() { return pushOff; }, set pushOff(value) { pushOff = value; },
   get pushOn() { return pushOn; }, set pushOn(value) { pushOn = value; },
-  get readAgainEveryMs() { return link.readAgainEveryMs; }, set readAgainEveryMs(value) { link.readAgainEveryMs = value; },
-  get retry() { return link.retry; }, set retry(value) { link.retry = value; },
-  get socketTriedAgainEveryMs() { return link.socketTriedAgainEveryMs; }, set socketTriedAgainEveryMs(value) { link.socketTriedAgainEveryMs = value; },
-  get socketTriedNoSoonerThanMs() { return link.socketTriedNoSoonerThanMs; }, set socketTriedNoSoonerThanMs(value) { link.socketTriedNoSoonerThanMs = value; },
-  get sockets() { return link.sockets; }, set sockets(value) { link.sockets = value; },
+  get readAgainEveryMs() { return wire.readAgainEveryMs; }, set readAgainEveryMs(value) { wire.readAgainEveryMs = value; },
+  get retry() { return wire.retry; }, set retry(value) { wire.retry = value; },
+  get socketTriedAgainEveryMs() { return wire.socketTriedAgainEveryMs; }, set socketTriedAgainEveryMs(value) { wire.socketTriedAgainEveryMs = value; },
+  get socketTriedNoSoonerThanMs() { return wire.socketTriedNoSoonerThanMs; }, set socketTriedNoSoonerThanMs(value) { wire.socketTriedNoSoonerThanMs = value; },
+  get sockets() { return wire.sockets; }, set sockets(value) { wire.sockets = value; },
 };
 
 (async function start() {
