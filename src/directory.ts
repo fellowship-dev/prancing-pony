@@ -46,7 +46,7 @@ type SignInAsked = { requestHash: string; clientId: string; redirectUri: string;
 type SignInApproved = { requestHash: string; invitationHash?: string; passwordHash?: string | null; keyHash?: string; keyIsTheInnkeepers?: boolean; name?: string; proposed?: string[]; rooms?: string[]; codeHash: string; now?: number };
 type SignInUnderAWing = { requestHash: string; keyHash: string; name?: string; proposed?: string[]; rooms?: string[]; reconnect?: string; codeHash: string; now?: number };
 type KeyFound = { label: string; rooms: string[]; only?: string; oauth?: { resource: string } };
-export type AgentUnderAWing = { label: string; names: string[]; client: string; client_name: string; signed_in: boolean; last_refreshed_at: number };
+export type AgentUnderAWing = { label: string; names: string[]; rooms: string[]; client: string; client_name: string; signed_in: boolean; last_refreshed_at: number };
 type AgentAdmitted = Refusable & { label?: string; wasAWrongTry?: boolean };
 type InvitationRedeemed = { error?: string; status?: number; needsPassword?: boolean; rooms?: string[]; name?: string | null; only?: string };
 type BackToTheApp = Refusable & { redirectUri?: string; state?: string; name?: string };
@@ -266,26 +266,27 @@ export class Directory extends DurableObject {
     const person: KeyFound | null = this.checkKey(keyHash);
     if (!person) return this.aWrongTryAt(waiting, "unknown key");
     if (!this.mayAddAgentsUnderItsWing(person)) return { error: ADDS_NO_AGENT_UNDER_ITS_WING, status: 403 };
+    const roomsTicked: string[] = [...new Set(rooms)].filter((room: string): boolean => person.rooms.includes(room));
     if (reconnect) {
       if (!this.isUnderTheWingOf(person.label, reconnect)) return { error: NOT_UNDER_YOUR_WING, status: 404 };
       this.endGrantTokens(reconnect);
+      this.sql.exec("UPDATE keys SET rooms = ? WHERE label = ?", JSON.stringify(roomsTicked), reconnect);
       this.sql.exec("UPDATE oauth_grants SET client_id = ?, resource = ? WHERE label = ?", waiting.client_id, waiting.resource, reconnect);
       return this.sentBackWithACode(waiting, reconnect, codeHash, now);
     }
-    const roomsOfThePerson: string[] = person.rooms;
-    const admitted: AgentAdmitted = this.admitAnAgentWithItsOwnName({ name, proposed, rooms: [...new Set(rooms)].filter((room: string): boolean => roomsOfThePerson.includes(room)) });
+    const admitted: AgentAdmitted = this.admitAnAgentWithItsOwnName({ name, proposed, rooms: roomsTicked });
     if (admitted.error || !admitted.label) return { error: admitted.error, status: admitted.status };
     this.openGrant({ label: admitted.label, clientId: waiting.client_id, under: person.label, resource: waiting.resource, now });
     return this.sentBackWithACode(waiting, admitted.label, codeHash, now);
   }
 
   agentsUnderTheWingOf(holder: string): AgentUnderAWing[] {
-    const labels: { label: string }[] = this.sql.exec("SELECT label FROM oauth_grants WHERE under = ? AND label != ? ORDER BY created_at, label", holder, holder).toArray();
-    return labels
+    const agents: { label: string; rooms: string }[] = this.sql.exec("SELECT oauth_grants.label AS label, keys.rooms AS rooms FROM oauth_grants JOIN keys ON keys.label = oauth_grants.label WHERE oauth_grants.under = ? AND oauth_grants.label != ? ORDER BY oauth_grants.created_at, oauth_grants.label", holder, holder).toArray();
+    return agents
       .filter(({ label }: { label: string }): boolean => this.isUnderTheWingOf(holder, label))
-      .map(({ label }: { label: string }): AgentUnderAWing => {
+      .map(({ label, rooms }: { label: string; rooms: string }): AgentUnderAWing => {
         const { client, client_name, signed_in, last_refreshed_at }: GrantShown = this.grantAsTheInnkeeperSeesIt(label).oauth;
-        return { label, names: this.namesOf(label), client, client_name, signed_in, last_refreshed_at };
+        return { label, names: this.namesOf(label), rooms: JSON.parse(rooms), client, client_name, signed_in, last_refreshed_at };
       });
   }
 

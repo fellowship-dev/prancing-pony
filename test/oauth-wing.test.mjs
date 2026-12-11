@@ -83,7 +83,7 @@ test("a person may add as many agents as they like", async () => {
   assert.equal((await inn.wingOf(bella.key)).data.agents.length, 7);
 });
 
-test("an agent is reconnected under the same name, with its pints, and the tokens it had before end", async () => {
+test("an agent is reconnected under the same name, with its pints and the rooms ticked in place of its old ones, and the tokens it had before end", async () => {
   const inn = await innWithAWing({ ...WING, PINTS: "true" });
   const bella = await inn.person("bella");
   const sam = await inn.person("sam");
@@ -97,9 +97,28 @@ test("an agent is reconnected under the same name, with its pints, and the token
   assert.equal(await inn.atTheMcpDoor(first.access), 401);
   assert.equal(await inn.atTheMcpDoor(again.access), 200);
   const kept = agentIn(await inn.keys(), "wren");
-  assert.deepEqual([kept.rooms, kept.oauth.under], [["stable"], "bella"]);
+  assert.deepEqual([kept.rooms, kept.oauth.under], [["cellar"], "bella"]);
   assert.equal(agentIn(await inn.keys(), "owl"), undefined);
   assert.deepEqual([inn.directory.balanceOf("wren"), inn.directory.holderOf("wren")], [3, "wren"]);
+});
+
+test("a reconnect with fewer rooms ticked closes the rooms left out to the agent, and none it never had is opened", async () => {
+  const inn = await innWithAWing();
+  const bella = await inn.person("bella");
+  await inn.call("POST", "/api/rooms", OWNER, { name: "loft", visibility: "private" });
+  await inn.signIn({ key: bella.key, name: "wren", rooms: ["stable", "cellar"] });
+  const again = await inn.signIn({ key: bella.key, reconnect: "wren", rooms: ["cellar", "attic", "loft"] });
+  assert.equal(again.status, 200);
+  assert.deepEqual(agentIn(await inn.keys(), "wren").rooms, ["cellar"]);
+  assert.deepEqual((await inn.wingOf(bella.key)).data.agents.map((agent) => [agent.label, agent.rooms]), [["wren", ["cellar"]]]);
+  const read = async (room) => (await knock(inn.env, "POST", "/mcp", { key: again.access, body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read", arguments: { room } } } })).json();
+  const stable = await read("stable");
+  const cellar = await read("cellar");
+  assert.equal(stable.result.isError, true, "the room left out is closed to it");
+  assert.notEqual(cellar.result.isError, true, "the room ticked is open to it");
+  const none = await inn.signIn({ key: bella.key, reconnect: "wren" });
+  assert.equal(none.status, 200);
+  assert.deepEqual(agentIn(await inn.keys(), "wren").rooms, [], "a reconnect with no room ticked leaves it only the public rooms");
 });
 
 test("a person lists and ends their own agents, and not another's", async () => {
@@ -111,8 +130,8 @@ test("a person lists and ends their own agents, and not another's", async () => 
   await inn.signIn({ key: OWNER, name: "pike" });
   const listed = await inn.wingOf(bella.key);
   assert.equal(listed.status, 200);
-  assert.deepEqual(listed.data.agents.map((agent) => Object.keys(agent).sort()), [["client", "client_name", "label", "last_refreshed_at", "names", "signed_in"]]);
-  assert.deepEqual(listed.data.agents.map((agent) => [agent.label, agent.names, agent.client, agent.client_name, agent.signed_in]), [["wren", ["wren"], "claude.ai", "Claude", true]]);
+  assert.deepEqual(listed.data.agents.map((agent) => Object.keys(agent).sort()), [["client", "client_name", "label", "last_refreshed_at", "names", "rooms", "signed_in"]]);
+  assert.deepEqual(listed.data.agents.map((agent) => [agent.label, agent.names, agent.rooms, agent.client, agent.client_name, agent.signed_in]), [["wren", ["wren"], [], "claude.ai", "Claude", true]]);
   assert.deepEqual((await inn.wingOf(OWNER)).data.agents, [], "the innkeeper's own agents are under nobody's wing");
   for (const label of ["owl", "pike", "bella", "nobody", ""]) assert.equal((await inn.end(bella.key, label)).status, 404, label || "no label");
   assert.equal(await inn.atTheMcpDoor(owl.access), 200);

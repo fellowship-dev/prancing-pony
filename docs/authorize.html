@@ -141,7 +141,7 @@ function showTheWayChosen() {
   at("byInvitation").hidden = wayChosen() !== "invitation";
   at("byInnkeeper").hidden = wayChosen() !== "innkeeper";
   at("naming").hidden = !!reconnecting();
-  at("seatRooms").hidden = wayChosen() !== "seat" || !!reconnecting() || !at("seatRoomList").children.length;
+  at("seatRooms").hidden = wayChosen() !== "seat" || !at("seatRoomList").children.length;
 }
 
 async function askTheInnWith(key, path) {
@@ -162,6 +162,7 @@ function choice(kind, name, value, text, checked) {
 }
 
 let seatLookedUp = "";
+let agentsOfTheSeat = [];
 async function lookUpTheSeat() {
   const key = at("seatKey").value.trim();
   if (!key || key === seatLookedUp) return;
@@ -175,6 +176,7 @@ async function lookUpTheSeat() {
     const rooms = ((seen && seen.rooms) || []).filter((room) => room.visibility === "private" && !room.dm);
     at("seatRoomList").replaceChildren(...rooms.map((room) => choice("room", "seatRoom", room.name, "#" + room.name, true)));
     const agents = (wing && wing.agents) || [];
+    agentsOfTheSeat = agents;
     at("agentList").replaceChildren(...agents.map((agent) => choice("way", "again", agent.label, (agent.names[0] || agent.label) + (agent.client ? " (" + agent.client + ")" : ""), false)));
     at("reconnecting").hidden = !agents.length;
   } catch (error) {
@@ -185,8 +187,14 @@ async function lookUpTheSeat() {
 
 const roomsTicked = () => [...entry.querySelectorAll("input[name=seatRoom]:checked")].map((box) => box.value);
 
+function tickTheRoomsOfTheAgentChosen() {
+  const agent = agentsOfTheSeat.find((one) => one.label === reconnecting());
+  if (!agent || !Array.isArray(agent.rooms)) return;
+  for (const box of entry.querySelectorAll("input[name=seatRoom]")) box.checked = agent.rooms.includes(box.value);
+}
+
 function whoLetsItIn() {
-  if (wayChosen() === "seat") return reconnecting() ? { key: at("seatKey").value.trim(), reconnect: reconnecting() } : { key: at("seatKey").value.trim(), rooms: roomsTicked(), name: at("name").value.trim() };
+  if (wayChosen() === "seat") return reconnecting() ? { key: at("seatKey").value.trim(), reconnect: reconnecting(), rooms: roomsTicked() } : { key: at("seatKey").value.trim(), rooms: roomsTicked(), name: at("name").value.trim() };
   const named = { name: at("name").value.trim() };
   return wayChosen() === "invitation"
     ? { invitation: at("invitation").value.trim(), password: at("password").value, ...named }
@@ -233,6 +241,7 @@ if (told.refused) {
   offerTheSeat();
   showTheWayChosen();
   entry.addEventListener("change", showTheWayChosen);
+  entry.addEventListener("change", (event) => { if (event.target.name === "again") tickTheRoomsOfTheAgentChosen(); });
   at("seatKey").addEventListener("change", lookUpTheSeat);
   entry.addEventListener("submit", (event) => {
     event.preventDefault();

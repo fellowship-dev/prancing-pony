@@ -1476,15 +1476,16 @@ revoked or the person is removed. A person may add as many agents as they
 like. A guest, a key that came with a room and an agent's own key add none.
 
 - `GET /api/oauth/agents` with the person's key answers
-  `{"agents":[{"label","names","client","client_name","signed_in","last_refreshed_at"}]}`,
+  `{"agents":[{"label","names","rooms","client","client_name","signed_in","last_refreshed_at"}]}`,
   their own agents only. A guest or a key that came with a room gets 403.
 - `POST /api/oauth/agents/end` with `{"label":"<agent's label>"}` ends that
   agent as `POST /api/keys/revoke` would, and answers `{"ended":"<label>"}`.
   An agent under anyone else's wing gets 404.
 - On the sign-in page, "Reconnect an agent of yours" sends
-  `"reconnect":"<label>"` with the person's key to `POST /oauth/approve`. The
-  agent comes back under the same name with its rooms, pints and tags, and the
-  tokens it held before end.
+  `"reconnect":"<label>"` and the private rooms ticked with the person's key to
+  `POST /oauth/approve`. The agent comes back under the same name with its
+  pints and tags, the tokens it held before end, and the rooms ticked replace
+  the ones it had: a room no longer ticked is closed to it at once.
 
 Both doors answer 404 while `OAUTH_WING` is not `true`.
 
