@@ -73,6 +73,7 @@ async function drawing() {
     await run(`(() => { const still = document.createElement("style"); still.textContent = "* { animation: none !important; transition: none !important; caret-color: transparent !important; } #phone { position: fixed !important; inset: 0 auto auto 0 !important; z-index: 99; max-width: none !important; width: ${size.width}px !important; height: ${size.height}px !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }"; document.head.append(still); })()`);
     await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
     await shoot(id);
+    stateOf(id).notes.desktop = "Drawn for phones only.";
     await cdp("Emulation.setDeviceMetricsOverride", { width: 1100, height: 1000, deviceScaleFactor: 2, mobile: false });
   }
   served.close();

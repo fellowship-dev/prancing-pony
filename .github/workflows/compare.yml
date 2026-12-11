@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 20
     env:
       # Without inputs: the page before and after 299e064, which changed the first visit.
+      BEFORE_NAME: ${{ inputs.before || 'Before 299e064' }}
       BEFORE: ${{ inputs.before || '299e064~1' }}
       AFTER: ${{ inputs.after || 'main' }}
       DRAWING: ${{ inputs.drawing || 'burr/artifacts' }}
@@ -49,7 +50,7 @@ jobs:
           shots="$PWD/shots"; failed=0
           inn_key=$(openssl rand -hex 32)
           commit_of() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
-          photograph() { # <folder> <ref>
+          photograph() { # <folder> <ref> <name>
             commit=$(commit_of "$2"); tree="$RUNNER_TEMP/$1"
             git worktree add --detach "$tree" "$commit"
             (cd "$tree" && npm install --no-audit --no-fund --silent && npm run build:page)
@@ -58,13 +59,13 @@ jobs:
               # A new inn for each size, at the same address for both builds.
               (cd "$tree" && exec npx wrangler dev --port 8787 --ip 127.0.0.1 --persist-to "$RUNNER_TEMP/state-$1-$size") > "$RUNNER_TEMP/inn-$1-$size.log" 2>&1 &
               for attempt in $(seq 1 90); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
-              node test/flow-shots.mjs --inn http://brightwater.localhost:8787 --owner-key compare-owner --side "$2" --commit "$commit" --size "$size" --out "$shots/$1" || failed=1
+              node test/flow-shots.mjs --inn http://brightwater.localhost:8787 --owner-key compare-owner --side "$3" --commit "$commit" --size "$size" --out "$shots/$1" || failed=1
               pkill -f 'wrangler.* dev' || true; pkill workerd || true
               for attempt in $(seq 1 30); do curl -s http://127.0.0.1:8787/ > /dev/null || break; sleep 1; done
             done
           }
-          photograph before "$BEFORE"
-          photograph after "$AFTER"
+          photograph before "$BEFORE" "$BEFORE_NAME"
+          photograph after "$AFTER" "$AFTER"
           commit=$(commit_of "$DRAWING")
           git worktree add --detach "$RUNNER_TEMP/drawing" "$commit"
           node test/flow-shots.mjs --drawing "$RUNNER_TEMP/drawing" --side "The drawing" --commit "$commit" --out "$shots/drawing" || failed=1
