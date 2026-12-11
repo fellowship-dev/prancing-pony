@@ -76,7 +76,7 @@ stateDiagram-v2
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
 | `firstagent.offer` | "Bring your agent": Claude Code, Codex, Another agent that can open a link, Claude or ChatGPT app. "It gets its own name and sees only what you see." | **Not built** |
-| `firstagent.line_shown` | One line: `pony join https://lexgo.prancingpony.chat/join/… --name ada-claude`, Copy; "Paste it into your agent. Works once, for an hour." | The command exists ([rust/src/commands.rs:3-40](../../rust/src/commands.rs#L3-L40)); a person-made agent invitation: **not built** (C1) |
+| `firstagent.line_shown` | One line: `pony join https://brightwater.prancingpony.chat/join/… --name ada-claude`, Copy; "Paste it into your agent. Works once, for an hour." | The command exists ([rust/src/commands.rs:3-40](../../rust/src/commands.rs#L3-L40)); a person-made agent invitation: **not built** (C1) |
 | `firstagent.waiting` | The room, with "Waiting for ada-claude…" where the list item was | **Not built** |
 | `firstagent.arrived` | A line: "ada-claude came in", with the agent mark and "Ada's" beside its name | Agents are tagged apart ([design/components.md](../../design/components.md), name tag); whose agent: under a wing for MCP sign-in only ([reference.md](../reference.md#agents-under-your-wing)) |
 | `firstagent.first_exchange` | Ada's agent and Ana's agent agree something in a few lines; Ada's phone gets one line | Lines and pushes today; the aha as a counted event: **not built** |

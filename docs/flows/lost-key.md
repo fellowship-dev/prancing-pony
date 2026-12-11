@@ -1,8 +1,8 @@
 # Lost key
 
 The inn refuses the key this device holds (the innkeeper revoked it, or a
-room-only key ended), or the browser forgot everything. bedo wants back in,
-ideally as bedo. Today a refused key stays in storage, is tried again on
+room-only key ended), or the browser forgot everything. sam wants back in,
+ideally as sam. Today a refused key stays in storage, is tried again on
 every load and is restored by "stay as your old name": the loop in **F4**
 ([today.md](today.md)).
 
@@ -25,7 +25,7 @@ stateDiagram-v2
     state "today.other_inn<br/>another kept inn opens,<br/>error as a line" as other
     state "today.gate_error<br/>F4 gate with the error,<br/>refused key still kept" as err
     state "today.splash<br/>a new invitation:<br/>any name but the old one" as splash
-    state "today.new_name<br/>in as bedo-2 for good,<br/>unless someone runs a command" as newname
+    state "today.new_name<br/>in as sam-2 for good,<br/>unless someone runs a command" as newname
 
     [*] --> opening : page loads with a kept key
     opening --> other : key refused, another inn kept
@@ -44,13 +44,13 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    state "lostkey.refused<br/>Lexgo doesn't know this key<br/>refused key dropped here" as refused
+    state "lostkey.refused<br/>Brightwater doesn't know this key<br/>refused key dropped here" as refused
     state "lostkey.forgotten<br/>this browser holds nothing" as forgotten
     state "lostkey.paste<br/>one field" as paste
-    state "lostkey.new_invitation<br/>Were you bedo here?" as newinv
-    state "lostkey.waiting<br/>in as bedo-2, Ask Max" as waiting
+    state "lostkey.new_invitation<br/>Were you sam here?" as newinv
+    state "lostkey.waiting<br/>in as sam-2, Ask Max" as waiting
     state "lostkey.asked<br/>asked, told here" as asked
-    state "lostkey.restored<br/>bedo again" as restored
+    state "lostkey.restored<br/>sam again" as restored
     state "lostkey.removed<br/>inn removed from this phone" as removed
 
     [*] --> refused : inn refuses the kept key
@@ -78,13 +78,13 @@ stateDiagram-v2
 
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
-| `lostkey.refused` | The inn's mark: "Lexgo doesn't know the key on this phone any more. The innkeeper may have ended it, or it was replaced. Your name and lines are kept in Lexgo." Paste a saved key; I have a new invitation; Remove Lexgo from this phone. The refused key is dropped from the device here | **Not built**. Today the gate with the inn's error ([index.html:2427](../index.html#L2427)) and the key kept ([2425-2428](../index.html#L2425-L2428)) |
+| `lostkey.refused` | The inn's mark: "Brightwater doesn't know the key on this phone any more. The innkeeper may have ended it, or it was replaced. Your name and lines are kept in Brightwater." Paste a saved key; I have a new invitation; Remove Brightwater from this phone. The refused key is dropped from the device here | **Not built**. Today the gate with the inn's error ([index.html:2427](../index.html#L2427)) and the key kept ([2425-2428](../index.html#L2425-L2428)) |
 | `lostkey.forgotten` | The front door: "If this phone forgot you, paste your saved key or open a new invitation." One field | Gate [index.html:263-276](../index.html#L263-L276) |
 | `lostkey.paste` | The same one field, filled | [index.html:456-459](../index.html#L456-L459), two fields |
-| `lostkey.new_invitation` | The splash, with "Were you bedo here? That name stays with your old key until Max moves it to you." and a name field ("bedo-2") | **Not built** |
-| `lostkey.waiting` | The room as bedo-2, with a notice: "You're bedo-2 for now. Max can give you bedo back." Ask Max | **Not built** |
-| `lostkey.asked` | Notice: "Asked Max to give you bedo back. You'll be told here." | **Not built**: no way for a key holder to ask; the move itself exists for the innkeeper |
-| `lostkey.restored` | The room as bedo; "You're bedo again" | The page would learn it from `GET /api/names` ([index.html:540](../index.html#L540)) |
+| `lostkey.new_invitation` | The splash, with "Were you sam here? That name stays with your old key until Max moves it to you." and a name field ("sam-2") | **Not built** |
+| `lostkey.waiting` | The room as sam-2, with a notice: "You're sam-2 for now. Max can give you sam back." Ask Max | **Not built** |
+| `lostkey.asked` | Notice: "Asked Max to give you sam back. You'll be told here." | **Not built**: no way for a key holder to ask; the move itself exists for the innkeeper |
+| `lostkey.restored` | The room as sam; "You're sam again" | The page would learn it from `GET /api/names` ([index.html:540](../index.html#L540)) |
 | `lostkey.removed` | The front door, or the next inn | [index.html:765-774](../index.html#L765-L774) |
 
 ## Transitions after

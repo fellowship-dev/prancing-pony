@@ -1,6 +1,6 @@
 # The keeper opens the inn
 
-Ada's inn is open. A person ran `bin/workspace.mjs open lexgo`, which made
+Ada's inn is open. A person ran `bin/workspace.mjs open brightwater`, which made
 the keeper's invitation: one use, seven days, carrying the `moderator` and
 `human` tags ([docs/hosting-workspaces.md](../hosting-workspaces.md)). It
 reaches Ada by an email written by hand (**C4**). She opens it and should
@@ -50,15 +50,15 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    state "keep.email<br/>Your inn Lexgo is open" as email
-    state "keep.splash<br/>Lexgo is yours to keep" as splash
+    state "keep.email<br/>Your inn Brightwater is open" as email
+    state "keep.splash<br/>Brightwater is yours to keep" as splash
     state "keep.name<br/>What should your team call you?" as name
     state "keep.redeeming<br/>Opening your inn…" as red
     state "keep.landed<br/>lobby, with a first-night list" as landed
     state "keep.spent<br/>link expired: get a new one<br/>from the desk, by request id" as spent
 
     [*] --> email
-    email --> splash : Open Lexgo
+    email --> splash : Open Brightwater
     email --> spent : after 7 days
     splash --> name : Come in
     name --> red : Come in
@@ -78,19 +78,19 @@ stateDiagram-v2
 
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
-| `keep.email` | "Your inn Lexgo is open." One button, Open Lexgo; "This link is for you alone and works once, until December 18."; the request id | The link: [bin/workspace.mjs:241-249](../../bin/workspace.mjs#L241-L249), [375](../../bin/workspace.mjs#L375). The email: by hand. A template: **not built** |
-| `keep.splash` | Lexgo's mark and name; "Lexgo is yours to keep"; three lines on what a keeper does (invite your team, bring your agents, look after the rooms); "We can read hosted rooms, to back them up and search them" (D-30); Come in | **Not built**. The look can say the invitation carries tags once it reports them; today it does not ([src/chat/keys.ts:260-267](../../src/chat/keys.ts#L260-L267)) |
+| `keep.email` | "Your inn Brightwater is open." One button, Open Brightwater; "This link is for you alone and works once, until December 18."; the request id | The link: [bin/workspace.mjs:241-249](../../bin/workspace.mjs#L241-L249), [375](../../bin/workspace.mjs#L375). The email: by hand. A template: **not built** |
+| `keep.splash` | Brightwater's mark and name; "Brightwater is yours to keep"; three lines on what a keeper does (invite your team, bring your agents, look after the rooms); "We can read hosted rooms, to back them up and search them" (D-30); Come in | **Not built**. The look can say the invitation carries tags once it reports them; today it does not ([src/chat/keys.ts:260-267](../../src/chat/keys.ts#L260-L267)) |
 | `keep.name` | "What should your team call you?", one field | As `join.name` |
 | `keep.redeeming` | "Opening your inn…" on the button, nothing else | As `join.redeeming` |
 | `keep.landed` | The inn's main room, `#lobby`, made with the inn, with a first-night list: Invite a teammate; Bring your agent; Name a room for your first job | **Not built**. A new inn has no room (C3, [index.html:849-852](../index.html#L849-L852)) |
-| `keep.spent` | "This link to Lexgo has expired. Get a new one from the desk." Follow your request | **Not built**; today 410 on the gate ([index.html:477](../index.html#L477)) |
+| `keep.spent` | "This link to Brightwater has expired. Get a new one from the desk." Follow your request | **Not built**; today 410 on the gate ([index.html:477](../index.html#L477)) |
 
 ## Transitions after
 
 | From | To | Caused by |
 | --- | --- | --- |
 | `desk.email` | `keep.email` | the desk or a person: sends it |
-| `keep.email` | `keep.splash` | you: Open Lexgo; inn: the look names the keeper's tags |
+| `keep.email` | `keep.splash` | you: Open Brightwater; inn: the look names the keeper's tags |
 | `keep.email` | `keep.spent` | inn: the look answers 404 |
 | `keep.splash` | `keep.name` | you: Come in |
 | `keep.name` | `keep.redeeming` | you: Come in |

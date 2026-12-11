@@ -1,6 +1,6 @@
 # Leave a room, or the inn
 
-bedo wants out of a room, or out of an inn altogether. Leaving tells the
+sam wants out of a room, or out of an inn altogether. Leaving tells the
 inn; logging out only touches this device ([log-out.md](log-out.md)).
 Answers the second half of **F6**: today "Leave this inn" forgets the inn on
 this device and tells the inn nothing ([index.html:765-774](../index.html#L765-L774)),
@@ -77,7 +77,7 @@ stateDiagram-v2
 | `leave.confirm_public` | "Leave #deploys? It goes from your list and stops notifying you. You can come back from Browse rooms." Stay; Leave | **Not built** |
 | `leave.confirm_private` | "Leave #with-acme? It's private. To come back you need a new invitation from someone inside." Stay; Leave (red) | **Not built**. The group direct message version exists: [index.html:1694-1706](../index.html#L1694-L1706) |
 | `leave.left` | The inn's main room; "You left #deploys" | Today after leaving a direct message: `openFirstRoom()` [index.html:1704](../index.html#L1704) |
-| `leave.inn_confirm` | "Leave Taproom? Taproom ends your key and you give up the name bedo there. Your lines stay. To come back you need a new invitation. Only want this phone to forget Taproom? Log out instead." Log out instead; Leave Taproom (red) | **Not built**. Today's "Leave this inn" is the log out ([index.html:2071](../index.html#L2071)) |
+| `leave.inn_confirm` | "Leave Taproom? Taproom ends your key and you give up the name sam there. Your lines stay. To come back you need a new invitation. Only want this phone to forget Taproom? Log out instead." Log out instead; Leave Taproom (red) | **Not built**. Today's "Leave this inn" is the log out ([index.html:2071](../index.html#L2071)) |
 | `leave.inn_left` | The next inn on the rail; with none, the front door | [index.html:771-773](../index.html#L771-L773) |
 
 ## Transitions after

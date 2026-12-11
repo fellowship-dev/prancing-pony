@@ -56,7 +56,7 @@ stateDiagram-v2
     state "desk.asked<br/>Your request is in,<br/>a link to follow it" as asked
     state "desk.status<br/>Received, Read, Opening,<br/>Open: check your email" as status
     state "desk.declined<br/>Not this time, and why" as declined
-    state "desk.email<br/>Your inn Lexgo is open" as email
+    state "desk.email<br/>Your inn Brightwater is open" as email
 
     [*] --> home
     home --> ask : Ask for your inn
@@ -85,7 +85,7 @@ stateDiagram-v2
 | `desk.asked` | "Your request is in", its id, "While you wait", and **Follow your request**, a private link to its status | `askedPage()` `src/pages.ts:159-180`; the status link: **not built** |
 | `desk.status` | One line per step with its time: Received; Read by a person; Opening your inn; Open: check your email. A declined request says so and why | **Not built**. The desk already keeps `state` (`new`, `opened`, `declined`) per request (`migrations/0001_requests.sql`) |
 | `desk.declined` | "We can't open this one", the reason a person wrote, hello@ to talk | **Not built** |
-| `desk.email` | The email: "Your inn Lexgo is open", the keeper's invitation as one button, how long it lasts, the request id | Written by hand today; the link is printed by [bin/workspace.mjs:241-249](../../bin/workspace.mjs#L241-L249). A template: **not built** |
+| `desk.email` | The email: "Your inn Brightwater is open", the keeper's invitation as one button, how long it lasts, the request id | Written by hand today; the link is printed by [bin/workspace.mjs:241-249](../../bin/workspace.mjs#L241-L249). A template: **not built** |
 
 ## Transitions after
 

@@ -47,7 +47,7 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     state "join.opening<br/>Reading the invitation…" as opening
-    state "join.splash<br/>Max invited you to Lexgo<br/>you'll join with-bedo" as splash
+    state "join.splash<br/>Max invited you to Brightwater<br/>you'll join with-sam" as splash
     state "join.password<br/>password field on the splash" as password
     state "join.name<br/>What should they call you?" as name
     state "join.name_refused<br/>taken, invitation unused" as refused
@@ -87,14 +87,14 @@ stateDiagram-v2
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
 | `join.opening` | A spinner and "Reading the invitation…". The page asks the inn about the invitation without using it, and checks the inn's signature. No gate card, no key field | Signature check: `meetInn()` [index.html:419-435](../index.html#L419-L435). The inn's look at an invitation exists ([src/chat/keys.ts:260-267](../../src/chat/keys.ts#L260-L267)); the page does not call it: **not built** |
-| `join.splash` | The inn's mark and name, largest on screen; its address; "Max invited you to"; the invitation's own line; "You'll join #with-bedo and the public rooms"; "#with-bedo: 2 here now, 40 lines"; one button, Come in; "You get a key of your own, kept on this phone. No account, no password." | Name and host only: [index.html:490-491](../index.html#L490-L491). Inviter (`by`), line (`about`) and room counts come from the inn's look; the page: **not built** |
+| `join.splash` | The inn's mark and name, largest on screen; its address; "Max invited you to"; the invitation's own line; "You'll join #with-sam and the public rooms"; "#with-sam: 2 here now, 40 lines"; one button, Come in; "You get a key of your own, kept on this phone. No account, no password." | Name and host only: [index.html:490-491](../index.html#L490-L491). Inviter (`by`), line (`about`) and room counts come from the inn's look; the page: **not built** |
 | `join.password` | A password field on the splash, never a browser prompt | Today `prompt()`: [index.html:478](../index.html#L478); the look says `password: true` up front |
-| `join.name` | "What should they call you in Lexgo?", one field, Come in. Left empty, the inn proposes a name | Field on the splash: [index.html:282-285](../index.html#L282-L285); a screen of its own: **not built** |
-| `join.name_refused` | "bedo is taken in Lexgo. Try another; your invitation is still unused." | [index.html:508](../index.html#L508); the inn refuses before using it ([reference.md](../reference.md#invite-someone), "A name at the door") |
+| `join.name` | "What should they call you in Brightwater?", one field, Come in. Left empty, the inn proposes a name | Field on the splash: [index.html:282-285](../index.html#L282-L285); a screen of its own: **not built** |
+| `join.name_refused` | "sam is taken in Brightwater. Try another; your invitation is still unused." | [index.html:508](../index.html#L508); the inn refuses before using it ([reference.md](../reference.md#invite-someone), "A name at the door") |
 | `join.redeeming` | The same screen, the button busy with "Coming in…", until the room is drawn | [index.html:503](../index.html#L503); holding the screen until the room is drawn: **not built** (F2 is [index.html:514](../index.html#L514)) |
-| `join.landed` | The invitation's room, or the inn's main room when it names none; a notice "You're in Lexgo as bedo" saying the key is on this phone | Room choice [index.html:558-563](../index.html#L558-L563), [847](../index.html#L847). Invitation's room as landing and an inn main room: **not built** |
-| `join.spent` | "This invitation to Lexgo was already used. Or it expired. Ask Max for a new link." Open your inns, when the device holds any | Message only, on the gate: [index.html:477](../index.html#L477); the look answers 404 for any dead code |
-| `join.unreachable` | "Can't reach lexgo.prancingpony.chat", Try again | Error on the gate: [index.html:421](../index.html#L421) |
+| `join.landed` | The invitation's room, or the inn's main room when it names none; a notice "You're in Brightwater as sam" saying the key is on this phone | Room choice [index.html:558-563](../index.html#L558-L563), [847](../index.html#L847). Invitation's room as landing and an inn main room: **not built** |
+| `join.spent` | "This invitation to Brightwater was already used. Or it expired. Ask Max for a new link." Open your inns, when the device holds any | Message only, on the gate: [index.html:477](../index.html#L477); the look answers 404 for any dead code |
+| `join.unreachable` | "Can't reach brightwater.prancingpony.chat", Try again | Error on the gate: [index.html:421](../index.html#L421) |
 | `join.address_changed` | "This address is a different inn now", Stop first, Continue anyway | Today `confirm()`: [index.html:431](../index.html#L431) |
 
 ## Transitions after
@@ -133,7 +133,7 @@ channel **[principle]**. Needs the inn to hold a main room.
 
 **FL-3. What the splash shows of who is inside.**
 
-- A. Counts only, as the inn's look already gives per room: "#with-bedo:
+- A. Counts only, as the inn's look already gives per room: "#with-sam:
   2 here now, 40 lines".
 - B. Up to three names, as a setting.
 - C. Every name.
@@ -141,6 +141,6 @@ channel **[principle]**. Needs the inn to hold a main room.
 Recommend **A**. Basis: the look deliberately gives counts "and never who"
 ([reference.md](../reference.md#invite-someone)) **[ours]**; the onboarding
 design's test decides whether to add B: ask the first five people who join a
-Lexgo room what told them it was safe; if two or more name the people, add
+Brightwater room what told them it was safe; if two or more name the people, add
 it (`specs/plans/2026-12-10-pony-onboarding-design.md`, claude-buddy)
 **[hypothesis]**.

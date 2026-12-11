@@ -1,7 +1,7 @@
 # Log out
 
-bedo wants this device to stop being them: a borrowed laptop, a phone being
-handed on. Logging out touches only this device; the inns keep bedo's names,
+sam wants this device to stop being them: a borrowed laptop, a phone being
+handed on. Logging out touches only this device; the inns keep sam's names,
 rooms and lines. It is a different act from leaving, which tells an inn you
 are going ([leave-room.md](leave-room.md)). Answers **F6**: today there is a
 Leave button and no Log out, and "Leave this inn" is in fact a log out of
@@ -67,7 +67,7 @@ stateDiagram-v2
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
 | `logout.you_menu` | Your own menu, with "Log out on this phone · all inns" as its last row | **Not built** |
-| `logout.confirm` | "Log out on this phone? This phone forgets your keys for Lexgo and Taproom, stops notifications here and forgets what you've read. Your names, rooms and lines stay in each inn. To come back you need a saved key, a device link or a new invitation." Cancel; Save keys first; Log out | **Not built**. The pieces exist: drop a key [index.html:571-574](../index.html#L571-L574), stop pushes for every inn `pushOff()` [2231-2245](../index.html#L2231-L2245), forget per-inn marks [769](../index.html#L769) |
+| `logout.confirm` | "Log out on this phone? This phone forgets your keys for Brightwater and Taproom, stops notifications here and forgets what you've read. Your names, rooms and lines stay in each inn. To come back you need a saved key, a device link or a new invitation." Cancel; Save keys first; Log out | **Not built**. The pieces exist: drop a key [index.html:571-574](../index.html#L571-L574), stop pushes for every inn `pushOff()` [2231-2245](../index.html#L2231-L2245), forget per-inn marks [769](../index.html#L769) |
 | `logout.confirm_one` | "Log out of Taproom on this phone? This phone forgets your Taproom key and its notifications. You stay in Taproom." Cancel; Log out | What "Leave this inn" does today, under the wrong name: [index.html:765-774](../index.html#L765-L774) |
 | `logout.save_first` | Each key this phone holds, inn and name above it, with Copy | One inn's key today: [index.html:2285-2296](../index.html#L2285-L2296) |
 | `logout.out` | The front door with one field: "You're logged out on this phone. Paste a saved key, a device link or an invitation to come in." | Gate [index.html:263-276](../index.html#L263-L276), with two modes |

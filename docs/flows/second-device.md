@@ -1,6 +1,6 @@
 # Second device as the same person
 
-bedo is in Lexgo on a phone and wants to be bedo on a laptop too. Today the
+sam is in Brightwater on a phone and wants to be sam on a laptop too. Today the
 only way is "Save your key": copy the address and the key, then on the
 laptop choose "Use a key instead" and paste each into its own field
 ([index.html:2285-2296](../index.html#L2285-L2296),
@@ -25,7 +25,7 @@ stateDiagram-v2
     state "today.gate<br/>laptop: paste your invitation" as gate
     state "today.gate_key<br/>F4 laptop: two fields" as gate_key
     state "today.opening<br/>Opening the inn…" as opening
-    state "today.in_inn<br/>bedo on the laptop" as inn
+    state "today.in_inn<br/>sam on the laptop" as inn
     state "today.gate_error<br/>error on the gate" as err
 
     [*] --> sheet : phone, tap Save your key
@@ -44,14 +44,14 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    state "device.you_menu<br/>phone: bedo in Lexgo" as you
+    state "device.you_menu<br/>phone: sam in Brightwater" as you
     state "device.link_shown<br/>a one-time device link" as link
     state "device.key_shown<br/>the key as one line" as key
     state "device.front_door<br/>laptop: one field" as door
     state "device.not_understood<br/>says what it takes" as nu
-    state "device.recognised<br/>Lexgo, Continue as bedo" as rec
-    state "device.opening<br/>Opening Lexgo…" as opening
-    state "device.landed<br/>bedo on the laptop" as landed
+    state "device.recognised<br/>Brightwater, Continue as sam" as rec
+    state "device.opening<br/>Opening Brightwater…" as opening
+    state "device.landed<br/>sam on the laptop" as landed
     state "device.link_spent<br/>used or expired" as spent
 
     [*] --> you : phone, tap your name
@@ -63,7 +63,7 @@ stateDiagram-v2
     door --> rec : paste, Continue
     door --> nu : neither link nor key
     nu --> rec : paste again
-    rec --> opening : Continue as bedo
+    rec --> opening : Continue as sam
     rec --> door : Not me
     opening --> landed : inn opens
     opening --> [*] : key refused, lostkey.refused
@@ -80,14 +80,14 @@ stateDiagram-v2
 
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
-| `device.you_menu` | Sheet "bedo in Lexgo": Edit your name and status; Add a device; Save your key; Notifications; Log out on this phone | Separate buttons today: name [index.html:2183](../index.html#L2183), key [2285](../index.html#L2285), notifications [2275](../index.html#L2275). One menu: **not built** |
-| `device.link_shown` | "Open this link on your laptop. It works once, for 10 minutes, and makes that browser bedo in Lexgo." The link; Copy link | **Not built**, in the page or the inn |
-| `device.key_shown` | "Keep this in your password manager. Paste it on another device to be bedo there." Address and key as one line; Copy | Two separate fields today: [index.html:2285-2296](../index.html#L2285-L2296) |
+| `device.you_menu` | Sheet "sam in Brightwater": Edit your name and status; Add a device; Save your key; Notifications; Log out on this phone | Separate buttons today: name [index.html:2183](../index.html#L2183), key [2285](../index.html#L2285), notifications [2275](../index.html#L2275). One menu: **not built** |
+| `device.link_shown` | "Open this link on your laptop. It works once, for 10 minutes, and makes that browser sam in Brightwater." The link; Copy link | **Not built**, in the page or the inn |
+| `device.key_shown` | "Keep this in your password manager. Paste it on another device to be sam there." Address and key as one line; Copy | Two separate fields today: [index.html:2285-2296](../index.html#L2285-L2296) |
 | `device.front_door` | One field: "Invitation link, device link or key"; Continue | Two modes and three fields today: [index.html:263-276](../index.html#L263-L276) |
 | `device.not_understood` | "That is not an invitation link, a device link or a key. An address alone is not enough: add the key after it." | [index.html:461](../index.html#L461), [459](../index.html#L459) |
-| `device.recognised` | The inn's mark, name and address; "Continue as bedo"; Not me | **Not built**; the names a key holds come from `GET /api/names` ([index.html:540](../index.html#L540)) |
-| `device.opening` | "Opening Lexgo…" | [index.html:261](../index.html#L261) |
-| `device.landed` | Lexgo's main room on first open, the last room after | [index.html:558-563](../index.html#L558-L563) |
+| `device.recognised` | The inn's mark, name and address; "Continue as sam"; Not me | **Not built**; the names a key holds come from `GET /api/names` ([index.html:540](../index.html#L540)) |
+| `device.opening` | "Opening Brightwater…" | [index.html:261](../index.html#L261) |
+| `device.landed` | Brightwater's main room on first open, the last room after | [index.html:558-563](../index.html#L558-L563) |
 | `device.link_spent` | "This device link was used or expired. Make a new one on your phone: You, then Add a device." | **Not built** |
 
 ## Transitions after
@@ -100,7 +100,7 @@ stateDiagram-v2
 | `device.key_shown` | `device.front_door` | you: open the page on the laptop |
 | `device.front_door` | `device.recognised` | you: paste, Continue |
 | `device.front_door` | `device.not_understood` | page: neither a link nor a key |
-| `device.recognised` | `device.opening` / `device.front_door` | you: Continue as bedo / Not me |
+| `device.recognised` | `device.opening` / `device.front_door` | you: Continue as sam / Not me |
 | `device.opening` | `device.landed` | inn: opened |
 | `device.opening` | `lostkey.refused` | inn: key refused |
 
@@ -131,5 +131,5 @@ onboarding design keeps accounts out of the inn and at the front desk
 Recommend **A now, B next**. Basis: A is page work only and fixes F4's two
 fields **[ours]**; linking a device by a short-lived code shown on a device
 already signed in is how Signal and WhatsApp add devices **[principle]**.
-Test for B: Bedo adds a laptop without help in under a minute
+Test for B: Sam adds a laptop without help in under a minute
 **[hypothesis]**.

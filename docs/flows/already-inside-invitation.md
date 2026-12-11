@@ -21,10 +21,10 @@ Clickable: [mockups/index.html#inside.recognised](mockups/index.html#inside.reco
 
 ```mermaid
 stateDiagram-v2
-    state "today.in_inn<br/>in Taproom, bedo in Lexgo too" as inn
-    state "today.splash<br/>F5 An invitation to Lexgo<br/>name field, Stay as bedo" as splash
+    state "today.in_inn<br/>in Taproom, sam in Brightwater too" as inn
+    state "today.splash<br/>F5 An invitation to Brightwater<br/>name field, Stay as sam" as splash
     state "today.redeeming<br/>Coming in…" as red
-    state "today.second_key<br/>F5 a second Lexgo tile,<br/>a new name, same look" as second
+    state "today.second_key<br/>F5 a second Brightwater tile,<br/>a new name, same look" as second
     state "today.stay_loop<br/>F4 back to the kept key" as stay
     state "today.gate_error<br/>F4 kept key refused, still kept" as err
 
@@ -32,7 +32,7 @@ stateDiagram-v2
     inn --> splash : open Max's invitation
     splash --> red : Come in
     red --> second : a new key, kept beside the old
-    splash --> stay : Stay as bedo
+    splash --> stay : Stay as sam
     stay --> inn : old key good
     stay --> err : old key refused
     err --> err : every reload
@@ -46,9 +46,9 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    state "inside.recognised<br/>You're already in Lexgo as bedo" as recognised
-    state "inside.adds_room<br/>Add with-acme to bedo?" as adds
-    state "inside.opened<br/>Lexgo as bedo, link unused" as opened
+    state "inside.recognised<br/>You're already in Brightwater as sam" as recognised
+    state "inside.adds_room<br/>Add with-acme to sam?" as adds
+    state "inside.opened<br/>Brightwater as sam, link unused" as opened
     state "inside.opened_room<br/>in the added room" as opened_room
     state "inside.new_name<br/>A second name, said plainly" as new_name
     state "inside.redeeming<br/>Coming in…" as red
@@ -56,13 +56,13 @@ stateDiagram-v2
     state "inside.stayed<br/>where you were, nothing spent" as stayed
 
     [*] --> recognised : page knows this inn's id
-    recognised --> opened : Open Lexgo as bedo
-    recognised --> adds : invitation brings a room bedo lacks
+    recognised --> opened : Open Brightwater as sam
+    recognised --> adds : invitation brings a room sam lacks
     recognised --> new_name : Join as someone new
     recognised --> stayed : Stay
-    recognised --> [*] : bedo's key refused, lostkey.refused
+    recognised --> [*] : sam's key refused, lostkey.refused
     adds --> opened_room : Add it
-    adds --> opened : Just open Lexgo
+    adds --> opened : Just open Brightwater
     new_name --> red : Come in
     red --> landed_new : second key given
 
@@ -78,13 +78,13 @@ stateDiagram-v2
 
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
-| `inside.recognised` | A sheet over where you were: "You're already in Lexgo. This phone is in Lexgo as bedo. Max's invitation was not used." Rows: Open Lexgo as bedo; Join as someone new. Button: Stay in Taproom | **Not built**. Today: the splash with "Stay as …" ([index.html:493-494](../index.html#L493-L494)) |
-| `inside.adds_room` | "Add #with-acme to bedo? Max's invitation lets you into #with-acme, a private room in Lexgo." Just open Lexgo; Add it | **Not built**, in the page or the inn: the inn has no way to redeem an invitation into a key that already exists |
-| `inside.opened` | Lexgo, in the invitation's room if bedo sees it, else the last room. Notice: "Opened Lexgo as bedo. The invitation is still unused." | Switching exists: `switchInn()` [index.html:725-731](../index.html#L725-L731) |
-| `inside.opened_room` | Lexgo, in the added room | **Not built** |
-| `inside.new_name` | "A second name in Lexgo. It gets a key of its own and its own tile. bedo stays as it is." Name field; Come in as …; Back | **Not built** as a choice; today it is what Come in does without saying so ([index.html:644-649](../index.html#L644-L649)) |
+| `inside.recognised` | A sheet over where you were: "You're already in Brightwater. This phone is in Brightwater as sam. Max's invitation was not used." Rows: Open Brightwater as sam; Join as someone new. Button: Stay in Taproom | **Not built**. Today: the splash with "Stay as …" ([index.html:493-494](../index.html#L493-L494)) |
+| `inside.adds_room` | "Add #with-acme to sam? Max's invitation lets you into #with-acme, a private room in Brightwater." Just open Brightwater; Add it | **Not built**, in the page or the inn: the inn has no way to redeem an invitation into a key that already exists |
+| `inside.opened` | Brightwater, in the invitation's room if sam sees it, else the last room. Notice: "Opened Brightwater as sam. The invitation is still unused." | Switching exists: `switchInn()` [index.html:725-731](../index.html#L725-L731) |
+| `inside.opened_room` | Brightwater, in the added room | **Not built** |
+| `inside.new_name` | "A second name in Brightwater. It gets a key of its own and its own tile. sam stays as it is." Name field; Come in as …; Back | **Not built** as a choice; today it is what Come in does without saying so ([index.html:644-649](../index.html#L644-L649)) |
 | `inside.redeeming` | As `join.redeeming` | [index.html:501-512](../index.html#L501-L512) |
-| `inside.landed_new` | Two tiles for Lexgo, each with its name under it | Two tiles happen today ([index.html:651-670](../index.html#L651-L670)), without names, so they look the same |
+| `inside.landed_new` | Two tiles for Brightwater, each with its name under it | Two tiles happen today ([index.html:651-670](../index.html#L651-L670)), without names, so they look the same |
 | `inside.stayed` | Where you were, with "Stayed in Taproom. Max's invitation is unused." | Today an error path: [index.html:500](../index.html#L500), [451-454](../index.html#L451-L454) |
 
 ## Transitions after
@@ -92,12 +92,12 @@ stateDiagram-v2
 | From | To | Caused by |
 | --- | --- | --- |
 | `join.opening` | `inside.recognised` | page: the inn's id matches a kept inn |
-| `inside.recognised` | `inside.opened` | you: Open Lexgo as bedo |
-| `inside.recognised` | `inside.adds_room` | inn: the invitation names a room bedo cannot see |
+| `inside.recognised` | `inside.opened` | you: Open Brightwater as sam |
+| `inside.recognised` | `inside.adds_room` | inn: the invitation names a room sam cannot see |
 | `inside.recognised` | `inside.new_name` | you: Join as someone new |
 | `inside.recognised` | `inside.stayed` | you: Stay |
-| `inside.recognised` | `lostkey.refused` | inn: bedo's key refused ([lost-key.md](lost-key.md)) |
-| `inside.adds_room` | `inside.opened_room` / `inside.opened` | you: Add it / Just open Lexgo |
+| `inside.recognised` | `lostkey.refused` | inn: sam's key refused ([lost-key.md](lost-key.md)) |
+| `inside.adds_room` | `inside.opened_room` / `inside.opened` | you: Add it / Just open Brightwater |
 | `inside.new_name` | `inside.redeeming` / `inside.recognised` | you: Come in / Back |
 | `inside.redeeming` | `inside.landed_new` | inn: second key given |
 

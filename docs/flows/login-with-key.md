@@ -1,8 +1,8 @@
 # Coming in with a key
 
-bedo saved their key (a password manager, a note) and opens the page on a
-device that does not hold it. They want to paste it once and be bedo in
-Lexgo. Today the gate takes an invitation in one field; a key needs "Use a
+sam saved their key (a password manager, a note) and opens the page on a
+device that does not hold it. They want to paste it once and be sam in
+Brightwater. Today the gate takes an invitation in one field; a key needs "Use a
 key instead" and two more fields, the inn's address and the key: **F4**.
 
 On an inn's own page the address is the page's own, so the key alone is
@@ -46,9 +46,9 @@ stateDiagram-v2
 stateDiagram-v2
     state "login.front_door<br/>one field: link or key" as door
     state "login.not_understood<br/>says the three things it takes" as nu
-    state "login.recognised<br/>Lexgo, Continue as bedo" as rec
+    state "login.recognised<br/>Brightwater, Continue as sam" as rec
     state "login.choose_name<br/>this key holds two names" as choose
-    state "login.opening<br/>Opening Lexgo…" as opening
+    state "login.opening<br/>Opening Brightwater…" as opening
     state "login.landed<br/>last room, else main room" as landed
 
     [*] --> door : open the page
@@ -57,7 +57,7 @@ stateDiagram-v2
     door --> [*] : an invitation, join.opening
     nu --> rec : paste again
     rec --> choose : key holds several names
-    rec --> opening : Continue as bedo
+    rec --> opening : Continue as sam
     choose --> opening : pick one
     opening --> landed : inn opens
     opening --> [*] : key refused, lostkey.refused
@@ -76,9 +76,9 @@ stateDiagram-v2
 | --- | --- | --- |
 | `login.front_door` | "Come in", one field labelled "Invitation link, device link or key", "Paste whichever you have. The page tells which it is.", Continue | Two modes, three fields: [index.html:263-276](../index.html#L263-L276), [2022-2028](../index.html#L2022-L2028). **Not built** |
 | `login.not_understood` | "That is not an invitation link, a device link or a key. An address alone is not enough: add the key after it." | [index.html:459](../index.html#L459), [461](../index.html#L461) |
-| `login.recognised` | The inn's mark, name and address, "Continue as bedo", Not me | **Not built**. The names come from `GET /api/names` ([index.html:540](../index.html#L540)) |
-| `login.choose_name` | "This key is bedo and bedo-qa in Lexgo. Which one?" | **Not built**; today the first name is taken silently ([index.html:540](../index.html#L540)) |
-| `login.opening` | "Opening Lexgo…" | [index.html:261](../index.html#L261), `open()` [531-569](../index.html#L531-L569) |
+| `login.recognised` | The inn's mark, name and address, "Continue as sam", Not me | **Not built**. The names come from `GET /api/names` ([index.html:540](../index.html#L540)) |
+| `login.choose_name` | "This key is sam and sam-qa in Brightwater. Which one?" | **Not built**; today the first name is taken silently ([index.html:540](../index.html#L540)) |
+| `login.opening` | "Opening Brightwater…" | [index.html:261](../index.html#L261), `open()` [531-569](../index.html#L531-L569) |
 | `login.landed` | The last room on this device, else the inn's main room | [index.html:558-563](../index.html#L558-L563) |
 
 ## Transitions after
@@ -89,7 +89,7 @@ stateDiagram-v2
 | `login.front_door` | `join.opening` | page: it reads as an invitation ([first-visit-invitation.md](first-visit-invitation.md)) |
 | `login.front_door` | `login.not_understood` | page: neither |
 | `login.recognised` | `login.choose_name` | inn: the key holds more than one name |
-| `login.recognised` | `login.opening` | you: Continue as bedo |
+| `login.recognised` | `login.opening` | you: Continue as sam |
 | `login.choose_name` | `login.opening` | you: pick a name |
 | `login.opening` | `login.landed` | inn: hello answered |
 | `login.opening` | `lostkey.refused` | inn: 401 ([lost-key.md](lost-key.md)) |

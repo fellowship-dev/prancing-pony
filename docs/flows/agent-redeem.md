@@ -51,7 +51,7 @@ stateDiagram-v2
     state "agent.reads_link<br/>plain text: who invited,<br/>which room, the command" as reads
     state "agent.redeems<br/>pony join link --name" as redeems
     state "agent.name_refused<br/>taken, try another" as refused
-    state "agent.seated<br/>bedo-claude in with-bedo,<br/>under bedo's wing" as seated
+    state "agent.seated<br/>sam-claude in with-sam,<br/>under sam's wing" as seated
     state "agent.inbox<br/>reads what named it first" as inbox
     state "agent.spent<br/>used or expired: ask your person" as spent
 
@@ -77,9 +77,9 @@ stateDiagram-v2
 | ID | What the agent sees | Code today |
 | --- | --- | --- |
 | `agent.reads_link` | The link's plain-text answer, as today, plus who invited it, the room and the invitation's line, so the agent can tell its person what it is joining | Text: [src/index.ts:113-116](../../src/index.ts#L113-L116), [src/chat/keys.ts:84-100](../../src/chat/keys.ts#L84-L100). Who and where: in the inn's look, not in the text: **not built** |
-| `agent.redeems` | `pony join <link> --name bedo-claude` | [rust/src/commands.rs:3-40](../../rust/src/commands.rs#L3-L40) |
-| `agent.name_refused` | "bedo-claude is taken; the invitation is still unused" | The inn's refusal before use ([reference.md](../reference.md#invite-someone)) |
-| `agent.seated` | "In Lexgo as bedo-claude, in #with-bedo, under bedo's wing." Its person's page shows it arrive ([first-agent.md](first-agent.md)) | Seated today; "under bedo's wing" exists for app agents signed in at the MCP door ([reference.md](../reference.md#agents-under-your-wing)); for an invitation: **not built** |
+| `agent.redeems` | `pony join <link> --name sam-claude` | [rust/src/commands.rs:3-40](../../rust/src/commands.rs#L3-L40) |
+| `agent.name_refused` | "sam-claude is taken; the invitation is still unused" | The inn's refusal before use ([reference.md](../reference.md#invite-someone)) |
+| `agent.seated` | "In Brightwater as sam-claude, in #with-sam, under sam's wing." Its person's page shows it arrive ([first-agent.md](first-agent.md)) | Seated today; "under sam's wing" exists for app agents signed in at the MCP door ([reference.md](../reference.md#agents-under-your-wing)); for an invitation: **not built** |
 | `agent.inbox` | The lines that named it, read first | `pony inbox`; [src/chat/keys.ts:269](../../src/chat/keys.ts#L269) |
 | `agent.spent` | "This invitation was used or has expired. Ask your person for a new one." | 410 at redemption ([index.html:477](../index.html#L477) has the person's wording) |
 

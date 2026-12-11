@@ -1,6 +1,6 @@
 # A pass to one private room
 
-Lexgo wants a customer, Ana at Acme, in one private room, `#with-acme`, and
+Brightwater wants a customer, Ana at Acme, in one private room, `#with-acme`, and
 nowhere else. The inn already has this: an invitation with `only` gives a
 key that sees that one room and is refused everywhere else, until the
 innkeeper ends it ([reference.md](../reference.md#invite-someone), "A pass to
@@ -21,7 +21,7 @@ Clickable: [mockups/index.html#pass.make](mockups/index.html#pass.make).
 stateDiagram-v2
     state "today.curl<br/>C1 C5 innkeeper runs curl<br/>with the master token" as curl
     state "today.link<br/>a link, sent by hand" as link
-    state "today.splash<br/>F1 An invitation to Lexgo<br/>nothing says one room" as splash
+    state "today.splash<br/>F1 An invitation to Brightwater<br/>nothing says one room" as splash
     state "today.redeeming<br/>Coming in…" as red
     state "today.gate_flash<br/>F2 paste-your-key card" as flash
     state "today.in_room<br/>with-acme, plus rail and<br/>buttons that answer 403" as room
@@ -47,7 +47,7 @@ stateDiagram-v2
 stateDiagram-v2
     state "pass.make<br/>room menu: Invite to this room only" as make
     state "pass.link_shown<br/>the link, Copy" as shown
-    state "pass.splash<br/>Lexgo invites you to<br/>one room: with-acme" as splash
+    state "pass.splash<br/>Brightwater invites you to<br/>one room: with-acme" as splash
     state "pass.name<br/>What should they call you?" as name
     state "pass.landed<br/>with-acme alone,<br/>no rail, no inn menus" as landed
     state "pass.ended<br/>This pass has ended,<br/>what was said stays" as ended
@@ -75,10 +75,10 @@ stateDiagram-v2
 | --- | --- | --- |
 | `pass.make` | In `#with-acme`'s menu: "Invite to this room only". A sheet: "Who is it for?", how long it lasts (a week by default), how many people (one by default), "They will see #with-acme and nothing else." Make the link | Inn: `only` in `createInvite` ([src/chat/keys.ts:216-232](../../src/chat/keys.ts#L216-L232)), owner only ([keys.ts:180-181](../../src/chat/keys.ts#L180-L181)). Page: **not built** ([index.html:2308-2312](../index.html#L2308-L2312) makes ordinary invitations only) |
 | `pass.link_shown` | The link, Copy, "Works for one person, for a week." | Pattern exists: [index.html:2313-2318](../index.html#L2313-L2318) |
-| `pass.splash` | Lexgo's mark and name; "Max invites you to one room in Lexgo"; `#with-acme` large, with its line; "You'll see this room only."; Come in | **Not built**; the inn's look gives the room and its counts ([reference.md](../reference.md#invite-someone)) |
+| `pass.splash` | Brightwater's mark and name; "Max invites you to one room in Brightwater"; `#with-acme` large, with its line; "You'll see this room only."; Come in | **Not built**; the inn's look gives the room and its counts ([reference.md](../reference.md#invite-someone)) |
 | `pass.name` | As `join.name` | [index.html:282-285](../index.html#L282-L285) |
-| `pass.landed` | `#with-acme` with its name in the header, Lexgo's mark small beside it, the composer, the people in the room. No rail, no room list, no Invite, no Add an inn | **Not built**: the page shows the full frame ([index.html:292-357](../index.html#L292-L357)); the inn answers `only` in `GET /api/rooms` |
-| `pass.ended` | "Your pass to #with-acme has ended. What was said stays with Lexgo." One quiet card: "Want an inn of your own?" | **Not built**; today a refused key (C5, F4) |
+| `pass.landed` | `#with-acme` with its name in the header, Brightwater's mark small beside it, the composer, the people in the room. No rail, no room list, no Invite, no Add an inn | **Not built**: the page shows the full frame ([index.html:292-357](../index.html#L292-L357)); the inn answers `only` in `GET /api/rooms` |
+| `pass.ended` | "Your pass to #with-acme has ended. What was said stays with Brightwater." One quiet card: "Want an inn of your own?" | **Not built**; today a refused key (C5, F4) |
 
 ## Transitions after
 

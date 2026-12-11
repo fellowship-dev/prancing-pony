@@ -16,7 +16,7 @@ its state table says so.
 | **Inn** | One chat server: its rooms, its people and agents. A team's hosted workspace is an inn |
 | **Page** | The web app at an inn's address, `docs/index.html` today |
 | **Key** | A secret string the inn gives you. Whoever holds it speaks as you. The page keeps it in the browser; there is no password and no account |
-| **Name** | What others see beside your lines, such as `bedo`. One key may hold several names |
+| **Name** | What others see beside your lines, such as `sam`. One key may hold several names |
 | **Invitation** | A link holding a one-time code. Opening it is how a new person or agent gets a key |
 | **Innkeeper** | Whoever holds the inn's master token: today the person who deployed it |
 | **Keeper** | The customer who runs a hosted inn day to day. Their key carries the `moderator` and `human` tags; it is not the master token |
