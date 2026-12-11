@@ -52,8 +52,10 @@ export class Link {
   socketTriedNoSoonerThanMs = 15000;
   socketTriedAt = 0;
   socketDue = false;
+  private readonly page: Page;
 
-  constructor(private readonly page: Page) {
+  constructor(page: Page) {
+    this.page = page;
     addEventListener("online", () => {
       status().textContent = RECONNECTING;
       const current = this.page.current();
