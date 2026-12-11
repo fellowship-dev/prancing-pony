@@ -2009,6 +2009,59 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await showInns(true);
       await run(`${badge(0)}.click()`);
       await until(inside(innBase, "first"), "back in the first inn after the invitations", 20000);
+      const elsewhere = async () => (await invitation()).replace(innBase, secondBase);
+      const firstLink = await elsewhere(), secondLink = await elsewhere();
+      const elseFrom = requested.length, askedElse = asked.length;
+      await run(`location.hash = ${JSON.stringify(firstLink)}`);
+      const elseSplash = await soon(SPLASH_SHOWN, 10000);
+      const whileUp = await run("({ at: base, keyHeld: key !== '', title: document.title, href: location.href })");
+      await run(`location.hash = ${JSON.stringify(secondLink)}`);
+      await sleep(1500);
+      const secondUp = await run("({ at: base, keyHeld: key !== '', stay: !document.getElementById('splash').hidden && !document.getElementById('stayBtn').hidden })");
+      if (secondUp.stay) await run("document.getElementById('stayBtn').click()");
+      const backHome = await soon(inside(innBase, "first"), 15000);
+      const socketBack = await soon(`!sockets || (!!socket && socket.readyState === 1 && socket.url.includes(${JSON.stringify(new URL(innBase).host)}))`, 10000);
+      const leaked = requested.slice(elseFrom).filter((one) => one.address.startsWith(secondBase) && one.withKey).length;
+      check(size.name, "while an invitation to another address is on the splash the page holds no key for it, a second invitation then keeps the same way back, and Stay returns to the first inn and its socket without the first key going to the other address", elseSplash && whileUp.at === secondBase && !whileUp.keyHeld && secondUp.at === secondBase && !secondUp.keyHeld && secondUp.stay && backHome && socketBack && leaked === 0 && asked.length === askedElse, JSON.stringify({ elseSplash, whileUp: { at: whileUp.at, keyHeld: whileUp.keyHeld }, secondUp, backHome, socketBack, leaked }));
+
+      const lostName = "rail-lost-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-5);
+      const lostLink = await elsewhere();
+      await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (String(asked) === ${JSON.stringify(secondBase + "/api/hello")}) { window.fetch = real; return new Response(JSON.stringify({ error: "the walk turned this hello away" }), { status: 500, headers: { "content-type": "application/json" } }); } return real(asked, how); }; })()`);
+      await run(`location.hash = ${JSON.stringify(lostLink)}`);
+      const lostSplash = await soon(SPLASH_SHOWN, 10000);
+      if (lostSplash) { cameInAs.push(lostName); await comeInAs(lostName); }
+      const lostBack = await soon(inside(innBase, "first"), 15000);
+      await sleep(600);
+      const lostKept = await run(innsNow);
+      const lostNote = await run("[...document.querySelectorAll('#log .note')].some((n) => n.textContent.includes('the walk turned this hello away'))");
+      check(size.name, "a key redeemed on the splash stays on the rail even when its inn then fails to open, and the page goes back to the inn it was in and says why", lostSplash && lostBack && lostNote && lostKept.kept.some((one) => one.base === secondBase && one.holds === "other"), JSON.stringify({ lostSplash, lostBack, lostNote, kept: lostKept.kept }));
+
+      await run(`(() => { const list = JSON.parse(localStorage.getItem('pony.inns')); list.push({ id: 'walkrevoked${size.name}', base: ${JSON.stringify(innBase)}, key: 'not-a-key-the-inn-knows', name: 'Revoked' }); localStorage.setItem('pony.inns', JSON.stringify(list)); localStorage.setItem('pony.key', 'not-a-key-the-inn-knows'); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); })()`);
+      await cdp("Page.reload");
+      const nextOpened = await soon("!document.getElementById('app').hidden && current !== null && document.querySelectorAll('#log .msg').length > 0", 20000);
+      const afterRevoked = await run(innsNow);
+      const saidWhy = await run("[...document.querySelectorAll('#log .note')].some((n) => n.textContent.startsWith('Revoked did not open'))");
+      check(size.name, "a browser whose last inn's key no longer works opens the next inn on the rail instead of the entry screen, says which did not open, and keeps it on the rail", nextOpened && afterRevoked.at === innBase && afterRevoked.holds === "first" && saidWhy && afterRevoked.kept.some((one) => one.name === "Revoked"), JSON.stringify({ nextOpened, at: afterRevoked.at, holds: afterRevoked.holds, saidWhy, kept: afterRevoked.kept.map((one) => one.name) }));
+      await run("forgetInn(innsKept().find((one) => one.name === 'Revoked'))");
+      await run(`forgetInn(innsKept().find((one) => one.base === ${JSON.stringify(secondBase)}))`);
+      const forgottenState = await run(`['seen', 'room', 'name'].map((part) => localStorage.getItem('pony.' + part + '.' + ${JSON.stringify(secondId)}))`);
+      check(size.name, "an inn forgotten on this device leaves none of its room, read places or name behind", forgottenState.every((one) => one === null), JSON.stringify(forgottenState));
+
+      const thirdScope = await run(`pushScopeOf(innsKept().find((one) => one.id === ${JSON.stringify(thirdId)}))`);
+      const fromAddress = new URL(page);
+      fromAddress.search = "?from=" + encodeURIComponent(thirdScope);
+      await cdp("Page.navigate", { url: "about:blank" });
+      await cdp("Page.navigate", { url: fromAddress.href });
+      const fromOpened = await soon(inside(innBase, "second"), 20000);
+      const fromLeft = await run("location.search");
+      check(size.name, "a page opened from a notification's ?from= opens the inn the notification came from and makes the address plain", fromOpened && fromLeft === "", JSON.stringify({ fromOpened, fromLeft }));
+      await showInns(true);
+      await run(`${badge(0)}.click()`);
+      await until(inside(innBase, "first"), "back in the first inn after ?from=", 20000);
+
+      const exposure = await run("(() => { const caught = [], real = window.Notification, was = store.get('notify'); window.Notification = function (title, options) { caught.push(String(title) + ' ' + String((options || {}).body)); }; window.Notification.permission = 'granted'; store.set('notify', 'on'); notify({ nick: '@walk-outside', body: 'a mention for the walk (test line)' }); window.Notification = real; if (was === null) store.drop('notify'); else store.set('notify', was); return { title: document.title, href: location.href, caught }; })()");
+      const seenTexts = [exposure.title, exposure.href, ...exposure.caught, whileUp.title, whileUp.href];
+      check(size.name, "no key is ever in the page's title, its address or a notification it shows", exposure.caught.length === 1 && seenTexts.every((text) => !text.includes(key) && !text.includes(secondKey)), JSON.stringify({ title: exposure.title, notifications: exposure.caught.length }));
       for (const name of [...cameInAs.filter(Boolean), secondName]) { const gone = await knock(ownerKey, "/api/keys/revoke", { label: name }); if (gone.status !== 200) console.log(`note ${size.name}: the key that came in as ${name} was not revoked: ${gone.status}`); }
       await showInns(false);
     } else if (secondBase && ownerKey) check(size.name, "the innkeeper's key makes a second key for the walk", false, "no key came back");
