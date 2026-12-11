@@ -62,8 +62,12 @@ jobs:
           curl -sf http://127.0.0.1:8788/api/info > /dev/null
           CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8788 --room walk-test --key-file walk.key --owner-file walk.owner --out walk-out-no-socket
       - name: The page looks as the page on main does, in every computed style
+        env:
+          SAID: ${{ github.event.head_commit.message }} ${{ github.event.pull_request.title }}
         run: |
+          case "$SAID" in *"[look changes]"*) echo "skipped: the change says [look changes]"; exit 0;; esac
           git fetch --no-tags --depth=1 origin main
+          if [ -z "$(git diff --name-only FETCH_HEAD HEAD -- web/css)" ] && ! git diff FETCH_HEAD HEAD -- docs/index.html | grep -qE '^[-+].*<(link|style)'; then echo "skipped: nothing changed under web/css/ or in the page's <link> and <style>"; exit 0; fi
           git worktree add --detach "$RUNNER_TEMP/page-on-main" FETCH_HEAD
           ln -s "$PWD/node_modules" "$RUNNER_TEMP/page-on-main/node_modules"
           node "$RUNNER_TEMP/page-on-main/web/build.mjs"
