@@ -8,6 +8,11 @@ from a checkout of this repository, where you would run
 [`wrangler deploy`](cloudflare.md). For one inn of your own you do not need
 it.
 
+To let people open a workspace themselves, after checking their email,
+`bin/pool.mjs` deploys workspaces ahead of time with this script and hands
+them to a claim Worker: see [Self-serve workspaces](self-serve.md). Those
+workspaces sit in the same register, with the plan word `pool`.
+
 ## Before the first one
 
 - Node 22 or later, `npm install`, and `npx wrangler login` (or a
@@ -150,7 +155,10 @@ Deploys the checkout to one workspace, or to each in turn, with its
 recorded settings, puts both secrets back, asks `/api/info`, learns the
 namespaces again and records the commit. It stops at the first workspace
 that fails and names the ones it did not reach. Workspaces that never
-finished opening are skipped by `--all`.
+finished opening, and pool workspaces that `pool sweep` deleted or is
+deleting, are skipped by `--all`; naming one of those is refused. Pool
+workspaces that are ready or claimed are upgraded like any other, so a
+claimed workspace runs the same commit as every one.
 
 ### `usage [--month YYYY-MM]`
 
@@ -208,6 +216,8 @@ leave a file in a room once it is up.
 ## What it does not do
 
 It does not delete a workspace, take payment, cut anyone off by itself, set
-a custom domain, or make a files bucket. It does not change the settings
+a custom domain, or make a files bucket. For pool workspaces, `bin/pool.mjs`
+makes the bucket, and its `sweep` pauses and deletes trials on the agreed
+days ([Self-serve workspaces](self-serve.md)). It does not change the settings
 or the bucket of a workspace that is already open. It does not check that
 the checkout is clean: what is deployed is the folder as it stands.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -33,7 +33,8 @@ export const WRANGLER_VERSION_WITHOUT_A_LOCKFILE = "4.151.1";
 const AN_EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const SLUG = /^[a-z0-9-]{3,32}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const FAILED_AT = "failed at ";
+export const FAILED_AT = "failed at ";
+export const isGone = (state) => state === "deleted" || state.startsWith("deleting");
 const OPEN_STEPS = ["deploy", "secret INN_KEY", "secret OWNER_TOKEN", "info", "invitation"];
 const SECRET_NAMES = ["INN_KEY", "OWNER_TOKEN"];
 const FLAGS_WITH_A_VALUE = new Set(["name", "plan", "commit", "address", "month", "files"]);
@@ -53,15 +54,15 @@ const A_SECOND_MS = 1000;
 const A_DAY_MS = 24 * 60 * 60 * A_SECOND_MS;
 const REPOSITORY = realpathSync(dirname(dirname(fileURLToPath(import.meta.url))));
 
-class Refusal extends Error {}
+export class Refusal extends Error {}
 
-const workerOf = (slug) => "pony-" + slug;
-const keysPathOf = (dir, slug) => join(dir, slug + ".keys.json");
+export const workerOf = (slug) => "pony-" + slug;
+export const keysPathOf = (dir, slug) => join(dir, slug + ".keys.json");
 const configPathOf = (dir, slug) => join(dir, slug + ".wrangler.jsonc");
-const registerPathOf = (dir) => join(dir, "register.json");
+export const registerPathOf = (dir) => join(dir, "register.json");
 const lastLines = (text) => String(text || "").trim().split("\n").slice(-3).join(" | ");
 
-function voiceOf(world) {
+export function voiceOf(world) {
   const secrets = world.env.CLOUDFLARE_API_TOKEN ? [String(world.env.CLOUDFLARE_API_TOKEN)] : [];
   const scrubbed = (text) => secrets.reduce((kept, secret) => kept.split(secret).join(HIDDEN), String(text));
   return {
@@ -71,16 +72,16 @@ function voiceOf(world) {
   };
 }
 
-function parse(argv) {
+export function parse(argv, withAValue = FLAGS_WITH_A_VALUE, without = FLAGS_WITHOUT, usage = USAGE) {
   const words = [];
   const flags = {};
   for (let at = 0; at < argv.length; at++) {
     const word = argv[at];
     if (!word.startsWith("--")) words.push(word);
-    else if (FLAGS_WITH_A_VALUE.has(word.slice(2)) && argv[at + 1] === undefined) throw new Refusal(`${word} needs a value after it.\n${USAGE}`);
-    else if (FLAGS_WITH_A_VALUE.has(word.slice(2))) flags[word.slice(2)] = argv[++at];
-    else if (FLAGS_WITHOUT.has(word.slice(2))) flags[word.slice(2)] = true;
-    else throw new Refusal(`${word} is not a flag this script knows.\n${USAGE}`);
+    else if (withAValue.has(word.slice(2)) && argv[at + 1] === undefined) throw new Refusal(`${word} needs a value after it.\n${usage}`);
+    else if (withAValue.has(word.slice(2))) flags[word.slice(2)] = argv[++at];
+    else if (without.has(word.slice(2))) flags[word.slice(2)] = true;
+    else throw new Refusal(`${word} is not a flag this script knows.\n${usage}`);
   }
   return { words, flags };
 }
@@ -109,7 +110,7 @@ export function workspacesDir(env, { dryRun = false } = {}) {
   return dir;
 }
 
-function writeForTheOwnerOnly(path, text, { mustBeNew = false } = {}) {
+export function writeForTheOwnerOnly(path, text, { mustBeNew = false } = {}) {
   if (mustBeNew) {
     writeFileSync(path, text, { mode: ONLY_THE_OWNER, flag: "wx" });
     chmodSync(path, ONLY_THE_OWNER);
@@ -125,7 +126,7 @@ export function readRegister(dir) {
   return existsSync(registerPathOf(dir)) ? JSON.parse(readFileSync(registerPathOf(dir), "utf8")) : [];
 }
 
-function record(dir, { slug, worker, name, address, inn, namespaces = [], commit, plan, opened, state, usage, settings, files }) {
+export function record(dir, { slug, worker, name, address, inn, namespaces = [], commit, plan, opened, state, usage, settings, files }) {
   const entry = { slug, worker, name, address, inn, namespaces, commit, plan, opened, state, usage, settings, files };
   const others = readRegister(dir);
   const at = others.findIndex((held) => held.slug === slug);
@@ -134,7 +135,7 @@ function record(dir, { slug, worker, name, address, inn, namespaces = [], commit
   writeForTheOwnerOnly(registerPathOf(dir), JSON.stringify(others, null, 2) + "\n");
 }
 
-function keysOf(dir, slug) {
+export function keysOf(dir, slug) {
   const { INN_KEY, OWNER_TOKEN } = JSON.parse(readFileSync(keysPathOf(dir, slug), "utf8"));
   return { INN_KEY, OWNER_TOKEN };
 }
@@ -194,12 +195,12 @@ export function wranglerVersion(world) {
 
 const pinned = (world, args) => ["wrangler@" + wranglerVersion(world).version, ...args.slice(1)];
 
-function sayWranglerVersion(world, voice) {
+export function sayWranglerVersion(world, voice) {
   const { version, from } = wranglerVersion(world);
   voice.say(`wrangler ${version} (from ${from})`);
 }
 
-async function wrangler(world, unpinned, stdin) {
+export async function wrangler(world, unpinned, stdin) {
   const args = pinned(world, unpinned);
   const result = await world.run("npx", args, { stdin });
   if (result.status !== 0) throw new Error(`npx ${args.slice(0, 3).join(" ")} left with ${result.status}: ${lastLines(result.stderr)}`);
@@ -275,7 +276,7 @@ async function namespacesLearned(world, voice, entry) {
 
 const sayNamespaces = (world, voice) => voice.say(`GET ${namespacesAddress(world.env.CLOUDFLARE_ACCOUNT_ID || "<CLOUDFLARE_ACCOUNT_ID>", 1)}   (authorization: Bearer ${HIDDEN})`);
 
-const shown = (world, unpinned) => "npx " + pinned(world, unpinned).map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ");
+export const shown = (world, unpinned) => "npx " + pinned(world, unpinned).map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" ");
 
 function sayDeploy(world, voice, dir, entry) {
   if (entry.files) {
@@ -305,7 +306,7 @@ async function deployAndSecrets(world, dir, entry, keys, onStep = () => {}) {
   return said;
 }
 
-export async function open(world, { slug, name, plan, commit, address, files, dryRun = false }) {
+export async function open(world, { slug, name, plan, commit, address, files, keeper = true, dryRun = false }) {
   const voice = voiceOf(world);
   if (!SLUG.test(String(slug || ""))) throw new Refusal("a slug is 3 to 32 lowercase letters, digits and hyphens.");
   const dir = workspacesDir(world.env, { dryRun });
@@ -332,7 +333,7 @@ export async function open(world, { slug, name, plan, commit, address, files, dr
     files: before ? before.files : files,
   };
   const keysPath = keysPathOf(dir, slug);
-  const stepsLeft = OPEN_STEPS.slice(Math.max(OPEN_STEPS.indexOf(failedAt), 0));
+  const stepsLeft = OPEN_STEPS.slice(Math.max(OPEN_STEPS.indexOf(failedAt), 0)).filter((step) => keeper || step !== "invitation");
 
   if (dryRun) sayWranglerVersion(world, voice);
   else wranglerVersion(world);
@@ -342,7 +343,7 @@ export async function open(world, { slug, name, plan, commit, address, files, dr
     for (const secretName of SECRET_NAMES) if (stepsLeft.includes("secret " + secretName)) voice.say(`${shown(world, secretArgs(entry, secretName))}   (value on stdin: ${HIDDEN})`);
     const where = entry.address || "<the address wrangler prints>";
     voice.say(`GET ${where}/api/info`);
-    voice.say(`POST ${where}/api/invites   (authorization: Bearer ${HIDDEN})   the keeper's invitation: one use, seven days, tags ${KEEPER_TAGS.join(" and ")}`);
+    if (keeper) voice.say(`POST ${where}/api/invites   (authorization: Bearer ${HIDDEN})   the keeper's invitation: one use, seven days, tags ${KEEPER_TAGS.join(" and ")}`);
     sayNamespaces(world, voice);
     voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, open`);
     return 0;
@@ -390,6 +391,10 @@ export async function open(world, { slug, name, plan, commit, address, files, dr
     voice.complain(`open ${slug} failed at register: ${trouble.message}\nThe inn is up at ${entry.address} and the keys are kept in ${keysPath}.`);
     return 1;
   }
+  if (!keeper) {
+    voice.say(`address: ${entry.address}`);
+    return 0;
+  }
   voice.say(`keeper's invitation: ${invitation}`);
   voice.say(`address: ${entry.address}`);
   voice.say(`The keeper's invitation works once, within seven days. Whoever redeems it holds the ${KEEPER_TAGS.join(" and ")} tags and keeps the inn day to day; the innkeeper's token stays in ${keysPath}.`);
@@ -407,6 +412,7 @@ function heldWorkspace(dir, slug) {
   const entry = existsSync(dir) ? readRegister(dir).find((held) => held.slug === slug) : undefined;
   if (!entry) throw new Refusal(`${slug} is not in the register.`);
   if (entry.state.startsWith(FAILED_AT)) throw new Refusal(`${slug} never finished opening (${entry.state}): run open ${slug} again first.`);
+  if (isGone(entry.state)) throw new Refusal(`${slug} is ${entry.state}: its Worker is gone or going.`);
   return entry;
 }
 
@@ -443,7 +449,7 @@ export async function upgrade(world, { slug, all = false, commit, dryRun = false
   if (!slug === !all) throw new Refusal("upgrade takes one slug, or --all.");
   const dir = workspacesDir(world.env, { dryRun });
   const held = existsSync(dir) ? readRegister(dir) : [];
-  const chosen = all ? held.filter((entry) => !entry.state.startsWith(FAILED_AT)) : [heldWorkspace(dir, slug)];
+  const chosen = all ? held.filter((entry) => !entry.state.startsWith(FAILED_AT) && !isGone(entry.state)) : [heldWorkspace(dir, slug)];
   if (dryRun) sayWranglerVersion(world, voice);
   else wranglerVersion(world);
   if (dryRun) {
@@ -576,7 +582,7 @@ export async function main(argv, world) {
   }
 }
 
-const theRealWorld = () => ({
+export const theRealWorld = () => ({
   env: process.env,
   run: (command, args, { stdin } = {}) => {
     const { status, stdout, stderr } = spawnSync(command, args, { cwd: REPOSITORY, input: stdin, encoding: "utf8" });
@@ -590,6 +596,7 @@ const theRealWorld = () => ({
   sleep: (ms) => new Promise((resume) => setTimeout(resume, ms)),
   print: (text) => console.log(text),
   complain: (text) => console.error(text),
+  remove: (path) => rmSync(path, { force: true }),
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
