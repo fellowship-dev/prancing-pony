@@ -118,14 +118,9 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { Link, apiAt, fromBase64url } from "/app/main.js";
+import { Link, apiAt, carryOver, dropDoor, forgetKept, fromBase64url, hostOf, innAt, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
-const store = {
-  get(name) { try { return localStorage.getItem("pony." + name); } catch (error) { return null; } },
-  set(name, value) { try { localStorage.setItem("pony." + name, value); } catch (error) {} },
-  drop(name) { try { localStorage.removeItem("pony." + name); } catch (error) {} },
-};
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
 const SHAPES = {
@@ -181,7 +176,7 @@ async function enterWith(value, keep) {
         if (!keep) throw error;
         base = keep.base; key = keep.key;
       }
-      if (met) keepRedeemed();
+      if (met) keepRedeemed({ base, key });
     } else if (!$("keyFields").hidden) {
       base = (innAt($("innAddress").value) || { base: "" }).base;
       key = $("key").value.trim();
@@ -264,8 +259,8 @@ async function open(known) {
   inn = met;
   const kept = innsKept().find((one) => isHere(one));
   slot = kept ? kept.id : newMark();
-  if (kept && kept.older) carryOver(kept);
-  let wanted = store.get("name." + slot) || "";
+  if (kept && kept.older) carryOver(kept, inn.inn);
+  let wanted = nameAt(slot) || "";
   if (!wanted && key) { try { wanted = (await api("GET", "/api/names")).names[0] || ""; } catch (error) {} }
   if (stale()) return;
   let greeted;
@@ -273,8 +268,8 @@ async function open(known) {
   catch (error) { if (error.status !== 409 && error.status !== 400) throw error; greeted = await api("POST", "/api/hello", {}); }
   if (stale()) return;
   me = greeted;
-  store.set("base", base); store.set("key", key);
-  try { seen = JSON.parse(store.get("seen." + slot) || "{}"); } catch (error) { seen = {}; }
+  keepDoor({ base, key });
+  seen = seenAt(slot);
   $("gate").hidden = true; $("app").hidden = false;
   $("innName").textContent = inn.name;
   $("innName").title = inn.inn + (inn.checked ? " (signature checked)" : " (signature not checked by this browser)");
@@ -282,10 +277,11 @@ async function open(known) {
   $("me").textContent = me.nick;
   await loadRooms();
   if (stale()) return;
-  keepInn();
+  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick });
+  drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
-  const last = asked || store.get("room." + slot);
+  const last = asked || roomAt(slot);
   if (store.get("notify") === "push") pushOn();
   let toOpen = rooms.find((room) => room.name === last);
   if (!toOpen && asked) { await loadArchived(); if (stale()) return; toOpen = archived.find((room) => room.name === asked); }
@@ -298,83 +294,20 @@ async function open(known) {
 }
 
 function leave() {
-  store.drop("key"); store.drop("base");
+  dropDoor();
   location.hash = ""; location.reload();
 }
 
 const INNS_CHECKED_EVERY_MS = 2 * 60 * 1000;
 const innNews = new Map();
 let innTurn = 0, slot = "", wayBack = null;
-const isHere = (one, at = { base, key }) => one.base === at.base && one.key === at.key;
-const hostOf = (one) => { try { return new URL(one.base || location.origin).host; } catch (error) { return one.base; } };
-const pushScopeOf = (one) => new URL(one && !one.root ? "/inns/" + one.id + "/" : "/", location.href).href;
-function innsKept() {
-  try { const list = JSON.parse(store.get("inns") || "[]"); return Array.isArray(list) ? list.filter((one) => one && typeof one.key === "string" && typeof one.base === "string") : []; }
-  catch (error) { return []; }
-}
-function keepInns(list) { store.set("inns", JSON.stringify(list)); }
-
-function upgradeToInns() {
-  if (store.get("inns") !== null || store.get("key") === null) return;
-  keepInns([{ id: newMark(), root: true, older: true, base: store.get("base") || "", key: store.get("key"), name: "" }]);
-}
-
-function carryOver(one) {
-  for (const part of ["seen", "room", "name"]) if (store.get(part + "." + one.id) === null && store.get(part + "." + inn.inn) !== null) store.set(part + "." + one.id, store.get(part + "." + inn.inn));
-}
-
-function innToOpen() {
-  const first = innsKept()[0];
-  if (store.get("key") === null && first) { store.set("base", first.base); store.set("key", first.key); }
-}
-
-function innFromPush() {
-  const from = new URLSearchParams(location.search).get("from");
-  const one = from && innsKept().find((kept) => pushScopeOf(kept) === from);
-  if (one) { store.set("base", one.base); store.set("key", one.key); }
-  forgetAsked("from");
-}
+const isHere = (one, at = { base, key }) => sameDoor(one, at);
 
 function forgetAsked(...names) {
   const address = new URL(location.href);
   if (!names.some((name) => address.searchParams.has(name))) return;
   names.forEach((name) => address.searchParams.delete(name));
   history.replaceState(null, "", address.pathname + address.search + address.hash);
-}
-
-function innAt(text) {
-  const typed = String(text || "").trim(), at = typed.split("#").pop().includes("/join/") ? typed.split("#").pop() : typed;
-  if (at.includes("/join/")) {
-    const link = new URL(at.startsWith("http") ? at : "https://" + at);
-    return { base: link.origin === location.origin ? "" : link.origin, code: (link.pathname.split("/join/")[1] || "").split("/")[0] };
-  }
-  let address = at;
-  while (address.endsWith("/")) address = address.slice(0, -1);
-  if (!address) return null;
-  if (!address.startsWith("http")) address = "https://" + address;
-  return { base: address === location.origin ? "" : address, code: "" };
-}
-
-function keepInn() {
-  const list = innsKept();
-  const here = list.find((one) => isHere(one)) || addHere(list, slot);
-  Object.assign(here, { name: inn.name, inn: inn.inn, nick: me.nick });
-  delete here.older;
-  keepInns(list);
-  drawInns();
-}
-
-function addHere(list, id) {
-  const here = { id, root: !list.some((one) => one.root), base, key };
-  list.push(here);
-  return here;
-}
-
-function keepRedeemed() {
-  const list = innsKept();
-  if (list.some((one) => isHere(one))) return;
-  addHere(list, newMark());
-  keepInns(list);
 }
 
 function drawInns() {
@@ -404,21 +337,6 @@ async function checkInns() {
   drawInns();
 }
 
-async function newsAt(one) {
-  const ask = (path) => apiAt(one, "GET", path);
-  let seenThere = {};
-  try { seenThere = JSON.parse(store.get("seen." + one.id) || "{}"); } catch (error) {}
-  let listed = [];
-  try { listed = (await ask("/api/rooms")).rooms; } catch (error) { return false; }
-  for (const room of listed) {
-    try {
-      const fresh = (await ask("/api/rooms/" + encodeURIComponent(room.name) + "/messages?after=" + (seenThere[room.name] || 0) + "&limit=50")).messages.filter((m) => m.nick !== one.nick);
-      if (fresh.length) return true;
-    } catch (error) {}
-  }
-  return false;
-}
-
 function leaveInnHere() {
   innTurn += 1;
   if (current && me) stepOut();
@@ -442,7 +360,7 @@ async function swapInn(enter, back) {
     leaveInnHere();
     if (!back) {
       if (await openAnotherInn(tried, error)) return;
-      store.drop("key"); store.drop("base"); $("app").hidden = true; $("gate").hidden = false; gateError(error.message); return;
+      dropDoor(); $("app").hidden = true; $("gate").hidden = false; gateError(error.message); return;
     }
     base = back.base; key = back.key;
     try { await open(); } catch (again) { $("app").hidden = true; $("gate").hidden = false; gateError(again.message); }
@@ -492,9 +410,7 @@ async function openAnotherInn(failed, error) {
 
 async function forgetInn(one) {
   if (!confirm("Forget " + (one.name || hostOf(one)) + " on this device? The inn is not told. To come back you need your key or a new invitation.")) return;
-  const left = innsKept().filter((other) => !isHere(other, one));
-  keepInns(left); innNews.delete(one.id);
-  for (const part of ["seen", "room", "name"]) store.drop(part + "." + one.id);
+  const left = forgetKept(one); innNews.delete(one.id);
   forgetPushesOf(one);
   if (!isHere(one)) return drawInns();
   if (!left.length) return leave();
@@ -607,7 +523,7 @@ async function openRoom(name) {
   $("log").replaceChildren(); forgetKeptFiles();
   closeDrawers();
   unread.delete(name); mentioned.delete(name); drawRooms();
-  store.set("room." + slot, name);
+  keepRoom(slot, name);
   try {
     const data = await api("GET", "/api/rooms/" + encodeURIComponent(name) + "/messages?limit=200&as=" + encodeURIComponent(me.as));
     if (current !== name || turn !== innTurn) return;
@@ -635,7 +551,7 @@ function markSeen(seq) {
   if (!seq) return;
   lastSeq = Math.max(lastSeq, seq);
   seen[current] = lastSeq;
-  store.set("seen." + slot, JSON.stringify(seen));
+  keepSeen(slot, seen);
 }
 
 async function checkUnread() {
@@ -1096,7 +1012,6 @@ function arrive(message) {
 
 const UNSENT_KEPT_MS = 10 * 60 * 1000;
 const unsent = new Map();
-const newMark = () => [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 async function say(text) {
   const failed = unsent.get(text);
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
@@ -1815,7 +1730,7 @@ $("meBtn").onclick = () => {
     await sendIfChanged("name", name !== me.nick.replace("@", ""), async () => {
       if (!name) throw new Error("A username cannot be empty.");
       me = await api("POST", "/api/hello", { name });
-      store.set("name." + slot, name);
+      keepName(slot, name);
       $("me").textContent = me.nick;
       keptOfMe = { display: "", status: "" };
       if (current) connect(current);
@@ -1860,7 +1775,7 @@ async function pushOff() {
       const registration = await pushesOf(one);
       const subscription = registration && (await registration.pushManager.getSubscription());
       if (!subscription) continue;
-      const name = store.get("name." + one.id) || String(one.nick || "").replace(/^@/, "");
+      const name = nameAt(one.id) || String(one.nick || "").replace(/^@/, "");
       if (isHere(one) || name) try {
         const as = isHere(one) ? me.as : (await apiAt(one, "POST", "/api/hello", { name })).as;
         await apiAt(one, "POST", "/api/push/unsubscribe", { as, endpoint: subscription.endpoint });
@@ -2027,9 +1942,9 @@ window.ponyWalk = {
 };
 
 (async function start() {
-  upgradeToInns(); innFromPush(); innToOpen();
+  upgradeToInns(); innFromPush(new URLSearchParams(location.search).get("from")); forgetAsked("from"); innToOpen();
   const hash = readHash();
-  const keep = store.get("key") !== null ? { base: store.get("base") || "", key: store.get("key") } : null;
+  const keep = keptDoor();
   if (location.pathname.includes("/join/") || hash.includes("/join/")) {
     const link = hash.includes("/join/") ? hash : location.href.split("#")[0];
     history.replaceState(null, "", hash.includes("/join/") ? location.pathname : "/");
