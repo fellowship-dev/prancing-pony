@@ -55,6 +55,7 @@ stateDiagram-v2
     confirm --> out : Log out
     confirm --> you : Cancel
     one --> [*] : Log out, switch.removed
+    one --> [*] : Cancel, switch.tile_menu
     out --> [*] : paste a key or an invitation
 
     classDef todo stroke-dasharray:5 4
@@ -83,7 +84,7 @@ stateDiagram-v2
 | `switch.tile_menu` | `logout.confirm_one` | you: Log out of one inn |
 | `logout.confirm` | `logout.save_first` / `logout.out` / `logout.you_menu` | you: Save keys first / Log out / Cancel |
 | `logout.save_first` | `logout.confirm` | you: Done |
-| `logout.confirm_one` | `switch.removed` | you: Log out |
+| `logout.confirm_one` | `switch.removed` / `switch.tile_menu` | you: Log out / Cancel |
 | `logout.out` | `device.recognised` / `join.opening` | you: paste a key / an invitation |
 
 ## Decisions for Max

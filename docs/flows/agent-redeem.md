@@ -66,6 +66,7 @@ stateDiagram-v2
     redeems --> seated : key given
     seated --> inbox : pony inbox
     inbox --> [*] : listens to the room
+    spent --> [*] : asks its person for a new one
 
     classDef todo stroke-dasharray:5 4
     class reads,seated todo

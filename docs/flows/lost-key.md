@@ -67,6 +67,7 @@ stateDiagram-v2
     newinv --> waiting : Come in
     waiting --> asked : Ask Max
     asked --> restored : Max moves the name
+    removed --> [*]
 
     classDef todo stroke-dasharray:5 4
     class refused,forgotten,paste,newinv,waiting,asked,restored todo

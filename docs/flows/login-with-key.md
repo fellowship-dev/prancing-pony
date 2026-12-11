@@ -61,6 +61,7 @@ stateDiagram-v2
     nu --> rec : paste again
     rec --> choose : key holds several names
     rec --> opening : Continue as sam
+    rec --> door : Not me
     choose --> opening : pick one
     opening --> landed : inn opens
     opening --> [*] : key refused, lostkey.refused
@@ -93,7 +94,7 @@ stateDiagram-v2
 | `login.front_door` | `login.not_understood` | page: neither |
 | `login.not_understood` | `login.recognised` | you: paste again |
 | `login.recognised` | `login.choose_name` | inn: the key holds more than one name |
-| `login.recognised` | `login.opening` | you: Continue as sam |
+| `login.recognised` | `login.opening` / `login.front_door` | you: Continue as sam / Not me |
 | `login.choose_name` | `login.opening` | you: pick a name |
 | `login.opening` | `login.landed` | inn: hello answered |
 | `login.opening` | `lostkey.refused` | inn: 401 ([lost-key.md](lost-key.md)) |

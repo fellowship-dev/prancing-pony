@@ -76,6 +76,7 @@ stateDiagram-v2
     refused --> redeeming : another name
     redeeming --> landed : key given
     redeeming --> spent : used up meanwhile
+    spent --> [*] : Open your inns, switch.in_inn
 
     classDef todo stroke-dasharray:5 4
     class opening,splash,password,name,landed,changed todo
@@ -120,6 +121,7 @@ stateDiagram-v2
 | `join.name_refused` | `join.redeeming` | you: another name |
 | `join.redeeming` | `join.landed` | inn: key given; page: room drawn |
 | `join.redeeming` | `join.spent` | inn: used up meanwhile (410) |
+| `join.spent` | `switch.in_inn` | you: Open your inns, when this device holds any ([switch-inn.md](switch-inn.md)) |
 
 ## Decisions for Max
 

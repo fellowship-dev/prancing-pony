@@ -70,6 +70,7 @@ stateDiagram-v2
     rec --> door : Not me
     opening --> landed : inn opens
     opening --> [*] : key refused, lostkey.refused
+    spent --> [*] : a new link, made on the phone
 
     classDef todo stroke-dasharray:5 4
     class you,link,door,nu,rec,spent todo

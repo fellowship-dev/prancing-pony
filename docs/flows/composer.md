@@ -109,6 +109,7 @@ stateDiagram-v2
     reply --> sent : send
     sent --> empty : the box is ready again
     empty --> ro : room archived or DM shut
+    ro --> empty : brought back
 
     classDef todo stroke-dasharray:5 4
     class empty,one,many,menu,att,rec,wd,kb,reply,sent todo
@@ -172,6 +173,7 @@ Code at commit `5341b5e`.
 | `composer.replying` | `composer.empty` / `composer.sent` | you: x / send |
 | `composer.sent` | `composer.empty` | page: the box is ready for the next line |
 | any | `composer.read_only` | inn: the room is archived, or the DM is shut |
+| `composer.read_only` | `composer.empty` | inn: the room is brought back |
 
 ## How it touches what exists
 

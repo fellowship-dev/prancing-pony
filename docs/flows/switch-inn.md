@@ -72,6 +72,7 @@ stateDiagram-v2
     menu --> [*] : Log out, logout.confirm_one
     menu --> [*] : Leave, leave.inn_confirm
     landed --> inn : tap Brightwater
+    removed --> [*]
 
     classDef todo stroke-dasharray:5 4
     class refused,unreach,add,menu todo

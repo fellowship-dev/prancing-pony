@@ -69,6 +69,9 @@ stateDiagram-v2
     new_name --> red : Come in
     new_name --> recognised : Back
     red --> landed_new : second key given
+    stayed --> [*]
+    opened_room --> [*]
+    landed_new --> [*]
 
     classDef todo stroke-dasharray:5 4
     class recognised,adds,opened,opened_room,new_name,landed_new,stayed todo

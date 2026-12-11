@@ -107,6 +107,9 @@ stateDiagram-v2
     menu --> removed : Remove
     open --> card : close, or back
     card --> removed : removed elsewhere
+    removed --> [*]
+    gone --> card : Close
+    dl --> [*] : saves the file
 
     classDef todo stroke-dasharray:5 4
     class att,card,opening,open,full,versions,older,ask,blocked,menu,removed,gone,dl todo
@@ -229,6 +232,7 @@ picture already shown does.
 | `artifacts.menu` | `artifacts.removed` | you: Remove, then yes |
 | `artifacts.open` | `artifacts.card` | you: close, Escape or back |
 | `artifacts.card` | `artifacts.removed` | inn: removed by its owner or the innkeeper |
+| `artifacts.unreachable` | `artifacts.card` | you: Close |
 
 ## The safety model
 
