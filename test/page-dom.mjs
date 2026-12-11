@@ -46,7 +46,7 @@ class Element extends Node {
   dataset = {};
   onclick = null;
   onerror = null;
-  constructor(tagName) { super(); this.tagName = tagName; }
+  constructor(tagName, namespaceURI) { super(); this.tagName = tagName; this.namespaceURI = namespaceURI; }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
   getAttribute(name) { return this.attributes.has(name) ? this.attributes.get(name) : null; }
   removeAttribute(name) { this.attributes.delete(name); }
@@ -79,12 +79,13 @@ class Observer {
   constructor(seen, options) { this.seen = seen; this.options = options; this.watched = new Set(); observers.push(this); }
   observe(target) { this.watched.add(target); }
   unobserve(target) { this.watched.delete(target); }
+  disconnect() { this.watched.clear(); }
   comeIntoView() { this.seen([...this.watched].map((target) => ({ isIntersecting: true, target })), this); }
 }
 
 export const document = {
-  createElement: (tag) => new Element(tag),
-  createElementNS: (namespace, tag) => new Element(tag),
+  createElement: (tag) => new Element(tag, "http://www.w3.org/1999/xhtml"),
+  createElementNS: (namespace, tag) => new Element(tag, namespace),
   createTextNode: (data) => new Text(String(data)),
   createDocumentFragment: () => new Fragment(),
 };
@@ -98,7 +99,7 @@ export function find(node, tagName) {
 }
 
 export function holder(...nodes) {
-  const box = new Element("div");
+  const box = document.createElement("div");
   box.append(...nodes);
   return box;
 }
