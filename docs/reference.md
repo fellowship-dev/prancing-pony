@@ -35,11 +35,13 @@ the built `site/index.html` or a page's address.
 Every push is walked too: the `walk` workflow builds the page into `site/`,
 opens a real inn with `wrangler dev`, sockets and all, and walks
 `site/index.html` in headless Chrome. The screenshots are kept with the run.
-Then `test/same-look.mjs` builds the page from `main` beside it and compares
+When a change touches `web/css/` or the page's `<link>` and `<style>` tags,
+`test/same-look.mjs` then builds the page from `main` beside it and compares
 every computed style of every element, light and dark, at desktop and phone
 size, at the door, in the room, on the work sheet and in the rooms drawer; any
-difference fails the run. A change that means to change the look shows it
-failing there. On `main` the built `site/` is kept as the run's `page`
+difference fails the run. A change that means to change the look says
+`[look changes]` in its commit message (on a push) or its pull request's title,
+and the step skips. On `main` the built `site/` is kept as the run's `page`
 artifact.
 
 ## Invite someone
