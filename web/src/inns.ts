@@ -42,6 +42,8 @@ export const newMark = () => [...crypto.getRandomValues(new Uint8Array(12))].map
 
 export const sameDoor = (one: Door, at: Door) => one.base === at.base && one.key === at.key;
 
+export const innHere = (at: Door): Inn | undefined => innsKept().find((one) => sameDoor(one, at));
+
 export const hostOf = (one: Door) => { try { return new URL(one.base || location.origin).host; } catch { return one.base; } };
 
 export const pushScopeOf = (one: Inn | undefined) => new URL(one && !one.root ? "/inns/" + one.id + "/" : "/", location.href).href;
