@@ -55,8 +55,7 @@ const label = { textContent: "Notify me of mentions" };
 const row = { hidden: true, onclick: null, querySelector: (selector) => (selector === ".name" ? label : null) };
 define("document", { title: "", hidden: false, getElementById: (id) => (id === "notifyBtn" ? row : null) });
 
-const { innsKept, nameAt, pushScopeOf, sameDoor, store } = await import("../web/src/inns.ts");
-const { apiAt, fromBase64url } = await import("../web/src/api.ts");
+const { pushScopeOf, store } = await import("../web/src/inns.ts");
 
 const HERE = { id: "a".repeat(24), root: true, base: "", key: "k1", nick: "@sam" };
 const THERE = { id: "b".repeat(24), base: "https://b.test", key: "k2", nick: "@sam" };
@@ -74,30 +73,34 @@ const page = {
   openRoom: (room) => done.push(["openRoom", room]),
 };
 
-const between = (from, to) => { const start = pageScript.indexOf(from), end = pageScript.indexOf(to, start); assert.ok(start > -1 && end > start, from); return pageScript.slice(start, end); };
-const lineOf = (pattern) => pageScript.match(pattern)[0];
-const oldSource = [lineOf(/^const isHere = .*$/m), lineOf(/^const bareName = .*$/m), between("async function forgetPushesOf(one)", "async function loadRooms("), between("async function clearNotices(room)", "function markSeen("), between("function notify(message)", '$("keyBtn").onclick')].join("\n");
-const titling = lineOf(/^ {2}const total = mentioned\.size.*\n {2}document\.title = .*$/m);
-const old = new Function("$", "store", "innsKept", "sameDoor", "apiAt", "fromBase64url", "pushScopeOf", "nameAt", "note", "closeSheet", "switchInn", "openRoom", "headingOf",
-  `let me = null, current = null, inn = null, rooms = [], base = "", key = "";\n${oldSource}\nfunction title(mentioned, unread) {\n${titling}\n}\nreturn { see(now) { ({ me, current, inn, rooms } = now); ({ base, key } = now.door); }, notify, pushOn, pushOff, drawNotify, forgetPushesOf, clearNotices, title };`,
-)((id) => document.getElementById(id), store, innsKept, sameDoor, apiAt, fromBase64url, pushScopeOf, nameAt, page.note, page.closeSheet, page.switchInn, page.openRoom, headingOf);
-const seeing = (run) => (...args) => { old.see(state); return run(...args); };
+const { Notices, tabTitle } = await import("../web/src/notify.ts");
+const notices = new Notices({
+  door: () => state.door,
+  me: () => state.me,
+  current: () => state.current,
+  canOpen: (room) => !!state.inn && state.rooms.some((one) => one.name === room),
+  ...page,
+});
 const bell = {
-  notify: seeing(old.notify),
-  pushOn: seeing(old.pushOn),
-  pushOff: seeing(old.pushOff),
-  drawNotify: seeing(old.drawNotify),
-  forgetPushesOf: seeing(old.forgetPushesOf),
-  clearNotices: seeing(old.clearNotices),
-  tap: seeing(() => row.onclick()),
-  pushed: seeing((data) => heard.at(-1)[1]({ data })),
-  title: seeing((mentioned, unread) => { old.title(mentioned, unread); return document.title; }),
+  ...notices,
+  tap: () => row.onclick(),
+  pushed: (data) => heard.at(-1)[1]({ data }),
+  title: (mentioned, unread) => (document.title = tabTitle(mentioned, unread, state.current ? headingOf(state.current) : null, state.inn ? state.inn.name : null)),
 };
+const MOVED = ["notify", "pushOn", "pushOff", "pushesHere", "pushesOf", "activated", "openPushed", "notifying", "drawNotify", "forgetPushesOf", "clearNotices"];
 
 const OFF = "Notify me of mentions", OPEN = "Notifying you while this page is open", CLOSED = "Notifying you, even when closed";
 const REFUSED = "This browser is not allowing notifications for this page.";
 const ROOT = "https://inn.test/";
 const keep = (kept) => (kept === null ? store.drop("notify") : store.set("notify", kept));
+
+test("the page's own script takes its notifications from the built /app/main.js and defines none of them", () => {
+  assert.match(pageScript, /^\s*import \{ [^}]*\bNotices\b[^}]* \} from "\/app\/main\.js";/);
+  const defined = MOVED.filter((name) => new RegExp(`(?:^|\\n)\\s*(?:async\\s+)?function\\s+${name}\\s*\\(|(?:^|\\n)\\s*(?:const|let)\\s+${name}\\s*=`).test(pageScript));
+  assert.deepEqual(defined, [], "these are defined in web/src/notify.ts; the page uses them from there");
+  assert.equal(/Notification|serviceWorker|PushManager|"notify"|mentioned\.size/.test(pageScript), false, "the page shows no notice, registers no worker, keeps no notify choice and counts no unread of its own");
+  assert.match(read("web/src/main.ts"), /export \{ Notices, tabTitle \} from "\.\/notify\.ts";/);
+});
 
 test("the notify row says what the kept choice and the browser's permission make it, and is hidden where there are no notifications", () => {
   const TABLE = [[null, "granted", OFF], ["off", "granted", OFF], ["on", "granted", OPEN], ["push", "granted", CLOSED], ["on", "default", OFF], ["push", "denied", OFF], ["push", "default", OFF], ["other", "granted", OFF]];
