@@ -265,7 +265,7 @@ test("a socket is told of an edit and of a deletion with the line as it now read
   const deleted = (await deletes(sam, slip.seq)).data;
   await settle();
   const last = heard.at(-1);
-  assert.deepEqual([last.type, last.line.seq, last.line.body, last.line.deleted], ["changed", slip.seq, "", { by: "samwise", at: deleted.at }], "a deletion is told the same way, with no words");
+  assert.deepEqual([last.type, last.line.seq, last.line.body, last.line.deleted], ["changed", slip.seq, "", { at: deleted.at }], "a deletion is told the same way, with no words and not who deleted it");
 
   await edits(sam, other.seq, "good evening all");
   const room = env.ROOMS.get(env.ROOMS.idFromName("lobby"));
