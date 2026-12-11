@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pony Settings Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..800;1,9..144,400..700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="../../../design/pony.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-sunken); color: var(--text); font-family: var(--font-text); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 16px; background: var(--surface-page); border-bottom: var(--line-hair) solid var(--border); min-width: 0; }
+.top h1 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); flex: 1 1 auto; min-width: 0; }
+.themes { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--surface-sunken); }
+.themes button { border: 0; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-sm); padding: 4px 12px; border-radius: var(--radius-pill); cursor: pointer; }
+.themes button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text); font-weight: var(--weight-semibold); box-shadow: var(--elevation-1) var(--shadow-tint); }
+.stage { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: var(--space-6); max-width: 1100px; margin: 0 auto; padding: var(--space-5) 16px var(--space-7); align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.phone { position: relative; width: 100%; max-width: 390px; height: 740px; margin: 0 auto; overflow: hidden; border: 8px solid var(--surface-night); border-radius: var(--radius-device-lg); background: var(--surface-page); color: var(--text); font-family: var(--font-text); box-shadow: var(--elevation-3) var(--shadow-tint); display: flex; flex-direction: column; }
+.panel { min-width: 0; display: grid; gap: var(--space-4); }
+.panel .id { font-family: var(--font-mono); font-size: var(--text-lg); color: var(--text-link); word-break: break-all; }
+.panel h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); }
+.panel p { margin: 0; color: var(--text-muted); max-width: 60ch; }
+.panel ol { margin: 0; padding-left: 1.4em; display: grid; gap: 2px; font-family: var(--font-mono); font-size: var(--text-sm); }
+.panel ol button { border: 0; background: none; padding: 2px 4px; color: var(--text-muted); font: inherit; cursor: pointer; text-align: left; border-radius: var(--radius-xs); }
+.panel ol button[aria-current="step"] { color: var(--text); background: var(--surface-selected); font-weight: var(--weight-bold); }
+.panel .away { color: var(--text); background: var(--surface-note); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.moves { display: grid; gap: var(--space-2); }
+.moves button { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; min-width: 0; text-align: left; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); font: inherit; cursor: pointer; }
+.moves button:hover { background: var(--surface-hover); }
+.moves .by { flex: none; font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: var(--tracking-tag); color: var(--text-muted); width: 6.5em; }
+.moves .to { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); word-break: break-all; }
+.label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-tag); color: var(--text-muted); font-weight: var(--weight-bold); }
+.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.st-room { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.st-bar { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2); border-bottom: var(--line-hair) solid var(--border); background: var(--surface-page); }
+.st-bar button { border: 0; background: none; color: var(--text-muted); width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-md); cursor: pointer; }
+.st-bar .st-title { flex: 1; width: auto; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 4px; padding: 0 var(--space-2); color: var(--text); font: inherit; font-weight: var(--weight-bold); font-size: var(--text-lg); }
+.st-bar .st-title .ic { width: 16px; height: 16px; color: var(--text-muted); }
+.st-log { flex: 1; overflow: hidden; padding: var(--space-3) 0; display: grid; align-content: end; gap: var(--space-1); }
+.st-compose { margin: var(--space-2) var(--space-3) var(--space-3); height: 44px; border: var(--line-hair) solid var(--border); border-radius: var(--radius-xl); background: var(--surface-raised); color: var(--text-muted); display: flex; align-items: center; padding: 0 var(--space-4); font-size: var(--text-md); }
+.st-shade { position: absolute; inset: 0; background: var(--surface-overlay); }
+.st-drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 86%; display: flex; flex-direction: column; background: var(--surface-sidebar); border-right: var(--line-hair) solid var(--border); box-shadow: var(--elevation-3) var(--shadow-tint); }
+.st-rail { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-3); background: var(--surface-rail); }
+.st-tile { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 30%; background: var(--tint); color: var(--text-on-night); font-family: var(--font-display); font-weight: var(--weight-bold); font-size: var(--text-lg); }
+.st-tile[aria-current="page"] { box-shadow: 0 0 0 2px var(--surface-rail), 0 0 0 4px var(--text); }
+.st-tile[data-unread]::after { content: ""; position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface-rail); }
+.st-tile[data-kind="add"] { border: 2px dashed var(--border-strong); background: none; color: var(--text-muted); border-radius: 50%; }
+.st-inn { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: var(--line-hair) solid var(--border); font-weight: var(--weight-bold); font-size: var(--text-lg); }
+.st-inn .ic { width: 16px; height: 16px; color: var(--text-muted); }
+.st-list { flex: 1; overflow-y: auto; padding: var(--space-2) var(--space-2); display: grid; align-content: start; gap: 2px; }
+.st-list .pony-section-head { padding: var(--space-3) var(--space-3) var(--space-1); }
+.st-list .pony-room, .st-list .pony-dm { text-decoration: none; }
+.st-quiet { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: 0 var(--space-3); color: var(--text-muted); font-size: var(--text-md); }
+.st-quiet .ic { width: 18px; height: 18px; }
+.st-me { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-3) var(--space-3); border-top: var(--line-hair) solid var(--border); background: var(--surface-rail); }
+.st-me__open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.st-me__open:hover { background: var(--surface-hover); }
+.st-me__who { min-width: 0; display: grid; line-height: 1.25; }
+.st-me__who b { font-size: var(--text-md); }
+.st-me__who span { font-size: var(--text-sm); color: var(--text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.st-me__cog { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-muted); cursor: pointer; }
+.st-me__cog:hover { background: var(--surface-hover); color: var(--text); }
+.st-av { position: relative; flex: none; }
+.st-av .pony-avatar { --avatar-ring: var(--surface-rail); }
+.st-av .pony-count { position: absolute; top: -6px; right: -8px; box-shadow: 0 0 0 2px var(--surface-rail); }
+.st-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 88%; overflow-y: auto; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--surface-raised); box-shadow: var(--elevation-3) var(--shadow-tint); padding-bottom: var(--space-3); }
+.st-sheet__grip { width: 40px; height: 4px; margin: var(--space-2) auto 0; border-radius: var(--radius-pill); background: var(--border-strong); }
+.st-sheet__head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
+.st-sheet__head .st-me__who b { font-size: var(--text-lg); }
+.st-sheet__title { margin: 0; padding: var(--space-4) var(--space-5) var(--space-2); font-family: var(--font-display); font-size: var(--text-xl); }
+.st-rows { display: grid; padding: var(--space-2) var(--space-3); }
+.st-rows button { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
+.st-rows button:hover { background: var(--surface-hover); }
+.st-rows button .ic { color: var(--text-muted); }
+.st-rows button[data-danger], .st-rows button[data-danger] .ic { color: var(--negative); }
+.st-rows button .side { margin-left: auto; color: var(--text-muted); font-size: var(--text-sm); display: inline-flex; align-items: center; gap: var(--space-1); }
+.st-rows hr { width: 100%; margin: var(--space-1) 0; border: 0; border-top: var(--line-hair) solid var(--border); }
+.st-page { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--surface-page); }
+.st-page__head { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2); border-bottom: var(--line-hair) solid var(--border); background: var(--surface-page); }
+.st-page__head button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: none; color: var(--text); cursor: pointer; }
+.st-page__head h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); }
+.st-page__body { flex: 1; overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-6); display: grid; align-content: start; gap: var(--space-4); }
+.st-scope { margin: 0; display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); }
+.st-scope .ic { width: 16px; height: 16px; }
+.st-group { display: grid; gap: var(--space-2); }
+.st-group h3 { margin: 0; padding: 0 var(--space-1); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-tag); color: var(--text-muted); font-weight: var(--weight-bold); }
+.st-card { display: grid; border: var(--line-hair) solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); overflow: hidden; }
+.st-item { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: var(--space-2) var(--space-4); border: 0; border-top: var(--line-hair) solid var(--border); background: none; color: var(--text); font: inherit; font-size: var(--text-md); text-align: left; width: 100%; }
+.st-card > .st-item:first-child { border-top: 0; }
+button.st-item { cursor: pointer; }
+button.st-item:hover { background: var(--surface-hover); }
+.st-item .ic { color: var(--text-muted); }
+.st-item__main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.st-item__main small { color: var(--text-muted); font-size: var(--text-sm); }
+.st-item .side { color: var(--text-muted); font-size: var(--text-sm); display: inline-flex; align-items: center; gap: var(--space-1); text-align: right; }
+.st-item[data-danger], .st-item[data-danger] .ic { color: var(--negative); }
+.st-item[aria-disabled="true"] { opacity: .55; }
+.st-item .pony-button { min-height: 32px; padding: 0 var(--space-3); font-size: var(--text-sm); }
+.st-check { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid var(--border-strong); display: grid; place-items: center; }
+.st-check[data-on] { border-color: var(--accent); background: var(--accent); color: var(--text-on-accent); }
+.st-check[data-on] .ic { width: 14px; height: 14px; color: var(--text-on-accent); stroke-width: 3; }
+.st-switch { position: relative; width: 46px; height: 28px; flex: none; border-radius: var(--radius-pill); background: var(--border-strong); }
+.st-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-raised); box-shadow: var(--elevation-1) var(--shadow-tint); transition: transform var(--dur-hover) var(--ease-default); }
+.st-switch[data-on] { background: var(--positive); }
+.st-switch[data-on]::after { transform: translateX(18px); }
+.st-fld { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-top: var(--line-hair) solid var(--border); }
+.st-card > .st-fld:first-child { border-top: 0; }
+.st-fld label { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.st-fld input { height: var(--control-h); padding: 0 var(--space-3); border: var(--line-hair) solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface-page); color: var(--text); font: inherit; font-size: var(--text-base); min-width: 0; }
+.st-fld small { color: var(--text-muted); font-size: var(--text-sm); }
+.st-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.st-figures { display: flex; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
+.st-figures .pony-avatar { cursor: pointer; }
+.st-figures .pony-avatar[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 4px var(--accent); }
+.st-swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); padding: var(--space-3); }
+.st-swatch { display: grid; gap: var(--space-1); padding: var(--space-2); border: 2px solid var(--border); border-radius: var(--radius-md); background: var(--surface-page); color: var(--text); font: inherit; font-size: var(--text-sm); cursor: pointer; text-align: left; }
+.st-swatch[aria-pressed="true"] { border-color: var(--accent); }
+.st-swatch__look { display: flex; height: 34px; border-radius: var(--radius-sm); overflow: hidden; border: var(--line-hair) solid var(--border); }
+.st-swatch__look span { flex: 1; }
+.st-swatch__look span:nth-child(1) { background: var(--surface-rail); }
+.st-swatch__look span:nth-child(2) { background: var(--surface-sidebar); }
+.st-swatch__look span:nth-child(3) { background: var(--surface-page); }
+.st-swatch__look span:nth-child(4) { flex: .6; background: var(--accent); }
+.st-seg { display: flex; gap: 2px; padding: 3px; margin: var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.st-seg button { flex: 1; min-height: 40px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font: inherit; font-size: var(--text-md); cursor: pointer; }
+.st-seg button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text); font-weight: var(--weight-semibold); box-shadow: var(--elevation-1) var(--shadow-tint); }
+.st-dot { width: 12px; height: 12px; border-radius: 30%; background: var(--tint); flex: none; }
+.st-keybox { margin: 0 var(--space-4) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-xs); word-break: break-all; }
+.st-sheet .st-fld { border: 0; padding: var(--space-2) var(--space-5); }
+.st-sheet .st-chips { padding: var(--space-1) var(--space-5) var(--space-2); }
+.st-actions { display: flex; gap: var(--space-2); padding: var(--space-3) var(--space-5) var(--space-2); }
+.st-actions .pony-button { flex: 1; }
+.st-note { padding: 0 var(--space-5); margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Settings behind your avatar</h1>
+  <div class="themes" role="group" aria-label="Theme of this page">
+    <button type="button" data-page-theme="" aria-pressed="true">System</button>
+    <button type="button" data-page-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-page-theme="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+<main class="stage">
+  <div class="phone" id="s-phone" data-flow-state=""></div>
+  <section class="panel" aria-live="polite">
+    <div>
+      <div class="label">State</div>
+      <div class="id" id="s-sid"></div>
+      <h2 id="s-sname"></h2>
+    </div>
+    <p id="s-ssays"></p>
+    <p class="away" id="s-away" hidden></p>
+    <div>
+      <div class="label">What can happen here</div>
+      <div class="moves" id="s-moves"></div>
+    </div>
+    <div>
+      <div class="label">Every state of this flow</div>
+      <ol id="s-states"></ol>
+    </div>
+    <p>The flow, the table of every setting today and where it goes, and the decisions for Max: <a class="pony-link" href="../settings.md">docs/flows/settings.md</a>.</p>
+  </section>
+</main>
+<script>
+"use strict";
+{
+  const IC = {
+    cog: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/>',
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+    palette: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21a2 2 0 0 1 0-4h1.5a2 2 0 0 0 0-4"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>',
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+    inn: '<path d="M3 11 12 4l9 7M5 10v10h14V10M10 20v-5h4v5"/>',
+    back: '<path d="m15 6-6 6 6 6"/>',
+    chev: '<path d="m9 6 6 6-6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    hash: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="m5 12 5 5 9-10"/>',
+    pin: '<path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/>',
+    archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    device: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  };
+  const FIGURES = { halfling: "../../../design/assets/halfling.svg", human: "../../../design/assets/human.svg", dwarf: "../../../design/assets/dwarf.svg", elf: "../../../design/assets/elf.svg", orc: "../../../design/assets/orc.svg", troll: "../../../design/assets/troll.svg", goblin: "../../../design/assets/goblin.svg" };
+  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[name]}</svg>`;
+  const INNS = { brightwater: { name: "Brightwater", tint: "var(--pony-elf-dusk)", initial: "B" }, taproom: { name: "Taproom", tint: "var(--pony-orc-moss)", initial: "T" } };
+  const avatar = (size, presence, count) => `<span class="st-av"><span class="pony-avatar" data-size="${size}" data-ground="dusk"${presence ? ' data-presence="here"' : ""}><img src="${FIGURES.halfling}" alt=""></span>${count ? `<span class="pony-count" data-kind="mention">${count}</span>` : ""}</span>`;
+  const line = (who, text, agent, time, ground) => `<article class="pony-line"${agent ? ' data-kind="agent"' : ""}><span class="pony-avatar"${agent ? ' data-kind="agent"' : ""} data-ground="${ground || (agent ? "hearth" : "plum")}">${who.slice(0, 2).toUpperCase()}</span><div class="pony-line__body"><header class="pony-line__head"><span class="pony-name"${agent ? ' data-kind="agent"' : ""}>${who}${agent ? ' <span class="pony-chip" data-kind="label">agent</span>' : ""}</span><time class="pony-line__time">${time}</time></header><p class="pony-line__text">${text}</p></div></article>`;
+  const room = (go) => `<div class="st-room"><div class="st-bar"><button type="button" aria-label="Rooms" data-go="settings.sidebar">${icon("menu")}</button><button type="button" class="st-title" data-go="settings.room_menu">#deploys ${icon("down")}</button><button type="button" aria-label="Search">${icon("search")}</button><button type="button" aria-label="People">${icon("users")}</button></div><div class="st-log">${line("release-codex", "Deployed 4f2c1 to staging. The walk is green.", true, "13:52")}${line("Ana", "Thanks. I'll check the invitation splash on my phone.", false, "13:55")}${line("Sam", "Ship it at five if nothing turns up.", false, "13:58", "dusk")}</div><div class="st-compose">Message #deploys</div></div>`;
+  const me = (count) => `<div class="st-me"><button type="button" class="st-me__open" data-go="settings.user_menu" aria-label="Your menu">${avatar("md", true, count)}<span class="st-me__who"><b>Sam</b><span>Reviewing the release notes</span></span></button><button type="button" class="st-me__cog" data-go="settings.page" aria-label="Settings">${icon("cog")}</button></div>`;
+  const drawer = (count) => `<div class="st-drawer"><div class="st-rail"><span class="st-tile" style="--tint:${INNS.brightwater.tint}" aria-current="page">B</span><span class="st-tile" style="--tint:${INNS.taproom.tint}" data-unread>T</span><span class="st-tile" data-kind="add">+</span></div><div class="st-inn">Brightwater ${icon("down")}</div><div class="st-list"><div class="pony-section-head">Rooms</div><a class="pony-room"><span class="pony-room__mark">#</span><span class="pony-room__name">lobby</span></a><a class="pony-room" aria-current="page" data-unread><span class="pony-room__mark">#</span><span class="pony-room__name">deploys</span><span class="pony-count" data-kind="mention">2</span></a><a class="pony-room"><span class="pony-room__mark">${icon("lock")}</span><span class="pony-room__name">with-acme</span></a><div class="st-quiet">${icon("plus")}New room</div><div class="st-quiet">${icon("chev")}Archived</div><div class="pony-section-head">Direct messages</div><a class="pony-dm"><span class="pony-avatar" data-size="sm" data-ground="plum" data-presence="here">AN</span><span class="pony-dm__main"><span class="pony-dm__name">Ana</span><span class="pony-dm__preview">See you at five</span></span></a></div>${me(count)}</div>`;
+  const behind = (count) => `${room()}<div class="st-shade" data-go="settings.sidebar"></div>${drawer(count)}`;
+  const sheetOver = (base, inner) => `${base}<div class="st-shade"></div><div class="st-sheet" role="dialog"><div class="st-sheet__grip"></div>${inner}</div>`;
+  const rows = (list) => `<div class="st-rows">${list.map((r) => r === "-" ? "<hr>" : `<button type="button"${r[2] ? ` data-go="${r[2]}"` : ""}${r[4] ? " data-danger" : ""}>${icon(r[0])}${r[1]}${r[3] ? `<span class="side">${r[3]}</span>` : ""}</button>`).join("")}</div>`;
+  const page = (title, back, body) => `<div class="st-page"><div class="st-page__head"><button type="button" data-go="${back}" aria-label="Back">${icon("back")}</button><h2>${title}</h2></div><div class="st-page__body">${body}</div></div>`;
+  const scope = (kind) => `<p class="st-scope">${kind === "phone" ? `${icon("device")}On this phone, for every inn` : `${icon("user")}For @sam in Brightwater`}</p>`;
+  const group = (title, inner) => `<section class="st-group">${title ? `<h3>${title}</h3>` : ""}<div class="st-card">${inner}</div></section>`;
+  const item = (o) => `<${o.go !== undefined ? `button type="button" data-go="${o.go}"` : "div"} class="st-item"${o.danger ? " data-danger" : ""}${o.off ? ' aria-disabled="true"' : ""}>${o.lead || (o.icon ? icon(o.icon) : "")}<span class="st-item__main"><span>${o.label}</span>${o.small ? `<small>${o.small}</small>` : ""}</span>${o.side !== undefined ? `<span class="side">${o.side}</span>` : ""}${o.go !== undefined && !o.noChev ? icon("chev") : ""}</${o.go !== undefined ? "button" : "div"}>`;
+  const choice = (label, small, on) => item({ label, small, lead: `<span class="st-check"${on ? " data-on" : ""}>${on ? icon("check") : ""}</span>` });
+  const sw = (on) => `<span class="st-switch"${on ? " data-on" : ""}></span>`;
+  const fld = (label, value, small) => `<div class="st-fld"><label>${label}</label><input value="${value}" autocomplete="off" spellcheck="false">${small ? `<small>${small}</small>` : ""}</div>`;
+  const btn = (label, kind, go) => `<button type="button" class="pony-button"${kind ? ` data-kind="${kind}"` : ""}${go ? ` data-go="${go}"` : ""}>${label}</button>`;
+  const PALETTES = [["great-hall", "Great Hall"], ["stone", "Stone"], ["dusk", "Dusk"], ["moss", "Moss"], ["plum", "Plum"], ["ember", "Ember"]];
+  const phoneEl = () => document.getElementById("s-phone");
+  const look = (attr, fallback) => phoneEl().getAttribute(attr) || fallback;
+
+  const STATES = [
+    { id: "settings.sidebar", name: "The room list, with you at its foot", says: "The eleven rows and the friends list are gone. One panel: your avatar with a presence dot and a count while a friend ask waits, your display name and status, and a cog straight to Settings. Tap the panel for the short menu.",
+      screen: () => behind(1),
+      go: [["you", "Tap your panel", "settings.user_menu"], ["you", "Tap the cog", "settings.page"], ["you", "Tap the room's name", "settings.room_menu"]] },
+    { id: "settings.user_menu", name: "Your short menu", says: "What people change often, and the two ways out: Settings for the rest, and Log out on this phone. Friend asks shows only while one waits.",
+      screen: () => sheetOver(behind(1), `<div class="st-sheet__head">${avatar("lg", true)}<span class="st-me__who"><b>Sam</b><span>@sam in Brightwater</span><span>Reviewing the release notes</span></span></div>${rows([["smile", "Set a status", "settings.status"], ["user", "Edit profile", "settings.profile"], ["bell", "Notifications", "settings.notifications", "On"], ["heart", "Friend asks", "settings.messages", '<span class="pony-count" data-kind="mention">1</span>'], "-", ["cog", "Settings", "settings.page"], ["out", "Log out on this phone", "logout.confirm", "all inns"]])}`),
+      go: [["you", "Set a status", "settings.status"], ["you", "Edit profile", "settings.profile"], ["you", "Notifications", "settings.notifications"], ["you", "Friend asks", "settings.messages"], ["you", "Settings", "settings.page"], ["you", "Log out on this phone", "logout.confirm"], ["you", "Tap outside", "settings.sidebar"]] },
+    { id: "settings.status", name: "Set a status", says: "The thing people change most, one tap from the panel. Suggestions fill the field; Clear after sets when it goes.",
+      screen: () => sheetOver(behind(0), `<h2 class="st-sheet__title">Set a status</h2>${fld("What you are doing", "Reviewing the release notes", "Up to 80 characters. People see it beside your name.")}<div class="st-chips">${["In a meeting", "Heads down", "Out sick", "Away until tomorrow"].map((t) => `<button type="button" class="pony-chip">${t}</button>`).join("")}</div>${group("", item({ icon: "smile", label: "Clear after", side: "Today", go: "" }))}<div class="st-actions">${btn("Clear", "", "settings.sidebar")}${btn("Save", "primary", "settings.sidebar")}</div>`).replace('<section class="st-group">', '<section class="st-group" style="padding:0 var(--space-5)">'),
+      go: [["you", "Save", "settings.sidebar"], ["you", "Clear", "settings.sidebar"]] },
+    { id: "settings.page", name: "Settings", says: "A full page on a phone, a large modal on a desktop. Six sections, each with its value now. The line under the title says whose settings these are.",
+      screen: () => page("Settings", "settings.sidebar", `<p class="st-scope">${icon("user")}@sam in Brightwater · this phone</p>${group("You", item({ icon: "user", label: "Profile", small: "Sam · @sam", go: "settings.profile" }) + item({ icon: "bell", label: "Notifications", small: "On · 2 rooms set apart", go: "settings.notifications" }) + item({ icon: "chat", label: "Messages and friends", small: "Friends only · 2 friends · 1 ask", go: "settings.messages" }))}${group("This phone", item({ icon: "palette", label: "Appearance", small: `${PALETTES.find((p) => p[0] === look("data-palette", "great-hall"))[1]} · ${{ light: "Light", dark: "Dark" }[look("data-theme", "")] || "System"}`, go: "settings.appearance" }) + item({ icon: "key", label: "Keys and devices", small: "Your key, another device", go: "settings.keys" }) + item({ icon: "inn", label: "Inns", small: "Brightwater, Taproom", go: "settings.inns" }))}${group("", item({ icon: "out", label: "Log out on this phone", small: "Every inn on this phone", go: "logout.confirm", danger: true, noChev: true }))}`),
+      go: [["you", "Profile", "settings.profile"], ["you", "Notifications", "settings.notifications"], ["you", "Messages and friends", "settings.messages"], ["you", "Appearance", "settings.appearance"], ["you", "Keys and devices", "settings.keys"], ["you", "Inns", "settings.inns"], ["you", "Log out on this phone", "logout.confirm"], ["you", "Back", "settings.sidebar"]] },
+    { id: "settings.profile", name: "Profile", says: "Username, display name and status, as today's Edit sheet, plus one of the brand kit's seven figures as your avatar (not built).",
+      screen: () => page("Profile", "settings.page", `${scope("name")}${group("Avatar", `<div class="st-figures">${Object.keys(FIGURES).map((f, i) => `<span class="pony-avatar" data-size="lg" data-ground="${["dusk", "wood", "hearth", "plum"][i % 4]}" role="button" aria-label="${f}" aria-pressed="${i === 0}"><img src="${FIGURES[f]}" alt=""></span>`).join("")}</div>`)}${group("Name", fld("Username", "sam", "Letters, digits, - and _. Others mention you with it.") + fld("Display name", "Sam", "Shown beside your username. Up to 40 characters."))}${group("Status", fld("What you are doing", "Reviewing the release notes"))}<div class="st-actions" style="padding:0">${btn("Save", "primary", "settings.page")}</div>`),
+      go: [["you", "Save", "settings.page"], ["you", "Back", "settings.page"]] },
+    { id: "settings.notifications", name: "Notifications", says: "Two parts with two scopes: the switch for this phone, with words saying what it does, and each room's level, kept by the inn for your name.",
+      screen: () => page("Notifications", "settings.page", `${scope("phone")}${group("On this phone", item({ label: "Notify me on this phone", small: "Even when the page is closed. The browser allows it.", side: sw(true) }))}${scope("name")}${group("Rooms", item({ label: "Rooms", small: "Unless a room says otherwise", side: "Mentions", go: "settings.room_notify" }) + item({ label: "Direct messages", side: "All", go: "settings.room_notify" }))}${group("Rooms set apart", item({ icon: "hash", label: "deploys", side: "All", go: "settings.room_notify" }) + item({ icon: "hash", label: "lobby", side: "Nothing", go: "settings.room_notify" }))}`),
+      go: [["you", "A room's level", "settings.room_notify"], ["you", "Back", "settings.page"]] },
+    { id: "settings.messages", name: "Messages and friends", says: "Who may write to you, and your friends: asks waiting first, then friends, then the asks you made. What the room list held today, moved here.",
+      screen: () => page("Messages and friends", "settings.page", `${scope("name")}${group("Who may message you", choice("Anyone", "Anyone in Brightwater with a key of their own") + choice("Friends only", "", true) + choice("Nobody", "Rooms only"))}${group("Asks waiting", item({ lead: '<span class="pony-avatar" data-size="sm" data-ground="wood">LE</span>', label: "lena", small: "Asked to be friends", side: btn("Decline") + btn("Accept", "primary") }))}${group("Friends", item({ lead: '<span class="pony-avatar" data-size="sm" data-ground="plum" data-presence="here">AN</span>', label: "Ana", side: btn("Message") + btn("Remove", "ghost") }) + item({ lead: '<span class="pony-avatar" data-size="sm" data-ground="hearth">TO</span>', label: "tomas", side: btn("Message") + btn("Remove", "ghost") }))}${group("", item({ icon: "plus", label: "Ask someone to be friends", go: "" }))}`),
+      go: [["you", "Back", "settings.page"]] },
+    { id: "settings.appearance", name: "Appearance", says: "D-33's many colours. Tap a palette, a theme or a density: the phone changes as you tap. Kept on this phone (FL-28).",
+      screen: () => page("Appearance", "settings.page", `${scope("phone")}${group("Palette", `<div class="st-swatches">${PALETTES.map(([id, label]) => `<button type="button" class="st-swatch" data-set-palette="${id}" aria-pressed="${look("data-palette", "great-hall") === id}"><span class="st-swatch__look" data-palette="${id}"><span></span><span></span><span></span><span></span></span>${label}</button>`).join("")}</div>`)}${group("Theme", `<div class="st-seg">${[["", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button type="button" data-set-theme="${v}" aria-pressed="${look("data-theme", "") === v}">${l}</button>`).join("")}</div>`)}${group("Density", `<div class="st-seg">${[["comfortable", "Comfortable"], ["compact", "Compact"]].map(([v, l]) => `<button type="button" data-set-density="${v}" aria-pressed="${look("data-density", "comfortable") === v}">${l}</button>`).join("")}</div>${item({ label: "Compact rows are for a mouse. On a phone keep Comfortable." })}`)}`),
+      go: [["you", "Back", "settings.page"]] },
+    { id: "settings.keys", name: "Keys and devices", says: "Saving your key and adding a device, moved out of the menu (FL-24). The list of devices that hold this name is not built; it shows greyed.",
+      screen: () => page("Keys and devices", "settings.page", `${scope("name")}${group("Your key for Brightwater", item({ icon: "key", label: "Save your key", small: "Keep it in your password manager. Whoever holds it speaks as you." }) + `<div class="st-keybox">pony_7f3a••••••••••••••••••c21e</div><div class="st-actions" style="padding:0 var(--space-4) var(--space-3)">${btn("Show")}${btn("Copy", "primary")}</div>`)}${group("Another device", item({ icon: "device", label: "Add a device", small: "A link that makes another phone or laptop you", go: "device.you_menu" }))}${group("Devices holding @sam", item({ icon: "device", label: "This phone", side: "now", off: true }) + item({ icon: "device", label: "A laptop", side: "yesterday", off: true }))}`),
+      go: [["you", "Add a device", "device.you_menu"], ["you", "Back", "settings.page"]] },
+    { id: "settings.inns", name: "Inns on this phone", says: "Log out and Leave under their right names, per inn. Log out touches this phone; Leave tells the inn (log-out.md, leave-room.md).",
+      screen: () => page("Inns", "settings.page", `${scope("phone")}${["brightwater", "taproom"].map((k) => group("", item({ lead: `<span class="st-dot" style="--tint:${INNS[k].tint}"></span>`, label: INNS[k].name, small: `as @sam · ${k}.prancingpony.chat` }) + item({ icon: "out", label: `Log out of ${INNS[k].name} on this phone`, go: "logout.confirm_one", noChev: true }) + item({ icon: "x", label: `Leave ${INNS[k].name}`, small: "Tells the inn you are going", go: "leave.inn_confirm", danger: true, noChev: true }))).join("")}${group("", item({ icon: "out", label: "Log out on this phone", small: "All inns", go: "logout.confirm", danger: true, noChev: true }))}`),
+      go: [["you", "Log out of one inn", "logout.confirm_one"], ["you", "Leave an inn", "leave.inn_confirm"], ["you", "Log out of all", "logout.confirm"], ["you", "Back", "settings.page"]] },
+    { id: "settings.room_menu", name: "The room's own menu", says: "Everything about this room, from its name in the header: the rows that sat in your foot today. Rows you may not use are absent; Close is the innkeeper's.",
+      screen: () => sheetOver(room(), `<h2 class="st-sheet__title">#deploys</h2>${rows([["bell", "Notifications", "settings.room_notify", "All"], ["pin", "Room note", ""], ["archive", "Archive this room", ""], "-", ["out", "Leave #deploys", "leave.room_menu"], ["x", "Close this room", "", "", true]])}`),
+      go: [["you", "Notifications", "settings.room_notify"], ["you", "Leave #deploys", "leave.room_menu"], ["you", "Tap outside", "settings.sidebar"]] },
+    { id: "settings.room_notify", name: "How much this room tells you", says: "The four levels the inn keeps since 841171c, with a line each. Mentions is the default in rooms, All in direct messages.",
+      screen: () => sheetOver(room(), `<h2 class="st-sheet__title">Notify me in #deploys</h2><div style="padding:0 var(--space-4)">${group("", choice("All lines", "Every line said here", true) + choice("Mentions of you", "The default in rooms") + choice("Friends and mentions", "Your friends' lines, and mentions") + choice("Nothing", "Read it when you open it"))}</div><div class="st-actions">${btn("Done", "primary", "settings.room_menu")}</div>`),
+      go: [["you", "Done", "settings.room_menu"]] },
+  ];
+  const ALL = new Map(STATES.map((s) => [s.id, s]));
+  const $ = (id) => document.getElementById(id);
+  const WHO = { you: "You", inn: "Inn answers", page: "Page sees" };
+  function show(id) {
+    const s = ALL.get(id) || STATES[0];
+    phoneEl().innerHTML = s.screen();
+    phoneEl().dataset.flowState = s.id;
+    $("s-sid").textContent = s.id;
+    $("s-sname").textContent = s.name;
+    $("s-ssays").textContent = s.says;
+    $("s-away").hidden = true;
+    $("s-moves").replaceChildren(...s.go.map(([by, label, to]) => { const x = document.createElement("button"); x.type = "button"; x.innerHTML = `<span class="by">${WHO[by]}</span><span>${label}</span><span class="to">${to}</span>`; x.onclick = () => go(to); return x; }));
+    $("s-states").replaceChildren(...STATES.map((t) => { const li = document.createElement("li"); const x = document.createElement("button"); x.type = "button"; x.textContent = t.id; if (t.id === s.id) x.setAttribute("aria-current", "step"); x.onclick = () => go(t.id); li.append(x); return li; }));
+  }
+  function go(id) {
+    if (!id) return;
+    if (!ALL.has(id)) { $("s-away").hidden = false; $("s-away").textContent = `That continues in ${id}, drawn in the login flows' mockup (docs/flows/mockups/index.html#${id}).`; return; }
+    if (location.hash.slice(1) === id) show(id); else location.hash = id;
+  }
+  phoneEl().addEventListener("click", (event) => {
+    const set = event.target.closest("[data-set-palette],[data-set-theme],[data-set-density]");
+    if (set) {
+      for (const [data, attr] of [["setPalette", "data-palette"], ["setTheme", "data-theme"], ["setDensity", "data-density"]]) if (data in set.dataset) { if (set.dataset[data]) phoneEl().setAttribute(attr, set.dataset[data]); else phoneEl().removeAttribute(attr); }
+      return show(phoneEl().dataset.flowState);
+    }
+    const t = event.target.closest("[data-go]");
+    if (t) go(t.dataset.go);
+  });
+  addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id.startsWith("settings.")) show(id); });
+  for (const b of document.querySelectorAll("[data-page-theme]")) b.addEventListener("click", () => {
+    if (b.dataset.pageTheme) document.documentElement.dataset.theme = b.dataset.pageTheme; else delete document.documentElement.dataset.theme;
+    for (const o of document.querySelectorAll("[data-page-theme]")) o.setAttribute("aria-pressed", String(o.dataset.pageTheme === b.dataset.pageTheme));
+  });
+  show(location.hash.slice(1));
+}
+</script>
+</body>
+</html>

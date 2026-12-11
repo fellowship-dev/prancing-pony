@@ -26,7 +26,8 @@ its state table says so.
 
 Chart marks: **F1** to **F6** are the faults Max hit on his phone on
 December 11; **C1** to **C5** are faults found in the code while drawing
-these. In "Before" charts a fault's state is filled red. In "After" charts a
+these; **S1** to **S5** are the settings' faults and **M1** to **M4** the
+composer's. In "Before" charts a fault's state is filled red. In "After" charts a
 state with a dashed border is not built yet.
 
 ## The flows
@@ -66,6 +67,14 @@ state with a dashed border is not built yet.
 | [leave-room.md](leave-room.md) | Leaving a room, or the whole inn | `leave.room_menu` |
 | [today.md](today.md) | The whole page as it behaves now, every fault in one chart | `today.boot` |
 
+**Settings and the composer**: Max, December 11: "the settings are getting
+out of control" and "text goes in a separate row of the buttons".
+
+| File | Flow | First state |
+| --- | --- | --- |
+| [settings.md](settings.md) | Your avatar at the foot of the room list, a short menu, a settings page | `settings.sidebar` |
+| [composer.md](composer.md) | Writing a line: text on its own row, every button in one row below | `composer.empty` |
+
 ## The mockups
 
 Every "After" state has a phone screen in one static page,
@@ -74,7 +83,11 @@ Every "After" state has a phone screen in one static page,
 path. Clicking a button on the phone moves to the next state; the side panel
 names the state, says what can happen next, including the inn's answers you
 cannot click, and links back here. `mockups/index.html#join.splash` opens
-that state directly.
+that state directly. Settings and the composer have a page each,
+[mockups/settings.html](mockups/settings.html) and
+[mockups/composer.html](mockups/composer.html), with the same panel, and a
+switch for light and dark; the settings page's Appearance section changes
+the phone's palette, theme and density as you tap.
 
 ## What a flow file holds
 
@@ -97,7 +110,8 @@ that state directly.
 
 `<flow>.<state>`: lower case, a dot, words joined by `_`. The flow part is
 `today`, `login`, `device`, `logout`, `lostkey`, `join`, `inside`, `pass`,
-`agent`, `desk`, `keep`, `first`, `firstagent`, `switch` or `leave`. An id
+`agent`, `desk`, `keep`, `first`, `firstagent`, `switch`, `leave`,
+`settings` or `composer`. An id
 is stable: once a state is built, renaming it changes this folder, the page
 and the walk together. A removed state is struck from its table, never
 reused.

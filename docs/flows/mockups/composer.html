@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pony Composer Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..800;1,9..144,400..700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="../../../design/pony.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-sunken); color: var(--text); font-family: var(--font-text); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 16px; background: var(--surface-page); border-bottom: var(--line-hair) solid var(--border); min-width: 0; }
+.top h1 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); flex: 1 1 auto; min-width: 0; }
+.themes { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--surface-sunken); }
+.themes button { border: 0; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-sm); padding: 4px 12px; border-radius: var(--radius-pill); cursor: pointer; }
+.themes button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text); font-weight: var(--weight-semibold); box-shadow: var(--elevation-1) var(--shadow-tint); }
+.stage { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: var(--space-6); max-width: 1100px; margin: 0 auto; padding: var(--space-5) 16px var(--space-7); align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.phone { position: relative; width: 100%; max-width: 390px; height: 740px; margin: 0 auto; overflow: hidden; border: 8px solid var(--surface-night); border-radius: var(--radius-device-lg); background: var(--surface-page); color: var(--text); font-family: var(--font-text); box-shadow: var(--elevation-3) var(--shadow-tint); display: flex; flex-direction: column; }
+.panel { min-width: 0; display: grid; gap: var(--space-4); }
+.panel .id { font-family: var(--font-mono); font-size: var(--text-lg); color: var(--text-link); word-break: break-all; }
+.panel h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); }
+.panel p { margin: 0; color: var(--text-muted); max-width: 60ch; }
+.panel ol { margin: 0; padding-left: 1.4em; display: grid; gap: 2px; font-family: var(--font-mono); font-size: var(--text-sm); }
+.panel ol button { border: 0; background: none; padding: 2px 4px; color: var(--text-muted); font: inherit; cursor: pointer; text-align: left; border-radius: var(--radius-xs); }
+.panel ol button[aria-current="step"] { color: var(--text); background: var(--surface-selected); font-weight: var(--weight-bold); }
+.panel .away { color: var(--text); background: var(--surface-note); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.moves { display: grid; gap: var(--space-2); }
+.moves button { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; min-width: 0; text-align: left; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); font: inherit; cursor: pointer; }
+.moves button:hover { background: var(--surface-hover); }
+.moves .by { flex: none; font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: var(--tracking-tag); color: var(--text-muted); width: 6.5em; }
+.moves .to { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); word-break: break-all; }
+.label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-tag); color: var(--text-muted); font-weight: var(--weight-bold); }
+.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cp-bar { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2); border-bottom: var(--line-hair) solid var(--border); background: var(--surface-page); }
+.cp-bar .cp-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--text-muted); }
+.cp-bar b { flex: 1; min-width: 0; padding: 0 var(--space-2); font-size: var(--text-lg); }
+.cp-log { flex: 1; min-height: 0; overflow: hidden; padding: var(--space-3) 0; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-1); }
+.cp-foot { flex: none; padding: var(--space-2) var(--space-3) var(--space-3); background: var(--surface-page); }
+.cp-box { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-2); border: var(--line-hair) solid var(--border); border-radius: var(--radius-xl); background: var(--surface-raised); box-shadow: var(--elevation-1) var(--shadow-tint); }
+.cp-box[data-focus] { border-color: var(--accent); }
+.cp-text { min-height: 28px; max-height: calc(1.4em * 6 + 8px); overflow-y: auto; padding: var(--space-1) var(--space-2); font-size: var(--text-base); line-height: 1.4; color: var(--text); white-space: pre-wrap; word-break: break-word; cursor: text; }
+.cp-text[data-empty] { color: var(--text-muted); }
+.cp-caret { display: inline-block; width: 2px; height: 1.2em; margin-left: 1px; vertical-align: text-bottom; background: var(--accent); animation: cp-blink 1s steps(1) infinite; animation-play-state: var(--loop); }
+@keyframes cp-blink { 50% { opacity: 0; } }
+.cp-tools { display: flex; align-items: center; gap: var(--space-1); }
+.cp-tool { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--radius-round); background: none; color: var(--text-muted); cursor: pointer; }
+.cp-tool:hover { background: var(--surface-hover); color: var(--text); }
+.cp-tool[data-kind="plus"] { border: var(--line-hair) solid var(--border); }
+.cp-hint { flex: 1; min-width: 0; text-align: center; font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cp-send { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--radius-round); background: var(--accent); color: var(--text-on-accent); box-shadow: 0 2px 0 var(--accent-edge); cursor: pointer; }
+.cp-send:disabled { opacity: .4; box-shadow: none; cursor: default; }
+.cp-send[data-kind="stop"] { background: var(--negative); box-shadow: none; color: var(--text-on-accent); }
+.cp-send .ic, .cp-tool .ic { width: 20px; height: 20px; }
+.cp-cancel { height: 40px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--text); font: inherit; font-size: var(--text-md); cursor: pointer; }
+.cp-reply { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); border-left: 3px solid var(--accent); border-radius: var(--radius-xs); background: var(--surface-sunken); font-size: var(--text-sm); color: var(--text-muted); }
+.cp-reply span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cp-reply button { width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; color: var(--text-muted); cursor: pointer; }
+.cp-files { display: flex; gap: var(--space-2); padding: var(--space-1) var(--space-1) 0; overflow-x: auto; }
+.cp-file { position: relative; flex: none; display: flex; align-items: center; gap: var(--space-2); width: 220px; padding: var(--space-2); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-page); }
+.cp-thumb { width: 48px; height: 48px; flex: none; border-radius: var(--radius-sm); background: linear-gradient(135deg, var(--pony-night-sky-top), var(--pony-night-sky-bottom)); display: grid; place-items: center; color: var(--positive); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: var(--weight-bold); }
+.cp-file__main { min-width: 0; display: grid; gap: 2px; font-size: var(--text-sm); }
+.cp-file__main b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-semibold); }
+.cp-file__main small { color: var(--text-muted); font-size: var(--text-xs); }
+.cp-file__x { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--text); color: var(--surface-page); cursor: pointer; }
+.cp-file__x .ic { width: 14px; height: 14px; stroke-width: 2.4; }
+.cp-rec { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-1) var(--space-2); font-size: var(--text-md); }
+.cp-rec__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--negative); flex: none; animation: cp-blink 1.2s steps(1) infinite; animation-play-state: var(--loop); }
+.cp-rec__time { font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
+.cp-rec__time small { color: var(--text-muted); font-weight: var(--weight-regular); }
+.cp-meter { flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; gap: 2px; overflow: hidden; }
+.cp-meter span { flex: none; width: 3px; border-radius: 2px; background: var(--text-muted); }
+.cp-rec__say { color: var(--text-muted); font-size: var(--text-xs); padding: 0 var(--space-2); }
+.cp-spin { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: cp-turn 1s linear infinite; animation-play-state: var(--loop); }
+@keyframes cp-turn { to { transform: rotate(360deg); } }
+.cp-suggest { margin: 0 var(--space-3) var(--space-1); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--elevation-2) var(--shadow-tint); overflow: hidden; }
+.cp-suggest div { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); font-size: var(--text-md); }
+.cp-suggest div[aria-selected="true"] { background: var(--surface-selected); }
+.cp-suggest small { color: var(--text-muted); }
+.cp-ro { margin: var(--space-2) var(--space-3) var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--text-muted); font-size: var(--text-sm); text-align: center; }
+.cp-kb { flex: none; display: grid; gap: 8px; padding: 8px 4px 14px; background: var(--surface-sunken); border-top: var(--line-hair) solid var(--border); }
+.cp-kb__row { display: flex; justify-content: center; gap: 5px; }
+.cp-kb__row span { flex: 0 1 32px; height: 40px; display: grid; place-items: center; border-radius: 5px; background: var(--surface-raised); color: var(--text); font-size: var(--text-base); box-shadow: 0 1px 0 var(--border-strong); }
+.cp-kb__row span[data-wide] { flex: 1 1 auto; max-width: 180px; color: var(--text-muted); font-size: var(--text-sm); }
+.cp-kb__row span[data-mod] { flex: 0 1 46px; background: var(--surface-hover); color: var(--text-muted); font-size: var(--text-sm); }
+.cp-shade { position: absolute; inset: 0; background: var(--surface-overlay); }
+.cp-sheet { position: absolute; left: 0; right: 0; bottom: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--surface-raised); box-shadow: var(--elevation-3) var(--shadow-tint); padding: var(--space-2) var(--space-3) var(--space-5); }
+.cp-sheet__grip { width: 40px; height: 4px; margin: 0 auto var(--space-3); border-radius: var(--radius-pill); background: var(--border-strong); }
+.cp-sheet button { display: flex; width: 100%; align-items: center; gap: var(--space-3); min-height: 52px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
+.cp-sheet button:hover { background: var(--surface-hover); }
+.cp-sheet button .ic { color: var(--text-muted); }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>The composer: text above, buttons below</h1>
+  <div class="themes" role="group" aria-label="Theme of this page">
+    <button type="button" data-page-theme="" aria-pressed="true">System</button>
+    <button type="button" data-page-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-page-theme="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+<main class="stage">
+  <div class="phone" id="c-phone" data-flow-state=""></div>
+  <section class="panel" aria-live="polite">
+    <div>
+      <div class="label">State</div>
+      <div class="id" id="c-sid"></div>
+      <h2 id="c-sname"></h2>
+    </div>
+    <p id="c-ssays"></p>
+    <div>
+      <div class="label">What can happen here</div>
+      <div class="moves" id="c-moves"></div>
+    </div>
+    <div>
+      <div class="label">Every state of this flow</div>
+      <ol id="c-states"></ol>
+    </div>
+    <p>The flow, the composer as it is today with its faults, and the decisions for Max: <a class="pony-link" href="../composer.md">docs/flows/composer.md</a>.</p>
+  </section>
+</main>
+<script>
+"use strict";
+{
+  const IC = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/>',
+    file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
+    reply: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/>',
+  };
+  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[name]}</svg>`;
+  const line = (who, text, agent, time, ground) => `<article class="pony-line"${agent ? ' data-kind="agent"' : ""}><span class="pony-avatar"${agent ? ' data-kind="agent"' : ""} data-ground="${ground || (agent ? "hearth" : "plum")}">${who.slice(0, 2).toUpperCase()}</span><div class="pony-line__body"><header class="pony-line__head"><span class="pony-name"${agent ? ' data-kind="agent"' : ""}>${who}${agent ? ' <span class="pony-chip" data-kind="label">agent</span>' : ""}</span><time class="pony-line__time">${time}</time></header><p class="pony-line__text">${text}</p></div></article>`;
+  const LOG = [
+    line("release-codex", "Deployed 4f2c1 to staging. The walk is green.", true, "13:52"),
+    line("Ana", "Here is the contract draft for Brightwater's release page.", false, "13:55"),
+    line("sam-claude", "I read it. Two lines still name last week's date; I marked them.", true, "13:57", "dusk"),
+  ].join("");
+  const bar = `<div class="cp-bar"><span class="cp-icon">${icon("menu")}</span><b>#deploys</b><span class="cp-icon">${icon("search")}</span><span class="cp-icon">${icon("users")}</span></div>`;
+  const KB = `<div class="cp-kb" aria-hidden="true">${["qwertyuiop", "asdfghjkl"].map((r) => `<div class="cp-kb__row">${[...r].map((k) => `<span>${k}</span>`).join("")}</div>`).join("")}<div class="cp-kb__row"><span data-mod>⇧</span>${[..."zxcvbnm"].map((k) => `<span>${k}</span>`).join("")}<span data-mod>⌫</span></div><div class="cp-kb__row"><span data-mod>123</span><span data-mod>🙂</span><span data-wide>space</span><span data-mod>return</span></div></div>`;
+  const tools = (o) => {
+    const left = o.recording ? `<button type="button" class="cp-cancel" data-go="composer.empty">Cancel</button>` : `<button type="button" class="cp-tool" data-kind="plus" aria-label="Add a photo or file" data-go="composer.attach_menu">${icon("plus")}</button><button type="button" class="cp-tool" aria-label="Dictate" data-go="composer.recording">${icon("mic")}</button>`;
+    const right = o.recording === "rec" ? `<button type="button" class="cp-send" data-kind="stop" aria-label="Stop and write it down" data-go="composer.writing_down">${icon("stop")}</button>` : o.recording ? `<button type="button" class="cp-send" disabled aria-label="Send">${icon("send")}</button>` : `<button type="button" class="cp-send" aria-label="Send"${o.canSend ? ' data-go="composer.empty"' : " disabled"}>${icon("send")}</button>`;
+    return `<div class="cp-tools">${left}<span class="cp-hint">${o.hint || ""}</span>${right}</div>`;
+  };
+  const text = (value, o) => value ? `<div class="cp-text"${o && o.go ? ` data-go="${o.go}"` : ""}>${value}${o && o.caret ? '<span class="cp-caret"></span>' : ""}</div>` : `<div class="cp-text" data-empty${o && o.go ? ` data-go="${o.go}"` : ""}>${o && o.caret ? '<span class="cp-caret"></span>' : ""}Message #deploys</div>`;
+  const screen = (o) => `<div class="cp-log">${o.log || LOG}</div>${o.above || ""}<div class="cp-foot">${o.foot || `<div class="cp-box"${o.focus ? " data-focus" : ""}>${o.reply ? `<div class="cp-reply">${icon("reply")}<span>Replying to Ana: Here is the contract draft for Brightwater's release page.</span><button type="button" aria-label="Stop replying" data-go="composer.empty">${icon("x")}</button></div>` : ""}${o.files || ""}${o.body}${tools(o)}</div>`}</div>${o.kb ? KB : ""}${o.sheet ? `<div class="cp-shade" data-go="composer.empty"></div><div class="cp-sheet"><div class="cp-sheet__grip"></div>${o.sheet}</div>` : ""}`;
+  const meter = (n) => `<div class="cp-meter">${Array.from({ length: n }, (_, i) => `<span style="height:${4 + Math.round(18 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * .45)))}px"></span>`).join("")}</div>`;
+  const ONE = "Ship at five if the splash looks right on Ana's phone";
+  const MANY = "The walk is green on staging. Two things before we ship:\n1. the invitation splash still names last week's date\n2. @ana can you check the push on Android?\nIf both are fine I'll deploy at five and post the notes here.\nsam-claude has the release notes ready";
+  const STATES = [
+    { id: "composer.empty", name: "Before you type", says: "One rounded box. The text has the top row to itself, full width. Every button sits in the row below: plus and mic at the left, send alone at the right, dimmed until there is something to send. The rows never move.",
+      screen: () => screen({ body: text("", { go: "composer.keyboard_up" }) }),
+      go: [["you", "Tap the text", "composer.keyboard_up"], ["you", "Plus", "composer.attach_menu"], ["you", "Mic", "composer.recording"], ["you", "Reply on a line", "composer.replying"], ["inn", "The room is archived", "composer.read_only"]] },
+    { id: "composer.keyboard_up", name: "The keyboard is up", says: "The box sits on the keyboard with both rows; the log above shrinks and keeps its last line in view. On a phone Return makes a new line and only the button sends.",
+      screen: () => screen({ body: text("", { caret: true }), focus: true, kb: true }),
+      go: [["you", "Type", "composer.one_line"], ["you", "Tap the log", "composer.empty"]] },
+    { id: "composer.one_line", name: "Typing one line", says: "The line runs the full width of the screen, end to end. Send lights up; the buttons have not moved.",
+      screen: () => screen({ body: text(ONE, { caret: true }), focus: true, kb: true, canSend: true }),
+      go: [["you", "Keep typing", "composer.many_lines"], ["you", "Send", "composer.empty"], ["you", "Mic, to add spoken words", "composer.recording"], ["you", "Type @", "composer.mention"]] },
+    { id: "composer.many_lines", name: "Typing several lines", says: "The text row grows up to six lines, then scrolls inside itself. The tool row stays where it was, so send is always in the same place.",
+      screen: () => screen({ body: text(MANY, { caret: true }), focus: true, kb: true, canSend: true, hint: "312 of 700" }),
+      go: [["you", "Send", "composer.empty"], ["you", "Delete back to one line", "composer.one_line"]] },
+    { id: "composer.mention", name: "A name after @", says: "As today: names in the room, best first, above the box. Tap one or press Enter or Tab on a keyboard.",
+      screen: () => screen({ above: `<div class="cp-suggest" role="listbox"><div aria-selected="true"><b>@ana</b><small>Ana</small></div><div><b>@ana-codex</b><small>Ana's agent</small></div></div>`, body: text("Ship at five, @an", { caret: true }), focus: true, kb: true, canSend: true }),
+      go: [["you", "Pick @ana", "composer.one_line"]] },
+    { id: "composer.attach_menu", name: "What to attach", says: "The plus opens a short sheet. Shown only where the inn has the files add-on.",
+      screen: () => screen({ body: text(""), sheet: `<button type="button" data-go="composer.attached">${icon("image")}Photo or video</button><button type="button" data-go="composer.attached">${icon("camera")}Camera</button><button type="button" data-go="composer.attached">${icon("file")}File</button>` }),
+      go: [["you", "A photo", "composer.attached"], ["you", "A file", "composer.attached"], ["you", "Tap outside", "composer.empty"]] },
+    { id: "composer.attached", name: "With an attachment", says: "A tile above the text with the picture, its name and size, and an x to take it back. The link joins the line when it is sent; send is lit even with no words.",
+      screen: () => screen({ files: `<div class="cp-files"><div class="cp-file"><span class="cp-thumb">walk ✓</span><span class="cp-file__main"><b>walk-staging.png</b><small>240 KB · ready</small></span><button type="button" class="cp-file__x" aria-label="Remove walk-staging.png" data-go="composer.empty">${icon("x")}</button></div></div>`, body: text("The walk on staging, all green", { caret: true }), focus: true, canSend: true }),
+      go: [["you", "Send", "composer.empty"], ["you", "x on the tile", "composer.empty"]] },
+    { id: "composer.recording", name: "Recording", says: "The text row becomes a strip: a red dot, the time out of 0:50, a level meter, and what happens next. Cancel at the left throws it away; Stop sits where send was. Today only the mic changes colour.",
+      screen: () => screen({ body: `<div class="cp-rec"><span class="cp-rec__dot"></span><span class="cp-rec__time">0:07 <small>of 0:50</small></span>${meter(38)}</div><div class="cp-rec__say">Writing it down when you stop. You read it before it is sent.</div>`, recording: "rec", focus: true }),
+      go: [["you", "Stop", "composer.writing_down"], ["page", "50 seconds pass", "composer.writing_down"], ["you", "Cancel", "composer.empty"]] },
+    { id: "composer.writing_down", name: "Writing it down", says: "The inn turns the speech into words; they land in the text row, after anything already typed, for you to read and send.",
+      screen: () => screen({ body: `<div class="cp-rec"><span class="cp-spin"></span><span>Writing it down…</span></div>`, recording: "wait" }),
+      go: [["inn", "The words", "composer.one_line"], ["inn", "Nothing was heard", "composer.empty"]] },
+    { id: "composer.replying", name: "Replying to a line", says: "The reply bar sits inside the box above the text, with an x. The rows below are unchanged.",
+      screen: () => screen({ reply: true, body: text("I'll fix the two dates before five", { caret: true }), focus: true, canSend: true }),
+      go: [["you", "Send", "composer.empty"], ["you", "x", "composer.empty"]] },
+    { id: "composer.read_only", name: "A room that takes nothing new", says: "No box at all; one line saying why. The same for a direct message with someone who takes none.",
+      screen: () => screen({ foot: `<div class="cp-ro">This room is archived. It can be read, and takes nothing new until a moderator brings it back.</div>` }),
+      go: [["inn", "Brought back", "composer.empty"]] },
+  ];
+  const ALL = new Map(STATES.map((s) => [s.id, s]));
+  const $ = (id) => document.getElementById(id);
+  const phoneEl = $("c-phone");
+  const WHO = { you: "You", inn: "Inn answers", page: "Page sees" };
+  function show(id) {
+    const s = ALL.get(id) || STATES[0];
+    phoneEl.innerHTML = bar + s.screen();
+    phoneEl.dataset.flowState = s.id;
+    $("c-sid").textContent = s.id;
+    $("c-sname").textContent = s.name;
+    $("c-ssays").textContent = s.says;
+    $("c-moves").replaceChildren(...s.go.map(([by, label, to]) => { const x = document.createElement("button"); x.type = "button"; x.innerHTML = `<span class="by">${WHO[by]}</span><span>${label}</span><span class="to">${to}</span>`; x.onclick = () => go(to); return x; }));
+    $("c-states").replaceChildren(...STATES.map((t) => { const li = document.createElement("li"); const x = document.createElement("button"); x.type = "button"; x.textContent = t.id; if (t.id === s.id) x.setAttribute("aria-current", "step"); x.onclick = () => go(t.id); li.append(x); return li; }));
+  }
+  function go(id) { if (!id) return; if (location.hash.slice(1) === id) show(id); else location.hash = id; }
+  phoneEl.addEventListener("click", (event) => { const t = event.target.closest("[data-go]"); if (t) go(t.dataset.go); });
+  addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id.startsWith("composer.")) show(id); });
+  for (const b of document.querySelectorAll("[data-page-theme]")) b.addEventListener("click", () => {
+    if (b.dataset.pageTheme) document.documentElement.dataset.theme = b.dataset.pageTheme; else delete document.documentElement.dataset.theme;
+    for (const o of document.querySelectorAll("[data-page-theme]")) o.setAttribute("aria-pressed", String(o.dataset.pageTheme === b.dataset.pageTheme));
+  });
+  show(location.hash.slice(1));
+}
+</script>
+</body>
+</html>
