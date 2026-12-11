@@ -1769,6 +1769,44 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(300);
     await shot(`${size.name}-3-talking`);
 
+    const notifyAs = await run("ponyWalk.me.as");
+    const levelAtInn = async () => knock(key, `/api/rooms/${encodeURIComponent(room)}/notify?as=${encodeURIComponent(notifyAs)}`);
+    const levelBefore = await levelAtInn();
+    if (levelBefore.status === 404 && levelBefore.data.error === "not found") console.log(`skip ${size.name} a room's notice level: this inn keeps none`);
+    else {
+      const LEVEL_WORDS = { all: "Everything", mentions: "@mentions", friends: "@mentions from friends", none: "Nothing" };
+      const was = levelBefore.data.level, changeTo = was === "none" ? "friends" : "none";
+      const levelRow = "(() => { const row = document.getElementById('roomNotifyBtn'), r = row.getBoundingClientRect(); return { shown: !row.hidden && r.width > 0, says: row.querySelector('.name').textContent, now: row.querySelector('.hint').textContent, inside: r.right <= innerWidth + 1 }; })()";
+      const offered = "(() => { const box = document.getElementById('sheet'); return { open: !box.hidden, title: box.querySelector('h3') ? box.querySelector('h3').textContent : '', choices: [...box.querySelectorAll('.choice')].map((b) => ({ says: b.textContent, on: b.getAttribute('aria-pressed') === 'true' })) }; })()";
+      const pickLevel = async (level) => {
+        await run("document.getElementById('roomNotifyBtn').click()");
+        await sleep(300);
+        const sheet = await run(offered);
+        await run(`(() => { const one = [...document.querySelectorAll('#sheet .choice')].find((b) => b.textContent === ${JSON.stringify(LEVEL_WORDS[level])}); if (one) one.click(); })()`);
+        await soon(`document.getElementById('sheet').hidden && document.querySelector('#roomNotifyBtn .hint').textContent === ${JSON.stringify(LEVEL_WORDS[level])}`, 8000);
+        return sheet;
+      };
+      const openList = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "ponyWalk.closeDrawers()"); await sleep(350); };
+      if ((await run("ponyWalk.current")) !== room) {
+        await run(`ponyWalk.closeSheet(); ponyWalk.closeDrawers(); ponyWalk.openRoom(${JSON.stringify(room)})`);
+        await until(`ponyWalk.current === ${JSON.stringify(room)}`, "the walk's own room before its notice level");
+      }
+      await openList(true);
+      const rowBefore = await run(levelRow);
+      const sheet = await pickLevel(changeTo);
+      await shot(`${size.name}-room-notify`);
+      const changedAtInn = (await levelAtInn()).data.level;
+      await cdp("Page.reload");
+      await until("!document.getElementById('app').hidden && ponyWalk.current !== null && document.querySelectorAll('#log .msg').length > 0", "back in the room after the reload");
+      await soon(`!document.getElementById('roomNotifyBtn').hidden && document.querySelector('#roomNotifyBtn .hint').textContent === ${JSON.stringify(LEVEL_WORDS[changeTo])}`, 8000);
+      await openList(true);
+      const rowReloaded = await run(levelRow);
+      await pickLevel(was);
+      const backAtInn = (await levelAtInn()).data.level;
+      await openList(false);
+      check(size.name, "Notices from this room says the open room's level; it offers Everything, @mentions, @mentions from friends and Nothing with that one marked, a tap keeps the choice at the inn, and a reload shows it still", rowBefore.shown && rowBefore.inside && rowBefore.says === "Notices from this room" && rowBefore.now === LEVEL_WORDS[was] && sheet.open && sheet.title === "Notices from #" + room && sheet.choices.map((one) => one.says).join() === Object.values(LEVEL_WORDS).join() && sheet.choices.filter((one) => one.on).map((one) => one.says).join() === LEVEL_WORDS[was] && changedAtInn === changeTo && rowReloaded.shown && rowReloaded.now === LEVEL_WORDS[changeTo] && backAtInn === was, JSON.stringify({ was, rowBefore, sheet, changedAtInn, rowReloaded, backAtInn }));
+    }
+
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
     await sleep(300);
     await cdp("Page.reload");
