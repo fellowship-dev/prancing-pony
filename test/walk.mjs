@@ -134,7 +134,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await cdp("Page.navigate", { url: page });
     await until("document.readyState === 'complete'", "page load");
     const served = await run("Promise.all(['sw.js', 'manifest.webmanifest', 'icon.svg'].map((name) => fetch(name).then((r) => r.ok && r.headers.get('content-type'), () => false))).then((types) => ({ protocol: location.protocol, types }))");
-    check(size.name, "the page is served over http, and its address serves the files beside it with their types", served.protocol === "http:" && /javascript/.test(served.types[0]) && /manifest\+json/.test(served.types[1]) && /svg/.test(served.types[2]), JSON.stringify(served));
+    check(size.name, "the page is served over http or https, and its address serves the files beside it with their types", /^https?:$/.test(served.protocol) && /javascript/.test(served.types[0]) && /manifest\+json/.test(served.types[1]) && /svg/.test(served.types[2]), JSON.stringify(served));
     const styled = await run("({ sheets: document.styleSheets.length, rules: [...document.styleSheets].reduce((sum, sheet) => sum + sheet.cssRules.length, 0), bodyOverflow: getComputedStyle(document.body).overflow })");
     check(size.name, "the page's stylesheet loaded and styles it", styled.sheets === 1 && styled.rules > 100 && styled.bodyOverflow === "hidden", JSON.stringify(styled));
     const JOINED_STYLED = "an invitation link opened at the inn itself serves the page with its stylesheet and its built module, read from the inn's root";
@@ -1732,7 +1732,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sayAndSee(`${pictured}-old`, `${pictured}-old ${INN_BEFORE_FILES_HAD_ROOMS} (test line)`);
     await soon(`[...${lineWith(pictured + "-old")}.querySelectorAll('img')].some((i) => i.naturalWidth > 0)`);
     const fromOldInn = await run(`(() => { const b = ${lineWith(pictured + "-old")}; const shown = [...b.querySelectorAll('img')].filter((i) => i.naturalWidth > 0); return { shown: shown.length, from: shown[0] ? shown[0].src : '', words: b.textContent }; })()`);
-    check(size.name, "on an inn from before files had rooms, which answers no page from elsewhere that sends a key for a file, a picture is still shown, by its bare address", fromOldInn.shown === 1 && fromOldInn.from === INN_BEFORE_FILES_HAD_ROOMS, JSON.stringify(fromOldInn));
+    if (new URL(page).origin === new URL(innBase).origin) check(size.name, "the page and the inn share one origin, so the page's keyed request for a file needs no leave from the inn, and the picture it fetched is shown", fromOldInn.shown === 1, JSON.stringify(fromOldInn));
+    else check(size.name, "the page is from elsewhere than the inn, and on an inn from before files had rooms, which answers no page from elsewhere that sends a key for a file, a picture is still shown, by its bare address", fromOldInn.shown === 1 && fromOldInn.from === INN_BEFORE_FILES_HAD_ROOMS, JSON.stringify(fromOldInn));
     if (keepsFiles) {
       const keptPicture = await leaveFile("walk.png", "image/png", STRIPED_PNG);
       const keptNotes = await leaveFile("notes.txt", "text/plain", "notes left by the walk");
