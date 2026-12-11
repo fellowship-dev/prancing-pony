@@ -1,0 +1,126 @@
+# An invitation to an inn you are already in
+
+Someone opens an invitation to an inn this device already holds a key for.
+They almost always want to open that inn as themselves; rarely, a second
+name. Answers **F5** and the loop in **F4** ([today.md](today.md)): today the
+page shows the splash as if they were new, Come in makes a second key and a
+second tile, and "Stay as" can loop back to a refused key.
+
+The page knows the inn by the id in its signed statement, not by address or
+key, so a second address for the same inn is still recognised
+(D-11: an address only points at an inn).
+
+Clickable: [mockups/index.html#inside.recognised](mockups/index.html#inside.recognised).
+
+## Before and after
+
+<table>
+<tr><th>Before: today</th><th>After: proposed</th></tr>
+<tr>
+<td valign="top">
+
+```mermaid
+stateDiagram-v2
+    state "today.in_inn<br/>in Taproom, bedo in Lexgo too" as inn
+    state "today.splash<br/>F5 An invitation to Lexgo<br/>name field, Stay as bedo" as splash
+    state "today.redeeming<br/>Coming in…" as red
+    state "today.second_key<br/>F5 a second Lexgo tile,<br/>a new name, same look" as second
+    state "today.stay_loop<br/>F4 back to the kept key" as stay
+    state "today.gate_error<br/>F4 kept key refused, still kept" as err
+
+    [*] --> inn
+    inn --> splash : open Max's invitation
+    splash --> red : Come in
+    red --> second : a new key, kept beside the old
+    splash --> stay : Stay as bedo
+    stay --> inn : old key good
+    stay --> err : old key refused
+    err --> err : every reload
+
+    classDef fault fill:#f6d2c8,stroke:#a8331a,color:#2b1d12
+    class splash,second,stay,err fault
+```
+
+</td>
+<td valign="top">
+
+```mermaid
+stateDiagram-v2
+    state "inside.recognised<br/>You're already in Lexgo as bedo" as recognised
+    state "inside.adds_room<br/>Add with-acme to bedo?" as adds
+    state "inside.opened<br/>Lexgo as bedo, link unused" as opened
+    state "inside.opened_room<br/>in the added room" as opened_room
+    state "inside.new_name<br/>A second name, said plainly" as new_name
+    state "inside.redeeming<br/>Coming in…" as red
+    state "inside.landed_new<br/>two tiles, each named" as landed_new
+    state "inside.stayed<br/>where you were, nothing spent" as stayed
+
+    [*] --> recognised : page knows this inn's id
+    recognised --> opened : Open Lexgo as bedo
+    recognised --> adds : invitation brings a room bedo lacks
+    recognised --> new_name : Join as someone new
+    recognised --> stayed : Stay
+    recognised --> [*] : bedo's key refused, lostkey.refused
+    adds --> opened_room : Add it
+    adds --> opened : Just open Lexgo
+    new_name --> red : Come in
+    red --> landed_new : second key given
+
+    classDef todo stroke-dasharray:5 4
+    class recognised,adds,opened,opened_room,new_name,landed_new,stayed todo
+```
+
+</td>
+</tr>
+</table>
+
+## States after
+
+| ID | What the screen shows | Code today |
+| --- | --- | --- |
+| `inside.recognised` | A sheet over where you were: "You're already in Lexgo. This phone is in Lexgo as bedo. Max's invitation was not used." Rows: Open Lexgo as bedo; Join as someone new. Button: Stay in Taproom | **Not built**. Today: the splash with "Stay as …" ([index.html:493-494](../index.html#L493-L494)) |
+| `inside.adds_room` | "Add #with-acme to bedo? Max's invitation lets you into #with-acme, a private room in Lexgo." Just open Lexgo; Add it | **Not built**, in the page or the inn: the inn has no way to redeem an invitation into a key that already exists |
+| `inside.opened` | Lexgo, in the invitation's room if bedo sees it, else the last room. Notice: "Opened Lexgo as bedo. The invitation is still unused." | Switching exists: `switchInn()` [index.html:725-731](../index.html#L725-L731) |
+| `inside.opened_room` | Lexgo, in the added room | **Not built** |
+| `inside.new_name` | "A second name in Lexgo. It gets a key of its own and its own tile. bedo stays as it is." Name field; Come in as …; Back | **Not built** as a choice; today it is what Come in does without saying so ([index.html:644-649](../index.html#L644-L649)) |
+| `inside.redeeming` | As `join.redeeming` | [index.html:501-512](../index.html#L501-L512) |
+| `inside.landed_new` | Two tiles for Lexgo, each with its name under it | Two tiles happen today ([index.html:651-670](../index.html#L651-L670)), without names, so they look the same |
+| `inside.stayed` | Where you were, with "Stayed in Taproom. Max's invitation is unused." | Today an error path: [index.html:500](../index.html#L500), [451-454](../index.html#L451-L454) |
+
+## Transitions after
+
+| From | To | Caused by |
+| --- | --- | --- |
+| `join.opening` | `inside.recognised` | page: the inn's id matches a kept inn |
+| `inside.recognised` | `inside.opened` | you: Open Lexgo as bedo |
+| `inside.recognised` | `inside.adds_room` | inn: the invitation names a room bedo cannot see |
+| `inside.recognised` | `inside.new_name` | you: Join as someone new |
+| `inside.recognised` | `inside.stayed` | you: Stay |
+| `inside.recognised` | `lostkey.refused` | inn: bedo's key refused ([lost-key.md](lost-key.md)) |
+| `inside.adds_room` | `inside.opened_room` / `inside.opened` | you: Add it / Just open Lexgo |
+| `inside.new_name` | `inside.redeeming` / `inside.recognised` | you: Come in / Back |
+| `inside.redeeming` | `inside.landed_new` | inn: second key given |
+
+## Decisions for Max
+
+**FL-4. What an invitation to an inn you are in does by default.**
+
+- A. Recognise it and open the inn as you; the invitation stays unused.
+  "Join as someone new" is a second, labelled choice.
+- B. Always ask, with both choices equal.
+- C. Always make a new name (today).
+
+Recommend **A**. Basis: Max's own report, "I accepted yours, created a new
+user" (roadmap, December 11) **[ours]**; Discord opens a server you are
+already in rather than joining it again **[principle]**.
+
+**FL-5. May an invitation add its rooms to a key you already hold?**
+
+- A. Yes: the inn redeems the invitation into the existing key, so one
+  person keeps one name. Needs a new inn route.
+- B. No: the invitation is for new people; to see a new private room,
+  ask its opener to add you.
+
+Recommend **A**, built after FL-4 A. Basis: without it, the only way to
+accept a private-room invitation while inside is a second name, which is
+the F5 fault again **[ours]**.
