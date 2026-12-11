@@ -53,7 +53,10 @@ define("navigator", browsing);
 
 const label = { textContent: "Notify me of mentions" };
 const row = { hidden: true, onclick: null, querySelector: (selector) => (selector === ".name" ? label : null) };
-define("document", { title: "", hidden: false, getElementById: (id) => (id === "notifyBtn" ? row : null) });
+const hint = { textContent: "" };
+const picker = { hidden: true, onclick: null, querySelector: (selector) => (selector === ".hint" ? hint : null) };
+const rows = { notifyBtn: row, roomNotifyBtn: picker };
+define("document", { title: "", hidden: false, getElementById: (id) => rows[id] || null });
 
 const { pushScopeOf, store } = await import("../web/src/inns.ts");
 
@@ -79,6 +82,8 @@ const notices = new Notices({
   me: () => state.me,
   current: () => state.current,
   canOpen: (room) => !!state.inn && state.rooms.some((one) => one.name === room),
+  room: (name) => state.rooms.find((one) => one.name === name),
+  choose: (...asked) => done.push(["choose", ...asked]),
   ...page,
 });
 const bell = {
@@ -265,4 +270,42 @@ test("the tab counts mentioned rooms first, else unread rooms, before the room's
     assert.equal(bell.title(new Set(mentioned), new Set(unread)), title, title);
   }
   Object.assign(state, { current: "lobby", inn: { name: "The Pony" } });
+});
+
+test("the room's notice level shows only when the inn says it, and a choice is kept at the inn and on the room", async () => {
+  const LEVELS = [["all", "Everything"], ["mentions", "@mentions"], ["friends", "@mentions from friends"], ["none", "Nothing"]];
+  Object.assign(state, { current: "lobby", rooms: [{ name: "lobby" }, { name: "dm-pal", dm: {} }] });
+  picker.hidden = false;
+  bell.drawRoomNotify();
+  assert.equal(picker.hidden, true, "an inn that does not say a room's level offers no picker");
+  done.length = 0;
+  picker.onclick();
+  assert.deepEqual(done, []);
+  state.rooms = [{ name: "lobby", notify: "mentions" }, { name: "dm-pal", dm: {}, notify: "all" }];
+  bell.drawRoomNotify();
+  assert.deepEqual([picker.hidden, hint.textContent], [false, "@mentions"]);
+  state.current = "dm-pal";
+  bell.drawRoomNotify();
+  assert.equal(hint.textContent, "Everything");
+  picker.onclick();
+  const [, kind, title, , choices, now, pick] = done.at(-1);
+  assert.deepEqual([kind, title, choices, now], ["notify", "Notices from these messages", LEVELS, "all"]);
+  answers.set("PUT /api/rooms/dm-pal/notify?as=as-sam", { room: "dm-pal", level: "none" });
+  fetched.length = 0;
+  await pick("none");
+  assert.deepEqual(fetched, [["PUT", "/api/rooms/dm-pal/notify?as=as-sam", "Bearer k1", { level: "none" }]]);
+  assert.deepEqual([state.rooms[1].notify, hint.textContent, picker.hidden], ["none", "Nothing", false]);
+  state.current = "lobby";
+  bell.drawRoomNotify();
+  picker.onclick();
+  assert.equal(done.at(-1)[2], "Notices from #lobby");
+  await done.at(-1)[6]("friends");
+  assert.deepEqual([state.rooms[0].notify, picker.hidden], [undefined, true], "an inn without the route hides the picker quietly");
+  state.rooms[0].notify = "mentions";
+  const refusing = globalThis.fetch;
+  define("fetch", async () => ({ ok: false, status: 500, json: async () => ({ error: "The cellar is shut" }) }));
+  await assert.rejects(done.at(-1)[6]("none"), /The cellar is shut/);
+  define("fetch", refusing);
+  assert.equal(state.rooms[0].notify, "mentions");
+  state.rooms = [{ name: "lobby" }, { name: "dm-pal", dm: {} }];
 });

@@ -68,6 +68,7 @@
     <div class="foot">
       <button class="row" id="meBtn" title="Edit your username, display name and status"><span class="dot live"></span><span class="name" id="me"></span><span class="hint">Edit</span></button>
       <button class="row" id="notifyBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notify me of mentions</span></button>
+      <button class="row" id="roomNotifyBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notices from this room</span><span class="hint"></span></button>
       <button class="row" id="dmsBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="name">Who may message you</span><span class="hint"></span></button>
       <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
       <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
@@ -177,8 +178,10 @@ const notices = new Notices({
   canOpen: (room) => !!inn && rooms.some((r) => r.name === room),
   openRoom: (room) => openRoom(room),
   switchInn: (one, room) => switchInn(one, room),
+  room: (name) => rooms.find((room) => room.name === name),
+  choose: (kind, title, words, choices, now, pick) => choose(kind, title, words, choices, now, pick),
 });
-const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
+const { notify, drawNotify, drawRoomNotify, forgetPushesOf, clearNotices } = notices;
 
 function gateError(text) { $("gateError").textContent = text || ""; }
 
@@ -448,7 +451,7 @@ async function loadRooms() {
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
   $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
-  offerArchive();
+  offerArchive(); drawRoomNotify();
   if ($("archivedList").hidden) drawRooms(); else await loadArchived();
   keepDmShutTrue();
 }
@@ -522,7 +525,7 @@ function showWhetherArchived() {
   document.querySelector("main").classList.toggle("archived", archivedHere);
   if (pill) pill.remove();
   if (archivedHere) { title.append(el("span", "pill", "archived")); closePicker(); replyTo(null); }
-  offerNote(); offerArchive();
+  offerNote(); offerArchive(); drawRoomNotify();
   if (stick) toBottom();
 }
 
@@ -1161,20 +1164,24 @@ function drawDmSetting() {
   const held = DM_CHOICES.find(([value]) => value === dmsNow);
   $("dmsBtn").querySelector(".hint").textContent = held ? held[1] : "";
 }
-$("dmsBtn").onclick = () => {
-  sheet("Who may message you", [{ type: "note", label: "Anyone means anyone in this inn with a key of their own." }]);
+$("dmsBtn").onclick = () => choose("dms", "Who may message you", "Anyone means anyone in this inn with a key of their own.", DM_CHOICES, dmsNow, async (value) => {
+  dmsNow = (await api("POST", "/api/dm/setting", { as: me.as, dms: value })).dms; drawDmSetting();
+});
+
+function choose(kind, title, words, choices, now, pick) {
+  sheet(title, [{ type: "note", label: words }]);
   const box = $("sheet"), acts = box.querySelector(".acts");
-  box.dataset.kind = "dms";
-  for (const [value, says] of DM_CHOICES) {
-    const choice = el("button", "row choice" + (value === dmsNow ? " on" : ""), says);
-    choice.type = "button"; choice.setAttribute("aria-pressed", String(value === dmsNow));
+  box.dataset.kind = kind;
+  for (const [value, says] of choices) {
+    const choice = el("button", "row choice" + (value === now ? " on" : ""), says);
+    choice.type = "button"; choice.setAttribute("aria-pressed", String(value === now));
     choice.onclick = async () => {
-      try { dmsNow = (await api("POST", "/api/dm/setting", { as: me.as, dms: value })).dms; drawDmSetting(); closeSheet(); }
+      try { await pick(value); closeSheet(); }
       catch (error) { closeSheet(); note("Not changed: " + error.message); }
     };
     box.insertBefore(choice, acts);
   }
-};
+}
 
 function closeDrawers() { $("rooms").classList.remove("open"); $("people").classList.remove("open"); syncShade(); }
 function syncShade() { $("shade").hidden = $("sheet").hidden && !$("rooms").classList.contains("open") && !$("people").classList.contains("open"); }

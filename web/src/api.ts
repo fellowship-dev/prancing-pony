@@ -14,6 +14,8 @@ export interface Manifest {
   [field: string]: unknown;
 }
 
+export type NotifyLevel = "all" | "mentions" | "friends" | "none";
+
 interface Info {
   manifest: string;
   signature: string;
@@ -36,6 +38,9 @@ export async function handAt<T>(one: Door, path: string, bytes: BodyInit, type?:
   if (one.key) headers.authorization = "Bearer " + one.key;
   return answered<T>(await fetch(one.base + path, { method: "POST", headers, body: bytes }));
 }
+
+export const roomNotifyAt = (one: Door, room: string, level: NotifyLevel, as?: string) =>
+  apiAt<{ room: string; level: NotifyLevel }>(one, "PUT", "/api/rooms/" + encodeURIComponent(room) + "/notify" + (as ? "?as=" + encodeURIComponent(as) : ""), { level });
 
 export const fromBase64url = (text: string) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
