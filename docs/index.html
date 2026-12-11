@@ -9,11 +9,11 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Prancing Pony">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <title>The Prancing Pony</title>
-<link rel="stylesheet" href="app/page.css">
+<link rel="stylesheet" href="/app/page.css">
 </head>
 <body>
 
@@ -337,7 +337,7 @@ const innNews = new Map();
 let innTurn = 0, slot = "", wayBack = null;
 const isHere = (one, at = { base, key }) => one.base === at.base && one.key === at.key;
 const hostOf = (one) => { try { return new URL(one.base || location.origin).host; } catch (error) { return one.base; } };
-const pushScopeOf = (one) => new URL(one && !one.root ? "inns/" + one.id + "/" : "./", location.href).href;
+const pushScopeOf = (one) => new URL(one && !one.root ? "/inns/" + one.id + "/" : "/", location.href).href;
 function innsKept() {
   try { const list = JSON.parse(store.get("inns") || "[]"); return Array.isArray(list) ? list.filter((one) => one && typeof one.key === "string" && typeof one.base === "string") : []; }
   catch (error) { return []; }
@@ -1979,7 +1979,7 @@ async function pushOn() {
   let info;
   try { info = await apiAt(one, "GET", "/api/push/key"); } catch (error) { return false; }
   try {
-    const registration = await navigator.serviceWorker.register("sw.js", { scope: pushScopeOf(one) });
+    const registration = await navigator.serviceWorker.register("/sw.js", { scope: pushScopeOf(one) });
     await activated(registration);
     const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64url(info.key) });
     await apiAt(one, "POST", "/api/push/subscribe", { as, subscription: subscription.toJSON() });

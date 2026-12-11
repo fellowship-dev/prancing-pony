@@ -5,7 +5,7 @@ import { build } from "esbuild";
 const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
 const site = at("site");
 const indexPage = at("site/index.html");
-const appScript = '<script type="module" src="app/main.js"></script>';
+const appScript = '<script type="module" src="/app/main.js"></script>';
 
 rmSync(site, { recursive: true, force: true });
 cpSync(at("docs"), site, { recursive: true });
