@@ -1,31 +1,19 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
-import { createServer } from "node:http";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { crc32, deflateSync } from "node:zlib";
+import { openChrome, servePage } from "./browser.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
 if (!args.page || !args.inn || !args.room || !args["key-file"]) {
   console.error("usage: node test/walk.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> [--out <dir>] [--owner-file <path>]");
   process.exit(2);
 }
-const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".map": "application/json", ".json": "application/json", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
-const folder = dirname(resolve(args.page));
-const builtPage = !args.page.startsWith("http") && existsSync(join(folder, "app", "main.js"));
-const server = args.page.startsWith("http") ? null : createServer((asked, answer) => {
-  let file = "";
-  try { file = resolve(join(folder, decodeURIComponent(new URL(asked.url, "http://127.0.0.1").pathname).replace(/\/$/, "/index.html"))); } catch {}
-  let body = null;
-  try { if (file.startsWith(folder + sep)) body = readFileSync(file); } catch {}
-  answer.writeHead(body ? 200 : 404, { "content-type": body ? TYPES[extname(file)] || "application/octet-stream" : "text/plain", "cache-control": "no-store" });
-  answer.end(body || "not found");
-});
-if (server) await new Promise((done) => server.listen(0, "127.0.0.1", done));
-const page = server ? `http://127.0.0.1:${server.address().port}/${basename(args.page)}` : args.page;
+const pageFile = args.page.startsWith("http") ? null : await servePage(args.page);
+const folder = pageFile?.folder;
+const builtPage = !!pageFile && existsSync(join(folder, "app", "main.js"));
+const page = pageFile ? pageFile.address : args.page;
 const innBase = args.inn.replace(/\/+$/, "");
 const room = args.room;
 const key = readFileSync(args["key-file"], "utf8").trim();
@@ -33,39 +21,20 @@ const out = resolve(args.out || "walk-out");
 mkdirSync(out, { recursive: true });
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const profile = mkdtempSync(join(tmpdir(), "pony-walk-"));
-const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-const port = await new Promise((done, fail) => {
-  let seen = "";
-  chrome.stderr.on("data", (chunk) => { seen += chunk; const hit = seen.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//); if (hit) done(hit[1]); });
-  setTimeout(() => fail(new Error("Chrome did not start")), 20000);
-});
-const target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
-const socket = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((done) => (socket.onopen = done));
-let nextId = 0;
-const waiting = new Map();
 const asked = [];
 const requested = [];
 let sayNoOnce = false;
 const problems = [];
-socket.onmessage = (event) => {
-  const message = JSON.parse(event.data);
-  if (message.id && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); }
-  if (message.method === "Page.javascriptDialogOpening") { asked.push(message.params.message); socket.send(JSON.stringify({ id: ++nextId, method: "Page.handleJavaScriptDialog", params: { accept: !sayNoOnce } })); sayNoOnce = false; }
-  if (message.method === "Fetch.requestPaused") socket.send(JSON.stringify({ id: ++nextId, method: "Fetch.fulfillRequest", params: message.params.request.method === "GET" ? { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "image/png" }], body: STRIPED_PNG.toString("base64") } : { requestId: message.params.requestId, responseCode: 404 } }));
+const { cdp, close: closeChrome } = await openChrome((message, tell) => {
+  if (message.method === "Page.javascriptDialogOpening") { asked.push(message.params.message); tell("Page.handleJavaScriptDialog", { accept: !sayNoOnce }); sayNoOnce = false; }
+  if (message.method === "Fetch.requestPaused") tell("Fetch.fulfillRequest", message.params.request.method === "GET" ? { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "image/png" }], body: STRIPED_PNG.toString("base64") } : { requestId: message.params.requestId, responseCode: 404 });
   if (message.method === "Network.requestWillBeSent") requested.push({ address: message.params.request.url, method: message.params.request.method, withKey: Object.entries(message.params.request.headers).some(([name, value]) => name.toLowerCase() === "authorization" && value === "Bearer " + key) });
   if (message.method === "Network.webSocketCreated") requested.push({ address: message.params.url, method: "GET", withKey: false });
   if (message.method === "Runtime.exceptionThrown") noteReached(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
   if (message.method === "Runtime.exceptionThrown") problems.push("page error: " + (message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text).split("\n")[0]);
   if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") problems.push("console error: " + message.params.args.map((a) => a.value || a.description || "").join(" ").slice(0, 200));
-};
-const cdp = (method, params = {}) => new Promise((done, fail) => {
-  const id = ++nextId;
-  waiting.set(id, (message) => (message.error ? fail(new Error(method + ": " + message.error.message)) : done(message.result)));
-  socket.send(JSON.stringify({ id, method, params }));
 });
-const pageSource = server ? readFileSync(resolve(args.page), "utf8") : await (await fetch(page)).text();
+const pageSource = pageFile ? readFileSync(resolve(args.page), "utf8") : await (await fetch(page)).text();
 const pageNames = new Set(pageSource.slice(pageSource.indexOf("<script>")).split("\n").flatMap((line) => {
   const declared = line.match(/^(?:async\s+)?(?:function\*?|class)\s+([\w$]+)/);
   if (declared) return [declared[1]];
@@ -166,6 +135,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await until("document.readyState === 'complete'", "page load");
     const served = await run("Promise.all(['sw.js', 'manifest.webmanifest', 'icon.svg'].map((name) => fetch(name).then((r) => r.ok && r.headers.get('content-type'), () => false))).then((types) => ({ protocol: location.protocol, types }))");
     check(size.name, "the page is served over http, and its address serves the files beside it with their types", served.protocol === "http:" && /javascript/.test(served.types[0]) && /manifest\+json/.test(served.types[1]) && /svg/.test(served.types[2]), JSON.stringify(served));
+    const styled = await run("({ sheets: document.styleSheets.length, rules: [...document.styleSheets].reduce((sum, sheet) => sum + sheet.cssRules.length, 0), bodyOverflow: getComputedStyle(document.body).overflow })");
+    check(size.name, "the page's stylesheet loaded and styles it", styled.sheets === 1 && styled.rules > 100 && styled.bodyOverflow === "hidden", JSON.stringify(styled));
     const BUILT_RAN = "the page's built module ran: it marks the document as the app";
     if (builtPage) {
       const built = await run("document.documentElement.dataset.app || ''");
@@ -2155,9 +2126,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 try { await fetch(`${innBase}/api/rooms/${room}/leave`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as: outside.as }) }); } catch {}
 for (const problem of [...problems, ...slowed]) console.log("note " + problem);
 writeFileSync(join(out, "results.json"), JSON.stringify({ page, inn: innBase, room, at: new Date().toISOString(), results, problems }, null, 2));
-socket.close();
-chrome.kill();
-if (server) { server.close(); server.closeAllConnections(); }
-await sleep(300);
-rmSync(profile, { recursive: true, force: true });
+pageFile?.close();
+await closeChrome();
 process.exitCode = results.every((r) => r.pass) ? 0 : 1;
