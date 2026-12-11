@@ -17,6 +17,7 @@ export interface Manifest {
 interface Info {
   manifest: string;
   signature: string;
+  main_room?: unknown;
 }
 
 export async function answered<T>(response: Response): Promise<T> {
@@ -54,5 +55,6 @@ export async function meetInnAt(base: string, pins: Pins): Promise<Manifest> {
   if (known && known !== manifest.inn && !confirm("This address used to be a different inn. Continue?")) throw new Error("Stopped: the inn at this address changed.");
   pins.set(pin, manifest.inn);
   manifest.checked = checked === true;
+  manifest.main_room = typeof info.main_room === "string" ? info.main_room : null;
   return manifest;
 }

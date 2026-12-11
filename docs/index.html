@@ -34,9 +34,11 @@
     <button class="quiet" id="useKey">Use a key instead</button>
   </div>
   <div id="splash" class="doorCard" hidden>
-    <p class="kicker">An invitation to</p>
+    <p class="kicker" id="splashBy">An invitation to</p>
     <h1 id="splashInn"></h1>
     <p id="splashWhere"></p>
+    <p id="splashAbout" hidden></p>
+    <div id="splashRooms"></div>
     <div id="splashInside" hidden><span class="dot live"></span><span id="splashHere"></span></div>
     <label class="kicker" for="splashName">Your name</label>
     <input class="field" id="splashName" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name" enterkeyhint="go">
@@ -45,6 +47,14 @@
     <div id="splashError" role="alert"></div>
     <button class="quiet" id="stayBtn" type="button" hidden></button>
     <p class="aside">You get a key of your own, kept on this device. No account.</p>
+  </div>
+  <div id="recognised" class="doorCard" hidden>
+    <p class="kicker">You're already in</p>
+    <h1 id="knownInn"></h1>
+    <p id="knownAs"></p>
+    <button class="primary" id="openAs" type="button"></button>
+    <button class="quiet" id="joinNew" type="button">Join as someone new</button>
+    <button class="quiet" id="stayHere" type="button" hidden></button>
   </div>
 </div>
 
@@ -76,6 +86,7 @@
       <button class="row" id="leaveDmBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave these direct messages</span></button>
       <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
       <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
+      <button class="row" id="logoutBtn" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Log out on this device</span><span class="hint">all inns</span></button>
     </div>
   </nav>
   <nav id="inns" aria-label="Your inns"></nav>
@@ -118,7 +129,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, bareName, carryOver, colour, dropDoor, el, forgetKept, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, bareName, carryOver, colour, dropDoor, el, forgetEveryInn, forgetKept, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -188,17 +199,24 @@ async function enterWith(value, keep) {
   gateError("");
   value = String(value || "").trim();
   busy(true);
-  let met = null;
+  let met = null, landIn = [], openedAs = false;
   try {
     if (value.includes("/join/")) {
       const at = innAt(value);
       base = at.base; key = ""; wayBack = keep;
-      try { met = await invitedIn(at.code, keep ? (me ? me.nick.replace("@", "") : "") : null); }
+      let taken = null;
+      try { taken = await invitedIn(at.code, keep, keep ? (me ? me.nick.replace("@", "") : "") : null); }
       catch (error) {
         if (!keep) throw error;
         base = keep.base; key = keep.key;
       }
-      if (met) keepRedeemed({ base, key });
+      const invitationRooms = taken && taken.look ? taken.look.rooms.map((one) => one.name) : [];
+      if (taken && taken.held) { base = taken.held.base; key = taken.held.key; landIn = invitationRooms; openedAs = true; }
+      else if (taken) {
+        met = taken.invited;
+        keepRedeemed({ base, key });
+        landIn = [taken.redeemed.only, ...(taken.redeemed.rooms || []), ...invitationRooms, met.main_room].filter(Boolean);
+      }
     } else if (!$("keyFields").hidden) {
       base = (innAt($("innAddress").value) || { base: "" }).base;
       key = $("key").value.trim();
@@ -206,9 +224,11 @@ async function enterWith(value, keep) {
     } else {
       throw new Error("That does not look like an invitation link. It contains /join/.");
     }
-    await open(met);
+    await open(met, landIn);
+    if (openedAs) note("Opened " + inn.name + " as " + bareName(me.nick) + ". The invitation is still unused.");
   } catch (error) {
-    if (!(keep && !isHere(keep) && (await backTo(keep, error)))) { $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; gateError(error.message); }
+    if (openedAs) dropRefused({ base, key }, error);
+    if (!(keep && !isHere(keep) && (await backTo(keep, error)))) { $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; doorBack(); gateError(error.message); }
   }
   if (wayBack === keep) wayBack = null;
   busy(false);
@@ -229,36 +249,79 @@ async function redeem(code, name) {
 const NAME_REFUSED_BEFORE_USE = [400, 409];
 const INVITATION_CODE = /^[0-9a-f]{32}$/;
 
-async function invitedIn(code, stayAs) {
+async function lookAtInvitation(code) {
+  try { const answer = await fetch(base + "/api/invites/" + code); return answer.ok ? await answer.json() : null; } catch (error) { return null; }
+}
+
+function comeInAgain() { $("comeIn").disabled = false; $("comeIn").textContent = "Come in"; }
+
+function doorBack() {
+  $("splash").hidden = true; $("recognised").hidden = true; $("gateCard").hidden = false;
+  comeInAgain(); $("openAs").disabled = false;
+}
+
+function heldFor(id, back) {
+  const kept = innsKept().filter((one) => one.inn === id);
+  return kept.find((one) => back && isHere(one, back)) || kept[0] || null;
+}
+
+function recognise(held, invited, by, back) {
+  const named = bareName(held.nick || "");
+  const there = back ? innHere(back) : null;
+  $("knownInn").textContent = invited.name;
+  $("knownAs").textContent = "This device is in " + invited.name + (named ? " as " + named : "") + ". " + (by ? by + "'s invitation" : "The invitation") + " was not used.";
+  $("openAs").textContent = "Open " + invited.name + (named ? " as " + named : "");
+  $("stayHere").hidden = !back || (!!there && there.inn === invited.inn);
+  $("stayHere").textContent = "Stay in " + ((there && there.name) || hostOf(back || { base: "" }));
+  $("splash").hidden = true; $("recognised").hidden = false;
+  return new Promise((chose, stayed) => {
+    $("openAs").onclick = () => { $("openAs").disabled = true; chose(false); };
+    $("joinNew").onclick = () => chose(true);
+    $("stayHere").onclick = () => stayed(new Error("Stayed where you were."));
+  });
+}
+
+function splashed(code, held, stayAs) {
+  $("recognised").hidden = true; $("splash").hidden = false;
+  $("splashError").textContent = ""; $("splashName").value = "";
+  $("stayBtn").hidden = !held && stayAs == null;
+  $("stayBtn").textContent = held ? "Back" : stayAs ? "Stay as " + stayAs : "Stay where you were";
+  if (!touch) $("splashName").focus();
+  return new Promise((cameIn, turnedAway) => {
+    $("splashName").onkeydown = (event) => { if (event.key === "Enter") $("comeIn").click(); };
+    $("stayBtn").onclick = () => (held ? cameIn(null) : turnedAway(new Error("Stayed where you were.")));
+    $("comeIn").onclick = async () => {
+      $("splashError").textContent = "";
+      $("comeIn").disabled = true; $("comeIn").textContent = "Coming in…";
+      try { cameIn(await redeem(code, $("splashName").value.trim())); }
+      catch (error) {
+        if (!$("splashName").value.trim() || !NAME_REFUSED_BEFORE_USE.includes(error.status)) return turnedAway(error);
+        comeInAgain(); $("splashError").textContent = error.message; $("splashName").focus();
+      }
+    };
+  });
+}
+
+async function invitedIn(code, back, stayAs) {
   if (!INVITATION_CODE.test(code)) throw new Error("That invitation link is not complete. Ask for it again.");
-  const invited = await meetInn();
-  $("boot").hidden = true; $("gate").hidden = false; $("gateCard").hidden = true; $("splash").hidden = false;
+  const [invited, look] = await Promise.all([meetInn(), lookAtInvitation(code)]);
+  const by = look && look.by ? look.by.display || bareName(look.by.name) : "";
+  $("boot").hidden = true; $("gate").hidden = false; $("gateCard").hidden = true;
+  $("splashBy").textContent = by ? by + " invited you to" : "An invitation to";
   $("splashInn").textContent = invited.name;
   $("splashWhere").textContent = new URL(base || location.origin).host;
-  $("splashInside").hidden = true; $("splashError").textContent = ""; $("splashName").value = "";
-  $("stayBtn").hidden = stayAs == null;
-  $("stayBtn").textContent = stayAs ? "Stay as " + stayAs : "Stay where you were";
+  $("splashAbout").textContent = (look && look.about) || ""; $("splashAbout").hidden = !(look && look.about);
+  $("splashRooms").replaceChildren(...(look ? look.rooms : []).map((one) => el("p", null, "#" + one.name + ": " + one.here + " here now, " + one.lines + (one.lines === 1 ? " line" : " lines"))));
+  $("splashInside").hidden = true;
   if (invited.open) splashInside();
-  if (!touch) $("splashName").focus();
+  const held = heldFor(invited.inn, back);
   try {
-    await new Promise((cameIn, turnedAway) => {
-      $("splashName").onkeydown = (event) => { if (event.key === "Enter") $("comeIn").click(); };
-      $("stayBtn").onclick = () => turnedAway(new Error("Stayed where you were."));
-      $("comeIn").onclick = async () => {
-        $("splashError").textContent = "";
-        $("comeIn").disabled = true; $("comeIn").textContent = "Coming in…";
-        try {
-          await redeem(code, $("splashName").value.trim());
-          cameIn();
-        } catch (error) {
-          if ($("splashName").value.trim() && NAME_REFUSED_BEFORE_USE.includes(error.status)) { $("splashError").textContent = error.message; $("splashName").focus(); }
-          else turnedAway(error);
-        }
-        $("comeIn").disabled = false; $("comeIn").textContent = "Come in";
-      };
-    });
-  } finally { $("splash").hidden = true; $("gateCard").hidden = false; }
-  return invited;
+    for (;;) {
+      if (held && !(await recognise(held, invited, by, back))) return { held, look };
+      const redeemed = await splashed(code, held, stayAs);
+      if (redeemed) return { invited, redeemed, look };
+    }
+  } catch (error) { doorBack(); throw error; }
 }
 
 const SPLASH_ROOMS_ASKED = 6;
@@ -274,7 +337,7 @@ async function splashInside() {
   } catch (error) {}
 }
 
-async function open(known) {
+async function open(known, landIn = []) {
   const turn = innTurn, stale = () => turn !== innTurn;
   const met = known || (await meetInn());
   if (stale()) return;
@@ -292,7 +355,7 @@ async function open(known) {
   me = greeted;
   keepDoor({ base, key });
   seen = seenAt(slot);
-  $("gate").hidden = true; $("app").hidden = false;
+  $("gate").hidden = true; $("app").hidden = false; doorBack();
   $("innName").textContent = inn.name;
   $("innName").title = inn.inn + (inn.checked ? " (signature checked)" : " (signature not checked by this browser)");
   $("innName").dataset.checked = inn.checked ? "yes" : "no";
@@ -303,7 +366,7 @@ async function open(known) {
   drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
-  const last = asked || roomAt(slot);
+  const last = asked || landIn.find((name) => rooms.some((room) => room.name === name)) || roomAt(slot);
   notices.renewPush();
   let toOpen = rooms.find((room) => room.name === last);
   if (!toOpen && asked) { await loadArchived(); if (stale()) return; toOpen = archived.find((room) => room.name === asked); }
@@ -318,6 +381,19 @@ async function open(known) {
 function leave() {
   dropDoor();
   location.hash = ""; location.reload();
+}
+
+function dropRefused(one, error) {
+  if (!error || error.status !== 401) return;
+  forgetKept(innHere(one) || one);
+  const door = keptDoor();
+  if (door && isHere(door, one)) dropDoor();
+}
+
+async function logOut() {
+  for (const one of innsKept()) await forgetPushesOf(one);
+  forgetEveryInn();
+  leave();
 }
 
 const INNS_CHECKED_EVERY_MS = 2 * 60 * 1000;
@@ -381,9 +457,12 @@ async function swapInn(enter, back) {
     const tried = { base, key };
     leaveInnHere();
     if (!back) {
-      if (await openAnotherInn(tried, error)) return;
+      const another = await openAnotherInn(tried, error);
+      dropRefused(tried, error);
+      if (another) { drawInns(); return; }
       dropDoor(); $("app").hidden = true; $("gate").hidden = false; gateError(error.message); return;
     }
+    dropRefused(tried, error);
     base = back.base; key = back.key;
     try { await open(); } catch (again) { $("app").hidden = true; $("gate").hidden = false; gateError(again.message); }
     throw error;
@@ -424,7 +503,7 @@ async function openAnotherInn(failed, error) {
   for (const one of innsKept()) {
     if (isHere(one, failed)) continue;
     leaveInnHere(); base = one.base; key = one.key;
-    try { await open(); note((named.name || hostOf(named)) + " did not open: " + error.message); return true; } catch (again) {}
+    try { await open(); note((named.name || hostOf(named)) + " did not open: " + error.message); return true; } catch (again) { dropRefused(one, again); }
   }
   base = failed.base; key = failed.key;
   return false;
@@ -1424,6 +1503,11 @@ $("shade").onclick = () => { closeSheet(); closeDrawers(); };
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeSheet(); closeDrawers(); } });
 $("pill").onclick = () => { toBottom(); markSeen(lastSeq); };
 $("log").onscroll = () => { if (pinned() && !$("pill").hidden) { $("pill").hidden = true; missed = 0; markSeen(lastSeq); } };
+$("logoutBtn").onclick = () => {
+  const names = [...new Set(innsKept().map((one) => one.name || hostOf(one)))];
+  const listed = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0] || hostOf({ base });
+  sheet("Log out on this device?", [{ type: "note", label: "This device forgets your keys for " + listed + ", stops notifications here and forgets what you've read. Your names, rooms and lines stay in each inn. To come back you need a saved key or a new invitation." }], "Log out", async () => { await logOut(); return false; }, "Logging out…");
+};
 $("leaveBtn").onclick = () => forgetInn(innHere({ base, key }) || { base, key, name: inn ? inn.name : "" });
 
 $("composer").onsubmit = async (event) => {
@@ -1696,7 +1780,9 @@ window.ponyWalk = {
     $("gate").hidden = true; $("boot").hidden = false;
     try { await open(); busy(false); $("boot").hidden = true; return; }
     catch (error) {
-      if (await openAnotherInn(keep, error)) { busy(false); $("boot").hidden = true; return; }
+      const another = await openAnotherInn(keep, error);
+      dropRefused(keep, error);
+      if (another) { drawInns(); busy(false); $("boot").hidden = true; return; }
       busy(false); $("boot").hidden = true; gateError(error.message); $("gate").hidden = false; $("app").hidden = true;
     }
   }
