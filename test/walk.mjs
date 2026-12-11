@@ -335,6 +335,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const again = await soon("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", 8000);
         check(size.name, `a tab whose first socket try failed is on a socket again once it ${how}`, again);
         await sleep(600);
+        await until("!ponyWalk.catching", "the catch-up after the socket opened is done");
         const from = requested.length;
         const once = await heardOnce(`socket-again-${size.name}-${Date.now()}: said after the page ${how}`);
         const asked = readsSince(from), says = await statusSays();
