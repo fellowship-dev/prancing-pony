@@ -8,6 +8,7 @@ export interface Inn extends Door {
   inn?: string;
   nick?: string;
   tint?: Tint;
+  logo?: string | null;
 }
 
 export interface Facts {
@@ -15,6 +16,7 @@ export interface Facts {
   inn: string;
   nick: string;
   tint: Tint;
+  logo: string | null;
 }
 
 export interface Address {

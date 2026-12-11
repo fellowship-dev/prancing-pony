@@ -2027,25 +2027,30 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const leftSecond = await letSocketGo(fromSecond);
       check(size.name, "a tap on the first badge takes the page back to the first inn, its socket and its room", leftSecond.fair && socketsTo(innBase) > toFirstBefore && back.badges[0].on && !back.badges[1].on && back.stored === innBase && back.storedHolds === "first", JSON.stringify({ ...leftSecond, back }));
 
-      const tintSeen = `(() => { const badges = [...document.querySelectorAll('#inns .inn:not(.add)')]; return { tint: document.documentElement.dataset.tint || '', page: getComputedStyle(document.body).backgroundColor, text: getComputedStyle(document.body).color, badges: badges.map((b) => getComputedStyle(b).backgroundColor), dark: matchMedia('(prefers-color-scheme: dark)').matches }; })()`;
+      const tintSeen = `(() => { const badges = [...document.querySelectorAll('#inns .inn:not(.add)')]; return { tint: document.documentElement.dataset.tint || '', page: getComputedStyle(document.body).backgroundColor, text: getComputedStyle(document.body).color, badges: badges.map((b) => getComputedStyle(b).backgroundColor), logos: badges.map((b) => { const face = b.querySelector('img.face'); return face ? (face.complete && face.naturalWidth > 0 && face.src.startsWith('blob:') && b.textContent === '' ? 'drawn' : 'broken') : b.textContent ? 'letter' : 'none'; }), asked: window.walkLogoAsked || [], dark: matchMedia('(prefers-color-scheme: dark)').matches }; })()`;
       await showInns(true);
       const hallLook = await run(tintSeen);
-      await run(`(() => { const real = window.fetch; window.walkTintFetch = real; window.fetch = async (asked, how) => { const answer = await real(asked, how); if (!String(asked).startsWith(${JSON.stringify(secondBase + "/api/info")})) return answer; const info = await answer.json(); return new Response(JSON.stringify({ ...info, tint: "dusk" }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
+      await run(`(() => { const real = window.fetch; window.walkTintFetch = real; window.walkLogoAsked = []; const second = ${JSON.stringify(secondBase)}; window.fetch = async (asked, how) => { const address = String(asked); if (address.endsWith("/api/inn/logo")) { window.walkLogoAsked.push({ second: address.startsWith(second), withKey: !!(how && how.headers && how.headers.authorization) }); return address.startsWith(second) ? new Response(Uint8Array.from(atob(${JSON.stringify(STRIPED_PNG.toString("base64"))}), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png" } }) : new Response('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>', { headers: { "content-type": "image/svg+xml" } }); } const answer = await real(asked, how); if (!address.endsWith("/api/info")) return answer; const info = await answer.json(); return new Response(JSON.stringify({ ...info, logo: "/api/inn/logo", ...(address.startsWith(second) ? { tint: "dusk" } : {}) }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
       await run(`${badge(1)}.click()`);
       await until(inside(secondBase, "first"), "the second inn opens, tinted dusk", 20000);
       await sleep(500);
       await showInns(true);
+      await soon(`!!${badge(1)}.querySelector('img.face') && ${badge(1)}.querySelector('img.face').complete`, 6000);
       const duskLook = await run(tintSeen);
       await shot(`${size.name}-inns-dusk`);
       await run(`${badge(0)}.click()`);
       await until(inside(innBase, "first"), "back in the first inn, in the Great Hall", 20000);
       await sleep(500);
       await showInns(true);
+      await soon(`!!${badge(1)}.querySelector('img.face') && ${badge(1)}.querySelector('img.face').complete && window.walkLogoAsked.some((one) => !one.second)`, 6000);
+      await sleep(300);
       const backLook = await run(tintSeen);
       await run("window.fetch = window.walkTintFetch");
       const dusk = duskLook.dark ? { page: "rgb(26, 32, 41)", text: "rgb(230, 236, 242)", accent: "rgb(127, 166, 204)" } : { page: "rgb(251, 252, 253)", text: "rgb(22, 32, 43)", accent: "rgb(62, 92, 122)" };
       check(size.name, "an inn tinted dusk paints the page in the design system's Dusk palette and its badge in Dusk's accent", duskLook.tint === "dusk" && duskLook.page === dusk.page && duskLook.text === dusk.text && duskLook.badges[1] === dusk.accent && duskLook.badges[0] === hallLook.badges[0], JSON.stringify({ hallLook, duskLook }));
       check(size.name, "switching back to an inn in the Great Hall gives the page its own look again, while the dusk inn's badge keeps its tint", backLook.tint === "hall" && backLook.page === hallLook.page && backLook.text === hallLook.text && backLook.badges[0] === hallLook.badges[0] && backLook.badges[1] === dusk.accent, JSON.stringify({ hallLook, backLook }));
+      check(size.name, "an inn whose /api/info names a logo shows it on its badge in place of the initial, fetched from that inn without a key; the inn open now and the one passed over both show theirs", duskLook.logos[1] === "drawn" && backLook.logos[1] === "drawn" && duskLook.asked.some((one) => one.second) && duskLook.asked.every((one) => !one.withKey), JSON.stringify({ dusk: duskLook.logos, back: backLook.logos, asked: backLook.asked }));
+      check(size.name, "a logo the inn answers as an SVG is not drawn, and the badge keeps its initial", backLook.asked.some((one) => !one.second) && backLook.logos[0] === "letter", JSON.stringify({ back: backLook.logos, asked: backLook.asked }));
 
       const friendAndDmRows = "[...document.querySelectorAll('#friendList .row, #dmList .row')].filter((row) => row.offsetParent !== null).map((row) => row.textContent)";
       const firstNick = await run("ponyWalk.me.nick.replace('@', '')");

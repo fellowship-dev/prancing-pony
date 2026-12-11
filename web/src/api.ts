@@ -19,6 +19,7 @@ interface Info {
   signature: string;
   main_room?: unknown;
   tint?: unknown;
+  logo?: unknown;
 }
 
 export const TINTS = ["hall", "dusk", "moss", "plum", "ember"] as const;
@@ -62,5 +63,6 @@ export async function meetInnAt(base: string, pins: Pins): Promise<Manifest> {
   manifest.checked = checked === true;
   manifest.main_room = typeof info.main_room === "string" ? info.main_room : null;
   manifest.tint = tintOf(info.tint);
+  manifest.logo = typeof info.logo === "string" ? info.logo : null;
   return manifest;
 }

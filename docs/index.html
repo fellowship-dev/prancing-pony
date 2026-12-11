@@ -130,7 +130,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, logoOf, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -364,7 +364,7 @@ async function open(known, landIn = []) {
   $("me").textContent = me.nick;
   await loadRooms();
   if (stale()) return;
-  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick, tint: inn.tint });
+  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick, tint: inn.tint, logo: inn.logo });
   drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
@@ -421,6 +421,8 @@ function drawInns() {
     badge.setAttribute("aria-label", named + (news ? ", unread lines" : ""));
     if (isHere(one)) badge.setAttribute("aria-current", "true");
     if (news) badge.append(el("span", "news"));
+    const logo = logoOf(one);
+    if (logo) logo.then((address) => { const face = el("img", "face"); face.alt = ""; face.src = address; badge.firstChild.replaceWith(face); }, () => {});
     badge.onclick = () => { if (!isHere(one)) switchInn(one); };
     badge.oncontextmenu = (event) => { event.preventDefault(); forgetInn(one); };
     return badge;

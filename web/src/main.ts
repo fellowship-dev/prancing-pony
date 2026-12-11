@@ -3,6 +3,7 @@ export { Link } from "./socket.ts";
 export { el } from "./dom.ts";
 export { colour, identicon } from "./identicon.ts";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
+export { logoOf } from "./pictures.ts";
 export { Notices, tabTitle } from "./notify.ts";
 export { bareName } from "./names.ts";
 export { archived, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, onTheList, rooms, showRooms, unmark, unread } from "./session.ts";
