@@ -2371,6 +2371,41 @@ keepComposerAndSheetAboveKeyboard();
 
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
+window.ponyWalk = {
+  askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, fillBody, forgetInn, hideOrShow, innsKept, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
+  get base() { return base; },
+  get catching() { return catching; },
+  get chipRows() { return chipRows; },
+  get currency() { return currency; },
+  get current() { return current; },
+  get displayOf() { return displayOf; },
+  get friendsNow() { return friendsNow; },
+  get inn() { return inn; },
+  get key() { return key; },
+  get me() { return me; },
+  get mentioned() { return mentioned; },
+  get rooms() { return rooms; },
+  get shown() { return shown; },
+  get slot() { return slot; },
+  get socket() { return socket; },
+  get tagsOf() { return tagsOf; },
+  get timers() { return timers; },
+  get unread() { return unread; },
+  get watch() { return watch; },
+  get arrive() { return arrive; }, set arrive(value) { arrive = value; },
+  get guest() { return guest; }, set guest(value) { guest = value; },
+  get lastSeq() { return lastSeq; }, set lastSeq(value) { lastSeq = value; },
+  get noteAnswer() { return noteAnswer; }, set noteAnswer(value) { noteAnswer = value; },
+  get owner() { return owner; }, set owner(value) { owner = value; },
+  get pushOff() { return pushOff; }, set pushOff(value) { pushOff = value; },
+  get pushOn() { return pushOn; }, set pushOn(value) { pushOn = value; },
+  get readAgainEveryMs() { return readAgainEveryMs; }, set readAgainEveryMs(value) { readAgainEveryMs = value; },
+  get retry() { return retry; }, set retry(value) { retry = value; },
+  get socketTriedAgainEveryMs() { return socketTriedAgainEveryMs; }, set socketTriedAgainEveryMs(value) { socketTriedAgainEveryMs = value; },
+  get socketTriedNoSoonerThanMs() { return socketTriedNoSoonerThanMs; }, set socketTriedNoSoonerThanMs(value) { socketTriedNoSoonerThanMs = value; },
+  get sockets() { return sockets; }, set sockets(value) { sockets = value; },
+};
+
 (async function start() {
   upgradeToInns(); innFromPush(); innToOpen();
   const hash = readHash();
