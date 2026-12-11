@@ -11,7 +11,8 @@ const LIGHT_AND_DARK = /^light-dark\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)$/;
 export function wearTint(tint: string): void {
   const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
   metas.forEach((meta) => { if (!hallColours.has(meta)) hallColours.set(meta, meta.content); });
+  const root = document.documentElement;
   root.dataset.tint = tint;
   const page = tint === "hall" ? null : LIGHT_AND_DARK.exec(getComputedStyle(root).getPropertyValue("--surface-page").trim());
-  metas.forEach((meta) => { meta.content = page ? page[/dark/.test(meta.media) ? 2 : 1] : hallColours.get(meta) || meta.content; });
+  metas.forEach((meta) => { meta.content = (page && page[/dark/.test(meta.media) ? 2 : 1]) || hallColours.get(meta) || meta.content; });
 }
