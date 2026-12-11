@@ -23,6 +23,8 @@ jobs:
       # The inn itself has no dependencies. This installs wrangler, to run a
       # real inn here: Durable Objects, sockets and all.
       - run: npm install --no-audit --no-fund
+      - name: Build the page into site/, docs/ with the bundled app/main.js
+        run: npm run build:page
       - name: Open an inn on this machine
         run: |
           printf 'OWNER_TOKEN=walk-owner\nPINTS=true\nINN_KEY=%s\n' "$(openssl rand -hex 32)" > .dev.vars
@@ -43,7 +45,7 @@ jobs:
       - name: Walk the page in a browser, at desktop and phone size
         run: |
           printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here && chmod +x chrome-here
-          CHROME="$PWD/chrome-here" node test/walk.mjs --page docs/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key --owner-file walk.owner --out walk-out
+          CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key --owner-file walk.owner --out walk-out
       # The pilot serves no socket, so people there use the page's waiting
       # reads. This is the same inn behind a door that answers 404 for sockets.
       - name: Walk it again as on an inn that serves no socket
@@ -58,7 +60,7 @@ jobs:
           ' &
           sleep 1
           curl -sf http://127.0.0.1:8788/api/info > /dev/null
-          CHROME="$PWD/chrome-here" node test/walk.mjs --page docs/index.html --inn http://127.0.0.1:8788 --room walk-test --key-file walk.key --owner-file walk.owner --out walk-out-no-socket
+          CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8788 --room walk-test --key-file walk.key --owner-file walk.owner --out walk-out-no-socket
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,3 +69,9 @@ jobs:
             walk-out
             walk-out-no-socket
             inn.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: site
+          include-hidden-files: true
+          if-no-files-found: error

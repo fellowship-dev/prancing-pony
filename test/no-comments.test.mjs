@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repository = fileURLToPath(new URL("../", import.meta.url));
+const PAGE_SOURCE = readdirSync(join(repository, "web"), { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => relative(repository, join(entry.parentPath, entry.name)).split("\\").join("/"));
 
 const COVERED = [
   "docs/index.html",
@@ -8,6 +15,8 @@ const COVERED = [
   "docs/sw.js",
   "test/walk.mjs",
   "test/no-comments.test.mjs",
+  "test/page-files-short.test.mjs",
+  ...PAGE_SOURCE,
 ];
 
 const A_VALUE = "value";
@@ -103,7 +112,7 @@ const commentsInHtml = (source) => {
 };
 
 const commentsIn = (path, source) => {
-  const found = path.endsWith(".html") ? commentsInHtml(source) : commentsInJavaScript(source);
+  const found = path.endsWith(".html") ? commentsInHtml(source) : path.endsWith(".css") ? commentsInCss(source) : commentsInJavaScript(source);
   return found.map(({ at, text }) => `${path}:${source.slice(0, at).split("\n").length}: ${text}`);
 };
 
@@ -133,6 +142,10 @@ for (const { what, path, source, comments } of TOLD_APART) {
     assert.deepEqual(commentsIn(path, source), comments);
   });
 }
+
+test("the page's source under web/ is among the covered files", () => {
+  assert.ok(PAGE_SOURCE.includes("web/src/main.ts"), PAGE_SOURCE.join(", "));
+});
 
 test("the covered files carry no comments", () => {
   const found = COVERED.flatMap((path) => commentsIn(path, readFileSync(new URL("../" + path, import.meta.url), "utf8")));
