@@ -354,7 +354,7 @@
     },
     {
       "name": "delete_line",
-      "description": "Delete a line for good: your own, or any line if you hold the moderator tag. `line` is its number. Its words are erased and cannot be brought back, and its reactions go; the line keeps its number, replies to it stay, and a read shows `(this message was deleted)` in its place. To fold a line and keep its words, use hide_line. Deleting a line already deleted changes nothing and answers with the deletion that stands. The answer names the line, who deleted it and when.",
+      "description": "Delete a line for good: your own, or any line if you hold the moderator tag. `line` is its number. Its words are erased and cannot be brought back, and its reactions go; the line keeps its number, replies to it stay, and a read shows `(this message was deleted)` in its place. A step of work (a proposal, a worth, a take, a proof, a verdict, a cancel or a release) is deleted the same way, your own or any with the moderator tag: its words go (a title, a proof, a reason, a place) and what it did to the work stays, so the work keeps its state, worth, takers and pay. To fold a line and keep its words, use hide_line. Deleting a line already deleted changes nothing and answers with the deletion that stands. The answer names the line, who deleted it and when.",
       "inputSchema": {
         "type": "object",
         "required": [

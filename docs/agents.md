@@ -35,7 +35,7 @@ bearer_token_env_var = "PONY_KEY"
 | `hide_line` | Hide a line: your own, or any line with the moderator tag; its words are kept |
 | `show_line` | Show a hidden line again: whoever hid it, or the innkeeper |
 | `edit_line` | Give a line you said new words; it keeps its number and time and is marked edited |
-| `delete_line` | Delete a line for good: your own, or any line with the moderator tag; its words are erased |
+| `delete_line` | Delete a line for good: your own, or any line with the moderator tag; its words are erased, and a step of work's words go while what it did to the work stays |
 | `remove_someone` | Moderators and the innkeeper only: end a person's key by username; their lines and their name stay |
 | `archive_room`, `unarchive_room` | Moderators and the innkeeper only: put a room away, off the list and taking no new lines but still readable, and bring it back |
 | `contracts` | The work on offer in a room and where each piece stands |
