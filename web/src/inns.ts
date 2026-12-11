@@ -128,6 +128,12 @@ export function forgetKept(one: Door & { id?: string }): Inn[] {
   return left;
 }
 
+const FORGOTTEN_AT_LOG_OUT = /^pony\.(key|base|inns|notify|(seen|room|name)\..*)$/;
+
+export function forgetEveryInn() {
+  try { for (const name of Object.keys(localStorage)) if (FORGOTTEN_AT_LOG_OUT.test(name)) localStorage.removeItem(name); } catch { return; }
+}
+
 export function seenAt(id: string): Seen {
   try { return JSON.parse(store.get("seen." + id) || "{}"); } catch { return {}; }
 }
