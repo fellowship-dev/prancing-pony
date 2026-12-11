@@ -71,7 +71,7 @@ async function openSocket(request, env, ip, door, room, as, after) {
   const { key, answers } = keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request);
   if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
   const auth = await chat.authenticate(env, key, ip);
-  doorIsShutWhilePaused(env, auth, door);
+  await doorIsShutWhilePaused(env, auth, door);
   const from: string | null = lineNumberToCatchUpFrom(after);
   const entry = await chat.enter(env, auth, { room: decodeURIComponent(room), as });
   const headers = new Headers(request.headers);
@@ -95,7 +95,7 @@ async function openWatch(request, env, ip, door, asked) {
   const { key, answers } = keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request);
   if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
   const auth = await chat.authenticate(env, key, ip);
-  doorIsShutWhilePaused(env, auth, door);
+  await doorIsShutWhilePaused(env, auth, door);
   const watcher = { nick: await chat.nameAKeyWatches(env, auth, asked), holder: chat.holderIn(auth) };
   const headers = new Headers({ upgrade: "websocket" });
   headers.set("x-pony-nick", watcher.nick);
@@ -120,7 +120,7 @@ async function route(request, env) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   const signedIn: Response | null = signInIsOn(env) && isASignInPath(path) ? await signInDoor(request, env, path, ip) : null;
   if (signedIn) return signedIn;
-  if (path === "/irc" && env.IRC && offersSockets(env)) return chat.isPaused(env) ? Response.json({ error: PAUSED_INN }, { status: 402 }) : env.IRC.get(env.IRC.newUniqueId()).fetch(request);
+  if (path === "/irc" && env.IRC && offersSockets(env)) return (await chat.isPaused(env)) ? Response.json({ error: PAUSED_INN }, { status: 402 }) : env.IRC.get(env.IRC.newUniqueId()).fetch(request);
   if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
   const asksForAFile = path.startsWith("/files/") && method === "GET";
   const postsToAHook = path.startsWith("/hook/") && method === "POST";
@@ -138,7 +138,7 @@ async function route(request, env) {
     const auth = found?.door.keyless ? null : await chat.authenticate(env, bearer(request), ip);
     if (!found) return Response.json({ error: "not found" }, { status: 404 });
     const { door: opened, given } = found;
-    doorIsShutWhilePaused(env, auth, opened);
+    await doorIsShutWhilePaused(env, auth, opened);
     const sendsABody: boolean = method === "POST" || method === "PUT";
     const body = sendsABody && !opened.rawBody ? await request.json().catch(() => ({})) : {};
     const answer = await opened.run(env, auth, { ...(method === "PUT" ? query : {}), ...(sendsABody ? body : query), ...given, ...(given.room == null ? {} : { room: decodeURIComponent(given.room) }) }, url.origin, request);

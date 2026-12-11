@@ -1,5 +1,5 @@
 import { HttpError, logFault, sha256 } from "./records.ts";
-import { ROOM_NAME, directory, hex, holderIn, innName, isPaused, orRefuse, unlessTheDirectoryRunsOlderCode } from "./chat/caller.ts";
+import { ROOM_NAME, directory, hex, holderIn, innName, innNameNow, isPaused, orRefuse, unlessTheDirectoryRunsOlderCode } from "./chat/caller.ts";
 import { nameAskedFor, nameTheInnProposes } from "./chat/keys.ts";
 import { PAUSED_INN } from "./actions.ts";
 import type { AgentUnderAWing } from "./directory.ts";
@@ -271,7 +271,7 @@ async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
   const backOnThisComputer: boolean = isOnThisComputer(redirectUri);
   return signInPage({
     request,
-    inn: innName(env),
+    inn: await innNameNow(env),
     app: { name: client.name, host: appHost },
     back: { host: backHost, on_this_computer: backOnThisComputer },
     hosts_not_known: [...new Set([appHost, ...(backOnThisComputer ? [] : [backHost])])].filter((host: string): boolean => !HOSTS_THE_INN_KNOWS.includes(host)),
@@ -303,7 +303,7 @@ async function approve(request: Request, env: Env, url: URL, ip: string): Promis
   if (byInvitation === !!key) throw new HttpError(400, ONE_WAY_IN);
   const keyHash: string = key ? await sha256(key) : "";
   const keyIsTheInnkeepers: boolean = !!key && !!env.OWNER_TOKEN && keyHash === (await sha256(env.OWNER_TOKEN));
-  if (isPaused(env) && !keyIsTheInnkeepers) throw new HttpError(402, PAUSED_INN);
+  if (!keyIsTheInnkeepers && (await isPaused(env))) throw new HttpError(402, PAUSED_INN);
   const underAWing: boolean = !!key && !keyIsTheInnkeepers && wingIsOn(env);
   const reconnect: string = typeof asked.reconnect === "string" ? asked.reconnect.trim() : "";
   if (reconnect && !underAWing) throw new HttpError(400, RECONNECTS_UNDER_A_WING);

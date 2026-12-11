@@ -242,6 +242,7 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "POST /api/rooms/:room/old-lines": { at: () => `${ACME}/old-lines`, send: () => ({ source: "slack", lines: [{ key: "C1:1", ts: 1700000000000, nick: "ana-1", body: "an old line" }] }), status: 403, says: OWNER_ONLY },
   "GET /api/rooms/:room/records": { at: () => `${ACME}/records`, status: 403, says: OWNER_ONLY },
   "GET /api/export/names": { at: () => "/api/export/names", status: 403, says: OWNER_ONLY },
+  "POST /api/inn": { at: () => "/api/inn", send: () => ({ name: "Acme", paused: true }), status: 403, says: OWNER_ONLY },
   "GET /api/rooms/:room/hooks": { at: () => `${ACME}/hooks`, status: 403, says: WEBHOOKS_TAKE_A_MODERATOR },
   "POST /api/rooms/:room/hooks": { at: () => `${ACME}/hooks`, send: () => ({ name: "builds", kind: "github" }), status: 403, says: WEBHOOKS_TAKE_A_MODERATOR },
   "POST /api/rooms/:room/hooks/remove": { at: () => `${ACME}/hooks/remove`, send: () => ({ name: "builds" }), status: 403, says: WEBHOOKS_TAKE_A_MODERATOR },

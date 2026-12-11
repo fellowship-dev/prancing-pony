@@ -21,6 +21,10 @@ export type Watcher = { nick: string; holder: string };
 export const NOTIFY_LEVELS = ["all", "mentions", "friends", "none"] as const;
 export type NotifyLevel = (typeof NOTIFY_LEVELS)[number];
 export type NotifyLevelHeld = { nick: string; level: NotifyLevel };
+export const INN_SETTINGS = ["name", "about", "tint", "paused"] as const;
+export type InnSetting = (typeof INN_SETTINGS)[number];
+export type InnSettingsKept = Partial<Record<InnSetting, string>>;
+export type InnSettingChange = { setting: InnSetting; value: string | null };
 type NotifyLevelOf = Watcher & { room: string };
 type Person = { name: string; holder: string };
 export type NameTakenAlong = { name: string; display?: string; tags: string[]; held: boolean; removed?: boolean; hook?: boolean };
@@ -173,6 +177,7 @@ export class Directory extends DurableObject {
       refresh_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_refreshed_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS main_room (room TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS inn_settings (setting TEXT PRIMARY KEY, value TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS hook_runs_that_failed (label TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (label, what))");
     this.clientsAskedForAt = new Map<string, number>();
     this.signInsCounted = new Map<string, number[]>();
@@ -413,6 +418,19 @@ export class Directory extends DurableObject {
   setMainRoom(room: string | null): void {
     this.sql.exec("DELETE FROM main_room");
     if (room) this.sql.exec("INSERT INTO main_room (room) VALUES (?)", room);
+  }
+
+  innSettings(): InnSettingsKept {
+    const rows: { setting: string; value: string }[] = this.sql.exec("SELECT setting, value FROM inn_settings").toArray();
+    return Object.fromEntries(rows.filter((row) => (INN_SETTINGS as readonly string[]).includes(row.setting)).map((row) => [row.setting, row.value]));
+  }
+
+  setInnSettings(changes: InnSettingChange[]): InnSettingsKept {
+    for (const { setting, value } of changes) {
+      if (value === null) this.sql.exec("DELETE FROM inn_settings WHERE setting = ?", setting);
+      else this.sql.exec("INSERT INTO inn_settings (setting, value) VALUES (?, ?) ON CONFLICT(setting) DO UPDATE SET value = excluded.value", setting, value);
+    }
+    return this.innSettings();
   }
 
   listRooms({ closedToo = false, archivedToo = false }: { closedToo?: boolean; archivedToo?: boolean } = {}) {

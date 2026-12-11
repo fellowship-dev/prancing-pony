@@ -67,7 +67,7 @@ function fenceUntrustedInbox(result) {
 }
 
 async function answerOf(tool, env, auth, args, origin) {
-  toolIsShutWhilePaused(env, auth, tool, args);
+  await toolIsShutWhilePaused(env, auth, tool, args);
   const result = await tool.run(env, auth, args, origin);
   if (tool.lines === "chat") return fenceUntrustedChat(args.room, result, args.hidden === true);
   if (tool.lines === "finds") return fenceUntrustedFinds(args.room, result, args.hidden === true);

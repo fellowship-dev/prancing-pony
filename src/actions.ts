@@ -40,12 +40,12 @@ export const PAUSED_INN = "this inn is paused: it can be read, and nothing can b
 const onlyReads = (door: Door): boolean => door.method === "GET" && !door.socket;
 const toolChanges = (action: Action, input: Record<string, unknown>): boolean => (action.changesWhenGiven ? input[action.changesWhenGiven] != null : !action.doors.every(onlyReads));
 
-function refuseWhilePaused(env: Env, auth: Auth | null, changes: boolean): void {
-  if (changes && chat.isPaused(env) && !auth?.owner) throw new chat.HttpError(402, PAUSED_INN);
+async function refuseWhilePaused(env: Env, auth: Auth | null, changes: boolean): Promise<void> {
+  if (changes && !auth?.owner && (await chat.isPaused(env))) throw new chat.HttpError(402, PAUSED_INN);
 }
 
-export const doorIsShutWhilePaused = (env: Env, auth: Auth | null, door: Door): void => refuseWhilePaused(env, auth, !onlyReads(door));
-export const toolIsShutWhilePaused = (env: Env, auth: Auth | null, action: Action, input: Record<string, unknown>): void => refuseWhilePaused(env, auth, toolChanges(action, input));
+export const doorIsShutWhilePaused = (env: Env, auth: Auth | null, door: Door): Promise<void> => refuseWhilePaused(env, auth, !onlyReads(door));
+export const toolIsShutWhilePaused = (env: Env, auth: Auth | null, action: Action, input: Record<string, unknown>): Promise<void> => refuseWhilePaused(env, auth, toolChanges(action, input));
 
 const text = { type: "string" };
 const AS = { type: "string", description: "The `as` value returned by hello." };
@@ -502,6 +502,12 @@ export const ACTIONS: Action[] = [
     none: "reading one's own display name, which who already shows",
     doors: [{ method: "GET", path: "/api/display" }],
     run: (env, auth, input) => chat.myDisplayName(env, auth, input),
+  },
+  {
+    name: "set_inn",
+    none: "the inn's name, its line about itself, its tint and whether it is paused are the innkeeper's to set, and an agent does not hold that power",
+    doors: [{ method: "POST", path: "/api/inn" }],
+    run: (env, auth, input) => chat.setInn(env, auth, input),
   },
   {
     name: "brew",

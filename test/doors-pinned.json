@@ -71,6 +71,7 @@
     { "door": "POST /api/push/unsubscribe",                 "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/gravestones",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/pints",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "POST /api/inn",                              "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/pints/brew",                       "by": "innkeeper", "status": 201, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/pints/give",                       "by": "samwise",   "status": 201, "no_key": 401, "stranger": 409 },
     { "door": "GET /api/status",                            "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },

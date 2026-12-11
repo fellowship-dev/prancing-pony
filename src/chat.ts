@@ -6,6 +6,7 @@ export { pintsAreOn, pintName, pintTally, brewPints, givePints } from "./chat/pi
 export { who, myStatus, setStatus, myDisplayName, setDisplayName, listTags, grantTag, revokeTag, removeSomeone, pushKey, subscribePush, unsubscribePush } from "./chat/people.ts";
 export { hello, nameGivenAtSignIn, names, dropName, gravestones, invitationText, createKey, moveName, roomsBringInvitations, createInvite, redeemInvite, lookAtInvitation, listKeys, revokeKey } from "./chat/keys.ts";
 export { inbox } from "./chat/inbox.ts";
+export { setInn } from "./chat/inn.ts";
 export { importOldLines } from "./chat/old-lines.ts";
 export { roomRecords, namesToTakeAlong } from "./chat/export.ts";
 export { listFriends, askFriend, answerFriend, removeFriend, dmSetting, setDmSetting, openDm } from "./chat/friends.ts";

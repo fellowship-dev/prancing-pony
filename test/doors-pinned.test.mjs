@@ -144,6 +144,7 @@ const KNOCKS = {
   "POST /api/push/unsubscribe": asYourself("/api/push/unsubscribe", () => ({ endpoint: SUBSCRIPTION.endpoint })),
   "GET /api/gravestones": plainly("/api/gravestones"),
   "GET /api/pints": plainly("/api/pints"),
+  "POST /api/inn": plainly("/api/inn", { name: "The Green Dragon", tint: "moss" }),
   "POST /api/pints/brew": plainly("/api/pints/brew", { pints: 1 }),
   "POST /api/pints/give": asYourself("/api/pints/give", (inn, who) => ({ to: who.nick === "samwise" ? "nob" : "samwise", pints: 1 })),
   "GET /api/status": { at: (inn, who) => "/api/status" + named(who) },

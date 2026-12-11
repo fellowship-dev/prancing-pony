@@ -1,7 +1,7 @@
 import { HttpError, innKey, innKeyHex, sha256, signText } from "../records.ts";
 import { displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { DM_ROOM_PREFIX, holdsItsPlaceAs } from "../directory.ts";
-import type { NotifyLevel } from "../directory.ts";
+import type { InnSettingsKept, NotifyLevel } from "../directory.ts";
 
 export { HttpError, sha256 };
 
@@ -26,19 +26,59 @@ export const MOST_AN_ABOUT_SAYS = 200;
 export const aboutAsOneLine = (written: unknown): string => displayNameWithNothingHiddenInIt(written);
 const aboutTheInn = (env: Env): string => aboutAsOneLine(env.INN_ABOUT).slice(0, MOST_AN_ABOUT_SAYS);
 
+export const TINTS = ["hall", "dusk", "moss", "plum", "ember"] as const;
+export type Tint = (typeof TINTS)[number];
+const TINT_WHEN_UNSET: Tint = "hall";
+export type InnSettings = { name: string; about: string | null; tint: Tint; paused: boolean };
+const isATint = (asked: unknown): asked is Tint => (TINTS as readonly unknown[]).includes(asked);
+const pausedByItsSetting = (env: Env): boolean => env.PAUSED === "true";
+
+export const innSettingsIn = (env: Env, kept: InnSettingsKept): InnSettings => ({
+  name: kept.name ?? innName(env),
+  about: kept.about ?? (aboutTheInn(env) || null),
+  tint: isATint(kept.tint) ? kept.tint : TINT_WHEN_UNSET,
+  paused: pausedByItsSetting(env) || kept.paused === "true",
+});
+
+export const INN_SETTINGS_NOT_KEPT_YET = "the inn is between two versions and keeps no settings of its own just now; ask again in a minute";
+const SETTINGS_HELD_FOR_MS = 60 * 1000;
+const settingsHeld = new WeakMap<Env, { kept: InnSettingsKept; until: number }>();
+
+export function innSettingsWereKept(env: Env, kept: InnSettingsKept): InnSettingsKept {
+  settingsHeld.set(env, { kept, until: Date.now() + SETTINGS_HELD_FOR_MS });
+  return kept;
+}
+
+export async function innSettingsKept(env: Env): Promise<InnSettingsKept> {
+  try {
+    return innSettingsWereKept(env, await unlessTheDirectoryRunsOlderCode((): Promise<InnSettingsKept> => directory(env).innSettings(), INN_SETTINGS_NOT_KEPT_YET));
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return {};
+  }
+}
+
+async function innSettingsHeld(env: Env): Promise<InnSettingsKept> {
+  const held = settingsHeld.get(env);
+  return held && held.until > Date.now() ? held.kept : innSettingsKept(env);
+}
+
+export const innNameNow = async (env: Env): Promise<string> => innSettingsIn(env, await innSettingsHeld(env)).name;
+
 export async function info(env: Env) {
   const { id } = await innKey(env);
+  const settings: InnSettings = innSettingsIn(env, await innSettingsKept(env));
   const manifest = JSON.stringify({
     inn: id,
-    name: innName(env),
-    ...(aboutTheInn(env) ? { about: aboutTheInn(env) } : {}),
+    name: settings.name,
+    ...(settings.about ? { about: settings.about } : {}),
     open: doorIsOpen(env),
-    ...(isPaused(env) ? { paused: true } : {}),
+    ...(settings.paused ? { paused: true } : {}),
     line_length: lineLength(env),
     mirrors: String(env.MIRRORS || "").split(",").map((url) => url.trim()).filter(Boolean),
     signed_at: Date.now(),
   });
-  return { manifest, signature: await signText(env, manifest) };
+  return { manifest, signature: await signText(env, manifest), tint: settings.tint, paused: settings.paused };
 }
 
 async function nickProof(env: Env, nick: string): Promise<string> {
@@ -53,7 +93,7 @@ export const directory = (env: Env) => env.DIRECTORY.get(env.DIRECTORY.idFromNam
 export const roomStub = (env: Env, name: string) => env.ROOMS.get(env.ROOMS.idFromName(name));
 
 export const doorIsOpen = (env: Env): boolean => env.OPEN_DOOR === "true";
-export const isPaused = (env: Env): boolean => env.PAUSED === "true";
+export const isPaused = async (env: Env): Promise<boolean> => pausedByItsSetting(env) || innSettingsIn(env, await innSettingsHeld(env)).paused;
 export const onlyToLook = (peek: unknown): boolean => peek === true || peek === "1" || peek === "true";
 
 const SIGNED_IN_AT_THE_MCP_DOOR_ONLY = "this sign-in is for the MCP door; use an access key here";

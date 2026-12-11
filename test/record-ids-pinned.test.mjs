@@ -10,6 +10,8 @@ const KINDS_IN_ORDER = ["say", "say", "ask", "react", "unreact", "hide", "show",
 const INN = {
   manifest: "{\"inn\":\"inn_0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc\",\"name\":\"The Prancing Pony\",\"open\":false,\"line_length\":700,\"mirrors\":[],\"signed_at\":1800000000000}",
   signature: "fZ-HAZPyUk6cUie0NSF7sF5_d865XHJ7KeVFssgTB2-njW3puH9UWTun0j2JcxRx2Ls4XtLCmzXmfzP7UgNkDA",
+  tint: "hall",
+  paused: false,
   main_room: null,
 };
 
