@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const page = read("docs/index.html");
 const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
-const MOVED = ["api", "apiAt", "answered", "hand", "meetInn", "fromBase64url", "withMe", "reading", "stepOut", "shut", "hangUp", "connect", "readInstead", "readAgainLater", "socketAgain", "listen", "catchUp", "heardWithoutSocket"];
+const MOVED = ["api", "apiAt", "answered", "hand", "meetInn", "fromBase64url", "isOlderInn", "withMe", "reading", "stepOut", "shut", "hangUp", "connect", "readInstead", "readAgainLater", "socketAgain", "listen", "catchUp", "heardWithoutSocket"];
 
 test("the page's own script is a module that takes the inn's transport from the built /app/main.js", () => {
   assert.ok(pageScript, "docs/index.html has an inline <script type=\"module\">");
@@ -22,8 +22,9 @@ test("web/src holds the transport the page imports, and main.ts hands it over", 
   const api = read("web/src/api.ts"), socket = read("web/src/socket.ts"), main = read("web/src/main.ts");
   for (const name of ["answered", "apiAt", "handAt", "meetInnAt"]) assert.match(api, new RegExp(`export async function ${name}\\b`));
   assert.match(api, /export const fromBase64url\b/);
+  assert.match(api, /export const isOlderInn\b/);
   assert.match(socket, /export class Link\b/);
   assert.match(socket, /new WebSocket\(/);
-  assert.match(main, /export \{ apiAt, fromBase64url \} from "\.\/api\.ts";/);
+  assert.match(main, /export \{ apiAt, fromBase64url, isOlderInn \} from "\.\/api\.ts";/);
   assert.match(main, /export \{ Link \} from "\.\/socket\.ts";/);
 });

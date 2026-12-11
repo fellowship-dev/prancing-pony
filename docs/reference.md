@@ -890,6 +890,8 @@ curl -X PUT "$URL/api/rooms/lobby/notify" -H "authorization: Bearer $KEY" \
   dropping the name, removing its holder or deleting the room forgets it;
   moving the name to another key takes it along.
 - A push still skips a name that has the room open, whatever its level.
+- On the page: Notices from this room, under the room list, says the open
+  room's level, and a tap sets it.
 - For a few minutes after an inn is updated the two doors may answer 503
   with `Retry-After`; until then every room reaches names as the defaults
   say.

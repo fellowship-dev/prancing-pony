@@ -1,4 +1,4 @@
-export { apiAt, fromBase64url } from "./api.ts";
+export { apiAt, fromBase64url, isOlderInn } from "./api.ts";
 export { Link } from "./socket.ts";
 export { el } from "./dom.ts";
 export { colour, identicon } from "./identicon.ts";

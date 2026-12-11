@@ -27,6 +27,8 @@ export async function answered<T>(response: Response): Promise<T> {
   return data;
 }
 
+export const isOlderInn = (error: unknown): boolean => (error as { status?: number }).status === 404 && (error as Error).message === "not found";
+
 export async function apiAt<T>(one: Door, method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (one.key) headers.authorization = "Bearer " + one.key;

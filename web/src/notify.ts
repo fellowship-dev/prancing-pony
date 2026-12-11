@@ -1,4 +1,4 @@
-import { apiAt, fromBase64url, roomNotifyAt, type Door, type NotifyLevel } from "./api.ts";
+import { apiAt, fromBase64url, isOlderInn, roomNotifyAt, type Door, type NotifyLevel } from "./api.ts";
 import { innHere, innsKept, nameAt, pushScopeOf, sameDoor, store, type Inn } from "./inns.ts";
 import { bareName } from "./names.ts";
 
@@ -11,7 +11,7 @@ export interface Bell {
   canOpen(room: string): boolean;
   openRoom(room: string): void;
   switchInn(one: Inn, room: string | undefined): void;
-  room(name: string): { notify?: unknown } | undefined;
+  room(name: string): { notify?: unknown; dm?: unknown } | undefined;
   choose(kind: string, title: string, words: string, choices: readonly (readonly [string, string])[], now: string, pick: (value: string) => Promise<void>): void;
 }
 
@@ -87,14 +87,14 @@ export class Notices {
   pickLevel = (): void => {
     const name = this.bell.current(), level = this.levelHere();
     if (!name || !level) return;
-    const title = name.startsWith("dm-") ? "Notices from these messages" : "Notices from #" + name;
+    const title = this.bell.room(name)?.dm ? "Notices from these messages" : "Notices from #" + name;
     this.bell.choose("notify", title, LEVEL_WORDS, LEVELS, level, async (value) => {
       const room = this.bell.room(name);
       try {
         const kept = await roomNotifyAt(this.bell.door(), name, levelOf(value) || level, this.bell.me()?.as);
         if (room) room.notify = levelOf(kept.level) || value;
       } catch (error) {
-        if ((error as { status?: number }).status !== 404) throw error;
+        if (!isOlderInn(error)) throw error;
         if (room) delete room.notify;
       }
       this.drawRoomNotify();

@@ -67,8 +67,8 @@
     </div>
     <div class="foot">
       <button class="row" id="meBtn" title="Edit your username, display name and status"><span class="dot live"></span><span class="name" id="me"></span><span class="hint">Edit</span></button>
-      <button class="row" id="notifyBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notify me of mentions</span></button>
-      <button class="row" id="roomNotifyBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notices from this room</span><span class="hint"></span></button>
+      <button class="row" id="notifyBtn" hidden><span class="glyph" data-icon="bell"></span><span class="name">Notify me of mentions</span></button>
+      <button class="row" id="roomNotifyBtn" type="button" hidden><span class="glyph" data-icon="bell"></span><span class="name">Notices from this room</span><span class="hint"></span></button>
       <button class="row" id="dmsBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="name">Who may message you</span><span class="hint"></span></button>
       <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
       <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
@@ -119,7 +119,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, bareName, carryOver, colour, dropDoor, el, forgetKept, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, bareName, carryOver, colour, dropDoor, el, forgetKept, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, isOlderInn, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -128,6 +128,7 @@ const SHAPES = {
   lock: ["M7 11V8a5 5 0 0 1 10 0v3", "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"],
   person: ["M20 21a8 8 0 0 0-16 0", "M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"],
   plus: ["M12 5v14", "M5 12h14"],
+  bell: ["M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7", "M10 20a2 2 0 0 0 4 0"],
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -135,6 +136,7 @@ function icon(name) {
   for (const d of SHAPES[name]) { const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", d); svg.append(path); }
   return svg;
 }
+for (const glyph of document.querySelectorAll(".glyph[data-icon]")) glyph.append(icon(glyph.dataset.icon));
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let rooms = [], current = null, lastSeq = 0, lastShown = null, missed = 0;
@@ -948,7 +950,7 @@ function removedNames() {
   return names;
 }
 
-const onOlderInn = (error, what) => (error.status === 404 && error.message === "not found" ? new Error("This inn cannot " + what + " yet: it is older than this page.") : error);
+const onOlderInn = (error, what) => (isOlderInn(error) ? new Error("This inn cannot " + what + " yet: it is older than this page.") : error);
 
 function askToRemove(name) {
   sheet("Remove " + name + " from the inn?", [
