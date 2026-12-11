@@ -1,5 +1,5 @@
 {
-  "client_id": "https://fellowship-dev.github.io/prancing-pony/oauth-walk-client.json",
+  "client_id": "https://fellowship-dev.prancingpony.chat/oauth-walk-client.json",
   "client_name": "Prancing Pony walk",
   "client_uri": "https://github.com/fellowship-dev/prancing-pony",
   "redirect_uris": ["http://localhost/callback"],

@@ -415,7 +415,7 @@ jobs:
       matrix:
         image: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["latest","release"]' || '["latest"]') }}
     env:
-      WALK_CLIENT: https://fellowship-dev.github.io/prancing-pony/oauth-walk-client.json
+      WALK_CLIENT: https://fellowship-dev.prancingpony.chat/oauth-walk-client.json
       MCP_SDK: "@modelcontextprotocol/sdk@1.32.2"
     steps:
       - uses: actions/checkout@v5
