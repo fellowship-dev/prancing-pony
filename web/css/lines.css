@@ -6,12 +6,12 @@
 .msg.first { margin-top: 10px; padding-top: 4px; }
 .avatar { width: 32px; height: 32px; border-radius: var(--radius-round); color: #fff; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; text-transform: uppercase; margin-top: 2px; }
 .ident { width: 32px; height: 32px; border-radius: var(--radius-round); stroke: none; margin-top: 2px; display: block; }
-.msg.mention { background: var(--surface-selected); box-shadow: inset 3px 0 0 var(--text-link); }
+.msg.mention { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--text-link); }
 .tag { color: var(--text-link); font-weight: 500; }
-.tag.me { background: var(--surface-selected); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+.tag.me { background: var(--accent-soft); border-radius: 4px; padding: 0 3px; font-weight: 600; }
 .msg.mention .tag.me { background: none; padding: 0; }
-code.inline { font: 13px var(--font-mono); background: var(--surface-hover); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
-pre.code { position: relative; margin: 6px 0; padding: 10px 12px; background: var(--surface-hover); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-x: auto; font: 13px/1.5 var(--font-mono); white-space: pre; max-width: 100%; }
+code.inline { font: 13px var(--font-mono); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+pre.code { position: relative; margin: 6px 0; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); overflow-x: auto; font: 13px/1.5 var(--font-mono); white-space: pre; max-width: 100%; }
 pre.code button { position: sticky; float: right; top: 0; right: 0; font: 12px var(--font-text); color: var(--text-muted); padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-page); }
 #earlier { display: block; margin: 4px auto 8px; font-size: 12px; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 4px 12px; }
 .badge { font-size: 11px; font-weight: 600; color: #fff; background: var(--text-link); border-radius: var(--radius-pill); padding: 0 6px; flex: none; }
@@ -21,8 +21,8 @@ pre.code button { position: sticky; float: right; top: 0; right: 0; font: 12px v
 .msg { position: relative; }
 .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
 .reacts:empty { display: none; }
-.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-hover); font-size: 13px; }
-.chip.mine { border-color: var(--text-link); background: var(--surface-selected); }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-sunken); font-size: 13px; }
+.chip.mine { border-color: var(--text-link); background: var(--accent-soft); }
 .chip b { font-weight: 500; color: var(--text-muted); font-size: 12px; }
 .addreact { position: absolute; top: 0; right: 12px; width: 28px; height: 24px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-page); color: var(--text-muted); display: flex; align-items: center; justify-content: center; opacity: 0; }
 .msg:hover .addreact, .addreact:focus-visible { opacity: 1; }
@@ -57,7 +57,7 @@ pre.code button { position: sticky; float: right; top: 0; right: 0; font: 12px v
 #peopleList .remove:hover { color: var(--negative); }
 #archivedToggle svg { transition: transform .15s; }
 #archivedToggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-#archivedBar, #dmShut { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-hover); color: var(--text-muted); font-size: 13px; }
+#archivedBar, #dmShut { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-sunken); color: var(--text-muted); font-size: 13px; }
 #archivedBar span, #dmShut span { flex: 1; min-width: 0; }
 #archivedBar button { flex: none; color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; padding: 8px 2px; }
 main.archived .addreact, main.archived .choices { display: none; }
