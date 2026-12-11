@@ -133,7 +133,7 @@ await cdp("Network.enable");
 await cdp("Fetch.enable", { patterns: [{ urlPattern: INN_BEFORE_FILES_HAD_ROOMS }] });
 const READS_AGAIN_EVERY_MS = 120000, READS_HURRIED_EVERY_MS = 500, SOCKET_TRIED_HURRIED_EVERY_MS = 5000;
 const NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
-await cdp("Page.addScriptToEvaluateOnNewDocument", { source: throughTheSeam(`addEventListener("DOMContentLoaded", () => { readAgainEveryMs = ${READS_HURRIED_EVERY_MS}; });`) });
+await cdp("Page.addScriptToEvaluateOnNewDocument", { source: throughTheSeam(`addEventListener("DOMContentLoaded", () => { ponyWalk.readAgainEveryMs = ${READS_HURRIED_EVERY_MS}; });`) });
 const keepsFiles = (await (await fetch(innBase + "/api/rooms", { headers: asWalk })).json()).files === true;
 const leaveFile = async (name, type, bytes) => {
   const answer = await fetch(`${innBase}/api/files?name=${name}&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body: bytes });
@@ -225,10 +225,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until("document.getElementById('splashError').textContent.length > 0", "the inn's answer to a taken name");
       const taken = await run(SPLASH_SEEN);
       await comeInAs(chosen);
-      const inside = await soon(`!document.getElementById('app').hidden && !!me && me.nick.replace('@', '') === ${JSON.stringify(chosen)}`, 15000);
-      const named = await run("({ me: me ? me.nick : '', shown: document.getElementById('me').textContent, kept: localStorage.getItem('pony.key') !== null })");
+      const inside = await soon(`!document.getElementById('app').hidden && !!ponyWalk.me && ponyWalk.me.nick.replace('@', '') === ${JSON.stringify(chosen)}`, 15000);
+      const named = await run("({ me: ponyWalk.me ? ponyWalk.me.nick : '', shown: document.getElementById('me').textContent, kept: localStorage.getItem('pony.key') !== null })");
       check(size.name, "a taken name is refused on the splash without spending the invitation, and the same link then lets the person in under the name they chose", made.status === 201 && taken.shown && /taken/.test(taken.error) && inside && named.shown === chosen && named.kept, JSON.stringify({ made: made.status, taken: taken.error, inside, ...named }));
-      try { await run(`fetch(base + "/api/rooms/" + encodeURIComponent(current) + "/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
+      try { await run(`fetch(ponyWalk.base + "/api/rooms/" + encodeURIComponent(ponyWalk.current) + "/leave", { method: "POST", headers: { authorization: "Bearer " + ponyWalk.key, "content-type": "application/json" }, body: JSON.stringify({ as: ponyWalk.me.as }) }).then((r) => r.status)`); } catch {}
       await run("localStorage.clear()");
       const walkedIn = await knock(ownerKey, "/api/keys/revoke", { label: chosen });
       if (walkedIn.status !== 200) console.log(`note ${size.name}: the key that came in as ${chosen} was not revoked: ${walkedIn.status}`);
@@ -285,7 +285,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
 
     const whoHas = async (nick) => (await (await fetch(`${innBase}/api/rooms/${room}/who`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).here.some((p) => p.nick === nick);
-    const mine0 = await run("me.nick");
+    const mine0 = await run("ponyWalk.me.nick");
     const goesToTheBackground = "(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); })()";
     const comesToTheFront = "(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); })()";
     await run(goesToTheBackground);
@@ -322,18 +322,18 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run("document.getElementById('composer').requestSubmit()");
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(offlineLine)})`, "the line is sent once the network is back");
     check(size.name, "the offline notice goes once the line is sent", await soon("document.querySelectorAll('#log .note.unsent').length === 0"));
-    const turnBefore = await run("watch");
+    const turnBefore = await run("ponyWalk.watch");
     await run("window.dispatchEvent(new Event('online'))");
-    await until(`watch > ${turnBefore}`, "the page starts connecting again by itself when the phone says it is online");
-    if (await run("sockets")) await until("socket && socket.readyState === 1", "and is connected again");
-    check(size.name, "back online, the page connects again by itself, with nothing touched", (await run("watch")) > turnBefore);
+    await until(`ponyWalk.watch > ${turnBefore}`, "the page starts connecting again by itself when the phone says it is online");
+    if (await run("ponyWalk.sockets")) await until("ponyWalk.socket && ponyWalk.socket.readyState === 1", "and is connected again");
+    check(size.name, "back online, the page connects again by itself, with nothing touched", (await run("ponyWalk.watch")) > turnBefore);
 
-    if (await run("sockets && !!socket")) {
+    if (await run("ponyWalk.sockets && !!ponyWalk.socket")) {
       const whileAway = `cut-off-${size.name}-${Date.now()}: said while the page was away`;
       const onReturn = `returned-${size.name}-${Date.now()}: said once it was back`;
-      await run(`(() => { const plain = window.fetch; window.walkPlainFetch = plain; window.fetch = async (...asked) => { if (String(asked[0]).includes("/messages?after=")) await new Promise((later) => setTimeout(later, 2500)); return plain(...asked); }; window.walkCutSocket = socket; socket.close(); })()`);
+      await run(`(() => { const plain = window.fetch; window.walkPlainFetch = plain; window.fetch = async (...asked) => { if (String(asked[0]).includes("/messages?after=")) await new Promise((later) => setTimeout(later, 2500)); return plain(...asked); }; window.walkCutSocket = ponyWalk.socket; ponyWalk.socket.close(); })()`);
       await say(whileAway, outside.as);
-      await until("socket && socket !== window.walkCutSocket && socket.readyState === 1", "the page connects again");
+      await until("ponyWalk.socket && ponyWalk.socket !== window.walkCutSocket && ponyWalk.socket.readyState === 1", "the page connects again");
       await say(onReturn, outside.as);
       await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(onReturn)}))`, "the line said on return appears");
       await sleep(3000);
@@ -345,7 +345,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const waitingReadsSince = (from) => requested.slice(from).filter((one) => one.address.includes("wait=")).length;
     const readsSince = (from) => requested.slice(from).filter((one) => one.method === "GET" && one.address.includes("/messages?after=") && !one.address.includes("limit=")).length;
     const statusSays = () => run("document.getElementById('status').hidden ? '' : document.getElementById('status').textContent");
-    const readsEvery = (ms) => run(`readAgainEveryMs = ${ms}`);
+    const readsEvery = (ms) => run(`ponyWalk.readAgainEveryMs = ${ms}`);
     const socketsTriedSince = (from) => requested.slice(from).filter((one) => /^wss?:/.test(one.address)).length;
     const heardOnce = async (text) => {
       await say(text, outside.as);
@@ -420,8 +420,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     }
 
     const backInTheRoom = async () => {
-      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room is open again");
-      if (await run("sockets")) await until("socket && socket.readyState === 1", "and the page is on its socket again");
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room is open again");
+      if (await run("ponyWalk.sockets")) await until("ponyWalk.socket && ponyWalk.socket.readyState === 1", "and the page is on its socket again");
     };
     const holdCatchUps = (unasked) => run(`(() => {
       const real = window.fetch, gate = (window.walkCatchUps = { out: {}, serve: {} });
@@ -437,9 +437,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         return answer || real(...asked);
       };
     })()`);
-    if (await run("sockets && !!socket")) {
-      await run(`(() => { window.walkRealSocket = window.WebSocket; window.WebSocket = function () { return ${deadSocket}; }; socket.close(); })()`);
-      const fellBack = await soon("!sockets", 25000);
+    if (await run("ponyWalk.sockets && !!ponyWalk.socket")) {
+      await run(`(() => { window.walkRealSocket = window.WebSocket; window.WebSocket = function () { return ${deadSocket}; }; ponyWalk.socket.close(); })()`);
+      const fellBack = await soon("!ponyWalk.sockets", 25000);
       check(size.name, "a tab on a socket whose socket drops and then never opens again ends up without a socket", fellBack);
       await readsEvery(READS_AGAIN_EVERY_MS);
       await run("document.dispatchEvent(new Event('visibilitychange'))");
@@ -456,51 +456,51 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "once its socket has kept failing, the page asks no waiting read and says it has no live connection, not that it is reconnecting, and a line said by someone else is shown exactly once when it comes back to the front", fellBack && alone.waitingReads === 0 && alone.reads === 0 && alone.shown === 0 && alone.says === NOT_LIVE && once && waitingReadsSince(from) === 0, JSON.stringify({ ...alone, once }));
       await readsEvery(READS_HURRIED_EVERY_MS);
       await run("document.dispatchEvent(new Event('visibilitychange'))");
-      const hurrySocketTries = (ms) => run(`(() => { window.walkSocketWaits = { every: socketTriedAgainEveryMs, floor: socketTriedNoSoonerThanMs }; socketTriedAgainEveryMs = ${ms}; socketTriedNoSoonerThanMs = ${ms}; })()`);
-      const socketTriesAsBefore = () => run("(() => { socketTriedAgainEveryMs = window.walkSocketWaits.every; socketTriedNoSoonerThanMs = window.walkSocketWaits.floor; })()");
+      const hurrySocketTries = (ms) => run(`(() => { window.walkSocketWaits = { every: ponyWalk.socketTriedAgainEveryMs, floor: ponyWalk.socketTriedNoSoonerThanMs }; ponyWalk.socketTriedAgainEveryMs = ${ms}; ponyWalk.socketTriedNoSoonerThanMs = ${ms}; })()`);
+      const socketTriesAsBefore = () => run("(() => { ponyWalk.socketTriedAgainEveryMs = window.walkSocketWaits.every; ponyWalk.socketTriedNoSoonerThanMs = window.walkSocketWaits.floor; })()");
       await sleep(1500);
       await run("window.WebSocket = window.walkRealSocket");
       await hurrySocketTries(SOCKET_TRIED_HURRIED_EVERY_MS);
       const heardThen = await heardOnce(`socket-works-${size.name}-${Date.now()}: said once the inn's socket worked again`);
-      const again = await soon("sockets && socket && socket.readyState === 1", 30000);
+      const again = await soon("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", 30000);
       await socketTriesAsBefore();
       const saysOnSocket = await statusSays();
       check(size.name, "left in front with nothing to tell it so, a tab without a socket because its socket kept failing is on a socket again once the inn's socket works, a line said then is shown exactly once, and it no longer says it has no live connection", fellBack && heardThen && again && saysOnSocket === "", JSON.stringify({ fellBack, heardThen, again, saysOnSocket }));
-      if (!again) { await run("sockets = true; retry = 0; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
+      if (!again) { await run("ponyWalk.sockets = true; ponyWalk.retry = 0; ponyWalk.connect(ponyWalk.current)"); await until("ponyWalk.socket && ponyWalk.socket.readyState === 1", "the walk puts the page back on its socket"); }
 
-      await run(`(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); window.dispatchEvent(new Event('offline')); window.WebSocket = function () { return ${deadSocket}; }; socket.close(); })()`);
-      const fellBackOffline = await soon("!sockets", 25000);
+      await run(`(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); window.dispatchEvent(new Event('offline')); window.WebSocket = function () { return ${deadSocket}; }; ponyWalk.socket.close(); })()`);
+      const fellBackOffline = await soon("!ponyWalk.sockets", 25000);
       await sleep(1000);
       const saysOffline = await statusSays();
       await run("(() => { delete navigator.onLine; window.WebSocket = window.walkRealSocket; window.dispatchEvent(new Event('online')); })()");
-      const backOnline = await soon("sockets && socket && socket.readyState === 1", 8000);
+      const backOnline = await soon("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", 8000);
       const saysBackOnline = await statusSays();
       check(size.name, "a page that is offline when its socket gives way goes on saying it seems to be offline, not that new lines show every two minutes, and says neither once it is online and on a socket again", fellBackOffline && saysOffline === "You seem to be offline…" && backOnline && saysBackOnline === "", JSON.stringify({ fellBackOffline, saysOffline, backOnline, saysBackOnline }));
-      if (!backOnline) { await run("sockets = true; retry = 0; connect(current)"); await until("socket && socket.readyState === 1", "the walk puts the page back on its socket"); }
+      if (!backOnline) { await run("ponyWalk.sockets = true; ponyWalk.retry = 0; ponyWalk.connect(ponyWalk.current)"); await until("ponyWalk.socket && ponyWalk.socket.readyState === 1", "the walk puts the page back on its socket"); }
 
       const notHere = async () => { await sleep(1000); for (let i = 0; i < 15; i++) { if (!(await whoHas(mine0))) return true; await sleep(300); } return false; };
       await run(goesToTheBackground);
       const steppedOut = await notHere();
-      await run("(() => { window.walkCutSocket = socket; socket.close(); })()");
-      const reopened = await soon("socket && socket !== window.walkCutSocket && socket.readyState === 1", 10000);
+      await run("(() => { window.walkCutSocket = ponyWalk.socket; ponyWalk.socket.close(); })()");
+      const reopened = await soon("ponyWalk.socket && ponyWalk.socket !== window.walkCutSocket && ponyWalk.socket.readyState === 1", 10000);
       const outAfterReconnect = await notHere();
       check(size.name, "a tab in the background whose socket drops and opens again is still not listed as here by the inn", steppedOut && reopened && outAfterReconnect, JSON.stringify({ steppedOut, reopened, outAfterReconnect }));
       const behindFrom = requested.length;
       await run(`(() => { const real = window.WebSocket; window.WebSocket = function () { window.WebSocket = real; return ${deadSocket}; }; window.dispatchEvent(new Event('online')); })()`);
-      await until("!sockets", "the tab in the background is without a socket");
+      await until("!ponyWalk.sockets", "the tab in the background is without a socket");
       await hurrySocketTries(READS_HURRIED_EVERY_MS);
       await sleep(1500);
       const saidBehind = `behind-${size.name}-${Date.now()}: said while the page was in the background`;
       await say(saidBehind, outside.as);
       await sleep(3000);
-      const quietBehind = { reads: readsSince(behindFrom), tried: socketsTriedSince(behindFrom), shown: await shownTimes(saidBehind), sockets: await run("sockets") };
+      const quietBehind = { reads: readsSince(behindFrom), tried: socketsTriedSince(behindFrom), shown: await shownTimes(saidBehind), sockets: await run("ponyWalk.sockets") };
       await socketTriesAsBefore();
       await run(comesToTheFront);
-      const promotedInFront = await soon("sockets && socket && socket.readyState === 1", 8000);
+      const promotedInFront = await soon("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", 8000);
       const heardInFront = (await soon(isShown(saidBehind), 8000)) && (await sleep(1500), (await shownTimes(saidBehind)) === 1);
       check(size.name, "a tab in the background that hears it is online and finds no socket reads nothing, then or later, and tries no socket however short its waits, and once it comes to the front it is on a socket again and a line said meanwhile is shown exactly once", quietBehind.reads === 0 && quietBehind.tried === 0 && quietBehind.shown === 0 && !quietBehind.sockets && promotedInFront && heardInFront, JSON.stringify({ ...quietBehind, promotedInFront, heardInFront }));
-      if (!promotedInFront) await run("sockets = true; retry = 0; connect(current)");
-      await until("sockets && socket && socket.readyState === 1", "the page is in front and on its socket again");
+      if (!promotedInFront) await run("ponyWalk.sockets = true; ponyWalk.retry = 0; ponyWalk.connect(ponyWalk.current)");
+      await until("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", "the page is in front and on its socket again");
       for (let i = 0; i < 15 && !(await whoHas(mine0)); i++) await sleep(300);
 
       const before = `between-${size.name}-${Date.now()}: said before the socket attached`;
@@ -519,14 +519,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         window.WebSocket = function () { window.WebSocket = RealSocket; return ${deadSocket}; };
         window.dispatchEvent(new Event('online'));
       })()`);
-      await until("!sockets", "the page is without a socket, and the walk holds the answer to its first read");
+      await until("!ponyWalk.sockets", "the page is without a socket, and the walk holds the answer to its first read");
       await run("(() => { window.walkGate.holdSocket(); document.dispatchEvent(new Event('visibilitychange')); })()");
       await until("window.walkGate.caughtUp > 0 && typeof window.walkGate.attach === 'function'", "the catch-up is answered before the next line is said, and the socket try waits");
       await say(before, outside.as);
       await sleep(700);
       const shownEarly = await shownTimes(before);
       await run("window.walkGate.attach()");
-      const promoted = await soon("sockets && socket && socket.readyState === 1", 8000);
+      const promoted = await soon("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", 8000);
       await say(afterwards, outside.as);
       await sleep(1000);
       await run("window.walkGate.serve()");
@@ -534,7 +534,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(700);
       const overlap = await run(`(() => { const said = [...document.querySelectorAll('#log .body')].map((b) => b.textContent); const times = (text) => said.filter((t) => t.includes(text)).length; return { before: times(${JSON.stringify(before)}), afterwards: times(${JSON.stringify(afterwards)}), inOrder: said.findIndex((t) => t.includes(${JSON.stringify(before)})) < said.findIndex((t) => t.includes(${JSON.stringify(afterwards)})) }; })()`);
       await run("(() => { window.walkGate.restore(); window.dispatchEvent(new Event('online')); })()");
-      await until("sockets && socket && socket.readyState === 1", "the page is on a plain socket again after the held answers");
+      await until("ponyWalk.sockets && ponyWalk.socket && ponyWalk.socket.readyState === 1", "the page is on a plain socket again after the held answers");
       check(size.name, "a line said before the socket attached, to a page that had no socket till then, is still shown, once and before the line said after, when the catch-up asked earlier is answered late", shownEarly === 0 && promoted && overlap.before === 1 && overlap.afterwards === 1 && overlap.inOrder, JSON.stringify({ shownEarly, promoted, ...overlap }));
 
       const faulted = `faulted-${size.name}-${Date.now()}: said while a catch-up was out, and failed to draw`;
@@ -543,16 +543,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run("document.dispatchEvent(new Event('visibilitychange'))");
       await until(`window.walkCatchUps.out[${JSON.stringify(room)}]`, "a catch-up is out, not yet asked of the inn");
       await say(faulted, outside.as);
-      await until("catching && catching.held.length > 0", "the socket's line is held while the catch-up is out");
-      await run(`(() => { const real = arrive; window.walkFaulted = false; arrive = () => { arrive = real; window.walkFaulted = true; throw new Error("the walk made this line fail to draw"); }; document.dispatchEvent(new Event('visibilitychange')); window.walkCatchUps.serve[${JSON.stringify(room)}](); })()`);
-      const over = await soon("catching === null && window.walkFaulted", 8000);
+      await until("ponyWalk.catching && ponyWalk.catching.held.length > 0", "the socket's line is held while the catch-up is out");
+      await run(`(() => { const real = ponyWalk.arrive; window.walkFaulted = false; ponyWalk.arrive = () => { ponyWalk.arrive = real; window.walkFaulted = true; throw new Error("the walk made this line fail to draw"); }; document.dispatchEvent(new Event('visibilitychange')); window.walkCatchUps.serve[${JSON.stringify(room)}](); })()`);
+      const over = await soon("ponyWalk.catching === null && window.walkFaulted", 8000);
       await run("window.walkCatchUps.restore()");
       await run("document.dispatchEvent(new Event('visibilitychange'))");
       const shownAtNext = over && (await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(faulted)}))`, 8000));
       if (shownAtNext) { await say(afterFault, outside.as); await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes(${JSON.stringify(afterFault)}))`, 8000); await sleep(700); }
       const mended = { over, shownAtNext, after: await shownTimes(afterFault), faulted: await shownTimes(faulted) };
       check(size.name, "a line that fails to draw during a catch-up asked for twice does not stop the lines after it: the line that failed is shown once at the next catch-up, and the next line said is shown once", over && shownAtNext && mended.after === 1 && mended.faulted === 1, JSON.stringify(mended));
-      await run(`openRoom(${JSON.stringify(room)})`);
+      await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
       await backInTheRoom();
     }
 
@@ -562,15 +562,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const opened = await fetch(innBase + "/api/rooms", { method: "POST", headers: asOwner, body: JSON.stringify({ name: aside }) });
       if (!opened.ok) check(size.name, "a room opened while the room before it was still catching up shows a line said in it exactly once, and the page throws nothing when both catch-ups are answered", false, `opening ${aside} answered ${opened.status}`);
       else try {
-        await run("loadRooms()");
+        await run("ponyWalk.loadRooms()");
         const sinceSwitch = problems.length;
         const late = `switched-${size.name}-${Date.now()}: said in the room switched to while its catch-up was out`;
         await holdCatchUps(false);
         await run("document.dispatchEvent(new Event('visibilitychange'))");
         await until(`window.walkCatchUps.out[${JSON.stringify(room)}]`, "a catch-up of the first room is out");
-        await run(`openRoom(${JSON.stringify(aside)})`);
-        if (!(await run("sockets"))) await run("document.dispatchEvent(new Event('visibilitychange'))");
-        await until(`current === ${JSON.stringify(aside)} && window.walkCatchUps.out[${JSON.stringify(aside)}]`, "a catch-up of the room switched to is out too");
+        await run(`ponyWalk.openRoom(${JSON.stringify(aside)})`);
+        if (!(await run("ponyWalk.sockets"))) await run("document.dispatchEvent(new Event('visibilitychange'))");
+        await until(`ponyWalk.current === ${JSON.stringify(aside)} && window.walkCatchUps.out[${JSON.stringify(aside)}]`, "a catch-up of the room switched to is out too");
         await send(`/api/rooms/${aside}/messages`, { as: outside.as, body: late });
         await sleep(1000);
         await run(`window.walkCatchUps.serve[${JSON.stringify(room)}]()`);
@@ -580,30 +580,30 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         await sleep(700);
         const switched = { shown: await shownTimes(late), thrown: problems.slice(sinceSwitch).filter((problem) => problem.startsWith("page error")) };
         check(size.name, "a room opened while the room before it was still catching up shows a line said in it exactly once, and the page throws nothing when both catch-ups are answered", switched.shown === 1 && switched.thrown.length === 0, JSON.stringify(switched));
-        await run(`openRoom(${JSON.stringify(room)})`);
+        await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
         await backInTheRoom();
       } finally {
         await run("window.walkCatchUps && window.walkCatchUps.restore()");
         const shutAside = await fetch(`${innBase}/api/rooms/${aside}/delete`, { method: "POST", headers: asOwner, body: "{}" });
         if (!shutAside.ok) slowed.push(`closing ${aside} answered ${shutAside.status}`);
-        await run("loadRooms()");
+        await run("ponyWalk.loadRooms()");
       }
     }
 
-    const holdsNow = () => run("(() => { window.walkHeld = socket; return !sockets || !!socket; })()");
+    const holdsNow = () => run("(() => { window.walkHeld = ponyWalk.socket; return !ponyWalk.sockets || !!ponyWalk.socket; })()");
     const letGo = async () => { const from = requested.length; await sleep(1500); return { socket: await run("!window.walkHeld || window.walkHeld.readyState > 1"), read: readsSince(from) === 0, noStatus: await run("document.getElementById('status').offsetParent === null") }; };
     for (const [what, door, tap] of [["archived", "/archive", "(() => { document.getElementById('archiveBtn').click(); document.querySelector('#sheet .go').click(); })()"], ["closed", "/delete", "document.getElementById('closeBtn').click()"]]) {
       const held = await holdsNow();
       await run(`(() => { const real = window.fetch; window.walkLastRoomFetch = real; window.fetch = async (asked, how = {}) => { const address = String(asked); if (how.method && how.method !== "GET") return address.endsWith(${JSON.stringify(door)}) ? new Response("{}", { status: 200, headers: { "content-type": "application/json" } }) : new Response(JSON.stringify({ error: "the walk lets nothing but reads through while it archives and closes" }), { status: 403, headers: { "content-type": "application/json" } }); const answer = await real(asked, how); if (how.method !== "GET" || !/\\/api\\/rooms(\\?as=[^&]*)?$/.test(address)) return answer; return new Response(JSON.stringify({ ...(await answer.json()), rooms: [] })); }; })()`);
       await run(tap);
-      const emptied = await soon("current === null && !!document.getElementById('empty')", 10000);
+      const emptied = await soon("ponyWalk.current === null && !!document.getElementById('empty')", 10000);
       const gone = await letGo();
-      await run(`(async () => { window.fetch = window.walkLastRoomFetch; closeSheet(); await loadRooms(); await openRoom(${JSON.stringify(room)}); })()`);
+      await run(`(async () => { window.fetch = window.walkLastRoomFetch; ponyWalk.closeSheet(); await ponyWalk.loadRooms(); await ponyWalk.openRoom(${JSON.stringify(room)}); })()`);
       await backInTheRoom();
       check(size.name, `once the last room on the list is ${what} from the page, its socket is shut, it reads no more on its timer and it shows no status`, held && emptied && gone.socket && gone.read && gone.noStatus, JSON.stringify({ held, emptied, ...gone }));
     }
 
-    if (args["owner-file"] && (await run("!!currency"))) {
+    if (args["owner-file"] && (await run("!!ponyWalk.currency"))) {
       const ask = async (as, method, path, body) => {
         const answered = await fetch(innBase + path, { method, headers: { authorization: "Bearer " + as, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: body ? JSON.stringify(body) : undefined });
         const data = await answered.json().catch(() => ({}));
@@ -644,7 +644,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(listsTheWork, "the Work panel lists the work for a moderator");
       const asModerator = await panel();
       check(size.name, "a moderator, on an inn where only people judge, is offered Cancel and not Accept or Send back", asModerator.buttons.includes("Cancel") && !asModerator.buttons.includes("Accept") && !asModerator.buttons.includes("Send back"), asModerator.buttons.join(", "));
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       await ask(ownerKey, "POST", "/api/tags", { name: view.me, tag: "human" });
 
       await run("document.getElementById('workBtn').click()");
@@ -655,8 +655,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const actionsFit = (cards) => cards.length > 0 && cards.every((card) => card.seen && card.inside && card.whole);
       const noneAlone = (card) => card.buttons.length < 2 || card.rows.every((n) => n !== 1);
       const actionsTold = (cards) => JSON.stringify(cards.map((card) => card.buttons.join(", ") + " in rows of " + card.rows.join("+") + (card.seen ? "" : ", not seen") + (card.inside ? "" : ", past the card's edge") + (card.whole ? "" : ", words cut short or wrapped")));
-      await jobAnswersAre(`(c) => ({ ...c, validated: true, valued_by: c.title === ${JSON.stringify(laterWork)} ? me.nick : c.valued_by })`);
-      await run("openWork()");
+      await jobAnswersAre(`(c) => ({ ...c, validated: true, valued_by: c.title === ${JSON.stringify(laterWork)} ? ponyWalk.me.nick : c.valued_by })`);
+      await run("ponyWalk.openWork()");
       const actionRows = await measureActions();
       await shot(`${size.name}-work-unfolded`);
       let actionRowsNarrow = null;
@@ -669,7 +669,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         await sleep(300);
       }
       await jobAnswersAreTheInns();
-      await run("openWork()");
+      await run("ponyWalk.openWork()");
       await until(listsTheWork, "the Work panel lists the work as the inn answers it again");
       check(size.name, "in the Work panel, on jobs seen with three actions and with four, Change worth among them, no row of a job's actions holds one button alone, every action is inside its card and no action's words are cut short or wrapped", actionsFit(actionRows) && actionRows.every(noneAlone) && actionRows.some((card) => card.buttons.length === 3) && actionRows.some((card) => card.buttons.length > 3) && actionRows.some((card) => card.buttons.includes("Change worth")), actionsTold(actionRows));
       if (actionRowsNarrow) check(size.name, "on a screen 320 wide every action of a job in the Work panel is still inside its card with its words whole, Change worth among them, and four actions still sit two to a row", actionsFit(actionRowsNarrow) && actionRowsNarrow.some((card) => card.buttons.includes("Change worth")) && actionRowsNarrow.filter((card) => card.buttons.length > 3).length > 0 && actionRowsNarrow.filter((card) => card.buttons.length > 3).every(noneAlone), actionsTold(actionRowsNarrow));
@@ -710,21 +710,21 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "every step the page posts names the job by its whole id, which no other job can share: the accept, a take and a cancel", tookIt && cancelledIt && stepsPosted.join(" ") === [`${proposed.id}/accept`, `${later.id}/claim`, `${later.id}/cancel`].join(" "), JSON.stringify({ tookIt, cancelledIt, stepsPosted, id: proposed.id, later: later.id }));
       const tallyApart = await run(`(() => { const inWork = document.querySelector('#sheet .board') !== null; [...document.querySelectorAll('#sheet .tally button')].find((b) => b.textContent === 'Tally').click(); return { inWork, title: document.querySelector('#sheet h3').textContent, rows: [...document.querySelectorAll('#sheet .board li')].map((li) => li.textContent) }; })()`);
       check(size.name, "the tally is not in the job list; the Tally button opens who holds what", !tallyApart.inWork && tallyApart.title === "Who holds pints" && tallyApart.rows.includes(taker.nick + "2"), JSON.stringify(tallyApart));
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       const pointer = `see job ${code} in #${room} not #fff nor https://example.com/job 12 (test line)`;
       await say(pointer, outside.as);
       await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(pointer)})`, "a line naming a job arrives");
       const links = await run(`(async () => { const wait = () => new Promise((done) => setTimeout(done, 1500)); const jumps = ${jumpsIn(pointer)}; const job = jumps.find((a) => a.textContent.startsWith('job ')), place = jumps.find((a) => a.textContent.startsWith('#')); const got = { jumps: jumps.length, hrefs: [job, place].map((a) => (a ? a.getAttribute('href') : '')) }; if (job) job.click(); else document.getElementById('workBtn').click(); await wait(); const aimed = document.querySelector('#sheet .work.aim'); got.kind = document.getElementById('sheet').dataset.kind; got.ref = aimed ? aimed.querySelector('.ref').textContent : ''; got.open = aimed ? aimed.closest('details').open : false; for (const group of document.querySelectorAll('#sheet details.group')) group.open = true; got.groups = document.querySelectorAll('#sheet details.group').length; return got; })()`);
       await ask(takerKey, "POST", contracts, { as: taker.as, title: `Work proposed while the panel is open, ${job}` });
       await until(`[...document.querySelectorAll('#sheet .work h4')].some((h) => h.dataset.full === ${JSON.stringify(`Work proposed while the panel is open, ${job}`)})`, "a step that arrives redraws the open panel");
-      Object.assign(links, await run(`(async () => { const wait = () => new Promise((done) => setTimeout(done, 1500)); const place = ${jumpsIn(pointer)}.find((a) => a.textContent.startsWith('#')); const got = {}; const groups = [...document.querySelectorAll('#sheet details.group')]; got.held = groups.length > 1 && groups.every((group) => group.open) && document.querySelector('#sheet .work.aim') !== null; place.click(); await wait(); got.sheetShut = document.getElementById('sheet').hidden; got.room = current; history.replaceState(null, '', ${JSON.stringify(`?room=${room}&job=${code}`)}); got.asked = askedJob(); history.replaceState(null, '', location.pathname); return got; })()`));
+      Object.assign(links, await run(`(async () => { const wait = () => new Promise((done) => setTimeout(done, 1500)); const place = ${jumpsIn(pointer)}.find((a) => a.textContent.startsWith('#')); const got = {}; const groups = [...document.querySelectorAll('#sheet details.group')]; got.held = groups.length > 1 && groups.every((group) => group.open) && document.querySelector('#sheet .work.aim') !== null; place.click(); await wait(); got.sheetShut = document.getElementById('sheet').hidden; got.room = ponyWalk.current; history.replaceState(null, '', ${JSON.stringify(`?room=${room}&job=${code}`)}); got.asked = ponyWalk.askedJob(); history.replaceState(null, '', location.pathname); return got; })()`));
       check(size.name, "a job named by its code in a line opens Work on that job, a room named in a line takes you there, and an address can carry both", links.hrefs[0] === `?room=${room}&job=${code}` && links.hrefs[1] === `?room=${room}` && links.kind === "work" && links.ref === "#" + code && links.open && links.sheetShut && links.room === room && links.asked === code, JSON.stringify(links));
       check(size.name, "only a job and a room you can see become links: not #fff, not the words job 12 inside an address", links.jumps === 2, JSON.stringify(links));
       check(size.name, "a step that arrives while Work is open keeps the groups you unfolded and the job you came for", links.held, JSON.stringify(links));
       const oldPointer = `the old way to point: job 0${n} (test line)`;
       await say(oldPointer, outside.as);
       await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(oldPointer)})`, "a line naming a job by its number arrives");
-      const aimedAfter = (tapped) => `(async () => { const link = ${tapped}[0]; const got = { href: link ? link.getAttribute('href') : '' }; document.getElementById('sheet').replaceChildren(); if (link) link.click(); for (let i = 0; i < 20 && !(document.getElementById('sheet').dataset.kind === 'work' && document.querySelector('#sheet .work')); i++) await new Promise((later) => setTimeout(later, 150)); const aimed = document.querySelector('#sheet .work.aim'); got.kind = document.getElementById('sheet').hidden ? '' : document.getElementById('sheet').dataset.kind; got.work = aimed ? aimed.querySelector('h4').dataset.full : ''; got.ref = aimed ? aimed.querySelector('.ref').textContent : ''; got.jobs = document.querySelectorAll('#sheet .work').length; got.says = [...document.querySelectorAll('#sheet p')].map((p) => p.textContent).join(' '); closeSheet(); return got; })()`;
+      const aimedAfter = (tapped) => `(async () => { const link = ${tapped}[0]; const got = { href: link ? link.getAttribute('href') : '' }; document.getElementById('sheet').replaceChildren(); if (link) link.click(); for (let i = 0; i < 20 && !(document.getElementById('sheet').dataset.kind === 'work' && document.querySelector('#sheet .work')); i++) await new Promise((later) => setTimeout(later, 150)); const aimed = document.querySelector('#sheet .work.aim'); got.kind = document.getElementById('sheet').hidden ? '' : document.getElementById('sheet').dataset.kind; got.work = aimed ? aimed.querySelector('h4').dataset.full : ''; got.ref = aimed ? aimed.querySelector('.ref').textContent : ''; got.jobs = document.querySelectorAll('#sheet .work').length; got.says = [...document.querySelectorAll('#sheet p')].map((p) => p.textContent).join(' '); ponyWalk.closeSheet(); return got; })()`;
       const byNumber = await run(aimedAfter(jumpsIn(oldPointer)));
       check(size.name, "a job named by its number in a line, here written with a zero before it, is still a link that opens Work on that job", byNumber.href === `?room=${room}&job=${n}` && byNumber.kind === "work" && byNumber.work === work, JSON.stringify(byNumber));
       const twinId = code + later.id.slice(code.length);
@@ -742,7 +742,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const withoutNumber = await run(aimedAfter(jumpsIn(oldPointer)));
       await jobAnswersAreTheInns();
       await jobAnswersAre("(c) => ({ ...c, line: c.line ?? c.contract, contract: (c.line ?? c.contract) + 1 })");
-      const askedWithoutNumber = await run(`(async () => { document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click(); const card = () => ${cardOf(underWayWork)}; for (let i = 0; i < 20 && !card(); i++) await new Promise((later) => setTimeout(later, 150)); const found = card(), got = { ref: found ? found.querySelector('.ref').textContent : '' }; const button = found && [...found.querySelectorAll('button')].find((b) => b.textContent === 'Ask'); if (button) button.click(); got.bar = document.getElementById('replying').hidden ? '' : document.getElementById('replying').textContent; closeSheet(); return got; })()`);
+      const askedWithoutNumber = await run(`(async () => { document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click(); const card = () => ${cardOf(underWayWork)}; for (let i = 0; i < 20 && !card(); i++) await new Promise((later) => setTimeout(later, 150)); const found = card(), got = { ref: found ? found.querySelector('.ref').textContent : '' }; const button = found && [...found.querySelectorAll('button')].find((b) => b.textContent === 'Ask'); if (button) button.click(); got.bar = document.getElementById('replying').hidden ? '' : document.getElementById('replying').textContent; ponyWalk.closeSheet(); return got; })()`);
       await jobAnswersAreTheInns();
       const questionWithoutNumber = `and what is left, on the ${job}? (test line)`;
       await run(`(() => { const box = document.getElementById('text'); box.value += ${JSON.stringify(questionWithoutNumber)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
@@ -754,25 +754,25 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const wayOver = `walk over to #${elsewhere} for the ${job} (test line)`;
       await fetch(innBase + "/api/rooms", { method: "POST", headers: { ...asWalk, authorization: "Bearer " + ownerKey }, body: JSON.stringify({ name: elsewhere }) });
       await send(`/api/rooms/${elsewhere}/messages`, { as: outside.as, body: saidElsewhere });
-      await run("loadRooms()");
+      await run("ponyWalk.loadRooms()");
       await say(wayOver, outside.as);
       await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(wayOver)})`, "a line naming another room arrives");
-      const crossed = await run(`(async () => { const said = (words) => [...document.querySelectorAll('#log .body')].some((b) => b.textContent === words); const body = [...document.querySelectorAll('#log .body')].reverse().find((b) => b.textContent === ${JSON.stringify(wayOver)}); const place = body.querySelector('a.jump'); const got = { href: place ? place.getAttribute('href') : '', from: current }; if (place) place.click(); for (let i = 0; i < 40 && !(current === ${JSON.stringify(elsewhere)} && said(${JSON.stringify(saidElsewhere)})); i++) await new Promise((later) => setTimeout(later, 150)); got.room = current; got.title = document.getElementById('roomTitle').textContent; got.itsLines = said(${JSON.stringify(saidElsewhere)}); got.oldLines = said(${JSON.stringify(wayOver)}); got.remembered = localStorage.getItem('pony.room.' + slot); return got; })()`);
+      const crossed = await run(`(async () => { const said = (words) => [...document.querySelectorAll('#log .body')].some((b) => b.textContent === words); const body = [...document.querySelectorAll('#log .body')].reverse().find((b) => b.textContent === ${JSON.stringify(wayOver)}); const place = body.querySelector('a.jump'); const got = { href: place ? place.getAttribute('href') : '', from: ponyWalk.current }; if (place) place.click(); for (let i = 0; i < 40 && !(ponyWalk.current === ${JSON.stringify(elsewhere)} && said(${JSON.stringify(saidElsewhere)})); i++) await new Promise((later) => setTimeout(later, 150)); got.room = ponyWalk.current; got.title = document.getElementById('roomTitle').textContent; got.itsLines = said(${JSON.stringify(saidElsewhere)}); got.oldLines = said(${JSON.stringify(wayOver)}); got.remembered = localStorage.getItem('pony.room.' + ponyWalk.slot); return got; })()`);
       check(size.name, "a room named in a line takes you out of the room you are in and into that other room, showing its lines", crossed.href === `?room=${elsewhere}` && crossed.from === room && crossed.room === elsewhere && crossed.title === elsewhere && crossed.itsLines && !crossed.oldLines && crossed.remembered === elsewhere, JSON.stringify(crossed));
-      await run(`localStorage.setItem('pony.room.' + slot, ${JSON.stringify(elsewhere)})`);
+      await run(`localStorage.setItem('pony.room.' + ponyWalk.slot, ${JSON.stringify(elsewhere)})`);
       const openedCold = async (named) => {
         const address = new URL(page);
         address.search = `?room=${encodeURIComponent(room)}&job=${named}`;
         await cdp("Page.navigate", { url: "about:blank" });
         await cdp("Page.navigate", { url: address.href });
         await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "the page opened cold by a shared address");
-        return run(`(async () => { for (let i = 0; i < 40 && !document.querySelector('#sheet .work.aim'); i++) await new Promise((later) => setTimeout(later, 150)); const aimed = document.querySelector('#sheet .work.aim'); return { address: location.search, room: current, title: document.getElementById('roomTitle').textContent, sheet: !document.getElementById('sheet').hidden, kind: document.getElementById('sheet').dataset.kind || '', ref: aimed ? aimed.querySelector('.ref').textContent : '', work: aimed ? aimed.querySelector('h4').dataset.full : '', open: aimed ? aimed.closest('details').open : false, itsLines: [...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(pointer)}) }; })()`);
+        return run(`(async () => { for (let i = 0; i < 40 && !document.querySelector('#sheet .work.aim'); i++) await new Promise((later) => setTimeout(later, 150)); const aimed = document.querySelector('#sheet .work.aim'); return { address: location.search, room: ponyWalk.current, title: document.getElementById('roomTitle').textContent, sheet: !document.getElementById('sheet').hidden, kind: document.getElementById('sheet').dataset.kind || '', ref: aimed ? aimed.querySelector('.ref').textContent : '', work: aimed ? aimed.querySelector('h4').dataset.full : '', open: aimed ? aimed.closest('details').open : false, itsLines: [...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(pointer)}) }; })()`);
       };
       const cold = await openedCold(code);
       check(size.name, "an address ending ?room= and &job= with the job's code, opened cold, lands in that room with Work open on that job, whichever room was open last, and the address is made plain once read", cold.address === "" && cold.room === room && cold.title === room && cold.itsLines && cold.sheet && cold.kind === "work" && cold.ref === "#" + code && cold.work === work && cold.open, JSON.stringify(cold));
       const coldByNumber = await openedCold(n);
       check(size.name, "an address ending &job= with the job's number, opened cold, still opens Work on that job, and the address is made plain once read", coldByNumber.address === "" && coldByNumber.room === room && coldByNumber.sheet && coldByNumber.kind === "work" && coldByNumber.work === work && coldByNumber.open, JSON.stringify(coldByNumber));
-      await run("closeSheet(); history.replaceState(null, '', location.pathname)");
+      await run("ponyWalk.closeSheet(); history.replaceState(null, '', location.pathname)");
     }
     const shaped = `shape-${size.name}-${Date.now()}`;
     await say(`${shaped} **Summary first.**\n\n- one point\n- a second point with \`code\`\n\nA closing line.`, outside.as);
@@ -790,7 +790,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const inPeople = (nick) => `(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => (r.querySelector('.handle') || {}).textContent === ${JSON.stringify("@" + nick)}); return row ? { display: row.querySelector('.display').textContent, markup: row.querySelectorAll('b').length, wide: row.scrollWidth > row.clientWidth + 1 || document.getElementById('people').scrollWidth > document.getElementById('people').clientWidth + 1 } : null; })()`;
     await send("/api/display", { as: outside.as, display: shownAs });
     await send("/api/status", { as: outside.as, status: "walking with a display name" });
-    await run("loadPeople()");
+    await run("ponyWalk.loadPeople()");
     await soon(`${inPeople("walk-outside")} !== null`);
     const listedAs = await run(inPeople("walk-outside"));
     const statusBeside = await run(`[...document.querySelectorAll('#peopleList .doing')].some((d) => d.textContent === "walking with a display name")`);
@@ -799,7 +799,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await say(parting, leaver.as);
     await until(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(parting)})`, "the line by the one who then leaves appears");
     await send(`/api/rooms/${room}/leave`, { as: leaver.as });
-    await run("loadPeople()");
+    await run("ponyWalk.loadPeople()");
     const stillHere = (await (await fetch(`${innBase}/api/rooms/${room}/who`, { headers: asWalk })).json()).here.some((person) => person.nick === "walk-gone");
     const everyone = await run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = '@walk-'; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const offered = [...document.querySelectorAll('#suggest .name')].map((n) => n.textContent.slice(1)).filter((name) => name !== 'all'); box.value = ''; box.dispatchEvent(new Event('input')); const rows = [...document.querySelectorAll('#peopleList .row')]; const nameOf = (row) => (row.querySelector('.handle') ? row.querySelector('.handle').textContent.slice(1) : row.querySelector('.name').firstChild.textContent.replace(' (you)', '')); const listed = rows.map(nameOf); const at = listed.indexOf('walk-gone'), row = rows[at], panel = document.getElementById('people'); return { offered, listed, missing: offered.filter((name) => !listed.includes(name)), away: !!row && row.classList.contains('away') && !row.querySelector('.dot.live'), afterThoseHere: at >= 0 && rows.slice(0, at).some((r) => r.querySelector('.dot.live')) && rows.slice(at).every((r) => !r.querySelector('.dot.live')), heading: panel.querySelector('h2').textContent, wide: panel.scrollWidth > panel.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth }; })()`);
     check(size.name, "the people list names everyone typing @ offers: one who spoke and left is listed after those here, marked as not here", !stillHere && everyone.offered.includes("walk-gone") && everyone.missing.length === 0 && everyone.away && everyone.afterThoseHere && everyone.heading === "People" && !everyone.wide, JSON.stringify({ stillHere, ...everyone }));
@@ -822,14 +822,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await knock(absent.key, `/api/rooms/${room}/leave`, { as: absent.as });
       await speaks(goner, earlier);
       await soon(inLog(earlier));
-      await run("loadPeople()");
+      await run("ponyWalk.loadPeople()");
       const peopleRows = `[...document.querySelectorAll('#peopleList .row')].map((row) => ({ row, name: row.querySelector('.handle') ? row.querySelector('.handle').textContent.slice(1) : row.querySelector('.name').firstChild.textContent.replace(' (you)', ''), remove: row.querySelector('button.remove') }))`;
-      await soon(`${peopleRows}.some((one) => one.name === ${JSON.stringify(goner.nick)}) && (owner || (tagsOf[me.nick] || []).includes("moderator"))`);
-      const byRight = await run(`(() => { const was = [owner, guest, tagsOf[me.nick]]; const offered = () => { drawPeople(); return document.querySelectorAll('#peopleList button.remove').length; }; owner = false; tagsOf[me.nick] = []; const untagged = offered(); tagsOf[me.nick] = ["human"]; const person = offered(); tagsOf[me.nick] = ["moderator"]; guest = true; const asGuest = offered(); guest = was[1]; const moderator = offered(); tagsOf[me.nick] = []; owner = true; const innkeeper = offered(); owner = was[0]; tagsOf[me.nick] = was[2]; drawPeople(); return { untagged, person, asGuest, moderator, innkeeper, rows: document.querySelectorAll('#peopleList .row').length }; })()`);
+      await soon(`${peopleRows}.some((one) => one.name === ${JSON.stringify(goner.nick)}) && (ponyWalk.owner || (ponyWalk.tagsOf[ponyWalk.me.nick] || []).includes("moderator"))`);
+      const byRight = await run(`(() => { const was = [ponyWalk.owner, ponyWalk.guest, ponyWalk.tagsOf[ponyWalk.me.nick]]; const offered = () => { ponyWalk.drawPeople(); return document.querySelectorAll('#peopleList button.remove').length; }; ponyWalk.owner = false; ponyWalk.tagsOf[ponyWalk.me.nick] = []; const untagged = offered(); ponyWalk.tagsOf[ponyWalk.me.nick] = ["human"]; const person = offered(); ponyWalk.tagsOf[ponyWalk.me.nick] = ["moderator"]; ponyWalk.guest = true; const asGuest = offered(); ponyWalk.guest = was[1]; const moderator = offered(); ponyWalk.tagsOf[ponyWalk.me.nick] = []; ponyWalk.owner = true; const innkeeper = offered(); ponyWalk.owner = was[0]; ponyWalk.tagsOf[ponyWalk.me.nick] = was[2]; ponyWalk.drawPeople(); return { untagged, person, asGuest, moderator, innkeeper, rows: document.querySelectorAll('#peopleList .row').length }; })()`);
       check(size.name, "only a moderator or the innkeeper sees Remove in the people list; someone without the tag and a guest see none", byRight.untagged === 0 && byRight.person === 0 && byRight.asGuest === 0 && byRight.moderator > 0 && byRight.innkeeper > 0 && byRight.rows > 3, JSON.stringify(byRight));
       if (size.mobile) { await run("document.getElementById('peopleBtn').click()"); await sleep(350); }
       await soon(`${peopleRows}.some((one) => one.name === ${JSON.stringify(goner.nick)})`);
-      const offeredOn = await run(`(() => { const rows = ${peopleRows}, panel = document.getElementById('people'), edge = panel.getBoundingClientRect(); const has = (name) => { const one = rows.find((row) => row.name === name); return one ? !!one.remove : null; }; const left = rows.find((row) => row.name === ${JSON.stringify(absent.nick)}); const withOne = rows.filter((one) => one.remove); const narrowest = Math.min(...withOne.map((one) => one.row.querySelector('.name').getBoundingClientRect().width)); const fits = withOne.every((one) => { const b = one.remove.getBoundingClientRect(), n = one.row.querySelector('.name').getBoundingClientRect(), r = one.row.getBoundingClientRect(); return b.right <= r.right + 1 && r.right <= edge.right + 1 && n.right <= b.left + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1 && b.height >= ${size.mobile ? 32 : 24}; }); return { you: has(me.nick.replace('@', '')), innkeeper: has(${JSON.stringify(keeper.nick.replace("@", ""))}), here: has(${JSON.stringify(goner.nick)}), notHere: has(${JSON.stringify(absent.nick)}), notHereIsAway: !!left && left.row.classList.contains('away'), says: withOne[0] ? withOne[0].remove.textContent : '', called: withOne.map((one) => one.remove.getAttribute('aria-label')).filter((label) => label.includes(${JSON.stringify(goner.nick)})).join(), fits, narrowest: Math.round(narrowest), wide: panel.scrollWidth > panel.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth, shown: edge.right <= innerWidth + 1 }; })()`);
+      const offeredOn = await run(`(() => { const rows = ${peopleRows}, panel = document.getElementById('people'), edge = panel.getBoundingClientRect(); const has = (name) => { const one = rows.find((row) => row.name === name); return one ? !!one.remove : null; }; const left = rows.find((row) => row.name === ${JSON.stringify(absent.nick)}); const withOne = rows.filter((one) => one.remove); const narrowest = Math.min(...withOne.map((one) => one.row.querySelector('.name').getBoundingClientRect().width)); const fits = withOne.every((one) => { const b = one.remove.getBoundingClientRect(), n = one.row.querySelector('.name').getBoundingClientRect(), r = one.row.getBoundingClientRect(); return b.right <= r.right + 1 && r.right <= edge.right + 1 && n.right <= b.left + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1 && b.height >= ${size.mobile ? 32 : 24}; }); return { you: has(ponyWalk.me.nick.replace('@', '')), innkeeper: has(${JSON.stringify(keeper.nick.replace("@", ""))}), here: has(${JSON.stringify(goner.nick)}), notHere: has(${JSON.stringify(absent.nick)}), notHereIsAway: !!left && left.row.classList.contains('away'), says: withOne[0] ? withOne[0].remove.textContent : '', called: withOne.map((one) => one.remove.getAttribute('aria-label')).filter((label) => label.includes(${JSON.stringify(goner.nick)})).join(), fits, narrowest: Math.round(narrowest), wide: panel.scrollWidth > panel.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth, shown: edge.right <= innerWidth + 1 }; })()`);
       await shot(`${size.name}-remove-people`);
       check(size.name, "there is no Remove on yourself or on the innkeeper, and there is one on someone here and on someone not here now", offeredOn.you === false && offeredOn.innkeeper === false && offeredOn.here === true && offeredOn.notHere === true && offeredOn.notHereIsAway && offeredOn.says === "Remove" && offeredOn.called === `Remove ${goner.nick} from the inn`, JSON.stringify(offeredOn));
       check(size.name, "Remove sits at the end of its row, inside the list, and the name beside it keeps room to read", offeredOn.fits && offeredOn.narrowest >= 100 && !offeredOn.wide && offeredOn.shown, JSON.stringify(offeredOn));
@@ -852,7 +852,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await soon(hasReason, 8000);
       const refusedRemoval = await removeBox();
       await shot(`${size.name}-remove-refused`);
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       check(size.name, "a removal the inn refuses, here of a name your own key holds, leaves the box open with the inn's reason and the button on again", askedOfOwnKey.tapped && askedOfOwnKey.off && askedOfOwnKey.reads === "Removing…" && refusedRemoval.open && /nobody removes themselves/.test(refusedRemoval.reason) && refusedRemoval.off === false && refusedRemoval.buttons.join("|") === "Cancel|Remove walk-outside" && refusedRemoval.fits, JSON.stringify({ askedOfOwnKey, refusedRemoval }));
 
       await run(`(() => { const real = window.fetch; window.walkRemovingFetch = real; window.fetch = async (asked, how = {}) => (String(asked).endsWith("/api/people/remove") ? new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } }) : real(asked, how)); })()`);
@@ -860,7 +860,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await tapGo();
       await soon(hasReason, 8000);
       const onOlderInn = { ...(await removeBox()), key: await keyOpens(goner) };
-      await run("window.fetch = window.walkRemovingFetch; closeSheet()");
+      await run("window.fetch = window.walkRemovingFetch; ponyWalk.closeSheet()");
       check(size.name, "on an inn from before it could remove people, which answers that door with not found, the box says this inn cannot remove people yet and stays open, and nobody is removed", onOlderInn.open && /cannot remove people yet/.test(onOlderInn.reason) && onOlderInn.off === false && onOlderInn.key === 200, JSON.stringify(onOlderInn));
 
       await tapRemove(goner.nick);
@@ -915,7 +915,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const confirmedAbsent = await tapGo();
       const shutAfterAbsent = await soon("document.getElementById('sheet').hidden", 10000);
       const absentGone = { tapped: confirmedAbsent.tapped, shut: shutAfterAbsent, told: await soon(inLog(removalOf(absent)), 3000), key: await keyOpens(absent), marked: await run(`(() => { const one = ${peopleRows}.find((row) => row.name === ${JSON.stringify(absent.nick)}); return !!one && !one.remove && [...one.row.querySelectorAll('.pill')].some((p) => p.textContent === 'removed'); })()`) };
-      await run("closeSheet(); closeDrawers()");
+      await run("ponyWalk.closeSheet(); ponyWalk.closeDrawers()");
       check(size.name, "someone not here now is removed the same way: the inn refuses their key and the list marks them removed, whether or not the inn tells this room", absentGone.tapped && absentGone.shut && absentGone.key === 401 && absentGone.marked, JSON.stringify(absentGone));
 
       const shelved = `shelf-${size.name}-${made}`;
@@ -925,11 +925,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const BACK_SAYS = "It returns to everyone’s room list and takes lines again, with everything it held.";
       const ARCHIVED_WORDS = "This room is archived. It can be read, and takes nothing new until a moderator or the innkeeper brings it back.";
       const sinceArchiveWalk = requested.length;
-      const roomsDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+      const roomsDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "ponyWalk.closeDrawers()"); await sleep(350); };
       const atInn = async (query = "") => ((await knock(key, "/api/rooms" + query)).data.rooms || []).find((one) => one.name === shelved) || null;
       const inRoomList = `[...document.querySelectorAll('#roomList .name')].some((n) => n.textContent === ${JSON.stringify(shelved)})`;
       const inArchivedList = `[...document.querySelectorAll('#archivedList .row .name')].some((n) => n.textContent === ${JSON.stringify(shelved)})`;
-      const inShelved = `current === ${JSON.stringify(shelved)}`;
+      const inShelved = `ponyWalk.current === ${JSON.stringify(shelved)}`;
       const seen = "const seen = (node) => !!node && node.getClientRects().length > 0;";
       const boxShows = `(() => { ${seen} return seen(document.getElementById('composer')) && seen(document.getElementById('text')) && !seen(document.getElementById('archivedBar')); })()`;
       const barShows = `(() => { ${seen} return seen(document.getElementById('archivedBar')) && !seen(document.getElementById('composer')); })()`;
@@ -937,7 +937,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const tapArchive = () => run("(() => { const button = document.getElementById('archiveBtn'); if (!button || button.hidden) return false; button.click(); return true; })()");
       const cancelBox = () => run("(() => { const box = document.getElementById('sheet'); if (!box.hidden) box.querySelector('.acts button').click(); return box.hidden && !document.getElementById('rooms').classList.contains('open'); })()");
       const archiveControl = () => run(`(() => { const button = document.getElementById('archiveBtn'), foot = document.querySelector('#rooms .foot'), panel = document.getElementById('rooms'); if (!button || button.hidden) return { there: false }; const b = button.getBoundingClientRect(), f = foot.getBoundingClientRect(), p = panel.getBoundingClientRect(), name = button.querySelector('.name'); const rows = [...foot.querySelectorAll('.row')].filter((row) => !row.hidden).map((row) => row.id); return { there: true, says: name.textContent, inFoot: button.parentElement === foot, after: rows[rows.indexOf('archiveBtn') - 1], inside: p.left >= 0 && b.left >= p.left && b.right <= p.right + 1 && b.top >= f.top && b.bottom <= innerHeight + 1, whole: name.scrollWidth <= name.clientWidth + 1, tall: Math.round(b.height), listRoom: Math.round(document.querySelector('#rooms .scroll').getBoundingClientRect().height), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
-      const offeredByRight = () => run(`(() => { ${seen} const was = [owner, guest, tagsOf[me.nick]]; const offered = () => { offerArchive(); const bar = document.getElementById('archivedBar'); return { foot: !document.getElementById('archiveBtn').hidden, bar: !!bar && seen(bar.querySelector('button')) }; }; try { owner = false; tagsOf[me.nick] = []; const untagged = offered(); tagsOf[me.nick] = ["human"]; const person = offered(); tagsOf[me.nick] = ["moderator"]; guest = true; const asGuest = offered(); guest = was[1]; const moderator = offered(); tagsOf[me.nick] = []; owner = true; const innkeeper = offered(); return { untagged, person, asGuest, moderator, innkeeper }; } catch (error) { return { error: String(error.message) }; } finally { owner = was[0]; guest = was[1]; tagsOf[me.nick] = was[2]; if (typeof offerArchive === "function") offerArchive(); } })()`);
+      const offeredByRight = () => run(`(() => { ${seen} const was = [ponyWalk.owner, ponyWalk.guest, ponyWalk.tagsOf[ponyWalk.me.nick]]; const offered = () => { ponyWalk.offerArchive(); const bar = document.getElementById('archivedBar'); return { foot: !document.getElementById('archiveBtn').hidden, bar: !!bar && seen(bar.querySelector('button')) }; }; try { ponyWalk.owner = false; ponyWalk.tagsOf[ponyWalk.me.nick] = []; const untagged = offered(); ponyWalk.tagsOf[ponyWalk.me.nick] = ["human"]; const person = offered(); ponyWalk.tagsOf[ponyWalk.me.nick] = ["moderator"]; ponyWalk.guest = true; const asGuest = offered(); ponyWalk.guest = was[1]; const moderator = offered(); ponyWalk.tagsOf[ponyWalk.me.nick] = []; ponyWalk.owner = true; const innkeeper = offered(); return { untagged, person, asGuest, moderator, innkeeper }; } catch (error) { return { error: String(error.message) }; } finally { ponyWalk.owner = was[0]; ponyWalk.guest = was[1]; ponyWalk.tagsOf[ponyWalk.me.nick] = was[2]; if (typeof ponyWalk.offerArchive === "function") ponyWalk.offerArchive(); } })()`);
       const noneOffered = (one) => !!one && one.foot === false && one.bar === false;
       const foldArchived = (folded) => run(`(() => { const list = document.getElementById('archivedList'); if (list.hidden !== ${folded}) document.getElementById('archivedToggle').click(); })()`);
       const sheetOffers = () => run(`(() => { const box = document.getElementById('sheet'), title = box.querySelector('h3'); return { open: !box.hidden, kind: box.dataset.kind || '', title: title ? title.textContent : '', jobs: [...box.querySelectorAll('.work h4')].map((h) => h.dataset.full), buttons: [...box.querySelectorAll('button')].map((b) => b.textContent).filter((label) => !["Done", "Tally"].includes(label)), inputs: box.querySelectorAll('input').length, says: [...box.querySelectorAll('p')].map((p) => p.textContent).join(" ") }; })()`);
@@ -948,10 +948,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await knock(ownerKey, "/api/rooms", { name: shelved });
       await knock(ownerKey, `/api/rooms/${shelved}/messages`, { as: keeper.as, body: keptLine });
       await knock(ownerKey, `/api/rooms/${shelved}/contracts`, { as: keeper.as, title: shelvedJob });
-      await run("loadRooms()");
+      await run("ponyWalk.loadRooms()");
       await tapRoom("roomList");
       await until(`${inShelved} && ${inLog(keptLine)}`, "the room to archive opens with its line");
-      await soon("moderates()");
+      await soon("ponyWalk.moderates()");
 
       const archiveByRight = await offeredByRight();
       check(size.name, "only a moderator or the innkeeper is offered Archive this room; someone without the tag and a guest are not", !archiveByRight.error && noneOffered(archiveByRight.untagged) && noneOffered(archiveByRight.person) && noneOffered(archiveByRight.asGuest) && archiveByRight.moderator.foot === true && archiveByRight.innkeeper.foot === true && archiveByRight.moderator.bar === false, JSON.stringify(archiveByRight));
@@ -973,7 +973,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await tapGo();
       await soon(hasReason, 8000);
       const archiveOnOlderInn = { ...(await removeBox()), listed: !!(await atInn()) };
-      await run("window.fetch = window.walkArchivingFetch; closeSheet()");
+      await run("window.fetch = window.walkArchivingFetch; ponyWalk.closeSheet()");
       check(size.name, "on an inn from before it could archive rooms, which answers that door with not found, the box says this inn cannot archive rooms yet and stays open, and the room stays on the list", archiveOnOlderInn.open && /cannot archive rooms yet/.test(archiveOnOlderInn.reason) && archiveOnOlderInn.off === false && archiveOnOlderInn.listed, JSON.stringify(archiveOnOlderInn));
 
       await tapArchive();
@@ -982,10 +982,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await soon(hasReason, 8000);
       const refusedArchive = { ...(await removeBox()), listed: !!(await atInn()) };
       await shot(`${size.name}-archive-refused`);
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       await knock(ownerKey, "/api/tags", { name: view.me, tag: "moderator" });
-      await run("loadPeople()");
-      await soon("moderates()");
+      await run("ponyWalk.loadPeople()");
+      await soon("ponyWalk.moderates()");
       check(size.name, "an archiving the inn refuses, here because the moderator tag was taken away since the page last looked, leaves the box open with the inn's reason and the button on again, and the room stays on the list", askedWithoutTag.tapped && askedWithoutTag.off && askedWithoutTag.reads === "Archiving…" && refusedArchive.open && /archiving a room takes the moderator tag/.test(refusedArchive.reason) && refusedArchive.off === false && refusedArchive.buttons.join("|") === "Cancel|Archive" && refusedArchive.fits && refusedArchive.listed, JSON.stringify({ askedWithoutTag, refusedArchive }));
 
       await tapArchive();
@@ -993,12 +993,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const shutAfterArchive = await soon("document.getElementById('sheet').hidden", 10000);
       const movedOn = await soon(`!(${inShelved}) && !${inRoomList} && [...document.querySelectorAll('#log .note')].some((n) => n.textContent.includes(${JSON.stringify("#" + shelved)}))`, 10000);
       await sleep(400);
-      const afterArchive = await run(`(() => { ${seen} return { current, first: rooms[0] ? rooms[0].name : null, told: [...document.querySelectorAll('#log .note')].map((n) => n.textContent).filter((words) => words.includes(${JSON.stringify("#" + shelved)})), box: seen(document.getElementById('text')), drawerShut: !document.getElementById('rooms').classList.contains('open') }; })()`);
+      const afterArchive = await run(`(() => { ${seen} return { current: ponyWalk.current, first: ponyWalk.rooms[0] ? ponyWalk.rooms[0].name : null, told: [...document.querySelectorAll('#log .note')].map((n) => n.textContent).filter((words) => words.includes(${JSON.stringify("#" + shelved)})), box: seen(document.getElementById('text')), drawerShut: !document.getElementById('rooms').classList.contains('open') }; })()`);
       const innAfterArchive = { listed: !!(await atInn()), amongArchived: await atInn("?archived=1") };
       await shot(`${size.name}-archive-done`);
       check(size.name, "Archive archives it: the box closes, the room leaves the room list, the page moves to the first room left and says there where the archived room can be found, and the inn lists it only among archived rooms, archived by you", confirmedArchive.tapped && confirmedArchive.off && confirmedArchive.reads === "Archiving…" && shutAfterArchive && movedOn && afterArchive.current === afterArchive.first && afterArchive.told.length === 1 && afterArchive.told[0] === `#${shelved} is archived. It is under Archived at the end of the room list, where it can be read and brought back.` && afterArchive.box && afterArchive.drawerShut && !innAfterArchive.listed && !!innAfterArchive.amongArchived && !!innAfterArchive.amongArchived.archived && innAfterArchive.amongArchived.archived.by === view.me, JSON.stringify({ confirmedArchive, shutAfterArchive, movedOn, afterArchive, innAfterArchive }));
       await knock(ownerKey, `/api/rooms/${shelved}/archive`, { as: keeper.as });
-      await run("loadRooms()");
+      await run("ponyWalk.loadRooms()");
 
       await roomsDrawer(true);
       const folded = await run(`(() => { const toggle = document.getElementById('archivedToggle'), list = document.getElementById('archivedList'); return toggle && list ? { there: true, says: toggle.textContent.trim(), open: toggle.getAttribute('aria-expanded'), hidden: list.hidden, rows: list.querySelectorAll('.row').length, afterRooms: !!(document.getElementById('newRoom').compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING) && toggle.parentElement === document.getElementById('roomList').parentElement } : { there: false }; })()`);
@@ -1014,15 +1014,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await tapRoom("archivedList");
       const openedArchived = await soon(`${inShelved} && ${inLog(keptLine)} && ${barShows}`, 8000);
       await sleep(400);
-      const reading = await run(`(() => { ${seen} const at = (id) => document.getElementById(id), bar = at('archivedBar'), lines = [...document.querySelectorAll('#log .msg')], last = lines[lines.length - 1]; if (last) last.querySelector('.body').click(); const picker = !at('picker').hidden; closePicker(); const b = bar ? bar.getBoundingClientRect() : null, words = bar ? bar.querySelector('span') : null; return { title: at('roomTitle').textContent, kept: ${inLog(keptLine)}, told: lines.some((m) => m.querySelector('.body').textContent.startsWith('📦 archives this room')), composer: seen(at('composer')), box: seen(at('text')), send: seen(at('send')), attach: seen(at('attach')), bar: seen(bar), says: words ? words.textContent : '', back: bar ? [...bar.querySelectorAll('button')].filter(seen).map((button) => button.textContent).join() : '', inside: !!b && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && bar.scrollWidth <= bar.clientWidth + 1, plus: [...document.querySelectorAll('#log .addreact')].filter(seen).length, picker, noteRow: seen(at('noteBtn')), drawerShut: !at('rooms').classList.contains('open'), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
+      const reading = await run(`(() => { ${seen} const at = (id) => document.getElementById(id), bar = at('archivedBar'), lines = [...document.querySelectorAll('#log .msg')], last = lines[lines.length - 1]; if (last) last.querySelector('.body').click(); const picker = !at('picker').hidden; ponyWalk.closePicker(); const b = bar ? bar.getBoundingClientRect() : null, words = bar ? bar.querySelector('span') : null; return { title: at('roomTitle').textContent, kept: ${inLog(keptLine)}, told: lines.some((m) => m.querySelector('.body').textContent.startsWith('📦 archives this room')), composer: seen(at('composer')), box: seen(at('text')), send: seen(at('send')), attach: seen(at('attach')), bar: seen(bar), says: words ? words.textContent : '', back: bar ? [...bar.querySelectorAll('button')].filter(seen).map((button) => button.textContent).join() : '', inside: !!b && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && bar.scrollWidth <= bar.clientWidth + 1, plus: [...document.querySelectorAll('#log .addreact')].filter(seen).length, picker, noteRow: seen(at('noteBtn')), drawerShut: !at('rooms').classList.contains('open'), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
       await shot(`${size.name}-archived-room`);
       check(size.name, "an archived room opened from Archived can be read: its lines are there, with the line that says who archived it, and its title says archived", openedArchived && reading.kept && reading.told && reading.title === shelved + "archived" && reading.drawerShut, JSON.stringify(reading));
       check(size.name, "an archived room does not invite a line: where the message box was, a line says the room is archived and takes nothing new, inside the screen; there is no Send, no attach, no + on a line, no reactions on a tap and no Room note to edit", !reading.composer && !reading.box && !reading.send && !reading.attach && reading.bar && reading.says === ARCHIVED_WORDS && reading.inside && reading.plus === 0 && !reading.picker && !reading.noteRow && !reading.wide, JSON.stringify(reading));
 
-      await run("openWork()");
+      await run("ponyWalk.openWork()");
       await soon("!document.getElementById('sheet').hidden && document.getElementById('sheet').dataset.kind === 'work' && document.querySelectorAll('#sheet .work').length > 0");
       const archivedWork = await sheetOffers();
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       check(size.name, "Work in an archived room shows its work and offers nothing to do with it: no Take it, Set worth, Cancel, Ask or Propose work, and it says the room is archived", archivedWork.jobs.includes(shelvedJob) && archivedWork.buttons.length === 0 && /This room is archived/.test(archivedWork.says), JSON.stringify(archivedWork));
 
       const backByRight = await offeredByRight();
@@ -1061,7 +1061,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const boxReturned = await soon(`${inShelved} && ${boxShows} && ${inRoomList}`, 12000);
       check(size.name, "when someone else archives the room you are in you stay in it, the message box gives way to the line that says it is archived and the room leaves your list; when they bring it back the box and the room return", gaveWay && leftTheList && boxReturned, JSON.stringify({ gaveWay, leftTheList, boxReturned }));
 
-      await run("openWork()");
+      await run("ponyWalk.openWork()");
       const workBefore = await sheetOffersWhen(offersAll);
       await knock(ownerKey, `/api/rooms/${shelved}/archive`, { as: keeper.as });
       await soon(`${inShelved} && ${barShows}`, 12000);
@@ -1069,12 +1069,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await knock(ownerKey, `/api/rooms/${shelved}/unarchive`, { as: keeper.as });
       await soon(`${inShelved} && ${boxShows}`, 12000);
       const workBack = await sheetOffersWhen(offersAll);
-      await run("closeSheet(); document.getElementById('noteBtn').click()");
+      await run("ponyWalk.closeSheet(); document.getElementById('noteBtn').click()");
       const noteBefore = await sheetOffersWhen((offers) => offers.title === "Room note" && offers.inputs === 1);
       await knock(ownerKey, `/api/rooms/${shelved}/archive`, { as: keeper.as });
       await soon(`${inShelved} && ${barShows}`, 12000);
       const noteArchived = await sheetOffersWhen((offers) => offers.inputs === 0);
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       check(size.name, "a Work box open when someone else archives the room stops offering Take it, Set worth, Cancel, Ask and Propose work and says the room is archived, and offers them again when the room is brought back; a Room note box open then loses its input and Save", offersAll(workBefore) && workArchived.open && workArchived.kind === "work" && workArchived.jobs.includes(shelvedJob) && workArchived.buttons.length === 0 && /This room is archived/.test(workArchived.says) && offersAll(workBack) && noteBefore.open && noteBefore.inputs === 1 && noteBefore.buttons.join("|") === "Cancel|Save" && noteArchived.open && noteArchived.title === "Room note" && noteArchived.inputs === 0 && noteArchived.buttons.length === 0, JSON.stringify({ workBefore, workArchived, workBack, noteBefore, noteArchived }));
 
       const badge = await run(`(() => { const title = document.getElementById('roomTitle'), pill = title.querySelector('.pill'); if (!pill) return { there: false }; const t = title.getBoundingClientRect(), p = pill.getBoundingClientRect(), h = title.parentElement.getBoundingClientRect(); return { there: true, says: pill.textContent, whole: pill.scrollWidth <= pill.clientWidth + 1 && p.width > 0, inTitle: p.left >= t.left - 1 && p.right <= t.right + 1 && p.top >= t.top - 1 && p.bottom <= t.bottom + 1, titleInHead: t.left >= h.left && t.right <= h.right + 1 && t.right <= innerWidth, badgeEnds: Math.round(p.right), titleEnds: Math.round(t.right), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
@@ -1092,22 +1092,22 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "Archived opened after a room was brought back while it was folded does not list that room, not even while it asks the inn", listedWhileArchived && backWhileFolded && unfoldedAgain.wasFolded && unfoldedAgain.open && !unfoldedAgain.atOnce.includes(shelved) && answeredWithout, JSON.stringify({ listedWhileArchived, backWhileFolded, unfoldedAgain, answeredWithout }));
 
       await foldArchived(true);
-      await run(`openRoom(${JSON.stringify(room)})`);
-      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens while the other room is read by nobody");
+      await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens while the other room is read by nobody");
       await knock(ownerKey, `/api/rooms/${shelved}/messages`, { as: keeper.as, body: `said in ${shelved} while the page was elsewhere (test line)` });
-      await run("checkUnread()");
-      const markedUnread = await run(`unread.has(${JSON.stringify(shelved)})`);
+      await run("ponyWalk.checkUnread()");
+      const markedUnread = await run(`ponyWalk.unread.has(${JSON.stringify(shelved)})`);
       await knock(ownerKey, `/api/rooms/${shelved}/archive`, { as: keeper.as });
-      await run("loadRooms()");
-      const marks = await run(`({ listed: ${inRoomList}, marked: unread.has(${JSON.stringify(shelved)}) || mentioned.has(${JSON.stringify(shelved)}), inTitle: Number((document.title.match(/^\\((\\d+)\\)/) || [0, 0])[1]), markedOnList: document.querySelectorAll('#roomList .row.mentioned').length || document.querySelectorAll('#roomList .row.unread').length, title: document.title })`);
+      await run("ponyWalk.loadRooms()");
+      const marks = await run(`({ listed: ${inRoomList}, marked: ponyWalk.unread.has(${JSON.stringify(shelved)}) || ponyWalk.mentioned.has(${JSON.stringify(shelved)}), inTitle: Number((document.title.match(/^\\((\\d+)\\)/) || [0, 0])[1]), markedOnList: document.querySelectorAll('#roomList .row.mentioned').length || document.querySelectorAll('#roomList .row.unread').length, title: document.title })`);
       check(size.name, "a room archived by someone else while it was unread is counted no more: it is off the list, nothing marks it, and the number in the tab's title is the number of marked rooms on the list", markedUnread && !marks.listed && !marks.marked && marks.inTitle === marks.markedOnList, JSON.stringify({ markedUnread, ...marks }));
 
-      await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
-      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the archive checks");
+      await run(`ponyWalk.closeSheet(); ponyWalk.closeDrawers(); ponyWalk.openRoom(${JSON.stringify(room)})`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the archive checks");
       await knock(ownerKey, `/api/rooms/${shelved}/delete`, {});
-      await run("loadRooms()");
+      await run("ponyWalk.loadRooms()");
 
-      const myName = await run("me.nick"), myAs = await run("me.as");
+      const myName = await run("ponyWalk.me.nick"), myAs = await run("ponyWalk.me.as");
       const seated = [`pal-${size.name}-${made}`, `fan-${size.name}-${made}`, `stranger-${size.name}-${made}`, `hermit-${size.name}-${made}`];
       const [pal, fan, stranger, hermit] = await Promise.all(seated.map((label) => seat(label, label.split("-")[0] + "-" + made)));
       const settingAtInn = async () => (await knock(key, "/api/dm/setting?as=" + encodeURIComponent(myAs))).data.dms;
@@ -1122,7 +1122,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const offeredMessage = (name) => run(`[...document.querySelectorAll('#peopleList .row')].some((one) => ${nameInPeople}(one) === ${JSON.stringify(name)} && one.querySelector('.name').getAttribute('role') === 'button')`);
       const personBox = () => run(`(() => { const box = document.getElementById('sheet'), reason = [...box.children].find((child) => child.tagName === 'DIV' && !child.className); return { open: !box.hidden, title: box.querySelector('h3') ? box.querySelector('h3').textContent : '', buttons: [...box.querySelectorAll('.acts button')].map((b) => b.textContent), reason: reason ? reason.textContent : '' }; })()`);
       const tapGoInBox = () => run("(() => { const go = document.querySelector('#sheet:not([hidden]) .go'); if (!go) return false; go.click(); return true; })()");
-      const listDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+      const listDrawer = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "ponyWalk.closeDrawers()"); await sleep(350); };
       const shutBar = "(() => { const bar = document.getElementById('dmShut'), r = bar.getBoundingClientRect(); return { box: !document.getElementById('composer').hidden, shown: !bar.hidden && r.width > 0, says: bar.textContent, inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, lines: document.querySelectorAll('#log .msg').length, unread: document.querySelectorAll('#dmList .row.on.unread').length, leave: !document.getElementById('leaveDmBtn').hidden }; })()";
       const tapDmRow = (label) => run(`(() => { const row = [...document.querySelectorAll('#dmList .row')].find((one) => one.querySelector('.name').textContent === ${JSON.stringify(label)}); if (!row) return false; row.click(); return true; })()`);
       const myRoomsAtInn = async () => ((await knock(key, "/api/rooms?as=" + encodeURIComponent(myAs))).data.rooms || []).map((one) => one.name);
@@ -1138,7 +1138,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await knock(hermit.key, "/api/dm/setting", { as: hermit.as, dms: "closed" });
       await knock(fan.key, "/api/friends", { as: fan.as, name: myName });
       await knock(stranger.key, "/api/friends", { as: stranger.as, name: myName });
-      await run("loadFriends()");
+      await run("ponyWalk.loadFriends()");
       await soon(`${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)}) && ${friendRows}.some((one) => one.name === ${JSON.stringify(stranger.nick)})`, 8000);
       await listDrawer(true);
       const asks = await run(`(() => { const rows = ${friendRows}, panel = document.getElementById('rooms').getBoundingClientRect(); return { fan: rows.find((one) => one.name === ${JSON.stringify(fan.nick)}) || null, stranger: rows.find((one) => one.name === ${JSON.stringify(stranger.nick)}) || null, heads: [...document.querySelectorAll('#rooms .label')].map((l) => l.textContent), inside: [...document.querySelectorAll('#friendList .row')].every((row) => { const r = row.getBoundingClientRect(); return r.left >= panel.left - 1 && r.right <= panel.right + 1; }), wide: document.documentElement.scrollWidth > innerWidth }; })()`);
@@ -1155,13 +1155,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const fromFan = await knock(fan.key, "/api/dm", { as: fan.as, to: myName });
       const fanRoom = (fromFan.data && fromFan.data.room) || "";
       await knock(fan.key, `/api/rooms/${fanRoom}/messages`, { as: fan.as, body: `${fan.nick} writes first, ${made} (test line)` });
-      await run("loadRooms()");
-      await run("checkUnread()");
+      await run("ponyWalk.loadRooms()");
+      await run("ponyWalk.checkUnread()");
       const fanMarked = await soon(`[...document.querySelectorAll('#dmList .row.unread .name')].some((n) => n.textContent === ${JSON.stringify(fan.nick)})`, 6000);
       const fanSees = ((await knock(fan.key, `/api/rooms/${fanRoom}/who?as=${encodeURIComponent(fan.as)}`)).data.here || []).map((one) => one.nick);
       check(size.name, "direct messages someone else opened and wrote in are marked unread, and checking for that leaves you not here in them", fromFan.status < 300 && fanMarked && !fanSees.includes(myName), JSON.stringify({ status: fromFan.status, fanMarked, fanSees }));
 
-      const staleFirst = await run(`(async () => { const real = window.fetch; let held = null; window.fetch = (asked, how) => { if (!held && String(asked).includes("/api/friends?")) { window.fetch = real; return new Promise((answer) => { held = () => answer(new Response(JSON.stringify({ name: me.nick, friends: [], asked_you: [], you_asked: [] }), { status: 200, headers: { "content-type": "application/json" } })); }); } return real(asked, how); }; const older = loadFriends(); await loadFriends(); held(); await older; return ${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)}); })()`);
+      const staleFirst = await run(`(async () => { const real = window.fetch; let held = null; window.fetch = (asked, how) => { if (!held && String(asked).includes("/api/friends?")) { window.fetch = real; return new Promise((answer) => { held = () => answer(new Response(JSON.stringify({ name: ponyWalk.me.nick, friends: [], asked_you: [], you_asked: [] }), { status: 200, headers: { "content-type": "application/json" } })); }); } return real(asked, how); }; const older = ponyWalk.loadFriends(); await ponyWalk.loadFriends(); held(); await older; return ${friendRows}.some((one) => one.name === ${JSON.stringify(fan.nick)}); })()`);
       check(size.name, "an older answer about friends that comes in after a newer one does not overwrite the list", staleFirst);
 
       await run("document.getElementById('askFriend').click()");
@@ -1178,7 +1178,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await speaks(pal, palSpeaks);
       await speaks(hermit, hermitSpeaks);
       await soon(`${inLog(palSpeaks)} && ${inLog(hermitSpeaks)}`, 10000);
-      await run("loadPeople()");
+      await run("ponyWalk.loadPeople()");
       await sleep(300);
       await tapPerson(pal.nick);
       await sleep(300);
@@ -1188,7 +1188,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const friendsOnly = await personBox();
       await shot(`${size.name}-dm-friends-only`);
       check(size.name, "tapping someone in the people list offers Message; to someone who takes direct messages from friends only it is refused in one sentence, and the box stays open", offered.open && offered.title.includes(pal.nick) && offered.buttons.includes("Message") && friendsOnly.open && friendsOnly.reason === `${pal.nick} takes direct messages only from friends, so ask to be friends first.` && oneSentence(friendsOnly.reason), JSON.stringify({ offered, friendsOnly }));
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
 
       await tapPerson(hermit.nick);
       await sleep(300);
@@ -1196,7 +1196,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await soon(hasReason, 8000);
       const closedTo = await personBox();
       check(size.name, "Message to someone who takes no direct messages is refused in one sentence saying so", closedTo.open && closedTo.reason === `${hermit.nick} takes no direct messages.`, JSON.stringify(closedTo));
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
 
       await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (String(asked).endsWith("/api/dm") && how.method === "POST") { window.fetch = real; return new Response(JSON.stringify({ error: "that name came with a room and lasts only as long as it does" }), { status: 400, headers: { "content-type": "application/json" } }); } return real(asked, how); }; })()`);
       await tapPerson(hermit.nick);
@@ -1204,7 +1204,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await tapGoInBox();
       await soon(hasReason, 8000);
       const cameWithARoom = await personBox();
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       const offeredAfter = await offeredMessage(hermit.nick), stillOffered = await offeredMessage(pal.nick);
       check(size.name, "someone who came in as a guest or with a room is told so in one sentence, not in the inn's raw words, and is offered no Message after; others still are", cameWithARoom.reason === `${hermit.nick} came in as a guest or with a room, so they keep no friends and take no direct messages.` && oneSentence(cameWithARoom.reason) && !offeredAfter && stillOffered, JSON.stringify({ cameWithARoom, offeredAfter, stillOffered }));
 
@@ -1212,9 +1212,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await tapPerson(pal.nick);
       await sleep(300);
       await tapGoInBox();
-      await soon("String(current).startsWith('dm-') && document.getElementById('sheet').hidden", 10000);
+      await soon("String(ponyWalk.current).startsWith('dm-') && document.getElementById('sheet').hidden", 10000);
       await listDrawer(true);
-      const opened = await run(`(() => { return { room: String(current), title: document.getElementById('roomTitle').textContent, rows: [...document.querySelectorAll('#dmList .row .name')].map((n) => n.textContent), inRooms: [...document.querySelectorAll('#roomList .row .name')].some((n) => n.textContent.startsWith('dm-')), box: !document.getElementById('composer').hidden, work: document.getElementById('workBtn').hidden, leave: !document.getElementById('leaveDmBtn').hidden, tab: document.title, wide: document.documentElement.scrollWidth > innerWidth }; })()`);
+      const opened = await run(`(() => { return { room: String(ponyWalk.current), title: document.getElementById('roomTitle').textContent, rows: [...document.querySelectorAll('#dmList .row .name')].map((n) => n.textContent), inRooms: [...document.querySelectorAll('#roomList .row .name')].some((n) => n.textContent.startsWith('dm-')), box: !document.getElementById('composer').hidden, work: document.getElementById('workBtn').hidden, leave: !document.getElementById('leaveDmBtn').hidden, tab: document.title, wide: document.documentElement.scrollWidth > innerWidth }; })()`);
       await shot(`${size.name}-dm-open`);
       await listDrawer(false);
       check(size.name, "Message to a friend opens your direct messages with them, named by their name in the header, under Direct messages and in the tab, never dm-, with the box to type in, no work and no Leave", opened.room.startsWith("dm-") && opened.title === pal.nick && opened.rows.includes(pal.nick) && !opened.rows.some((one) => one.startsWith("dm-")) && !opened.inRooms && opened.box && opened.work && !opened.leave && !opened.tab.includes("dm-") && !opened.wide, JSON.stringify(opened));
@@ -1227,15 +1227,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const palHeard = await soon(inLog(fromPal), 10000);
       check(size.name, "a line typed in direct messages reaches the other, and their answer shows in the page", palRead && palHeard, JSON.stringify({ palRead, palHeard }));
 
-      await run(`openRoom(${JSON.stringify(room)})`);
-      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again before a direct message comes in");
+      await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again before a direct message comes in");
       await knock(pal.key, `/api/rooms/${opened.room}/messages`, { as: pal.as, body: `while you were away, ${made} (test line)` });
-      await run("checkUnread()");
+      await run("ponyWalk.checkUnread()");
       const dmUnread = await soon(`[...document.querySelectorAll('#dmList .row.unread .name')].some((n) => n.textContent === ${JSON.stringify(pal.nick)})`, 6000);
       check(size.name, "a new line in direct messages you are not reading marks their row", dmUnread);
 
       await tapDmRow(pal.nick);
-      await until(`current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('composer').hidden`, "direct messages open from their row");
+      await until(`ponyWalk.current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('composer').hidden`, "direct messages open from their row");
       await knock(pal.key, "/api/dm/setting", { as: pal.as, dms: "closed" });
       const refusedLine = `refused once ${pal.nick} closed, ${made} (test line)`;
       await typeAndSend(refusedLine);
@@ -1243,11 +1243,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const refusedShut = await run(shutBar);
       check(size.name, "a line refused because the other closed their direct messages turns the box into the sentence saying why at once, without waiting for the room list", shutAtOnce && refusedShut.shown && refusedShut.says.startsWith(pal.nick + " "), JSON.stringify(refusedShut));
 
-      await run(`openRoom(${JSON.stringify(room)})`);
-      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens before a friend is tapped");
+      await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens before a friend is tapped");
       await listDrawer(true);
       await tapIn("friendList", pal.nick, pal.nick);
-      await soon(`current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('dmShut').hidden`, 10000);
+      await soon(`ponyWalk.current === ${JSON.stringify(opened.room)} && document.querySelectorAll('#log .msg').length > 0 && !document.getElementById('dmShut').hidden`, 10000);
       const shut = await run(shutBar);
       await shot(`${size.name}-dm-closed`);
       check(size.name, "a friend's name in the list opens your direct messages with them; once they take no more from you the box gives way to one sentence saying why, and what was said can still be read", !shut.box && shut.shown && oneSentence(shut.says) && shut.says.startsWith(pal.nick + " ") && shut.inside && shut.lines > 0 && shut.unread === 0, JSON.stringify(shut));
@@ -1256,9 +1256,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await knock(stranger.key, "/api/dm/setting", { as: stranger.as, dms: "open" });
       const group = await knock(key, "/api/dm", { as: myAs, names: [pal.nick, stranger.nick] });
       const groupRoom = (group.data && group.data.room) || "", groupLabel = [pal.nick, stranger.nick].sort().join(" · ");
-      await run("loadRooms()");
+      await run("ponyWalk.loadRooms()");
       await tapDmRow(groupLabel);
-      await soon(`current === ${JSON.stringify(groupRoom)} && !document.getElementById('composer').hidden`, 10000);
+      await soon(`ponyWalk.current === ${JSON.stringify(groupRoom)} && !document.getElementById('composer').hidden`, 10000);
       await listDrawer(true);
       const together = await run(`({ title: document.getElementById('roomTitle').textContent, leave: !document.getElementById('leaveDmBtn').hidden, shut: !document.getElementById('dmShut').hidden })`);
       await shot(`${size.name}-dm-group`);
@@ -1272,7 +1272,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
       await knock(pal.key, `/api/rooms/${groupRoom}/leave`, { as: pal.as });
       await knock(stranger.key, `/api/rooms/${groupRoom}/leave`, { as: stranger.as });
-      await run("loadRooms()");
+      await run("ponyWalk.loadRooms()");
       await soon("!document.getElementById('dmShut').hidden", 6000);
       const alone = await run(shutBar);
       check(size.name, "direct messages everyone else has left say so in one sentence, not that you are refused", alone.shown && !alone.box && alone.says === "Everyone else has left these direct messages." && alone.leave, JSON.stringify(alone));
@@ -1281,8 +1281,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(300);
       const leaveAsk = await personBox();
       await tapGoInBox();
-      await soon(`document.getElementById('sheet').hidden && current !== ${JSON.stringify(groupRoom)}`, 10000);
-      const afterLeave = { current: await run("current"), listed: await run(`rooms.some((one) => one.name === ${JSON.stringify(groupRoom)})`), atInn: (await myRoomsAtInn()).includes(groupRoom) };
+      await soon(`document.getElementById('sheet').hidden && ponyWalk.current !== ${JSON.stringify(groupRoom)}`, 10000);
+      const afterLeave = { current: await run("ponyWalk.current"), listed: await run(`ponyWalk.rooms.some((one) => one.name === ${JSON.stringify(groupRoom)})`), atInn: (await myRoomsAtInn()).includes(groupRoom) };
       check(size.name, "Leave asks once in a box, then leaves those direct messages for good: they are off the list and the inn's, and another room opens", leaveAsk.open && leaveAsk.title === `Leave your direct messages with ${groupLabel}?` && leaveAsk.buttons.join() === "Cancel,Leave" && afterLeave.current && afterLeave.current !== groupRoom && !afterLeave.listed && !afterLeave.atInn, JSON.stringify({ leaveAsk, afterLeave }));
 
       const settingRow = "(() => { const row = document.getElementById('dmsBtn'), r = row.getBoundingClientRect(); return { shown: !row.hidden && r.width > 0, says: row.querySelector('.name').textContent, now: row.querySelector('.hint').textContent, inside: r.right <= innerWidth + 1 }; })()";
@@ -1326,16 +1326,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       };
       for (const label of seated) tidied[label] = (await knock(ownerKey, "/api/keys/revoke", { label })).status;
       check(size.name, "the walk leaves no friendship, direct messages, setting or key of its own behind", Object.values(tidied).every((status) => status === 200), JSON.stringify(tidied));
-      await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
-      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the direct message checks");
-      await run("loadRooms(); loadFriends()");
+      await run(`ponyWalk.closeSheet(); ponyWalk.closeDrawers(); ponyWalk.openRoom(${JSON.stringify(room)})`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the direct message checks");
+      await run("ponyWalk.loadRooms(); ponyWalk.loadFriends()");
     }
 
     if (args["owner-file"]) {
       const made = Date.now() % 1000000;
       const oneRoom = `taking-${made}`, soleLabel = `sole-${size.name}-${made}`, takingDoor = `/api/rooms/${oneRoom}/taking`, jobsDoor = `/api/rooms/${oneRoom}/contracts`;
       const heldWork = `Work someone holds, ${made}`, freeWork = `Work nobody holds, ${made}`;
-      const myName = await run("me.nick");
+      const myName = await run("ponyWalk.me.nick");
       const wasModerator = (((await knock(ownerKey, "/api/tags")).data.tags || {})[myName] || []).includes("moderator");
       const openedOne = await knock(ownerKey, "/api/rooms", { name: oneRoom });
       const ownRoom = `opened-${made}`, othersRoom = `others-${made}`, openedBounded = [];
@@ -1352,11 +1352,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const INN_SAYS_MINUTES = "claim_minutes is a whole number of minutes up to 10080, or 0 for a claim that stands until let go";
         const SHARED = "Several may take one job here and share it", ONE_FOR_30 = "One taker a job here: a claim with no proof goes stale after 30 minutes";
         await knock(ownerKey, "/api/tags/revoke", { name: myName, tag: "moderator" });
-        await run("loadRooms()");
-        await run(`openRoom(${JSON.stringify(oneRoom)})`);
-        await until(`current === ${JSON.stringify(oneRoom)}`, "the room whose taking is walked opens");
+        await run("ponyWalk.loadRooms()");
+        await run(`ponyWalk.openRoom(${JSON.stringify(oneRoom)})`);
+        await until(`ponyWalk.current === ${JSON.stringify(oneRoom)}`, "the room whose taking is walked opens");
         const listsBoth = `!document.getElementById('sheet').hidden && document.getElementById('sheet').dataset.kind === 'work' && [${JSON.stringify(heldWork)}, ${JSON.stringify(freeWork)}].every((title) => [...document.querySelectorAll('#sheet .work h4')].some((h) => h.dataset.full === title))`;
-        const openWorkPanel = async () => { await run("closeSheet(); document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click()"); return soon(listsBoth); };
+        const openWorkPanel = async () => { await run("ponyWalk.closeSheet(); document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click()"); return soon(listsBoth); };
         const lookAtWork = () => run(`(() => { const says = document.querySelector('#sheet .taking'), sheet = document.getElementById('sheet'); const card = (title) => { const found = [...document.querySelectorAll('#sheet .work')].find((c) => c.querySelector('h4').dataset.full === title); return found ? { buttons: [...found.querySelectorAll('button')].map((b) => b.textContent), words: found.textContent } : { buttons: [], words: '' }; }; return { says: says ? says.firstChild.textContent : '', change: !!says && [...says.querySelectorAll('button')].some((b) => b.textContent === 'Change'), held: card(${JSON.stringify(heldWork)}), free: card(${JSON.stringify(freeWork)}), wide: sheet.scrollWidth > sheet.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth }; })()`);
         const tapChange = () => run(`(() => { const change = [...document.querySelectorAll('#sheet .taking button')].find((b) => b.textContent === 'Change'); if (change) change.click(); const sheet = document.getElementById('sheet'), tick = sheet.querySelector('input[type=checkbox]'), minutes = sheet.querySelector('input.field'), box = sheet.getBoundingClientRect(); return { kind: sheet.dataset.kind, title: (sheet.querySelector('h3') || {}).textContent || '', ticked: tick ? tick.checked : null, minutes: minutes ? minutes.value : null, longest: minutes ? minutes.maxLength : null, save: [...sheet.querySelectorAll('.acts .go')].map((b) => b.textContent).join(), fits: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && sheet.scrollWidth <= sheet.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth }; })()`);
         const saveInBox = (ticked, minutes) => run(`(() => { const sheet = document.getElementById('sheet'); if (sheet.dataset.kind !== 'taking') return false; const tick = sheet.querySelector('input[type=checkbox]'), field = sheet.querySelector('input.field'), save = sheet.querySelector('.acts .go'); if (!tick || !field || !save) return false; tick.checked = ${ticked}; field.value = ${JSON.stringify(minutes)}; save.click(); return true; })()`);
@@ -1420,13 +1420,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           openedBounded.push(name);
         }
         const offeredIn = async (name) => {
-          await run("loadRooms()");
-          await run(`openRoom(${JSON.stringify(name)})`);
-          await until(`current === ${JSON.stringify(name)}`, `the bounded room ${name} opens`);
-          await run("Promise.all([loadPeople(), loadNote(current)])");
-          await run("closeSheet(); document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click()");
+          await run("ponyWalk.loadRooms()");
+          await run(`ponyWalk.openRoom(${JSON.stringify(name)})`);
+          await until(`ponyWalk.current === ${JSON.stringify(name)}`, `the bounded room ${name} opens`);
+          await run("Promise.all([ponyWalk.loadPeople(), ponyWalk.loadNote(ponyWalk.current)])");
+          await run("ponyWalk.closeSheet(); document.getElementById('sheet').replaceChildren(); document.getElementById('workBtn').click()");
           const workShown = await soon("!document.getElementById('sheet').hidden && document.getElementById('sheet').dataset.kind === 'work' && !!document.querySelector('#sheet .taking')");
-          return run(`(() => { const change = [...document.querySelectorAll('#sheet .taking button')].some((b) => b.textContent === 'Change'); closeSheet(); const row = !document.getElementById('noteBtn').hidden; document.getElementById('noteBtn').onclick(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; closeSheet(); return { workShown: ${workShown}, moderates: moderates(), change, row, edits }; })()`);
+          return run(`(() => { const change = [...document.querySelectorAll('#sheet .taking button')].some((b) => b.textContent === 'Change'); ponyWalk.closeSheet(); const row = !document.getElementById('noteBtn').hidden; document.getElementById('noteBtn').onclick(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; ponyWalk.closeSheet(); return { workShown: ${workShown}, moderates: ponyWalk.moderates(), change, row, edits }; })()`);
         };
         const own = await offeredIn(ownRoom);
         const others = await offeredIn(othersRoom);
@@ -1443,10 +1443,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         await orSay(`putting the moderator tag of ${myName} back`, () => knock(ownerKey, wasModerator ? "/api/tags" : "/api/tags/revoke", { name: myName, tag: "moderator" }));
         slowed.push(...leftAtTheInn);
         await run("if (window.walkJobsFetch) window.fetch = window.walkJobsFetch");
-        await run(`closeSheet(); closeDrawers(); openRoom(${JSON.stringify(room)})`);
-        await run("loadRooms()");
+        await run(`ponyWalk.closeSheet(); ponyWalk.closeDrawers(); ponyWalk.openRoom(${JSON.stringify(room)})`);
+        await run("ponyWalk.loadRooms()");
       }
-      await until(`current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the taking checks");
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again after the taking checks");
     } else console.log(`skip ${size.name} how work is taken in a room: no --owner-file, so no room, key or tag can be made for it`);
     const named = `named-${size.name}-${Date.now()}`;
     await typeAndSend(`mine ${named} (test line)`);
@@ -1477,8 +1477,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await send("/api/display", { as: pickTwo.as, display: shownAsTwo });
       await say(`pick-one is in the room, ${size.name}${MARKED}`, pickOne.as);
       await say(`pick-two is in the room, ${size.name}${MARKED}`, pickTwo.as);
-      await run("loadPeople()");
-      const bothShown = await soon(`displayOf["pick-one"] === ${JSON.stringify(shownAsOne)} && displayOf["pick-two"] === ${JSON.stringify(shownAsTwo)} && ["pick-one", "pick-two"].every((name) => roomPeople().some((person) => person.nick === name))`);
+      await run("ponyWalk.loadPeople()");
+      const bothShown = await soon(`ponyWalk.displayOf["pick-one"] === ${JSON.stringify(shownAsOne)} && ponyWalk.displayOf["pick-two"] === ${JSON.stringify(shownAsTwo)} && ["pick-one", "pick-two"].every((name) => ponyWalk.roomPeople().some((person) => person.nick === name))`);
       const wholeOne = await typedAfterAt("to @pick-one");
       const enteredOne = await enterInBox();
       const wholeTwo = await typedAfterAt("to @pick-two");
@@ -1495,8 +1495,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const shownWithOwnName = "Pick-one all day", shownLikeAWalker = "Walk-on part";
       await send("/api/display", { as: pickOne.as, display: shownWithOwnName });
       await send("/api/display", { as: pickTwo.as, display: shownLikeAWalker });
-      await run("loadPeople()");
-      const namedAgain = await soon(`displayOf["pick-one"] === ${JSON.stringify(shownWithOwnName)} && displayOf["pick-two"] === ${JSON.stringify(shownLikeAWalker)}`);
+      await run("ponyWalk.loadPeople()");
+      const namedAgain = await soon(`ponyWalk.displayOf["pick-one"] === ${JSON.stringify(shownWithOwnName)} && ponyWalk.displayOf["pick-two"] === ${JSON.stringify(shownLikeAWalker)}`);
       const inBox = () => run("document.getElementById('text').value");
       const wordAfterOwnName = await typedAfterAt("to @pick-one a");
       const enteredAfterOwnName = await enterInBox();
@@ -1510,31 +1510,31 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await typedAfterAt("");
       await send("/api/display", { as: pickOne.as, display: "" });
       await send("/api/display", { as: pickTwo.as, display: "" });
-      await run("loadPeople()");
+      await run("ponyWalk.loadPeople()");
     }
     const stamp = Date.now() % 100000;
     const myDisplay = `Walker of the ${size.name} ${stamp}`.padEnd(40, "w");
     const myStatus = `walking the ${size.name} with the edit box ${stamp}`.padEnd(80, "z");
-    const meAs = await run("me.as");
+    const meAs = await run("ponyWalk.me.as");
     const statusKept = async (as) => (await (await fetch(`${innBase}/api/status?as=${encodeURIComponent(as)}`, { headers: asWalk })).json()).status;
     const myRow = `(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => r.querySelector('.name').textContent.includes(' (you)')); return row ? { display: (row.querySelector('.display') || {}).textContent || '', handle: (row.querySelector('.handle') || {}).textContent || '', doing: (row.querySelector('.doing') || {}).textContent || '', wide: row.scrollWidth > row.clientWidth + 1 || document.getElementById('people').scrollWidth > document.getElementById('people').clientWidth + 1 } : null; })()`;
     const openEditBox = `document.getElementById('meBtn').click(); const box = document.getElementById('sheet'), field = (label) => box.querySelector('input[aria-label^="' + label + '"]');`;
-    const saveInEditBox = (typed) => run(`(async () => { const real = window.fetch, sent = []; window.fetch = (asked, how = {}) => { if (how.method === "POST") sent.push(new URL(String(asked), location.href).pathname); return real(asked, how); }; ${openEditBox} const typed = ${JSON.stringify(typed)}; if (!field("Status")) { window.fetch = real; closeSheet(); return { box: false }; } for (const label in typed) field(label).value = typed[label]; box.querySelector('.go').click(); const refusal = () => [...box.querySelectorAll('.wrong')].find((wrong) => wrong.textContent); for (let i = 0; i < 40 && !box.hidden && !refusal(); i++) await new Promise((later) => setTimeout(later, 150)); window.fetch = real; const refused = refusal(); const got = { box: true, sent: sent.filter((path) => ["/api/hello", "/api/display", "/api/status"].includes(path)), shut: box.hidden, reason: refused ? refused.textContent : '', under: refused ? refused.previousElementSibling.getAttribute('aria-label') : '', kept: Object.fromEntries(Object.keys(typed).map((label) => [label, field(label).value])) }; closeSheet(); return got; })()`);
+    const saveInEditBox = (typed) => run(`(async () => { const real = window.fetch, sent = []; window.fetch = (asked, how = {}) => { if (how.method === "POST") sent.push(new URL(String(asked), location.href).pathname); return real(asked, how); }; ${openEditBox} const typed = ${JSON.stringify(typed)}; if (!field("Status")) { window.fetch = real; ponyWalk.closeSheet(); return { box: false }; } for (const label in typed) field(label).value = typed[label]; box.querySelector('.go').click(); const refusal = () => [...box.querySelectorAll('.wrong')].find((wrong) => wrong.textContent); for (let i = 0; i < 40 && !box.hidden && !refusal(); i++) await new Promise((later) => setTimeout(later, 150)); window.fetch = real; const refused = refusal(); const got = { box: true, sent: sent.filter((path) => ["/api/hello", "/api/display", "/api/status"].includes(path)), shut: box.hidden, reason: refused ? refused.textContent : '', under: refused ? refused.previousElementSibling.getAttribute('aria-label') : '', kept: Object.fromEntries(Object.keys(typed).map((label) => [label, field(label).value])) }; ponyWalk.closeSheet(); return got; })()`);
     const button = await run("document.querySelector('#meBtn .hint').textContent");
     check(size.name, "the button beside your name in the room list says Edit", button === "Edit", button);
     const onlyStatus = await saveInEditBox({ Status: myStatus });
     const statusShown = await soon(`(${myRow} || {}).doing === ${JSON.stringify(myStatus)}`);
     check(size.name, "changing only the status in the Edit box sends only the status, and it shows beside your name", onlyStatus.box && onlyStatus.shut && onlyStatus.sent.join() === "/api/status" && (await statusKept(meAs)) === myStatus && statusShown, JSON.stringify({ onlyStatus, statusShown }));
     const onlyDisplay = await saveInEditBox({ "Display name": myDisplay });
-    const displayShown = await soon(`(${myRow} || {}).display === ${JSON.stringify(myDisplay)} && [...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === me.nick).every((w) => w.textContent === ${JSON.stringify(myDisplay)})`);
-    const longNames = await run(`({ row: ${myRow}, overflowX: document.documentElement.scrollWidth > innerWidth, lines: [...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === me.nick).length })`);
+    const displayShown = await soon(`(${myRow} || {}).display === ${JSON.stringify(myDisplay)} && [...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === ponyWalk.me.nick).every((w) => w.textContent === ${JSON.stringify(myDisplay)})`);
+    const longNames = await run(`({ row: ${myRow}, overflowX: document.documentElement.scrollWidth > innerWidth, lines: [...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === ponyWalk.me.nick).length })`);
     check(size.name, "changing only the display name sends only that, and it shows in the people list and on your lines; 40 and 80 characters fit", onlyDisplay.box && onlyDisplay.shut && onlyDisplay.sent.join() === "/api/display" && (await displayKept(meAs)) === myDisplay && displayShown && longNames.row && longNames.row.handle === "@" + view.me && longNames.row.doing === myStatus && !longNames.row.wide && !longNames.overflowX && longNames.lines > 0, JSON.stringify({ onlyDisplay, displayShown, longNames }));
     await shot(`${size.name}-edit-names`);
-    const ownRow = await run(`(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => r.querySelector('.name').textContent.includes(' (you)')); if (!row) return null; row.click(); const opens = !document.getElementById('sheet').hidden; closeSheet(); return { opens, taps: !!row.onclick || row.style.cursor === 'pointer' }; })()`);
+    const ownRow = await run(`(() => { const row = [...document.querySelectorAll('#peopleList .row')].find((r) => r.querySelector('.name').textContent.includes(' (you)')); if (!row) return null; row.click(); const opens = !document.getElementById('sheet').hidden; ponyWalk.closeSheet(); return { opens, taps: !!row.onclick || row.style.cursor === 'pointer' }; })()`);
     check(size.name, "your own row in the people list is a row like any other: tapping it opens nothing to edit", ownRow && !ownRow.opens && !ownRow.taps, JSON.stringify(ownRow));
     const filled = await run(`(() => { ${openEditBox} const inputs = [...box.querySelectorAll('input.field')], s = box.getBoundingClientRect(), inside = (node) => { const r = node.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom; }; return { open: !box.hidden, labels: inputs.map((input) => input.getAttribute('aria-label').split(',')[0]), values: inputs.map((input) => input.value), max: inputs.map((input) => input.maxLength), saves: [...box.querySelectorAll('.go')].map((b) => b.textContent), fits: s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight && inputs.every(inside) && [...box.querySelectorAll('.acts button')].every(inside) }; })()`);
     await shot(`${size.name}-edit-box`);
-    await run("closeSheet()");
+    await run("ponyWalk.closeSheet()");
     check(size.name, "Edit opens one box with three inputs, username, display name and status, each holding what it is now, and one Save", filled.open && filled.labels.join() === "Username,Display name,Status" && filled.values.join("|") === [view.me, myDisplay, myStatus].join("|") && filled.max.join() === "24,40,80" && filled.saves.join() === "Save" && filled.fits, JSON.stringify(filled));
     if (size.mobile) {
       const leftByKeyboard = size.height - 336;
@@ -1543,7 +1543,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run(`(() => { ${openEditBox} if (field("Status")) field("Status").focus(); })()`);
       const typing = await soon(typingFits, 3000);
       await shot(`${size.name}-edit-box-keyboard`);
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: true });
       await soon(`innerHeight === ${size.height}`, 3000);
       check(size.name, "with the keyboard taking the lower part of the screen, the status input being typed in and Save stay in what is left", typing);
@@ -1553,13 +1553,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const copied = await saveInEditBox({ "Display name": "Walk Keeper" });
       check(size.name, "a display name that copies someone else's username is refused in the inn's own words under its own input, the box stays open with what was typed, and the old one stays", copied.box && !copied.shut && /someone else's username/.test(copied.reason) && copied.under.startsWith("Display name") && copied.kept["Display name"] === "Walk Keeper" && (await displayKept(meAs)) === myDisplay, JSON.stringify(copied));
       const taken = await saveInEditBox({ Username: "walkkeeper" });
-      check(size.name, "a username someone else holds is refused in the inn's own words under the username input, the box stays open with what was typed, and you keep your name", taken.box && !taken.shut && /taken/.test(taken.reason) && taken.under === "Username" && taken.kept.Username === "walkkeeper" && (await run("me.nick")) === view.me, JSON.stringify(taken));
+      check(size.name, "a username someone else holds is refused in the inn's own words under the username input, the box stays open with what was typed, and you keep your name", taken.box && !taken.shut && /taken/.test(taken.reason) && taken.under === "Username" && taken.kept.Username === "walkkeeper" && (await run("ponyWalk.me.nick")) === view.me, JSON.stringify(taken));
     }
     const cleared = await saveInEditBox({ "Display name": "", Status: "" });
     const afterClear = { display: await displayKept(meAs), status: await statusKept(meAs) };
     await send("/api/display", { as: outside.as, display: "" });
     await send("/api/status", { as: outside.as, status: "" });
-    await run("loadPeople()");
+    await run("ponyWalk.loadPeople()");
     const plainAgain = await soon(`[...document.querySelectorAll('#log .who')].filter((w) => w.dataset.nick === "walk-outside").every((w) => w.textContent === "walk-outside") && document.querySelectorAll('#peopleList .display').length === 0 && [...document.querySelectorAll('#log .handle')].every((h) => h.textContent === "")`);
     check(size.name, "emptying the display name and the status in the Edit box clears both, and names read as usernames again", cleared.box && cleared.shut && cleared.sent.join() === "/api/display,/api/status" && afterClear.display === "" && afterClear.status === "" && plainAgain, JSON.stringify({ cleared, afterClear, plainAgain }));
     const slowStatus = `saving ${size.name} ${stamp}`;
@@ -1572,24 +1572,24 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-edit-saving`);
     const shutOnceSaved = await soon("document.getElementById('sheet').hidden", 8000);
     const savedOnce = { ...saving, shut: shutOnceSaved, posts: await run("window.walkStatusPosts"), kept: await statusKept(meAs) };
-    await run("window.fetch = window.walkPromptFetch; closeSheet()");
+    await run("window.fetch = window.walkPromptFetch; ponyWalk.closeSheet()");
     check(size.name, "from the tap on Save until the inn answers, Save is off and reads Saving…, Cancel stays on, a second tap and Enter send nothing more, and then the box closes", savedOnce.off && savedOnce.reads === "Saving…" && !savedOnce.cancelOff && savedOnce.open && savedOnce.shut && savedOnce.posts === 1 && savedOnce.kept === slowStatus, JSON.stringify(savedOnce));
     await holdStatus(600, refusal);
     const asking = await tapSaveTwiceAndEnter("refused " + slowStatus);
     await soon("[...document.querySelectorAll('#sheet .wrong')].some((wrong) => wrong.textContent)", 8000);
     const refusedSave = { asking, ...(await run(`(() => { const box = document.getElementById('sheet'), go = box.querySelector('.go'), wrong = [...box.querySelectorAll('.wrong')].find((one) => one.textContent); return { open: !box.hidden, off: go.disabled, reads: go.textContent, reason: wrong ? wrong.textContent : '', under: wrong ? wrong.previousElementSibling.getAttribute('aria-label') : '', typed: box.querySelector('input[aria-label^="Status"]').value }; })()`)), posts: await run("window.walkStatusPosts"), kept: await statusKept(meAs) };
-    await run("window.fetch = window.walkPromptFetch; closeSheet()");
+    await run("window.fetch = window.walkPromptFetch; ponyWalk.closeSheet()");
     check(size.name, "a save the inn refuses leaves the box open with what was typed and the inn's reason under its input, and Save is on again and reads Save", refusedSave.asking.off && refusedSave.asking.reads === "Saving…" && refusedSave.open && !refusedSave.off && refusedSave.reads === "Save" && refusedSave.reason === refusal && refusedSave.under.startsWith("Status") && refusedSave.typed === "refused " + slowStatus && refusedSave.posts === 1 && refusedSave.kept === slowStatus, JSON.stringify(refusedSave));
     const twiceStatus = "twice " + slowStatus;
     await holdStatus(1500);
-    const reopened = await run(`(() => { ${openEditBox} field("Status").value = ${JSON.stringify(twiceStatus)}; box.querySelector('.go').click(); box.querySelector('.acts button:not(.go)').click(); const shutByCancel = box.hidden; document.getElementById('roomNote').onclick(); const otherBox = box.querySelector('h3').textContent; closeSheet(); document.getElementById('meBtn').click(); const go = box.querySelector('.go'); field("Status").value = ${JSON.stringify(twiceStatus)}; const off = go.disabled, reads = go.textContent; go.click(); field("Status").dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return { shutByCancel, otherBox, open: !box.hidden, off, reads }; })()`);
+    const reopened = await run(`(() => { ${openEditBox} field("Status").value = ${JSON.stringify(twiceStatus)}; box.querySelector('.go').click(); box.querySelector('.acts button:not(.go)').click(); const shutByCancel = box.hidden; document.getElementById('roomNote').onclick(); const otherBox = box.querySelector('h3').textContent; ponyWalk.closeSheet(); document.getElementById('meBtn').click(); const go = box.querySelector('.go'); field("Status").value = ${JSON.stringify(twiceStatus)}; const off = go.disabled, reads = go.textContent; go.click(); field("Status").dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return { shutByCancel, otherBox, open: !box.hidden, off, reads }; })()`);
     await sleep(300);
     await shot(`${size.name}-edit-reopened-saving`);
     await sleep(1700);
     const onAgain = await soon("(() => { const go = document.querySelector('#sheet .go'); return !!go && !go.disabled; })()", 8000);
     const sentOnce = { ...reopened, onAgain, ...(await run(`(() => { const box = document.getElementById('sheet'), go = box.querySelector('.go'); return { openAfter: !box.hidden, readsAfter: go ? go.textContent : '' }; })()`)), posts: await run("window.walkStatusPosts"), kept: await statusKept(meAs) };
     await shot(`${size.name}-edit-reopened-answered`);
-    await run("window.fetch = window.walkPromptFetch; closeSheet()");
+    await run("window.fetch = window.walkPromptFetch; ponyWalk.closeSheet()");
     check(size.name, "Cancel while Saving… and opening the box again, with another box opened in between, gives a Save that is off and reads Saving… until the inn answers the first save, so a tap and Enter there send nothing more; then Save is on again", sentOnce.shutByCancel && sentOnce.otherBox === "Room note" && sentOnce.open && sentOnce.off && sentOnce.reads === "Saving…" && sentOnce.onAgain && sentOnce.openAfter && sentOnce.readsAfter === "Save" && sentOnce.posts === 1 && sentOnce.kept === twiceStatus, JSON.stringify(sentOnce));
     const lateRefusal = "the walk's inn refuses this late status";
     const lateNotes = `[...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify("Save did not go through: " + lateRefusal)}).length`;
@@ -1607,10 +1607,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const toldTwice = await soon(`${lateNotes} === 2`, 4000);
     const afterReopen = { told: toldTwice, ...(await run(boxNow)), posts: await run("window.walkStatusPosts"), kept: await statusKept(meAs) };
     await shot(`${size.name}-save-refused-after-reopen`);
-    await run(`window.fetch = window.walkPromptFetch; closeSheet(); [...document.querySelectorAll('#log .note')].filter((one) => one.textContent.includes(${JSON.stringify(lateRefusal)})).forEach((one) => one.remove())`);
+    await run(`window.fetch = window.walkPromptFetch; ponyWalk.closeSheet(); [...document.querySelectorAll('#log .note')].filter((one) => one.textContent.includes(${JSON.stringify(lateRefusal)})).forEach((one) => one.remove())`);
     check(size.name, "a refusal that comes after Cancel is said in the room's lines as a notice, and is not written into the closed box nor into a box opened since, whose Save is on and reads Save", afterCancel.told && !afterCancel.open && !afterCancel.written && afterCancel.posts === 1 && afterReopen.told && afterReopen.open && !afterReopen.written && !afterReopen.off && afterReopen.reads === "Save" && afterReopen.posts === 1 && afterReopen.kept === twiceStatus, JSON.stringify({ afterCancel, afterReopen }));
     await saveInEditBox({ Status: "" });
-    if (!(await run("sockets"))) {
+    if (!(await run("ponyWalk.sockets"))) {
       const newest = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).messages[0].seq;
       await send(`/api/rooms/${room}/reactions`, { as: outside.as, to: newest, emoji: "👍", on: true });
       await until("document.querySelectorAll('#log .chip').length > 0", "a reaction from outside shows without a socket");
@@ -1633,9 +1633,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (/\\/api\\/rooms(\\?as=[^&]*)?$/.test(String(asked)) && how.method === "GET") { window.fetch = real; const data = await answer.json(); return new Response(JSON.stringify({ ...data, rooms: [...data.rooms, { name: "opened-since", topic: "", visibility: "public" }] })); } return answer; }; document.dispatchEvent(new Event('visibilitychange')); })()`);
     await until(`[...document.querySelectorAll('#roomList .name')].some((n) => n.textContent === "opened-since")`, "a room opened since the page loaded appears in the list");
     check(size.name, "coming back to the page shows a room that was opened since", (await run("document.querySelectorAll('#roomList .row').length")) === listed + 1);
-    await run("loadRooms()");
+    await run("ponyWalk.loadRooms()");
     const question = `choice-${size.name}-${Date.now()}`;
-    await run(`arrive({ seq: lastSeq + 1, nick: "walk-outside", ts: Date.now(), body: ${JSON.stringify(question + " ship it? (test line)")}, choices: ["yes", ${JSON.stringify("not yet " + question)}] }); lastSeq -= 1; shown.pop();`);
+    await run(`ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-outside", ts: Date.now(), body: ${JSON.stringify(question + " ship it? (test line)")}, choices: ["yes", ${JSON.stringify("not yet " + question)}] }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop();`);
     const offeredChoices = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(question)})); const buttons = [...row.querySelectorAll('.choices button')]; buttons[1].click(); return { labels: buttons.map((b) => b.textContent), off: buttons.every((b) => b.disabled) }; })()`);
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)})`, "the tapped choice is said as a line");
     check(size.name, "a question with choices shows buttons, and a tap says the choice as one ordinary line", offeredChoices.labels.join() === "yes,not yet " + question && offeredChoices.off && (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)}).length`)) === 1, JSON.stringify(offeredChoices));
@@ -1649,9 +1649,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run("document.getElementById('picker').hidden = true");
 
       await post("/api/status", { status: "walking " + noted });
-      await run("loadPeople()");
+      await run("ponyWalk.loadPeople()");
       await until(`[...document.querySelectorAll('#peopleList .doing')].some((d) => d.textContent === ${JSON.stringify("walking " + noted)})`, "a status shows beside a name");
-      const noteDoor = await run(`(() => { const was = [owner, tagsOf[me.nick], noteAnswer]; const look = () => { offerNote(); document.getElementById('roomNote').click(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; closeSheet(); return { button: !document.getElementById('noteBtn').hidden, edits }; }; owner = false; noteAnswer = null; tagsOf[me.nick] = []; const plain = look(); tagsOf[me.nick] = ["moderator"]; const moderator = look(); owner = was[0]; tagsOf[me.nick] = was[1]; noteAnswer = was[2]; offerNote(); return { plain, moderator }; })()`);
+      const noteDoor = await run(`(() => { const was = [ponyWalk.owner, ponyWalk.tagsOf[ponyWalk.me.nick], ponyWalk.noteAnswer]; const look = () => { ponyWalk.offerNote(); document.getElementById('roomNote').click(); const edits = document.querySelector('#sheet input, #sheet textarea') !== null; ponyWalk.closeSheet(); return { button: !document.getElementById('noteBtn').hidden, edits }; }; ponyWalk.owner = false; ponyWalk.noteAnswer = null; ponyWalk.tagsOf[ponyWalk.me.nick] = []; const plain = look(); ponyWalk.tagsOf[ponyWalk.me.nick] = ["moderator"]; const moderator = look(); ponyWalk.owner = was[0]; ponyWalk.tagsOf[ponyWalk.me.nick] = was[1]; ponyWalk.noteAnswer = was[2]; ponyWalk.offerNote(); return { plain, moderator }; })()`);
       check(size.name, "where the inn does not say who may change the room's note, only a moderator or the innkeeper is offered to change it; anyone reads it", !noteDoor.plain.button && !noteDoor.plain.edits && noteDoor.moderator.button && noteDoor.moderator.edits, JSON.stringify(noteDoor));
       check(size.name, "what someone says they are doing shows beside their name", true);
       await post("/api/status", { status: "" });
@@ -1660,7 +1660,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const parent = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: asWalk })).json()).messages[0].seq;
       await post(`/api/rooms/${room}/messages`, { body: `child ${noted} (test line)`, re: parent });
       await until(`[...document.querySelectorAll('#log .quote')].some((q) => q.textContent.includes(${JSON.stringify("parent " + noted)}))`, "a reply shows the line it answers");
-      await run(`replyTo(${parent})`);
+      await run(`ponyWalk.replyTo(${parent})`);
       const bar = await run(`({ shown: !document.getElementById('replying').hidden, text: document.getElementById('replying').textContent })`);
       await typeAndSend(`page child ${noted} (test line)`);
       await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`page child ${noted} (test line)`)})`, "the page's reply appears");
@@ -1675,11 +1675,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await post(`/api/rooms/${room}/note`, { body: "" });
     }
     if ((await fetch(`${innBase}/api/rooms/${room}/search?q=walk`, { headers: asWalk })).status === 200) {
-      await run(`searchRoom(${JSON.stringify("history walk")})`);
+      await run(`ponyWalk.searchRoom(${JSON.stringify("history walk")})`);
       await until("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet .found').length > 0", "search finds lines said in the room");
       const finds = await run("({ n: document.querySelectorAll('#sheet .found').length, all: [...document.querySelectorAll('#sheet .found')].every((f) => /history/i.test(f.textContent) && /walk/i.test(f.textContent)) })");
       check(size.name, "searching the room asks the inn and lists lines with every word", finds.n > 0 && finds.all, JSON.stringify(finds));
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
     }
     const secret = `fold-${size.name}-${Date.now()}`;
     await say(`theirs ${secret} (test line)`, outside.as);
@@ -1688,19 +1688,19 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const pair = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=10`, { headers: asWalk })).json()).messages;
     const theirLine = pair.find((m) => m.body === `theirs ${secret} (test line)`).seq, myLine = pair.find((m) => m.body === `mine ${secret} (test line)`).seq;
     if ((await post(`/api/rooms/${room}/messages/${theirLine}/hide`, {})).ok) {
-      const bodyOf = (seq) => `chipRows.get(${seq}).chips.closest('.msg').querySelector('.body')`;
+      const bodyOf = (seq) => `ponyWalk.chipRows.get(${seq}).chips.closest('.msg').querySelector('.body')`;
       await until(`${bodyOf(theirLine)}.textContent === "hidden by walk-outside · tap to read"`, "a hidden line folds at once");
       const folded = await run(`(() => { const body = ${bodyOf(theirLine)}; const before = document.getElementById('log').textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelector('.fold').click(); const open = body.textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelectorAll('.fold')[0].click(); return { before, open, again: body.textContent === "hidden by walk-outside · tap to read" }; })()`);
       check(size.name, "a hidden line folds to who hid it, one tap reads its words, another folds it again", !folded.before && folded.open && folded.again, JSON.stringify(folded));
-      const offers = await run(`(() => { const has = (seq, label) => { openPicker(seq, chipRows.get(seq).chips.closest('.msg').querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === label); closePicker(); return there; }; return { mine: has(${myLine}, 'Hide this line'), theirs: has(${theirLine}, 'Show this line again'), moderator: owner || (tagsOf[me.nick] || []).includes("moderator") }; })()`);
-      await run(`hideOrShow(${myLine}, "hide")`);
+      const offers = await run(`(() => { const has = (seq, label) => { ponyWalk.openPicker(seq, ponyWalk.chipRows.get(seq).chips.closest('.msg').querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === label); ponyWalk.closePicker(); return there; }; return { mine: has(${myLine}, 'Hide this line'), theirs: has(${theirLine}, 'Show this line again'), moderator: ponyWalk.owner || (ponyWalk.tagsOf[ponyWalk.me.nick] || []).includes("moderator") }; })()`);
+      await run(`ponyWalk.hideOrShow(${myLine}, "hide")`);
       await until(`${bodyOf(myLine)}.querySelector('.fold') !== null`, "the page hides its own line");
       await post(`/api/rooms/${room}/messages/${theirLine}/show`, {});
       await until(`${bodyOf(theirLine)}.textContent === ${JSON.stringify(`theirs ${secret} (test line)`)}`, "a line shown again reads as before");
       check(size.name, "you can hide your own line; only a moderator is offered to show what another hid; a line shown again reads as before", offers.mine && offers.theirs === offers.moderator, JSON.stringify(offers));
     }
     await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.endsWith("/api/transcribe")) return new Response(JSON.stringify({ text: "dictated in the walk" })); const answer = await real(asked, how); if (/\\/api\\/rooms(\\?as=[^&]*)?$/.test(where) && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] }); window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
-    await run("loadRooms()");
+    await run("ponyWalk.loadRooms()");
     const tools = await run("(() => { const s = document.getElementById('send').getBoundingClientRect(), t = document.getElementById('text').getBoundingClientRect(); return { attach: !!document.getElementById('attach').offsetParent, mic: !!document.getElementById('mic').offsetParent, sendRight: s.right, w: innerWidth, box: t.width }; })()");
     check(size.name, keepsFiles ? "an inn that keeps files and writes down speech shows both buttons, with room left to type" : "an inn that keeps no files but writes down speech shows the microphone and no attach button, with room left to type", tools.attach === keepsFiles && tools.mic && tools.sendRight <= tools.w && tools.box >= 150, JSON.stringify(tools));
     if (keepsFiles) {
@@ -1741,7 +1741,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const pictures = await run(`(() => { const b = ${lineWith(pictured)}; const shown = [...b.querySelectorAll('img')].filter((i) => i.naturalWidth > 0); return { shown: shown.length, width: shown[0] ? shown[0].naturalWidth : 0, from: shown[0] ? shown[0].src.split(':')[0] : '', links: b.querySelectorAll('a').length, words: b.textContent }; })()`);
       const askedFor = requested.filter((one) => one.address === keptPicture && one.method === "GET");
       check(size.name, "a picture kept by this inn is fetched with the key in a header, once, and drawn; one from elsewhere stays a link", pictures.shown === 1 && pictures.width === 96 && pictures.from === "blob" && pictures.links === 2 && askedFor.length === 1 && askedFor[0].withKey, JSON.stringify({ ...pictures, askedFor }));
-      await run(`fillBody(${lineWith(pictured)}, shown.find((line) => String(line.body).includes(${JSON.stringify(pictured + " ")})))`);
+      await run(`ponyWalk.fillBody(${lineWith(pictured)}, ponyWalk.shown.find((line) => String(line.body).includes(${JSON.stringify(pictured + " ")})))`);
       await soon(`[...${lineWith(pictured)}.querySelectorAll('img')].some((i) => i.naturalWidth > 0)`);
       const again = requested.filter((one) => one.address === keptPicture && one.method === "GET").length;
       check(size.name, "the same picture drawn a second time is not fetched a second time", again === 1 && (await run(`[...${lineWith(pictured)}.querySelectorAll('img')].filter((i) => i.naturalWidth > 0).length`)) === 1, `${again} requests`);
@@ -1765,12 +1765,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const kept = await run("({ inside: !document.getElementById('app').hidden, lines: document.querySelectorAll('#log .msg').length, key: localStorage.getItem('pony.key') !== null })");
     check(size.name, "a used invitation does not lock out someone already inside", kept.inside && kept.lines > 0 && kept.key, `${kept.lines} lines`);
     const stayFrom = requested.length;
-    const stayingAs = await run("me.nick.replace('@', '')");
+    const stayingAs = await run("ponyWalk.me.nick.replace('@', '')");
     await run(`location.hash = ${JSON.stringify(innBase + "/join/" + "2".repeat(32))}`);
     const stayOffered = await soon(`${SPLASH_SHOWN} && !!document.getElementById('stayBtn') && !document.getElementById('stayBtn').hidden`, 10000);
     const stayWords = stayOffered ? await run("document.getElementById('stayBtn').textContent") : "";
     if (stayOffered) { await shot(`${size.name}-1c-splash-stay`); await run("document.getElementById('stayBtn').click()"); }
-    const stayed = stayOffered && (await soon(`!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0 && localStorage.getItem('pony.key') === ${JSON.stringify(key)} && me.nick.replace('@', '') === ${JSON.stringify(stayingAs)}`, 15000));
+    const stayed = stayOffered && (await soon(`!document.getElementById('app').hidden && !document.getElementById('enter').disabled && document.querySelectorAll('#log .msg').length > 0 && localStorage.getItem('pony.key') === ${JSON.stringify(key)} && ponyWalk.me.nick.replace('@', '') === ${JSON.stringify(stayingAs)}`, 15000));
     const redeemedOnStay = requested.slice(stayFrom).filter((one) => one.address.endsWith("/api/invites/redeem")).length;
     check(size.name, "someone inside who opens an invitation can stay as they are from the splash: nothing is redeemed and they are back in their room with their key", stayOffered && stayWords === "Stay as " + stayingAs && stayed && redeemedOnStay === 0, JSON.stringify({ stayOffered, stayWords, stayed, redeemedOnStay }));
     asked.length = 0;
@@ -1823,18 +1823,18 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "Save your key shows the inn address and the key to copy", saved.address === innBase && saved.keyShown, saved.address);
       await run("document.querySelector('#sheet .acts button').click(); document.getElementById('meBtn').click()");
       await sleep(300);
-      const sheet = await run("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet input.field').length === 3 && document.querySelector('#sheet input').value === me.nick");
+      const sheet = await run("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet input.field').length === 3 && document.querySelector('#sheet input').value === ponyWalk.me.nick");
       check(size.name, "clicking your name opens the Edit box, with your username in it", sheet);
       await shot(`${size.name}-4-name`);
       await run("document.querySelector('#sheet .acts button').click()");
     }
     const NOTIFY_OFF = "Notify me of mentions", NOTIFY_OPEN = "Notifying you while this page is open", NOTIFY_CLOSED = "Notifying you, even when closed", NOTIFY_REFUSED = "This browser is not allowing notifications for this page.";
-    const notifyRow = `(() => { const row = document.getElementById('notifyBtn'), name = row.querySelector('.name'), r = row.getBoundingClientRect(); return { label: name.textContent, kept: store.get('notify'), seen: !row.hidden && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, whole: name.scrollWidth <= name.clientWidth + 1, refusals: [...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify(NOTIFY_REFUSED)}).length, unsubscribed: window.walkNotify.offs }; })()`;
+    const notifyRow = `(() => { const row = document.getElementById('notifyBtn'), name = row.querySelector('.name'), r = row.getBoundingClientRect(); return { label: name.textContent, kept: ponyWalk.store.get('notify'), seen: !row.hidden && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, whole: name.scrollWidth <= name.clientWidth + 1, refusals: [...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify(NOTIFY_REFUSED)}).length, unsubscribed: window.walkNotify.offs }; })()`;
     const tapNotify = async (label) => { await run("document.getElementById('notifyBtn').click()"); await soon(`document.querySelector('#notifyBtn .name').textContent === ${JSON.stringify(label)}`, 4000); await sleep(200); return run(notifyRow); };
-    const showRooms = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+    const showRooms = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "ponyWalk.closeDrawers()"); await sleep(350); };
     const able = await run("'Notification' in window");
     if (able) {
-      await run(`(() => { window.walkNotify = { was: { permission: Object.getOwnPropertyDescriptor(Notification, 'permission'), request: Notification.requestPermission, pushOn, pushOff, kept: store.get('notify') }, allowed: 'default', answer: 'denied', push: false, offs: 0 }; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => window.walkNotify.allowed }); Notification.requestPermission = async () => (window.walkNotify.allowed = window.walkNotify.answer); pushOn = async () => window.walkNotify.push; pushOff = async () => { window.walkNotify.offs += 1; }; store.set('notify', 'off'); drawNotify(); })()`);
+      await run(`(() => { window.walkNotify = { was: { permission: Object.getOwnPropertyDescriptor(Notification, 'permission'), request: Notification.requestPermission, pushOn: ponyWalk.pushOn, pushOff: ponyWalk.pushOff, kept: ponyWalk.store.get('notify') }, allowed: 'default', answer: 'denied', push: false, offs: 0 }; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => window.walkNotify.allowed }); Notification.requestPermission = async () => (window.walkNotify.allowed = window.walkNotify.answer); ponyWalk.pushOn = async () => window.walkNotify.push; ponyWalk.pushOff = async () => { window.walkNotify.offs += 1; }; ponyWalk.store.set('notify', 'off'); ponyWalk.drawNotify(); })()`);
       await showRooms(true);
       const notAsked = await run(notifyRow);
       await shot(`${size.name}-notify-off`);
@@ -1853,7 +1853,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run("window.walkNotify.answer = 'granted'; window.walkNotify.push = false");
       const whileOpen = await tapNotify(NOTIFY_OPEN);
       await shot(`${size.name}-notify-while-open`);
-      const withdrawn = await run(`(() => { window.walkNotify.allowed = 'denied'; drawNotify(); const without = document.querySelector('#notifyBtn .name').textContent; window.walkNotify.allowed = 'granted'; drawNotify(); return { without, again: document.querySelector('#notifyBtn .name').textContent }; })()`);
+      const withdrawn = await run(`(() => { window.walkNotify.allowed = 'denied'; ponyWalk.drawNotify(); const without = document.querySelector('#notifyBtn .name').textContent; window.walkNotify.allowed = 'granted'; ponyWalk.drawNotify(); return { without, again: document.querySelector('#notifyBtn .name').textContent }; })()`);
       const offAgain = await tapNotify(NOTIFY_OFF);
       check(size.name, "allowed by the browser, on an inn or browser that cannot push, the row says Notifying you while this page is open; a tap on it turns it off and it says Notify me of mentions again", whileOpen.label === NOTIFY_OPEN && whileOpen.kept === "on" && whileOpen.seen && whileOpen.refusals === 0 && offAgain.label === NOTIFY_OFF && offAgain.kept === "off" && offAgain.unsubscribed === 1, JSON.stringify({ whileOpen, offAgain }));
       check(size.name, "if the browser's permission is taken away afterwards, the row goes back to Notify me of mentions without a tap", withdrawn.without === NOTIFY_OFF && withdrawn.again === NOTIFY_OPEN, JSON.stringify(withdrawn));
@@ -1865,19 +1865,19 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "allowed by the browser and subscribed to push, the row says Notifying you, even when closed; a tap on it turns it off and unsubscribes", evenClosed.label === NOTIFY_CLOSED && evenClosed.kept === "push" && evenClosed.seen && offOnceMore.label === NOTIFY_OFF && offOnceMore.kept === "off" && offOnceMore.unsubscribed === 2, JSON.stringify({ evenClosed, offOnceMore }));
       check(size.name, "each of the three things the notify row says is shown whole, not cut short", notAsked.whole && whileOpen.whole && evenClosed.whole, JSON.stringify({ [NOTIFY_OFF]: notAsked.whole, [NOTIFY_OPEN]: whileOpen.whole, [NOTIFY_CLOSED]: evenClosed.whole }));
 
-      const unable = await run(`(() => { const real = window.Notification; delete window.Notification; drawNotify(); const hidden = document.getElementById('notifyBtn').hidden, gone = !('Notification' in window); window.Notification = real; drawNotify(); return { hidden, gone, back: !document.getElementById('notifyBtn').hidden }; })()`);
+      const unable = await run(`(() => { const real = window.Notification; delete window.Notification; ponyWalk.drawNotify(); const hidden = document.getElementById('notifyBtn').hidden, gone = !('Notification' in window); window.Notification = real; ponyWalk.drawNotify(); return { hidden, gone, back: !document.getElementById('notifyBtn').hidden }; })()`);
       check(size.name, "a browser that has no notifications at all is shown no notify row", unable.gone && unable.hidden && unable.back, JSON.stringify(unable));
-      await run(`(() => { const was = window.walkNotify.was; if (was.permission) Object.defineProperty(Notification, 'permission', was.permission); else delete Notification.permission; Notification.requestPermission = was.request; pushOn = was.pushOn; pushOff = was.pushOff; if (was.kept === null) store.drop('notify'); else store.set('notify', was.kept); drawNotify(); })()`);
+      await run(`(() => { const was = window.walkNotify.was; if (was.permission) Object.defineProperty(Notification, 'permission', was.permission); else delete Notification.permission; Notification.requestPermission = was.request; ponyWalk.pushOn = was.pushOn; ponyWalk.pushOff = was.pushOff; if (was.kept === null) ponyWalk.store.drop('notify'); else ponyWalk.store.set('notify', was.kept); ponyWalk.drawNotify(); })()`);
       await showRooms(false);
     } else check(size.name, "this browser has notifications, so the notify row can be walked", false, "Notification is not in window here");
     const heldAtTheDoor = await holdsNow();
     await run(`(() => { const real = window.fetch; window.fetch = (asked, how) => (String(asked).endsWith("/api/invites/redeem") ? new Promise((answer) => { window.walkRedeem = () => { window.fetch = real; answer(real(asked, how)); }; }) : real(asked, how)); location.hash = ${JSON.stringify("#" + innBase + "/join/" + "0".repeat(32))}; })()`);
-    const atTheSplash = await soon(`${SPLASH_SHOWN} && current === null`, 10000);
+    const atTheSplash = await soon(`${SPLASH_SHOWN} && ponyWalk.current === null`, 10000);
     if (atTheSplash) await comeInAs("");
-    const atTheGate = atTheSplash && (await soon("!document.getElementById('gate').hidden && current === null && typeof window.walkRedeem === 'function'", 10000));
+    const atTheGate = atTheSplash && (await soon("!document.getElementById('gate').hidden && ponyWalk.current === null && typeof window.walkRedeem === 'function'", 10000));
     const goneAtTheDoor = await letGo();
     if (atTheGate) await run("window.walkRedeem()");
-    const backFromTheGate = await soon(`!document.getElementById('app').hidden && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, 15000);
+    const backFromTheGate = await soon(`!document.getElementById('app').hidden && ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, 15000);
     check(size.name, "a page that leaves its room to take an invitation shuts its socket, reads no more on its timer and shows no status while the invitation is asked for, and is back in its room once the invitation is refused", heldAtTheDoor && atTheGate && goneAtTheDoor.socket && goneAtTheDoor.read && goneAtTheDoor.noStatus && backFromTheGate, JSON.stringify({ held: heldAtTheDoor, atTheGate, ...goneAtTheDoor, backFromTheGate }));
 
     const innHost = new URL(innBase).hostname;
@@ -1886,12 +1886,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const secondKey = ownerKey ? (await knock(ownerKey, "/api/keys", { label: secondName })).data.key || "" : "";
     const secondMe = secondKey ? (await knock(secondKey, "/api/hello", { name: secondName })).data : null;
     const whose = (held) => `(${held} === ${JSON.stringify(key)} ? 'first' : ${secondKey ? `${held} === ${JSON.stringify(secondKey)} ? 'second' : ` : ""}'other')`;
-    const innsNow = `(() => { let kept = []; try { kept = JSON.parse(localStorage.getItem('pony.inns')) || []; } catch {} const rail = document.getElementById('inns'), panel = document.getElementById('rooms'), head = panel.querySelector('.head'), add = rail && rail.querySelector('.inn.add'); const badges = rail ? [...rail.querySelectorAll('.inn:not(.add)')] : []; const r = rail ? rail.getBoundingClientRect() : null, p = panel.getBoundingClientRect(), h = head.getBoundingClientRect(), a = add ? add.getBoundingClientRect() : null; const of = (part) => Object.fromEntries(kept.map((one) => [one.id, localStorage.getItem('pony.' + part + '.' + one.id)])); const seqs = shown.map((line) => line.seq).filter(Boolean); return { kept: kept.map((one) => ({ id: one.id, base: one.base, name: one.name, root: !!one.root, holds: ${whose("one.key")} })), roomOf: of('room'), seenOf: of('seen'), nameOf: of('name'), stored: localStorage.getItem('pony.base'), storedHolds: ${whose("localStorage.getItem('pony.key')")}, at: base, holds: ${whose("key")}, nick: me && me.nick, room: current, lines: document.querySelectorAll('#log .msg').length, twice: seqs.length - new Set(seqs).size, timers: timers.length, name: inn && inn.name, badges: badges.map((b) => ({ on: b.classList.contains('on'), dot: !!b.querySelector('.news') })), add: !!add, keyShown: !!rail && (rail.outerHTML.includes(${JSON.stringify(key)})${secondKey ? ` || rail.outerHTML.includes(${JSON.stringify(secondKey)})` : ""}), seen: !!r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.bottom <= innerHeight + 1, addInside: !!a && a.left >= r.left && a.right <= r.right + 1 && a.right <= innerWidth, beside: !!r && Math.round(r.right) <= Math.round(p.left) + 1 && r.left === 0 && r.height >= innerHeight - 1, atTheTop: !!r && r.left >= p.left - 1 && r.right <= p.right + 1 && r.bottom <= h.top + 1, wide: document.documentElement.scrollWidth > innerWidth }; })()`;
-    const showInns = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "closeDrawers()"); await sleep(350); };
+    const innsNow = `(() => { let kept = []; try { kept = JSON.parse(localStorage.getItem('pony.inns')) || []; } catch {} const rail = document.getElementById('inns'), panel = document.getElementById('rooms'), head = panel.querySelector('.head'), add = rail && rail.querySelector('.inn.add'); const badges = rail ? [...rail.querySelectorAll('.inn:not(.add)')] : []; const r = rail ? rail.getBoundingClientRect() : null, p = panel.getBoundingClientRect(), h = head.getBoundingClientRect(), a = add ? add.getBoundingClientRect() : null; const of = (part) => Object.fromEntries(kept.map((one) => [one.id, localStorage.getItem('pony.' + part + '.' + one.id)])); const seqs = ponyWalk.shown.map((line) => line.seq).filter(Boolean); return { kept: kept.map((one) => ({ id: one.id, base: one.base, name: one.name, root: !!one.root, holds: ${whose("one.key")} })), roomOf: of('room'), seenOf: of('seen'), nameOf: of('name'), stored: localStorage.getItem('pony.base'), storedHolds: ${whose("localStorage.getItem('pony.key')")}, at: ponyWalk.base, holds: ${whose("ponyWalk.key")}, nick: ponyWalk.me && ponyWalk.me.nick, room: ponyWalk.current, lines: document.querySelectorAll('#log .msg').length, twice: seqs.length - new Set(seqs).size, timers: ponyWalk.timers.length, name: ponyWalk.inn && ponyWalk.inn.name, badges: badges.map((b) => ({ on: b.classList.contains('on'), dot: !!b.querySelector('.news') })), add: !!add, keyShown: !!rail && (rail.outerHTML.includes(${JSON.stringify(key)})${secondKey ? ` || rail.outerHTML.includes(${JSON.stringify(secondKey)})` : ""}), seen: !!r && r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.bottom <= innerHeight + 1, addInside: !!a && a.left >= r.left && a.right <= r.right + 1 && a.right <= innerWidth, beside: !!r && Math.round(r.right) <= Math.round(p.left) + 1 && r.left === 0 && r.height >= innerHeight - 1, atTheTop: !!r && r.left >= p.left - 1 && r.right <= p.right + 1 && r.bottom <= h.top + 1, wide: document.documentElement.scrollWidth > innerWidth }; })()`;
+    const showInns = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "ponyWalk.closeDrawers()"); await sleep(350); };
     const olderState = await run(`({ room: localStorage.getItem('pony.room.' + ${JSON.stringify(innId)}), seen: localStorage.getItem('pony.seen.' + ${JSON.stringify(innId)}), name: localStorage.getItem('pony.name.' + ${JSON.stringify(innId)}) })`);
     await run("localStorage.removeItem('pony.inns')");
     await cdp("Page.reload");
-    await until("!document.getElementById('app').hidden && current !== null && document.querySelectorAll('#log .msg').length > 0", "back in the room after the reload");
+    await until("!document.getElementById('app').hidden && ponyWalk.current !== null && document.querySelectorAll('#log .msg').length > 0", "back in the room after the reload");
     await showInns(true);
     const upgraded = await run(innsNow);
     await shot(`${size.name}-inns-one`);
@@ -1919,9 +1919,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         return run(`(() => { const [where, secret] = document.querySelectorAll('#sheet input.field'); const hidden = secret.type === 'password'; where.value = ${JSON.stringify(where)}; secret.value = ${JSON.stringify(secret)}; document.querySelector('#sheet .acts .go').click(); return { hidden }; })()`);
       };
       const socketsTo = (address) => requested.filter((one) => one.address.startsWith(address.replace(/^http/, "ws") + "/")).length;
-      const holdSocket = () => run("(() => { window.walkHeld = socket; return { sockets, held: !!socket }; })()");
+      const holdSocket = () => run("(() => { window.walkHeld = ponyWalk.socket; return { sockets: ponyWalk.sockets, held: !!ponyWalk.socket }; })()");
       const letSocketGo = async (holding) => { const shut = await run("!!window.walkHeld && window.walkHeld.readyState > 1"); return { ...holding, shut, fair: holding.sockets ? holding.held && shut : !holding.held }; };
-      const inside = (address, holder) => `base === ${JSON.stringify(address)} && ${whose("key")} === ${JSON.stringify(holder)} && current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`;
+      const inside = (address, holder) => `ponyWalk.base === ${JSON.stringify(address)} && ${whose("ponyWalk.key")} === ${JSON.stringify(holder)} && ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`;
       const badge = (n) => `document.querySelectorAll('#inns .inn:not(.add)')[${n}]`;
 
       const fromFirst = await holdSocket();
@@ -1938,7 +1938,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const secondId = atSecond.kept[1] ? atSecond.kept[1].id : "";
 
       await cdp("Page.reload");
-      await until("!document.getElementById('app').hidden && current !== null && document.querySelectorAll('#log .msg').length > 0", "a room after the reload");
+      await until("!document.getElementById('app').hidden && ponyWalk.current !== null && document.querySelectorAll('#log .msg').length > 0", "a room after the reload");
       const remembered = await run(innsNow);
       check(size.name, "the inn open last is the one the page opens again", remembered.at === secondBase && remembered.stored === secondBase && remembered.storedHolds === "first" && remembered.kept.length === 2, JSON.stringify({ at: remembered.at, kept: remembered.kept.length }));
 
@@ -1953,17 +1953,17 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "a tap on the first badge takes the page back to the first inn, its socket and its room", leftSecond.fair && socketsTo(innBase) > toFirstBefore && back.badges[0].on && !back.badges[1].on && back.stored === innBase && back.storedHolds === "first", JSON.stringify({ ...leftSecond, back }));
 
       const friendAndDmRows = "[...document.querySelectorAll('#friendList .row, #dmList .row')].filter((row) => row.offsetParent !== null).map((row) => row.textContent)";
-      const firstNick = await run("me.nick.replace('@', '')");
+      const firstNick = await run("ponyWalk.me.nick.replace('@', '')");
       await knock(secondKey, "/api/friends", { as: secondMe.as, name: firstNick });
       await knock(secondKey, "/api/dm", { as: secondMe.as, to: firstNick });
-      await run("Promise.all([loadFriends(), loadRooms()])");
+      await run("Promise.all([ponyWalk.loadFriends(), ponyWalk.loadRooms()])");
       await soon(`${friendAndDmRows}.length > 0`, 8000);
       const rowsInFirst = await run(friendAndDmRows);
       await run(`(() => { const real = window.fetch; window.walkFriendsFetch = real; window.fetch = (asked, how = {}) => (/\\/api\\/(friends|dm\\/setting)/.test(String(asked)) && (how.headers || {}).authorization === ${JSON.stringify("Bearer " + secondKey)} ? new Promise(() => {}) : real(asked, how)); })()`);
       await addInn(innBase, secondKey);
       await until(inside(innBase, "second"), "the same inn under a second key opens", 20000);
       await sleep(800);
-      const rowsInThird = await run(`({ rows: ${friendAndDmRows}, friends: friendsNow.friends.length + friendsNow.asked_you.length + friendsNow.you_asked.length })`);
+      const rowsInThird = await run(`({ rows: ${friendAndDmRows}, friends: ponyWalk.friendsNow.friends.length + ponyWalk.friendsNow.asked_you.length + ponyWalk.friendsNow.you_asked.length })`);
       await run("window.fetch = window.walkFriendsFetch");
       check(size.name, "the friends and direct messages of the inn left behind are gone in the next inn, even before that inn has said who its friends are", rowsInFirst.length > 0 && !rowsInThird.rows.some((row) => rowsInFirst.includes(row)) && rowsInThird.friends === 0, JSON.stringify({ first: rowsInFirst, third: rowsInThird }));
       const third = await run(innsNow);
@@ -1988,10 +1988,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await shot(`${size.name}-inns-raced`);
       check(size.name, "two badges tapped back to back end in the inn tapped last, once: one set of timers, no line drawn twice, its badge alone marked, and the inn passed over keeps its room and read places", raced.at === innBase && raced.holds === "first" && raced.stored === innBase && raced.storedHolds === "first" && raced.timers === steady && raced.twice === 0 && raced.lines > 0 && raced.badges.map((b) => b.on).join() === "true,false,false" && raced.kept.length === 3 && raced.roomOf[secondId] === secondKept.room && raced.seenOf[secondId] === secondKept.seen, JSON.stringify({ at: raced.at, holds: raced.holds, timers: [steady, raced.timers], twice: raced.twice, badges: raced.badges, kept: raced.kept.length, second: [raced.roomOf[secondId] === secondKept.room, raced.seenOf[secondId] === secondKept.seen] }));
 
-      const quiet = await run(`(async () => { const all = {}; rooms.forEach((r) => { all[r.name] = 1e12; }); all[current] = lastSeq; const was = localStorage.getItem('pony.seen.' + ${JSON.stringify(secondId)}); localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, JSON.stringify(all)); window.walkSeenWas = was; await checkInns(); return [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); })()`);
+      const quiet = await run(`(async () => { const all = {}; ponyWalk.rooms.forEach((r) => { all[r.name] = 1e12; }); all[ponyWalk.current] = ponyWalk.lastSeq; const was = localStorage.getItem('pony.seen.' + ${JSON.stringify(secondId)}); localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, JSON.stringify(all)); window.walkSeenWas = was; await ponyWalk.checkInns(); return [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); })()`);
       await knock(secondKey, `/api/rooms/${room}/messages`, { as: secondMe.as, body: `walk ${size.name} news for the inn passed over ${Date.now()} (test line)` });
       await sleep(800);
-      const marked = await run(`(async () => { await checkInns(); const marks = [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); if (window.walkSeenWas === null) localStorage.removeItem('pony.seen.' + ${JSON.stringify(secondId)}); else localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, window.walkSeenWas); return marks; })()`);
+      const marked = await run(`(async () => { await ponyWalk.checkInns(); const marks = [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); if (window.walkSeenWas === null) localStorage.removeItem('pony.seen.' + ${JSON.stringify(secondId)}); else localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, window.walkSeenWas); return marks; })()`);
       await shot(`${size.name}-inns-unread`);
       check(size.name, "an inn whose own read places are at the newest line has no dot; a line said after them gives it one, and the inn open now never has one", quiet.length === 3 && !quiet[0] && !quiet[1] && marked.length === 3 && !marked[0] && marked[1], JSON.stringify({ quiet, marked }));
 
@@ -2000,7 +2000,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const stayed = await run(innsNow);
       await shot(`${size.name}-inns-unreachable`);
       check(size.name, "an address with no inn behind it is refused in the box, and the page stays in the inn it was in", stayed.at === innBase && stayed.holds === "first" && stayed.room === room && stayed.lines > 0 && stayed.kept.length === 3 && stayed.storedHolds === "first", JSON.stringify({ at: stayed.at, room: stayed.room, kept: stayed.kept.length }));
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
 
       const forget = `${badge(1)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`;
       await showInns(true);
@@ -2016,7 +2016,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "removing an inn from the rail asks first; no keeps it, yes forgets it on this device only and leaves the page in the inn it was in", forgetAsked.length === 2 && !forgetAsked.some((one) => one.includes(key) || one.includes(secondKey)) && kept.kept.length === 3 && forgotten.kept.map((one) => one.holds).join() === "first,second" && forgotten.kept.every((one) => one.id !== secondId) && forgotten.badges.length === 2 && forgotten.at === innBase && forgotten.holds === "first" && forgotten.room === room, JSON.stringify({ asked: forgetAsked, kept: kept.kept.length, after: forgotten.kept }));
       const invitation = async () => { const made = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: "walk-rail" }); return made.status === 201 ? innBase + "/join/" + made.data.code : ""; };
       const cameInAs = [];
-      const comeInOnTheSplash = async (name) => { cameInAs.push(name); await comeInAs(name); return soon(`!document.getElementById('app').hidden && !!me && me.nick.replace('@', '') === ${JSON.stringify(name)} && current !== null`, 15000); };
+      const comeInOnTheSplash = async (name) => { cameInAs.push(name); await comeInAs(name); return soon(`!document.getElementById('app').hidden && !!ponyWalk.me && ponyWalk.me.nick.replace('@', '') === ${JSON.stringify(name)} && ponyWalk.current !== null`, 15000); };
       const viaAdd = await invitation();
       const beforeInvited = await run(innsNow);
       const addFrom = requested.length, askedBeforeAdd = asked.length;
@@ -2063,13 +2063,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const elseFrom = requested.length, askedElse = asked.length;
       await run(`location.hash = ${JSON.stringify(firstLink)}`);
       const elseSplash = await soon(SPLASH_SHOWN, 10000);
-      const whileUp = await run("({ at: base, keyHeld: key !== '', title: document.title, href: location.href })");
+      const whileUp = await run("({ at: ponyWalk.base, keyHeld: ponyWalk.key !== '', title: document.title, href: location.href })");
       await run(`location.hash = ${JSON.stringify(secondLink)}`);
       await sleep(1500);
-      const secondUp = await run("({ at: base, keyHeld: key !== '', stay: !document.getElementById('splash').hidden && !document.getElementById('stayBtn').hidden })");
+      const secondUp = await run("({ at: ponyWalk.base, keyHeld: ponyWalk.key !== '', stay: !document.getElementById('splash').hidden && !document.getElementById('stayBtn').hidden })");
       if (secondUp.stay) await run("document.getElementById('stayBtn').click()");
       const backHome = await soon(inside(innBase, "first"), 15000);
-      const socketBack = await soon(`!sockets || (!!socket && socket.readyState === 1 && socket.url.includes(${JSON.stringify(new URL(innBase).host)}))`, 10000);
+      const socketBack = await soon(`!ponyWalk.sockets || (!!ponyWalk.socket && ponyWalk.socket.readyState === 1 && ponyWalk.socket.url.includes(${JSON.stringify(new URL(innBase).host)}))`, 10000);
       const leaked = requested.slice(elseFrom).filter((one) => one.address.startsWith(secondBase) && one.withKey).length;
       check(size.name, "while an invitation to another address is on the splash the page holds no key for it, a second invitation then keeps the same way back, and Stay returns to the first inn and its socket without the first key going to the other address", elseSplash && whileUp.at === secondBase && !whileUp.keyHeld && secondUp.at === secondBase && !secondUp.keyHeld && secondUp.stay && backHome && socketBack && leaked === 0 && asked.length === askedElse, JSON.stringify({ elseSplash, whileUp: { at: whileUp.at, keyHeld: whileUp.keyHeld }, secondUp, backHome, socketBack, leaked }));
 
@@ -2087,16 +2087,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
       await run(`(() => { const list = JSON.parse(localStorage.getItem('pony.inns')); list.push({ id: 'walkrevoked${size.name}', base: ${JSON.stringify(innBase)}, key: 'not-a-key-the-inn-knows', name: 'Revoked' }); localStorage.setItem('pony.inns', JSON.stringify(list)); localStorage.setItem('pony.key', 'not-a-key-the-inn-knows'); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); })()`);
       await cdp("Page.reload");
-      const nextOpened = await soon("!document.getElementById('app').hidden && current !== null && document.querySelectorAll('#log .msg').length > 0", 20000);
+      const nextOpened = await soon("!document.getElementById('app').hidden && ponyWalk.current !== null && document.querySelectorAll('#log .msg').length > 0", 20000);
       const afterRevoked = await run(innsNow);
       const saidWhy = await run("[...document.querySelectorAll('#log .note')].some((n) => n.textContent.startsWith('Revoked did not open'))");
       check(size.name, "a browser whose last inn's key no longer works opens the next inn on the rail instead of the entry screen, says which did not open, and keeps it on the rail", nextOpened && afterRevoked.at === innBase && afterRevoked.holds === "first" && saidWhy && afterRevoked.kept.some((one) => one.name === "Revoked"), JSON.stringify({ nextOpened, at: afterRevoked.at, holds: afterRevoked.holds, saidWhy, kept: afterRevoked.kept.map((one) => one.name) }));
-      await run("forgetInn(innsKept().find((one) => one.name === 'Revoked'))");
-      await run(`forgetInn(innsKept().find((one) => one.base === ${JSON.stringify(secondBase)}))`);
+      await run("ponyWalk.forgetInn(ponyWalk.innsKept().find((one) => one.name === 'Revoked'))");
+      await run(`ponyWalk.forgetInn(ponyWalk.innsKept().find((one) => one.base === ${JSON.stringify(secondBase)}))`);
       const forgottenState = await run(`['seen', 'room', 'name'].map((part) => localStorage.getItem('pony.' + part + '.' + ${JSON.stringify(secondId)}))`);
       check(size.name, "an inn forgotten on this device leaves none of its room, read places or name behind", forgottenState.every((one) => one === null), JSON.stringify(forgottenState));
 
-      const thirdScope = await run(`pushScopeOf(innsKept().find((one) => one.id === ${JSON.stringify(thirdId)}))`);
+      const thirdScope = await run(`ponyWalk.pushScopeOf(ponyWalk.innsKept().find((one) => one.id === ${JSON.stringify(thirdId)}))`);
       const fromAddress = new URL(page);
       fromAddress.search = "?from=" + encodeURIComponent(thirdScope);
       await cdp("Page.navigate", { url: "about:blank" });
@@ -2108,7 +2108,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await run(`${badge(0)}.click()`);
       await until(inside(innBase, "first"), "back in the first inn after ?from=", 20000);
 
-      const exposure = await run("(() => { const caught = [], real = window.Notification, was = store.get('notify'); window.Notification = function (title, options) { caught.push(String(title) + ' ' + String((options || {}).body)); }; window.Notification.permission = 'granted'; store.set('notify', 'on'); notify({ nick: '@walk-outside', body: 'a mention for the walk (test line)' }); window.Notification = real; if (was === null) store.drop('notify'); else store.set('notify', was); return { title: document.title, href: location.href, caught }; })()");
+      const exposure = await run("(() => { const caught = [], real = window.Notification, was = ponyWalk.store.get('notify'); window.Notification = function (title, options) { caught.push(String(title) + ' ' + String((options || {}).body)); }; window.Notification.permission = 'granted'; ponyWalk.store.set('notify', 'on'); ponyWalk.notify({ nick: '@walk-outside', body: 'a mention for the walk (test line)' }); window.Notification = real; if (was === null) ponyWalk.store.drop('notify'); else ponyWalk.store.set('notify', was); return { title: document.title, href: location.href, caught }; })()");
       const seenTexts = [exposure.title, exposure.href, ...exposure.caught, whileUp.title, whileUp.href];
       check(size.name, "no key is ever in the page's title, its address or a notification it shows", exposure.caught.length === 1 && seenTexts.every((text) => !text.includes(key) && !text.includes(secondKey)), JSON.stringify({ title: exposure.title, notifications: exposure.caught.length }));
       for (const name of [...cameInAs.filter(Boolean), secondName]) { const gone = await knock(ownerKey, "/api/keys/revoke", { label: name }); if (gone.status !== 200) console.log(`note ${size.name}: the key that came in as ${name} was not revoked: ${gone.status}`); }
@@ -2117,7 +2117,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     else console.log(`note ${size.name}: the inn is not at 127.0.0.1 or localhost, or no owner key was given, so a second address and a second key were not walked`);
     const waitingReads = requested.slice(sizeFrom).filter((one) => one.address.includes("wait="));
     check(size.name, "in the whole walk the page asked the inn to hold no read: no request carries wait=", waitingReads.length === 0, waitingReads.length ? `${waitingReads.length} such requests, the first ${waitingReads[0].address.replace(/as=[^&]*/, "as=…")}` : "");
-    try { await run(`fetch(base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ as: me.as }) }).then((r) => r.status)`); } catch {}
+    try { await run(`fetch(ponyWalk.base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + ponyWalk.key, "content-type": "application/json" }, body: JSON.stringify({ as: ponyWalk.me.as }) }).then((r) => r.status)`); } catch {}
   } catch (error) {
     check(size.name, "walk completed", false, error.message);
     try { await shot(`${size.name}-failed`); } catch {}
