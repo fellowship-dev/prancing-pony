@@ -11,7 +11,7 @@ export interface Shelf {
 const FILE_KEPT_BY_THE_INN = /^\/files\/[0-9a-f]{32}\/[A-Za-z0-9._-]{1,80}$/;
 const PICTURE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif" };
 
-const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const MAX_LOGO_BYTES = 1024 * 1024;
 const logos = new Map<string, Promise<string>>();
 
@@ -115,3 +115,18 @@ export function logoOf(one: { base: string; logo?: string | null }): Promise<str
   logos.set(at.href, fetched);
   return fetched;
 }
+
+export function logoUnfit(picture: File | null): string | null {
+  if (!picture) return "Choose a picture first.";
+  if (!LOGO_TYPES.includes(picture.type)) return "A logo is a PNG, JPEG or WebP picture. Choose one of those.";
+  if (picture.size > MAX_LOGO_BYTES) return "This picture is over 1 MB. A logo is at most 1 MB.";
+  return null;
+}
+
+const LOGO_REFUSALS: Record<number, string> = {
+  400: "A logo is a PNG, JPEG or WebP picture whose contents match its type.",
+  403: "Only the innkeeper changes the inn's logo.",
+  413: "A logo is at most 1 MB.",
+};
+
+export const logoRefusal = (error: Error & { status?: number }): string => LOGO_REFUSALS[error.status || 0] || error.message;

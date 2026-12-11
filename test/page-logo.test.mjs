@@ -38,3 +38,20 @@ test("a logo the inn answers through a redirect, or over the inn's 1 MB limit, s
   await assert.rejects(logoOf({ base: "https://said-big.test", logo: "/api/inn/logo" }));
   assert.match(await logoOf({ base: "https://whole.test", logo: "/api/inn/logo" }), /^blob:/);
 });
+
+test("a logo is refused on the page before it is sent when it is missing, not a PNG, JPEG or WebP, or over 1 MB", async () => {
+  const { logoUnfit } = await import("../web/src/pictures.ts");
+  assert.equal(logoUnfit(null), "Choose a picture first.");
+  assert.match(logoUnfit(new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" })), /PNG, JPEG or WebP/);
+  assert.match(logoUnfit(new File([new Uint8Array(MB + 1)], "logo.png", { type: "image/png" })), /over 1 MB/);
+  assert.equal(logoUnfit(new File([new Uint8Array(MB)], "logo.webp", { type: "image/webp" })), null);
+});
+
+test("the inn's refusal of a logo is said in words for 400, 403 and 413, and in the inn's own words otherwise", async () => {
+  const { logoRefusal } = await import("../web/src/pictures.ts");
+  const refused = (status, message = "the inn answered " + status) => Object.assign(new Error(message), { status });
+  assert.match(logoRefusal(refused(400)), /contents match its type/);
+  assert.equal(logoRefusal(refused(403)), "Only the innkeeper changes the inn's logo.");
+  assert.equal(logoRefusal(refused(413)), "A logo is at most 1 MB.");
+  assert.equal(logoRefusal(refused(404, "this inn keeps no files")), "this inn keeps no files");
+});

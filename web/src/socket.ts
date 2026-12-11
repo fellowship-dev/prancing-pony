@@ -67,7 +67,7 @@ export class Link {
 
   api = <T>(method: string, path: string, body?: unknown): Promise<T> => apiAt<T>(this.page.door(), method, path, body);
 
-  hand = <T>(path: string, bytes: BodyInit, type?: string): Promise<T> => handAt<T>(this.page.door(), path, bytes, type);
+  hand = <T>(path: string, bytes: BodyInit, type?: string, method?: string): Promise<T> => handAt<T>(this.page.door(), path, bytes, type, method);
 
   meetInn = (): Promise<Manifest> => meetInnAt(this.page.door().base, this.page.pins);
 

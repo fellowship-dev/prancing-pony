@@ -2068,6 +2068,45 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "a logo the inn answers through a redirect, or over the inn's 1 MB limit, is not drawn; one of exactly 1 MB is", movedLogo === "letter" && bigLogo === "letter" && wholeLogo === "drawn", JSON.stringify({ movedLogo, bigLogo, wholeLogo }));
       check(size.name, "a logo the inn answers as an SVG is not drawn, and the badge keeps its initial", backLook.asked.some((one) => !one.second) && backLook.logos[0] === "letter", JSON.stringify({ back: backLook.logos, asked: backLook.asked }));
 
+      const keeperRows = "({ logo: !document.getElementById('logoBtn').hidden, remove: !document.getElementById('unlogoBtn').hidden })";
+      const logoHere = "(() => { const b = document.querySelector('#inns .inn.on'), face = b && b.querySelector('img.face'); return face ? (face.complete && face.naturalWidth > 0 && face.src.startsWith('blob:') && b.textContent === '' ? 'drawn' : 'broken') : b && b.textContent ? 'letter' : 'none'; })()";
+      const logoAtInn = async () => (await knock(key, "/api/info")).data.logo;
+      const chooseLogo = async (bytes, type) => {
+        await run(`(() => { document.getElementById('logoBtn').click(); const input = document.querySelector('#sheet input[type=file]'), chosen = new DataTransfer(); chosen.items.add(new File([${bytes}], 'logo.png', { type: ${JSON.stringify(type)} })); input.files = chosen.files; document.querySelector('#sheet .acts .go').click(); })()`);
+        await soon("document.getElementById('sheet').hidden || document.querySelector('#sheet .acts').previousElementSibling.textContent !== ''", 10000);
+        return run("({ open: !document.getElementById('sheet').hidden, says: document.querySelector('#sheet .acts').previousElementSibling.textContent, sent: window.walkLogoSent.length })");
+      };
+      await cdp("Page.reload");
+      await until(inside(innBase, "first"), "the first inn after a reload, as the inn itself describes it", 20000);
+      await run(`(() => { const png = Uint8Array.from(atob(${JSON.stringify(STRIPED_PNG.toString("base64"))}), (c) => c.charCodeAt(0)); window.walkPng = (size) => { const bytes = new Uint8Array(Math.max(size, png.length)); bytes.set(png); return bytes; }; })()`);
+      let asSomeone, asKeeper, notTheKeepers, tooBig, uploaded, drawn, afterUpload, afterRemove;
+      try {
+        asSomeone = await run(keeperRows);
+        await run(`(() => { const real = window.fetch; window.walkKeeperFetch = real; window.walkLogoSent = []; window.walkAsKeeper = false; window.fetch = async (asked, how = {}) => { const address = String(asked), method = how.method || "GET"; if (address.includes("/api/inn/logo") && method !== "GET") { window.walkLogoSent.push(method); if (window.walkAsKeeper) how = { ...how, headers: { ...how.headers, authorization: ${JSON.stringify("Bearer " + ownerKey)} } }; } const answer = await real(asked, how); if (!/\\/api\\/rooms(\\?|$)/.test(address) || method !== "GET") return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, owner: true }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
+        await run("ponyWalk.loadRooms()");
+        asKeeper = await run(keeperRows);
+        notTheKeepers = await chooseLogo("window.walkPng(0)", "image/png");
+        await run("ponyWalk.closeSheet()");
+        tooBig = await chooseLogo("window.walkPng(1024 * 1024 + 1)", "image/png");
+        await run("ponyWalk.closeSheet(); window.walkAsKeeper = true");
+        uploaded = await chooseLogo("window.walkPng(0)", "image/png");
+        drawn = await soon(`${logoHere} === 'drawn'`, 8000);
+        afterUpload = { ...(await run(keeperRows)), badge: await run(logoHere), kept: await run("ponyWalk.inn.logo"), atInn: await logoAtInn() };
+        await shot(`${size.name}-inn-logo`);
+        await run("document.getElementById('unlogoBtn').click()");
+        await soon(`${logoHere} === 'letter'`, 8000);
+        afterRemove = { ...(await run(keeperRows)), badge: await run(logoHere), kept: await run("ponyWalk.inn.logo"), atInn: await logoAtInn(), sent: await run("window.walkLogoSent.join()") };
+      } finally {
+        await run("if (window.walkKeeperFetch) window.fetch = window.walkKeeperFetch; window.walkAsKeeper = false; ponyWalk.loadRooms()").catch(() => {});
+        await fetch(innBase + "/api/inn/logo", { method: "DELETE", headers: { ...asWalk, authorization: "Bearer " + ownerKey } });
+      }
+      check(size.name, "someone who is not the innkeeper is offered neither Inn logo nor Remove logo", asSomeone.logo === false && asSomeone.remove === false, JSON.stringify(asSomeone));
+      check(size.name, "the innkeeper is offered Inn logo, and Remove logo only while the inn has one", asKeeper.logo && !asKeeper.remove && afterUpload.remove && !afterRemove.remove && afterRemove.logo, JSON.stringify({ asKeeper, afterUpload, afterRemove }));
+      check(size.name, "the inn's refusal of a logo is said in words: a key that is not the innkeeper's is told only the innkeeper changes it", notTheKeepers.open && notTheKeepers.says === "Not uploaded: Only the innkeeper changes the inn's logo." && notTheKeepers.sent === 1, JSON.stringify(notTheKeepers));
+      check(size.name, "a picture over 1 MB is refused on the page with a plain message and never sent to the inn", tooBig.open && /over 1 MB/.test(tooBig.says) && tooBig.sent === 1, JSON.stringify(tooBig));
+      check(size.name, "the innkeeper uploads a PNG and the inn's badge shows it at once, from the address the inn answered", !uploaded.open && drawn && afterUpload.badge === "drawn" && /\/api\/inn\/logo\?v=/.test(afterUpload.kept || "") && afterUpload.kept === afterUpload.atInn, JSON.stringify({ uploaded, afterUpload }));
+      check(size.name, "Remove logo clears the inn's logo and the badge shows the inn's initial again", afterRemove.badge === "letter" && afterRemove.kept === null && afterRemove.atInn === null && afterRemove.sent === "PUT,PUT,DELETE", JSON.stringify(afterRemove));
+
       const friendAndDmRows = "[...document.querySelectorAll('#friendList .row, #dmList .row')].filter((row) => row.offsetParent !== null).map((row) => row.textContent)";
       const firstNick = await run("ponyWalk.me.nick.replace('@', '')");
       await knock(secondKey, "/api/friends", { as: secondMe.as, name: firstNick });
