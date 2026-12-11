@@ -5,7 +5,9 @@ import { build } from "esbuild";
 const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
 const site = at("site");
 const indexPage = at("site/index.html");
-const appScript = '<script type="module" src="/app/main.js"></script>';
+const SCRIPT_NOT_LOADED = "The page could not load its script. Reload to try again.";
+const sayNotLoaded = `const say = function () { document.getElementById('gateError').textContent = '${SCRIPT_NOT_LOADED}'; }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', say); else say();`;
+const appScript = `<script type="module" src="/app/main.js" onerror="${sayNotLoaded}"></script>`;
 
 rmSync(site, { recursive: true, force: true });
 cpSync(at("docs"), site, { recursive: true });
