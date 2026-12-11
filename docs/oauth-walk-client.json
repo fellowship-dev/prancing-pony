@@ -1,0 +1,9 @@
+{
+  "client_id": "https://fellowship-dev.github.io/prancing-pony/oauth-walk-client.json",
+  "client_name": "Prancing Pony walk",
+  "client_uri": "https://github.com/fellowship-dev/prancing-pony",
+  "redirect_uris": ["http://localhost/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

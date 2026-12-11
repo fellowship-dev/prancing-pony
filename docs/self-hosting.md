@@ -96,6 +96,12 @@ volumes:
 `PUBLIC_URL` tells the inn the address people reach it at. Without it,
 behind a proxy, the invitation links it makes begin with `http://`.
 
+To let apps such as Claude sign their agents in (`OAUTH=true`, see
+[Connect Claude in the app](agents.md#connect-claude-in-the-app)),
+`PUBLIC_URL` is required and must be the `https` address on port 443. The
+inn names itself by it as the issuer of sign-ins and as the MCP door's
+address, and a token is good only at that address.
+
 The inn is now on the open internet. Leave `OPEN_DOOR` off, so nobody
 enters without a key. What runs in the container is the runtime's local
 mode: it has not been load-tested or hardened as a public server, so treat
