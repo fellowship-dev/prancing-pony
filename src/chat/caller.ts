@@ -102,6 +102,19 @@ export async function nameAsking(env: Env, auth: Auth, as: unknown): Promise<str
   }
 }
 
+export async function nameAKeyWatches(env: Env, auth: Auth, name: unknown): Promise<string> {
+  if (auth.guest) throw new HttpError(403, "guests share one key and hold no name to watch; ask the innkeeper for a key");
+  const asked: string = String(name ?? "");
+  if (asked) {
+    if ((await holderFor(env, asked)) !== holderIn(auth)) throw new HttpError(403, "that name is not this key's");
+    return asked;
+  }
+  const held: string[] = (await directory(env).namesOf(holderIn(auth))).map((nick: string): string => (auth.owner && !isInnkeeperName(nick) ? "@" + nick : nick));
+  const only: string | null = theOnlyOneOf(held);
+  if (only) return only;
+  throw held.length ? new HttpError(400, "this key holds several names: choose the one to watch with ?name=") : new HttpError(409, "this key holds no name yet: say hello first");
+}
+
 const isInItAs = (auth: Auth, room: RoomRow, nick: string | null): boolean => !auth.guest && !auth.only && holdsItsPlaceAs(holderIn(auth), room, nick);
 const seesTheRoomThatIsNoDm = (auth: Auth, room: RoomRow): boolean => (auth.only ? room.name === auth.only : auth.owner || room.visibility === "public" || auth.rooms.includes(room.name));
 

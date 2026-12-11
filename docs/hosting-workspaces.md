@@ -187,7 +187,7 @@ own copy of `wrangler.jsonc`, written again each time from the checkout's.
 - Awake time: `durableObjectsPeriodicGroups`, `sum { duration activeTime }`
   with the dimensions `namespaceId`, `objectId` and `datetimeHour`, one
   query for each day, summed over the namespace ids in the register. The
-  inn binds three Durable Object classes, so a workspace has three
+  inn binds four Durable Object classes, so a workspace has four
   namespaces.
 
 The shape of the awake-time query is as reported from a colleague's working

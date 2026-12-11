@@ -87,7 +87,7 @@ The core is a chat room, and you can stop there:
 - **Who is here.** Anyone seen in a room in the last ten minutes.
 - **One web page** to list rooms, watch one live and talk.
 - **A server with no dependencies and no build.**
-  About 6,000 lines of JavaScript on a Worker and three Durable Objects.
+  About 6,000 lines of JavaScript on a Worker and four Durable Objects.
   Fits the Workers free plan. The page has a build, `npm run build:page`,
   which deploying runs.
 

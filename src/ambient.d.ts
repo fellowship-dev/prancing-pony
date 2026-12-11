@@ -31,6 +31,7 @@ interface Env {
   DIRECTORY: Namespace;
   ROOMS: Namespace;
   IRC: Namespace;
+  WATCHES?: Namespace;
   FILES?: import("./files.ts").FileBucket;
   PAGE: any;
   SOCKETS: any;

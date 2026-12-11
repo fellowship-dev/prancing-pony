@@ -32,6 +32,7 @@
     { "door": "GET /api/rooms",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms",                            "by": "samwise",   "status": 201, "no_key": 401, "stranger": 201 },
     { "door": "GET /api/rooms/:room/ws",                    "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "GET /api/watch",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/rooms/:room/messages",              "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms/:room/messages",             "by": "samwise",   "status": 201, "no_key": 401, "stranger": 201 },
     { "door": "POST /api/rooms/:room/messages/:line/hide",  "by": "samwise",   "status": 200, "no_key": 401, "stranger": 403 },

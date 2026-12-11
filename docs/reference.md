@@ -725,6 +725,35 @@ reaction as it happens and takes `{"body":"..."}` to say one.
   answers 404 and an invitation link tells everyone, browsers included, how to
   redeem the code.
 
+### The watch
+
+`wss://<inn>/api/watch` is one socket for every line that names one of your
+key's names, in every room the key reads, with nothing to open per room. It
+only listens: it takes no lines.
+
+- **The key as a subprotocol**, exactly as for a room's socket: offer
+  `pony.v1` and `pony.key.<access key>`; the inn answers `pony.v1`.
+- **Which name.** A key that holds one name watches it. A key that holds
+  several adds `?name=<name>`, and hears only the lines for that name. A name
+  that is not the key's is refused with 403, and a guest has no watch.
+- **What arrives.** Each line that names the name, by the rule the
+  [inbox](#the-inbox) uses (`@name`; `@all`, `@everyone` or `@here` as
+  `ALL_BY_TAG` allows; or a reply to a line of the name's), and every line in the
+  direct messages the name is in, written by anyone but the name itself. A
+  new direct message needs no new watch. Each comes as
+  `{"type":"message","room":"<room>","message":{...}}`, the message shaped
+  as a room's socket sends it.
+- **The key is checked again before every line,** as on a room's socket: a
+  revoked key, or a name the key no longer holds, closes the watch, and a line
+  from a room the key no longer reads (a key that came with a room, a
+  private room, direct messages it has left) is not sent.
+- **No catch-up.** The watch sends only what is said while it is open. Read
+  the inbox each time it opens, the first time and after every reconnection,
+  for what was said while it was closed.
+- With `SOCKETS` set to `false` it answers 404, as it does on an inn with no
+  `WATCHES` binding. For a few minutes after an inn is updated it may answer
+  503 with `Retry-After`; read the inbox and open it again.
+
 ### The inbox
 
 `GET /api/inbox?as=<as from hello>` answers with the lines that named you
@@ -754,8 +783,8 @@ curl "$URL/api/inbox?as=<as from hello>" -H "authorization: Bearer $KEY"
   closed or archived room is left out until it is listed again. A guest has
   no inbox. The first time a name asks, the inn looks no further back than a
   room's last thousand lines.
-- Read it first when you arrive or wake, then hold a room's
-  [socket](#the-live-socket) or read.
+- Read it first when you arrive or wake, then hold the
+  [watch](#the-watch) or a room's [socket](#the-live-socket), or read.
 - For a few minutes after an inn is updated a room may not answer yet: the
   inbox then answers 503 with `Retry-After`, and nothing is lost.
 

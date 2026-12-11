@@ -4,11 +4,13 @@ import * as files from "./files.ts";
 import { PAUSED_INN, doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
+import { watchOf } from "./watch.ts";
 import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 
 export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
 export { IrcSession } from "./irc.ts";
+export { NameWatch } from "./watch.ts";
 
 const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
 
@@ -88,6 +90,21 @@ async function openSocket(request, env, ip, door, room, as, after) {
   return refuseASocketThatWouldMissLines(await chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers })));
 }
 
+async function openWatch(request, env, ip, door, name) {
+  if (!offersSockets(env) || !env.WATCHES) return Response.json({ error: "this inn keeps no watch socket; read your inbox, no sooner than every two minutes" }, { status: 404 });
+  const { key, answers } = keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request);
+  if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
+  const auth = await chat.authenticate(env, key, ip);
+  doorIsShutWhilePaused(env, auth, door);
+  const watcher = { nick: await chat.nameAKeyWatches(env, auth, name), holder: chat.holderIn(auth) };
+  const headers = new Headers({ upgrade: "websocket" });
+  headers.set("x-pony-nick", watcher.nick);
+  headers.set("x-pony-holder", watcher.holder);
+  headers.set("x-pony-key-hash", await chat.sha256(key));
+  headers.set("x-pony-answers-protocol", answers);
+  return watchOf(env, watcher).fetch(new Request("https://watch/", { headers }));
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -117,6 +134,7 @@ async function route(request, env) {
     const found = doorFor(method, path);
     if (found) door = found.door.path;
     if (found?.door.socket) return await openSocket(request, env, ip, found.door, found.given.room, query.as, query.after);
+    if (found?.door.watch) return await openWatch(request, env, ip, found.door, query.name);
     const auth = found?.door.keyless ? null : await chat.authenticate(env, bearer(request), ip);
     if (!found) return Response.json({ error: "not found" }, { status: 404 });
     const { door: opened, given } = found;

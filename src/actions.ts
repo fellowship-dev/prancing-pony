@@ -14,6 +14,7 @@ interface Door {
   keyless?: boolean;
   anyMethod?: boolean;
   socket?: boolean;
+  watch?: boolean;
   rawBody?: boolean;
   run?: Run;
 }
@@ -411,6 +412,11 @@ export const ACTIONS: Action[] = [
     name: "socket",
     none: "a live socket, which a tool call cannot hold open; a tool reads with read",
     doors: [{ method: "GET", path: "/api/rooms/:room/ws", anyMethod: true, socket: true }],
+  },
+  {
+    name: "watch",
+    none: "a live socket for every line that names one name, which a tool call cannot hold open; a tool reads with inbox",
+    doors: [{ method: "GET", path: "/api/watch", anyMethod: true, watch: true }],
   },
   {
     name: "import",

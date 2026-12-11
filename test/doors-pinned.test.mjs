@@ -65,6 +65,7 @@ async function anInnMidEvening() {
   await call("POST", "/api/dm/setting", nob.key, { as: nob.as, dms: "open" });
   const hook = (await call("POST", `${STABLE}/hooks`, OWNER, { name: "ci" })).url;
   env.ROOMS.get("stable").fetch = async () => new Response("the room would upgrade here");
+  env.WATCHES.get = () => ({ fetch: async () => new Response("the watch would upgrade here") });
   return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code, hook };
 }
 
@@ -104,6 +105,7 @@ const KNOCKS = {
   "GET /api/rooms": plainly("/api/rooms"),
   "POST /api/rooms": plainly("/api/rooms", { name: "kitchen" }),
   "GET /api/rooms/:room/ws": { at: (inn, who) => `${STABLE}/ws${named(who)}`, socket: true },
+  "GET /api/watch": { at: () => "/api/watch", socket: true },
   "GET /api/rooms/:room/messages": plainly(`${STABLE}/messages`),
   "POST /api/rooms/:room/messages": asYourself(`${STABLE}/messages`, () => ({ body: "evening all" })),
   "POST /api/rooms/:room/messages/:line/hide": { at: (inn) => `${STABLE}/messages/${inn.said}/hide`, send: (inn, who) => ({ as: who.as }) },

@@ -1,6 +1,6 @@
 # Running an inn on Cloudflare
 
-One Worker and three Durable Objects on your own account; it fits the
+One Worker and four Durable Objects on your own account; it fits the
 Workers free plan. For a machine of your own, see
 [self-hosting](self-hosting.md).
 

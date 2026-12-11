@@ -17,6 +17,7 @@ const A_REMOVED_NAME_STAYS_HELD = true;
 type JobOnThisHost = { room: string; id: string; line?: number; contract?: number };
 const numberOnThisHost = (job: JobOnThisHost): number | undefined => job.line ?? job.contract;
 type Taker = { nick: string; holder: string };
+export type Watcher = { nick: string; holder: string };
 type Person = { name: string; holder: string };
 export type NameTakenAlong = { name: string; display?: string; tags: string[]; held: boolean; removed?: boolean; hook?: boolean };
 type Friendship = { nick_a: string; nick_b: string; state: string; asked_by: string; ts: number };
@@ -145,6 +146,7 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pushes (
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
       p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, endpoint))`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS watches (nick TEXT NOT NULL, holder TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, holder))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS labels_given (label TEXT PRIMARY KEY)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS friends (nick_a TEXT NOT NULL, nick_b TEXT NOT NULL, state TEXT NOT NULL, asked_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick_a, nick_b))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS dm_settings (nick TEXT PRIMARY KEY, setting TEXT NOT NULL)");
@@ -742,18 +744,34 @@ export class Directory extends DurableObject {
     return this.sql.exec("DELETE FROM pushes WHERE nick = ? AND endpoint = ?", nick, endpoint).rowsWritten > 0;
   }
 
+  holderSeesTheRoomAs(found: RoomRow, holder: string, nick: string): boolean {
+    if (found.dm) return holdsItsPlaceAs(holder, found, nick);
+    if (holder === INNKEEPER_HOLDER) return true;
+    const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", holder).toArray()[0];
+    if (cameWith) return cameWith.room === found.name;
+    if (found.visibility === "public") return true;
+    const key = this.sql.exec("SELECT rooms FROM keys WHERE label = ?", holder).toArray()[0];
+    return !!key && JSON.parse(key.rooms).includes(found.name);
+  }
+
   pushesVisibleIn(room) {
     const found = this.getRoom(room);
     if (!found) return [];
-    return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => {
-      if (found.dm) return holdsItsPlaceAs(row.holder, found, row.nick);
-      if (row.holder === "owner") return true;
-      const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.holder).toArray()[0];
-      if (cameWith) return cameWith.room === room;
-      if (found.visibility === "public") return true;
-      const key = this.sql.exec("SELECT rooms FROM keys WHERE label = ?", row.holder).toArray()[0];
-      return !!key && JSON.parse(key.rooms).includes(room);
-    });
+    return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => this.holderSeesTheRoomAs(found, row.holder, row.nick));
+  }
+
+  watchOpened({ nick, holder }: Watcher): void {
+    this.sql.exec("INSERT INTO watches (nick, holder, ts) VALUES (?, ?, ?) ON CONFLICT(nick, holder) DO UPDATE SET ts = excluded.ts", nick, holder, Date.now());
+  }
+
+  watchClosed({ nick, holder }: Watcher): void {
+    this.sql.exec("DELETE FROM watches WHERE nick = ? AND holder = ?", nick, holder);
+  }
+
+  watchesVisibleIn(room: string): Watcher[] {
+    const found: RoomRow | null = this.getRoom(room);
+    if (!found) return [];
+    return this.sql.exec("SELECT nick, holder FROM watches").toArray().filter((row: Watcher): boolean => this.holderSeesTheRoomAs(found, row.holder, row.nick));
   }
 
   countUpload({ holder, day, bytes, most }) {
@@ -1162,6 +1180,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM nicks WHERE holder = ?", label);
     this.sql.exec("DELETE FROM tags WHERE holder = ?", label);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM watches WHERE holder = ?", label);
     this.sql.exec("DELETE FROM removed WHERE holder = ?", label);
     this.endInvitationsMadeBy(label);
     this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", label);

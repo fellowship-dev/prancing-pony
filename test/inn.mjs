@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFile } from "node:fs/promises";
 import { basename, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import worker, { Directory, Room } from "../src/index.ts";
+import worker, { Directory, NameWatch, Room } from "../src/index.ts";
 import { IrcConversation, IrcSession, newSessionState } from "../src/irc.ts";
 
 export { worker };
@@ -26,7 +26,7 @@ function makeCtx() {
     for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec(`DROP TABLE "${name}"`);
   };
   const sockets = [];
-  return { storage: { sql, deleteAll }, sockets, getWebSockets: () => sockets, waitUntil: (work) => background.push(work) };
+  return { storage: { sql, deleteAll }, sockets, getWebSockets: () => sockets, acceptWebSocket: (socket) => sockets.push(socket), waitUntil: (work) => background.push(work) };
 }
 
 function namespace(Class, env) {
@@ -72,6 +72,7 @@ export function makeEnv(extra = {}, classes = {}) {
   const env = { OWNER_TOKEN: OWNER, INN_KEY: "11".repeat(32), ASSETS: assetsFrom(), ...extra };
   env.DIRECTORY = namespace(classes.Directory || Directory, env);
   env.ROOMS = namespace(classes.Room || Room, env);
+  env.WATCHES = namespace(NameWatch, env);
   const ircSessions = new Map();
   env.IRC = { idFromString: (id) => id, get: (id) => ircSessions.get(id), sessions: ircSessions };
   return env;
