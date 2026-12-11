@@ -118,7 +118,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, apiAt, carryOver, colour, dropDoor, el, forgetKept, fromBase64url, hostOf, identicon, innAt, innFromPush, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, carryOver, colour, dropDoor, el, forgetKept, hostOf, identicon, innAt, innFromPush, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, tabTitle, upgradeToInns } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -168,6 +168,17 @@ const lineText = new LineText({
   note: (text) => note(text),
 });
 const { rich, mentionsMe, forgetKeptFiles } = lineText;
+const notices = new Notices({
+  door: () => ({ base, key }),
+  me: () => me,
+  current: () => current,
+  note: (text) => note(text),
+  closeSheet: () => closeSheet(),
+  canOpen: (room) => !!inn && rooms.some((r) => r.name === room),
+  openRoom: (room) => openRoom(room),
+  switchInn: (one, room) => switchInn(one, room),
+});
+const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
 function gateError(text) { $("gateError").textContent = text || ""; }
 
@@ -293,7 +304,7 @@ async function open(known) {
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
   const last = asked || roomAt(slot);
-  if (store.get("notify") === "push") pushOn();
+  notices.renewPush();
   let toOpen = rooms.find((room) => room.name === last);
   if (!toOpen && asked) { await loadArchived(); if (stale()) return; toOpen = archived.find((room) => room.name === asked); }
   if (toOpen) await openRoom(toOpen.name); else await openFirstRoom();
@@ -428,10 +439,6 @@ async function forgetInn(one) {
   await switchInn(left[0], null, null);
 }
 
-async function forgetPushesOf(one) {
-  try { const registration = await pushesOf(one); if (registration) await registration.unregister(); } catch (error) {}
-}
-
 async function loadRooms() {
   const turn = innTurn;
   const data = await api("GET", withMe("/api/rooms"));
@@ -495,8 +502,7 @@ function drawRooms() {
   drawDms();
   $("archivedList").replaceChildren(...archived.map(roomRow));
   if (archivedWord) $("archivedList").append(el("div", "label", archivedWord));
-  const total = mentioned.size || unread.size;
-  document.title = (total ? "(" + total + ") " : "") + (current ? headingOf(current) + " · " : "") + (inn ? inn.name : "The Prancing Pony");
+  document.title = tabTitle(mentioned, unread, current ? headingOf(current) : null, inn ? inn.name : null);
 }
 
 async function openFirstRoom() { const first = rooms.find((room) => !room.dm) || rooms[0]; if (first) await openRoom(first.name); else showEmpty(); }
@@ -547,14 +553,6 @@ async function openRoom(name) {
   connect(name);
   loadPeople();
   if (!touch) $("text").focus();
-}
-
-async function clearNotices(room) {
-  try {
-    const registration = await pushesHere();
-    if (!registration || !registration.getNotifications) return;
-    for (const notice of await registration.getNotifications({ tag: "pony-" + room })) notice.close();
-  } catch (error) {}
 }
 
 function markSeen(seq) {
@@ -1552,7 +1550,7 @@ $("meBtn").onclick = () => {
       $("me").textContent = me.nick;
       keptOfMe = { display: "", status: "" };
       if (current) connect(current);
-      if (store.get("notify") === "push") pushOn();
+      notices.renewPush();
       loadFriends();
     });
     if (!guest) {
@@ -1563,83 +1561,6 @@ $("meBtn").onclick = () => {
     if (Object.keys(under).length) throw Object.assign(new Error("The inn refused what is marked."), { under });
   }, "Saving…");
 };
-
-function notify(message) {
-  if (store.get("notify") !== "on" || !("Notification" in window) || Notification.permission !== "granted") return;
-  try {
-    const n = new Notification(bareName(message.nick) + (String(current).startsWith("dm-") ? "" : " in #" + current), { body: String(message.body).slice(0, 160), tag: "pony-" + current });
-    n.onclick = () => { window.focus(); n.close(); };
-  } catch (error) {}
-}
-
-async function pushOn() {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
-  const one = innsKept().find((kept) => isHere(kept)), as = me.as;
-  if (!one) return false;
-  let info;
-  try { info = await apiAt(one, "GET", "/api/push/key"); } catch (error) { return false; }
-  try {
-    const registration = await navigator.serviceWorker.register("/sw.js", { scope: pushScopeOf(one) });
-    await activated(registration);
-    const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64url(info.key) });
-    await apiAt(one, "POST", "/api/push/subscribe", { as, subscription: subscription.toJSON() });
-    return true;
-  } catch (error) { return false; }
-}
-
-async function pushOff() {
-  for (const one of innsKept()) {
-    try {
-      const registration = await pushesOf(one);
-      const subscription = registration && (await registration.pushManager.getSubscription());
-      if (!subscription) continue;
-      const name = nameAt(one.id) || String(one.nick || "").replace(/^@/, "");
-      if (isHere(one) || name) try {
-        const as = isHere(one) ? me.as : (await apiAt(one, "POST", "/api/hello", { name })).as;
-        await apiAt(one, "POST", "/api/push/unsubscribe", { as, endpoint: subscription.endpoint });
-      } catch (error) {}
-      await subscription.unsubscribe();
-    } catch (error) {}
-  }
-}
-
-const pushesHere = () => pushesOf(innsKept().find((one) => isHere(one)));
-async function pushesOf(one) {
-  try {
-    const scope = pushScopeOf(one);
-    const registration = await navigator.serviceWorker.getRegistration(scope);
-    return registration && registration.scope === scope ? registration : null;
-  } catch (error) { return null; }
-}
-
-function activated(registration) {
-  const coming = registration.installing || registration.waiting;
-  if (registration.active || !coming) return Promise.resolve();
-  return new Promise((done) => coming.addEventListener("statechange", () => { if (coming.state === "activated") done(); }));
-}
-
-function openPushed({ openRoom: room, scope }) {
-  closeSheet();
-  const one = scope && innsKept().find((kept) => pushScopeOf(kept) === scope);
-  if (one && !isHere(one)) return switchInn(one, room);
-  if (room && inn && rooms.some((r) => r.name === room)) openRoom(room);
-}
-
-const notifying = () => ["push", "on"].includes(store.get("notify")) && "Notification" in window && Notification.permission === "granted";
-function drawNotify() {
-  const able = "Notification" in window;
-  $("notifyBtn").hidden = !able;
-  if (able) $("notifyBtn").querySelector(".name").textContent = !notifying() ? "Notify me of mentions" : store.get("notify") === "push" ? "Notifying you, even when closed" : "Notifying you while this page is open";
-}
-$("notifyBtn").onclick = async () => {
-  if (notifying()) { await pushOff(); store.set("notify", "off"); return drawNotify(); }
-  const answer = await Notification.requestPermission();
-  if (answer !== "granted") { store.set("notify", "off"); note("This browser is not allowing notifications for this page."); return drawNotify(); }
-  store.set("notify", (await pushOn()) ? "push" : "on");
-  drawNotify();
-};
-drawNotify();
-if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (event) => openPushed(event.data || {}));
 
 $("keyBtn").onclick = () => {
   const address = base || location.origin;
@@ -1750,8 +1671,8 @@ window.ponyWalk = {
   get lastSeq() { return lastSeq; }, set lastSeq(value) { lastSeq = value; },
   get noteAnswer() { return noteAnswer; }, set noteAnswer(value) { noteAnswer = value; },
   get owner() { return owner; }, set owner(value) { owner = value; },
-  get pushOff() { return pushOff; }, set pushOff(value) { pushOff = value; },
-  get pushOn() { return pushOn; }, set pushOn(value) { pushOn = value; },
+  get pushOff() { return notices.pushOff; }, set pushOff(value) { notices.pushOff = value; },
+  get pushOn() { return notices.pushOn; }, set pushOn(value) { notices.pushOn = value; },
   get readAgainEveryMs() { return wire.readAgainEveryMs; }, set readAgainEveryMs(value) { wire.readAgainEveryMs = value; },
   get retry() { return wire.retry; }, set retry(value) { wire.retry = value; },
   get socketTriedAgainEveryMs() { return wire.socketTriedAgainEveryMs; }, set socketTriedAgainEveryMs(value) { wire.socketTriedAgainEveryMs = value; },
