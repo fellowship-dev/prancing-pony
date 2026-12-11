@@ -539,7 +539,7 @@ async function loadRooms() {
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
-  $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; $("unlogoBtn").hidden = !owner || !inn.logo; $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
+  $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; offerLogoRemoval(); $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   offerArchive();
   if ($("archivedList").hidden) showRooms(); else await loadArchived();
   keepDmShutTrue();
@@ -1693,20 +1693,23 @@ $("inviteBtn").onclick = () => {
   }, "Creating…");
 };
 
-function wearLogo(logo) { inn.logo = logo; keepHere(); drawInns(); $("unlogoBtn").hidden = !owner || !logo; }
+function offerLogoRemoval() { $("unlogoBtn").hidden = !owner || !inn.logo; }
+function wearLogo(logo, turn) { if (turn !== innTurn) return; inn.logo = logo; keepHere(); drawInns(); offerLogoRemoval(); }
 
 $("logoBtn").onclick = () => {
   sheet("Inn logo", [{ type: "note", label: "Everyone sees it on the inn's badge in place of its initial. A PNG, JPEG or WebP picture of at most 1 MB." }, { type: "file", name: "picture", label: "Picture for the inn's logo", accept: LOGO_TYPES.join(",") }], "Upload", async ({ picture }) => {
     const unfit = logoUnfit(picture);
     if (unfit) throw new Error(unfit);
-    try { wearLogo((await hand("/api/inn/logo", picture, picture.type, "PUT")).logo); }
+    const turn = innTurn;
+    try { wearLogo((await hand("/api/inn/logo", picture, picture.type, "PUT")).logo, turn); }
     catch (error) { throw new Error("Not uploaded: " + logoRefusal(error)); }
   }, "Uploading…");
 };
 
 $("unlogoBtn").onclick = async () => {
   if (!confirm("Remove the inn's logo? Its badge shows the inn's initial again.")) return;
-  try { wearLogo((await api("DELETE", "/api/inn/logo")).logo); }
+  const turn = innTurn;
+  try { wearLogo((await api("DELETE", "/api/inn/logo")).logo, turn); }
   catch (error) { note("Not removed: " + logoRefusal(error)); }
 };
 

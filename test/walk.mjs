@@ -2079,23 +2079,27 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await cdp("Page.reload");
       await until(inside(innBase, "first"), "the first inn after a reload, as the inn itself describes it", 20000);
       await run(`(() => { const png = Uint8Array.from(atob(${JSON.stringify(STRIPED_PNG.toString("base64"))}), (c) => c.charCodeAt(0)); window.walkPng = (size) => { const bytes = new Uint8Array(Math.max(size, png.length)); bytes.set(png); return bytes; }; })()`);
-      const asSomeone = await run(keeperRows);
-      await run(`(() => { const real = window.fetch; window.walkKeeperFetch = real; window.walkLogoSent = []; window.walkAsKeeper = false; window.fetch = async (asked, how = {}) => { const address = String(asked), method = how.method || "GET"; if (address.includes("/api/inn/logo") && method !== "GET") { window.walkLogoSent.push(method); if (window.walkAsKeeper) how = { ...how, headers: { ...how.headers, authorization: ${JSON.stringify("Bearer " + ownerKey)} } }; } const answer = await real(asked, how); if (!/\\/api\\/rooms(\\?|$)/.test(address) || method !== "GET") return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, owner: true }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
-      await run("ponyWalk.loadRooms()");
-      const asKeeper = await run(keeperRows);
-      const notTheKeepers = await chooseLogo("window.walkPng(0)", "image/png");
-      await run("ponyWalk.closeSheet()");
-      const tooBig = await chooseLogo("window.walkPng(1024 * 1024 + 1)", "image/png");
-      await run("ponyWalk.closeSheet(); window.walkAsKeeper = true");
-      const uploaded = await chooseLogo("window.walkPng(0)", "image/png");
-      const drawn = await soon(`${logoHere} === 'drawn'`, 8000);
-      const afterUpload = { ...(await run(keeperRows)), badge: await run(logoHere), kept: await run("ponyWalk.inn.logo"), atInn: await logoAtInn() };
-      await shot(`${size.name}-inn-logo`);
-      await run("document.getElementById('unlogoBtn').click()");
-      await soon(`${logoHere} === 'letter'`, 8000);
-      const afterRemove = { ...(await run(keeperRows)), badge: await run(logoHere), kept: await run("ponyWalk.inn.logo"), atInn: await logoAtInn(), sent: await run("window.walkLogoSent.join()") };
-      await run("window.fetch = window.walkKeeperFetch; window.walkAsKeeper = false; ponyWalk.loadRooms()");
-      await fetch(innBase + "/api/inn/logo", { method: "DELETE", headers: { ...asWalk, authorization: "Bearer " + ownerKey } });
+      let asSomeone, asKeeper, notTheKeepers, tooBig, uploaded, drawn, afterUpload, afterRemove;
+      try {
+        asSomeone = await run(keeperRows);
+        await run(`(() => { const real = window.fetch; window.walkKeeperFetch = real; window.walkLogoSent = []; window.walkAsKeeper = false; window.fetch = async (asked, how = {}) => { const address = String(asked), method = how.method || "GET"; if (address.includes("/api/inn/logo") && method !== "GET") { window.walkLogoSent.push(method); if (window.walkAsKeeper) how = { ...how, headers: { ...how.headers, authorization: ${JSON.stringify("Bearer " + ownerKey)} } }; } const answer = await real(asked, how); if (!/\\/api\\/rooms(\\?|$)/.test(address) || method !== "GET") return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, owner: true }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()`);
+        await run("ponyWalk.loadRooms()");
+        asKeeper = await run(keeperRows);
+        notTheKeepers = await chooseLogo("window.walkPng(0)", "image/png");
+        await run("ponyWalk.closeSheet()");
+        tooBig = await chooseLogo("window.walkPng(1024 * 1024 + 1)", "image/png");
+        await run("ponyWalk.closeSheet(); window.walkAsKeeper = true");
+        uploaded = await chooseLogo("window.walkPng(0)", "image/png");
+        drawn = await soon(`${logoHere} === 'drawn'`, 8000);
+        afterUpload = { ...(await run(keeperRows)), badge: await run(logoHere), kept: await run("ponyWalk.inn.logo"), atInn: await logoAtInn() };
+        await shot(`${size.name}-inn-logo`);
+        await run("document.getElementById('unlogoBtn').click()");
+        await soon(`${logoHere} === 'letter'`, 8000);
+        afterRemove = { ...(await run(keeperRows)), badge: await run(logoHere), kept: await run("ponyWalk.inn.logo"), atInn: await logoAtInn(), sent: await run("window.walkLogoSent.join()") };
+      } finally {
+        await run("if (window.walkKeeperFetch) window.fetch = window.walkKeeperFetch; window.walkAsKeeper = false; ponyWalk.loadRooms()").catch(() => {});
+        await fetch(innBase + "/api/inn/logo", { method: "DELETE", headers: { ...asWalk, authorization: "Bearer " + ownerKey } });
+      }
       check(size.name, "someone who is not the innkeeper is offered neither Inn logo nor Remove logo", asSomeone.logo === false && asSomeone.remove === false, JSON.stringify(asSomeone));
       check(size.name, "the innkeeper is offered Inn logo, and Remove logo only while the inn has one", asKeeper.logo && !asKeeper.remove && afterUpload.remove && !afterRemove.remove && afterRemove.logo, JSON.stringify({ asKeeper, afterUpload, afterRemove }));
       check(size.name, "the inn's refusal of a logo is said in words: a key that is not the innkeeper's is told only the innkeeper changes it", notTheKeepers.open && notTheKeepers.says === "Not uploaded: Only the innkeeper changes the inn's logo." && notTheKeepers.sent === 1, JSON.stringify(notTheKeepers));
