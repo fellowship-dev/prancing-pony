@@ -55,6 +55,7 @@ socket.onmessage = (event) => {
   if (message.method === "Fetch.requestPaused") socket.send(JSON.stringify({ id: ++nextId, method: "Fetch.fulfillRequest", params: message.params.request.method === "GET" ? { requestId: message.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "image/png" }], body: STRIPED_PNG.toString("base64") } : { requestId: message.params.requestId, responseCode: 404 } }));
   if (message.method === "Network.requestWillBeSent") requested.push({ address: message.params.request.url, method: message.params.request.method, withKey: Object.entries(message.params.request.headers).some(([name, value]) => name.toLowerCase() === "authorization" && value === "Bearer " + key) });
   if (message.method === "Network.webSocketCreated") requested.push({ address: message.params.url, method: "GET", withKey: false });
+  if (message.method === "Runtime.exceptionThrown") noteReached(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
   if (message.method === "Runtime.exceptionThrown") problems.push("page error: " + (message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text).split("\n")[0]);
   if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") problems.push("console error: " + message.params.args.map((a) => a.value || a.description || "").join(" ").slice(0, 200));
 };
@@ -63,9 +64,33 @@ const cdp = (method, params = {}) => new Promise((done, fail) => {
   waiting.set(id, (message) => (message.error ? fail(new Error(method + ": " + message.error.message)) : done(message.result)));
   socket.send(JSON.stringify({ id, method, params }));
 });
+const pageSource = server ? readFileSync(resolve(args.page), "utf8") : await (await fetch(page)).text();
+const pageNames = new Set(pageSource.slice(pageSource.indexOf("<script>")).split("\n").flatMap((line) => {
+  const declared = line.match(/^(?:async\s+)?(?:function\*?|class)\s+([\w$]+)/);
+  if (declared) return [declared[1]];
+  const list = line.match(/^(?:let|const|var)\s+(.*)/);
+  if (!list) return [];
+  const names = [];
+  let depth = 0, quote = "", expecting = true;
+  for (let at = 0; at < list[1].length; at++) {
+    const c = list[1][at];
+    if (quote) { if (c === "\\") at++; else if (c === quote) quote = ""; }
+    else if ("\"'`".includes(c)) quote = c;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (!depth && c === ",") expecting = true;
+    else if (expecting && /[\w$]/.test(c)) { const name = list[1].slice(at).match(/^[\w$]+/)[0]; names.push(name); at += name.length - 1; expecting = false; }
+    else if (!/\s/.test(c)) expecting = false;
+  }
+  return names;
+}));
+const REACHED = "the walk reached the page's own ";
+const reached = [];
+const throughTheSeam = (expression) => `(() => { const walkMayNotReach = new Set(${JSON.stringify([...pageNames])}); with (new Proxy({}, { has: (_, name) => walkMayNotReach.has(name), get: (_, name) => { if (name === Symbol.unscopables) return undefined; throw new Error(${JSON.stringify(REACHED)} + String(name) + ", not window.ponyWalk"); }, set: (_, name) => { throw new Error(${JSON.stringify(REACHED)} + String(name) + ", not window.ponyWalk"); } })) return eval(${JSON.stringify(expression)}); })()`;
+const noteReached = (text) => { const at = String(text).indexOf(REACHED); if (at >= 0) reached.push(String(text).slice(at + REACHED.length).match(/^[\w$]*/)[0]); };
 const run = async (expression) => {
-  const result = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-  if (result.exceptionDetails) throw new Error("in page: " + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
+  const result = await cdp("Runtime.evaluate", { expression: throughTheSeam(expression), awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) { const said = result.exceptionDetails.exception?.description || result.exceptionDetails.text; noteReached(said); throw new Error("in page: " + said); }
   return result.result.value;
 };
 const until = async (expression, what, ms = 15000) => {
@@ -108,7 +133,7 @@ await cdp("Network.enable");
 await cdp("Fetch.enable", { patterns: [{ urlPattern: INN_BEFORE_FILES_HAD_ROOMS }] });
 const READS_AGAIN_EVERY_MS = 120000, READS_HURRIED_EVERY_MS = 500, SOCKET_TRIED_HURRIED_EVERY_MS = 5000;
 const NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
-await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `addEventListener("DOMContentLoaded", () => { readAgainEveryMs = ${READS_HURRIED_EVERY_MS}; });` });
+await cdp("Page.addScriptToEvaluateOnNewDocument", { source: throughTheSeam(`addEventListener("DOMContentLoaded", () => { readAgainEveryMs = ${READS_HURRIED_EVERY_MS}; });`) });
 const keepsFiles = (await (await fetch(innBase + "/api/rooms", { headers: asWalk })).json()).files === true;
 const leaveFile = async (name, type, bytes) => {
   const answer = await fetch(`${innBase}/api/files?name=${name}&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body: bytes });
@@ -132,7 +157,7 @@ const pickOne = (await knock(key, "/api/hello", { name: "pick-one" })).data, pic
 await say("walk: a line so the room has history (test line)", outside.as);
 
 for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }, { name: "phone", width: 390, height: 844, mobile: true }]) {
-  const sizeFrom = requested.length;
+  const sizeFrom = requested.length, reachedFrom = reached.length;
   try {
     await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: size.mobile });
     await cdp("Emulation.setTouchEmulationEnabled", { enabled: size.mobile });
@@ -2117,6 +2142,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "walk completed", false, error.message);
     try { await shot(`${size.name}-failed`); } catch {}
   }
+  const reachedHere = [...new Set(reached.slice(reachedFrom))];
+  check(size.name, "the walk reaches the page only through window.ponyWalk and element ids, never through the page's own names", pageNames.size > 0 && reachedHere.length === 0, reachedHere.length ? "reached " + reachedHere.join(", ") : `${pageNames.size} page names kept out`);
 }
 
 try { await fetch(`${innBase}/api/rooms/${room}/leave`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as: outside.as }) }); } catch {}
