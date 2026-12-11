@@ -1205,7 +1205,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await tapGoInBox();
       await soon(hasReason, 8000);
       const byReason = await personBox();
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       check(size.name, "a refusal is read from the inn's reason, not its words: reason friends gives the friends sentence even when the words never say friend", byReason.reason === `${pal.nick} takes direct messages only from friends, so ask to be friends first.`, JSON.stringify(byReason));
 
       const unheardOf = "<b>the cellar door is shut tonight</b>";
@@ -1215,7 +1215,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await tapGoInBox();
       await soon(hasReason, 8000);
       const unknownReason = { ...(await personBox()), bold: await run("!!document.querySelector('#sheet b')") };
-      await run("closeSheet()");
+      await run("ponyWalk.closeSheet()");
       check(size.name, "a reason the page does not know shows the inn's own words, as text", unknownReason.reason === unheardOf && !unknownReason.bold && await offeredMessage(pal.nick), JSON.stringify(unknownReason));
 
       await refuseDmOnce(400, { error: "that name came with a room and lasts only as long as it does", reason: "not_a_person", name: hermit.nick });
