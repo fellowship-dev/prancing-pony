@@ -13,6 +13,9 @@ the way to the second.
 
 Clickable: [mockups/index.html#first.landed](mockups/index.html#first.landed).
 
+- **Value moment:** A teammate answers your first line (`first.first_reply`;
+  today `today.teammate`).
+
 ## Before and after
 
 <table>
@@ -83,7 +86,7 @@ stateDiagram-v2
 
 | From | To | Caused by |
 | --- | --- | --- |
-| `keep.landed` | `first.landed` | ([keepers-invitation.md](keepers-invitation.md)) |
+| `keep.landed` | `first.landed` | page: the same screen, where this flow begins ([keepers-invitation.md](keepers-invitation.md)) |
 | `first.landed` | `first.invite_sheet` | you: Invite a teammate |
 | `first.invite_sheet` | `first.link_shown` | you: Make the link; inn: invitation made by the keeper |
 | `first.link_shown` | `first.waiting` | you: Copy, Done |

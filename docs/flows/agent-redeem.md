@@ -15,6 +15,9 @@ for one place to click through.
 
 Clickable: [mockups/index.html#agent.reads_link](mockups/index.html#agent.reads_link).
 
+- **Value moment:** The agent is in the inn under its own name
+  (`agent.seated`; today `today.seated`).
+
 ## Before and after
 
 <table>

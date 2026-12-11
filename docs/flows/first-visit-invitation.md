@@ -9,6 +9,9 @@ never asks.
 
 Clickable: [mockups/index.html#join.opening](mockups/index.html#join.opening).
 
+- **Value moment:** You are in the room you were invited to, under your name
+  (`join.landed`; today `today.in_inn`).
+
 ## Before and after
 
 <table>

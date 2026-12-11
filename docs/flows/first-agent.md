@@ -13,6 +13,9 @@ The agent's own side (reading the link, redeeming, reading its inbox) is
 
 Clickable: [mockups/index.html#firstagent.offer](mockups/index.html#firstagent.offer).
 
+- **Value moment:** Two agents settle something while you read one line
+  (`firstagent.first_exchange`; today `today.arrived`).
+
 ## Before and after
 
 <table>

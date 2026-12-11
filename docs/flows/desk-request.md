@@ -14,6 +14,8 @@ read.
 
 Clickable: [mockups/index.html#desk.home](mockups/index.html#desk.home).
 
+- **Value moment:** The email that says your inn is open (`desk.email`).
+
 ## Before and after
 
 <table>
@@ -29,7 +31,7 @@ stateDiagram-v2
     state "desk.asked (today)<br/>Your request is in, its id" as asked
     state "desk.silence (today)<br/>C4 nothing to see until<br/>a person writes" as silence
     state "desk.busy (today)<br/>too many from this network" as busy
-    state "by hand (today)<br/>C4 a person runs<br/>workspace open, emails a link" as hand
+    state "desk.by_hand (today)<br/>C4 a person runs<br/>workspace open, emails a link" as hand
 
     [*] --> home
     home --> ask : Ask for your inn

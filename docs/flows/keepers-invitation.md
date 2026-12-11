@@ -14,6 +14,9 @@ not show it, and as a moderator she cannot invite anyone (**C1**).
 
 Clickable: [mockups/index.html#keep.email](mockups/index.html#keep.email).
 
+- **Value moment:** Your own inn is open and says what to do first
+  (`keep.landed`; today `today.empty`).
+
 ## Before and after
 
 <table>
@@ -96,7 +99,7 @@ stateDiagram-v2
 | `keep.name` | `keep.redeeming` | you: Come in |
 | `keep.redeeming` | `keep.landed` | inn: key with `moderator` and `human`; `note`: "you keep this inn" |
 | `keep.spent` | `desk.status` | you: Follow your request ([desk-request.md](desk-request.md)) |
-| `keep.landed` | `first.landed` | ([first-room.md](first-room.md)) |
+| `keep.landed` | `first.landed` | page: the same screen, where the next flow begins ([first-room.md](first-room.md)) |
 
 ## Decisions for Max
 

@@ -10,6 +10,9 @@ token may (**C1**), and Ana's page treats her like a full member: a rail, an
 
 Clickable: [mockups/index.html#pass.make](mockups/index.html#pass.make).
 
+- **Value moment:** The outsider is in the one room, and only there
+  (`pass.landed`; today `today.in_room`).
+
 ## Before and after
 
 <table>

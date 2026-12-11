@@ -9,6 +9,9 @@ one inn ([today.md](today.md)).
 
 Clickable: [mockups/index.html#logout.you_menu](mockups/index.html#logout.you_menu).
 
+- **Value moment:** This device holds none of your keys (`logout.out`; today
+  `today.gate`).
+
 ## Before and after
 
 <table>

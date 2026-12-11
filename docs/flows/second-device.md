@@ -12,6 +12,9 @@ FL-1 below asks whether that should change.
 
 Clickable: [mockups/index.html#device.you_menu](mockups/index.html#device.you_menu).
 
+- **Value moment:** You are the same person on the second device
+  (`device.landed`; today `today.in_inn`).
+
 ## Before and after
 
 <table>
@@ -100,6 +103,7 @@ stateDiagram-v2
 | `device.key_shown` | `device.front_door` | you: open the page on the laptop |
 | `device.front_door` | `device.recognised` | you: paste, Continue |
 | `device.front_door` | `device.not_understood` | page: neither a link nor a key |
+| `device.not_understood` | `device.recognised` | you: paste again |
 | `device.recognised` | `device.opening` / `device.front_door` | you: Continue as sam / Not me |
 | `device.opening` | `device.landed` | inn: opened |
 | `device.opening` | `lostkey.refused` | inn: key refused |

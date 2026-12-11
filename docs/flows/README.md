@@ -100,6 +100,9 @@ the phone's palette, theme and density as you tap.
 ## What a flow file holds
 
 1. **One paragraph**: who wants what, and which faults the flow answers.
+   Then its goal, on a line that starts `- **Value moment:**`: one sentence,
+   and the state that shows it, one for "After" and one for "today". Steps
+   are counted to that state.
 2. **Before and after**: two `mermaid` `stateDiagram-v2` charts side by
    side, which GitHub draws. Each state shows its id and a few plain words.
    Mermaid ids cannot hold a dot, so a state is written

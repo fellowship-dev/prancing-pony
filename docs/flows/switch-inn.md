@@ -9,6 +9,9 @@ other inn refuses the key, which is where **F4**'s loop starts, and replaces
 
 Clickable: [mockups/index.html#switch.in_inn](mockups/index.html#switch.in_inn).
 
+- **Value moment:** The other inn is open, in its last room
+  (`switch.landed`; today `today.landed`).
+
 ## Before and after
 
 <table>
@@ -62,6 +65,7 @@ stateDiagram-v2
     refused --> add : Paste a key or link
     refused --> [*] : I lost my key, lostkey.refused
     unreach --> opening : Try again
+    add --> inn : Cancel
     add --> [*] : invitation, join.opening
     add --> [*] : key, device.recognised
     menu --> opening : Open
@@ -97,6 +101,7 @@ stateDiagram-v2
 | `switch.in_inn` | `switch.opening` | you: tap another tile |
 | `switch.in_inn` | `switch.add` / `switch.tile_menu` | you: tap plus / long press a tile |
 | `switch.opening` | `switch.landed` | inn: opened |
+| `switch.landed` | `switch.in_inn` | you: tap Brightwater |
 | `switch.opening` | `switch.key_refused` | inn: 401 for the kept key |
 | `switch.opening` | `switch.unreachable` | inn: no answer |
 | `switch.key_refused` | `switch.removed` / `switch.add` / `lostkey.refused` | you: Remove / Paste a key or link / I lost my key |

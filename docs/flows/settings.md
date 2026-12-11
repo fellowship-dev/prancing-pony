@@ -93,7 +93,9 @@ stateDiagram-v2
     menu --> status : Set a status
     menu --> profile : Edit profile
     menu --> notes : Notifications
+    menu --> msgs : Friend asks
     menu --> page : Settings
+    status --> side : Save or Clear
     menu --> [*] : Log out, logout.confirm
     page --> profile
     page --> notes
@@ -103,6 +105,7 @@ stateDiagram-v2
     page --> inns
     inns --> [*] : Log out of one, logout.confirm_one
     inns --> [*] : Leave, leave.inn_confirm
+    inns --> [*] : Log out of all, logout.confirm
     keys --> [*] : Add a device, device.you_menu
     [*] --> room : the room's name
     room --> level : Notifications

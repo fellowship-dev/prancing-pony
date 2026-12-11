@@ -34,6 +34,9 @@ adds the limit nobody closes: a page can still navigate itself to an outside
 address carrying what it holds in the query. So the page must hold nothing
 private beyond what the room already has.
 
+- **Value moment:** The page you were sent is open and working, inside the
+  room (`artifacts.open`; today `today.files_app`).
+
 ## Before and after
 
 <table>
@@ -89,11 +92,12 @@ stateDiagram-v2
     card --> opening : tap
     opening --> open : the view link
     opening --> gone : 404
-    opening --> dl : no page address
+    card --> dl : no page address
     open --> full : full screen
     full --> open : tap the top
     open --> versions : v3 of 3
     versions --> older : an older copy
+    versions --> open : the newest
     older --> open : the newest
     open --> ask : a link inside
     ask --> open : Stay, or Open in a new tab
@@ -205,18 +209,22 @@ picture already shown does.
 
 | From | To | Caused by |
 | --- | --- | --- |
+| start | `artifacts.attached` | you: pick an `.html` file |
 | `artifacts.attached` | `artifacts.card` | you: send |
 | start | `artifacts.card` | inn: a line arrives with a `/files/…/*.html` link |
 | `artifacts.card` | `artifacts.opening` | you: tap |
 | `artifacts.opening` | `artifacts.open` | inn: a view link |
 | `artifacts.opening` | `artifacts.unreachable` | inn: 404, the file is gone or the room is no longer yours |
 | `artifacts.card` | `artifacts.download` | page: the inn names no page address |
-| `artifacts.open` | `artifacts.full` / back | you: full screen / tap the handle |
+| `artifacts.open` | `artifacts.full` | you: full screen |
+| `artifacts.full` | `artifacts.open` | you: tap the handle |
 | `artifacts.open` | `artifacts.versions` | you: "v2 of 3" |
 | `artifacts.versions` | `artifacts.older` / `artifacts.open` | you: an older copy / the newest |
+| `artifacts.older` | `artifacts.open` | you: Open newest |
 | `artifacts.open` | `artifacts.link_ask` | page: the artifact asks to open a link |
 | `artifacts.link_ask` | `artifacts.open` | you: Stay, or Open in a new tab |
 | `artifacts.open` | `artifacts.blocked` | page: the artifact tried to reach the internet |
+| `artifacts.blocked` | `artifacts.open` | page: the note fades |
 | `artifacts.open` | `artifacts.menu` | you: more |
 | `artifacts.menu` | `artifacts.removed` | you: Remove, then yes |
 | `artifacts.open` | `artifacts.card` | you: close, Escape or back |

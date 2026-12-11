@@ -12,6 +12,9 @@ key, so a second address for the same inn is still recognised
 
 Clickable: [mockups/index.html#inside.recognised](mockups/index.html#inside.recognised).
 
+- **Value moment:** Your inn opens as you, and no second key is made
+  (`inside.opened`).
+
 ## Before and after
 
 <table>
@@ -64,6 +67,7 @@ stateDiagram-v2
     adds --> opened_room : Add it
     adds --> opened : Just open Brightwater
     new_name --> red : Come in
+    new_name --> recognised : Back
     red --> landed_new : second key given
 
     classDef todo stroke-dasharray:5 4

@@ -14,6 +14,9 @@ room's list is new inn work.
 
 Clickable: [mockups/index.html#leave.room_menu](mockups/index.html#leave.room_menu).
 
+- **Value moment:** The room or the inn is gone from your list, and the inn
+  knows (`leave.left`, `leave.inn_left`).
+
 ## Before and after
 
 <table>

@@ -84,6 +84,7 @@ stateDiagram-v2
     [*] --> empty
     empty --> kb : tap the text
     kb --> one : type
+    empty --> one : type, with no phone keyboard
     one --> many : a long line, or a new line
     many --> one : delete
     one --> mention : @
@@ -100,7 +101,7 @@ stateDiagram-v2
     many --> empty : send
     att --> empty : send
     empty --> reply : Reply on a line
-    reply --> empty : x
+    reply --> empty : x, or send
     empty --> ro : room archived or DM shut
 
     classDef todo stroke-dasharray:5 4
@@ -150,7 +151,10 @@ Code at commit `5341b5e`.
 | `composer.empty` | `composer.keyboard_up` | you: tap the text |
 | `composer.keyboard_up` / `composer.empty` | `composer.one_line` | you: type |
 | `composer.one_line` | `composer.many_lines` | you: a line wider than the row, or Return on a phone |
-| `composer.one_line` | `composer.mention` | you: `@` and a letter; picking a name returns |
+| `composer.many_lines` | `composer.one_line` | you: delete back to one line |
+| `composer.one_line` | `composer.mention` | you: `@` and a letter |
+| `composer.mention` | `composer.one_line` | you: pick a name |
+| `composer.one_line` | `composer.recording` | you: mic, to add spoken words |
 | `composer.empty` | `composer.attach_menu` / `composer.recording` | you: plus / mic |
 | `composer.attach_menu` | `composer.attached` | you: a photo, the camera or a file |
 | `composer.attached` | `composer.empty` | you: x, or send |
@@ -158,6 +162,7 @@ Code at commit `5341b5e`.
 | `composer.writing_down` | `composer.one_line` | inn: the words, added to the text |
 | `composer.one_line` / `composer.many_lines` | `composer.empty` | you: send; inn: refused puts the line back, as today ([index.html:2083](../index.html#L2083)) |
 | `composer.empty` | `composer.replying` | you: Reply on a line |
+| `composer.replying` | `composer.empty` | you: x, or send |
 | any | `composer.read_only` | inn: the room is archived, or the DM is shut |
 
 ## How it touches what exists

@@ -12,6 +12,8 @@ key keeps their name" ([reference.md](../reference.md#pushes-to-a-closed-page)).
 
 Clickable: [mockups/index.html#lostkey.refused](mockups/index.html#lostkey.refused).
 
+- **Value moment:** You have your old name back (`lostkey.restored`).
+
 ## Before and after
 
 <table>
@@ -92,6 +94,7 @@ stateDiagram-v2
 | From | To | Caused by |
 | --- | --- | --- |
 | `switch.key_refused`, `inside.recognised`, `device.opening` | `lostkey.refused` | inn: 401 for the kept key |
+| start | `lostkey.forgotten` | page: the browser's data was cleared |
 | `lostkey.refused` | `lostkey.paste` / `lostkey.new_invitation` / `lostkey.removed` | you |
 | `lostkey.forgotten` | `lostkey.paste` / `lostkey.new_invitation` | you: paste a key / an invitation |
 | `lostkey.paste` | `lostkey.restored` / `lostkey.refused` | inn: key good / refused |

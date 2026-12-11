@@ -11,6 +11,9 @@ as one line, as [second-device.md](second-device.md) shows it.
 
 Clickable: [mockups/index.html#login.front_door](mockups/index.html#login.front_door).
 
+- **Value moment:** You are in your last room, as yourself (`login.landed`;
+  today `today.in_inn`).
+
 ## Before and after
 
 <table>
@@ -88,6 +91,7 @@ stateDiagram-v2
 | `login.front_door` | `login.recognised` | you: paste a key or key line; page: it reads as a key |
 | `login.front_door` | `join.opening` | page: it reads as an invitation ([first-visit-invitation.md](first-visit-invitation.md)) |
 | `login.front_door` | `login.not_understood` | page: neither |
+| `login.not_understood` | `login.recognised` | you: paste again |
 | `login.recognised` | `login.choose_name` | inn: the key holds more than one name |
 | `login.recognised` | `login.opening` | you: Continue as sam |
 | `login.choose_name` | `login.opening` | you: pick a name |
