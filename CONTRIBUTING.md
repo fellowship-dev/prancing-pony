@@ -43,7 +43,8 @@ socket to the inn (`web/src/api.ts`, `web/src/socket.ts`), the inns this
 browser keeps with everything it stores (`web/src/inns.ts`), and the drawing
 of a line's text, pictures and files (`web/src/richtext.ts`,
 `web/src/pictures.ts`, `web/src/identicon.ts`, `web/src/dom.ts`), and the
-notify row, push and the unread count in the tab's title (`web/src/notify.ts`).
+notify row, push and the unread count in the tab's title (`web/src/notify.ts`),
+with a name's bare form in `web/src/names.ts`.
 The service worker, `docs/sw.js`, is copied as it is, not built. So the page runs
 only as built; `docs/index.html` on its own does not reach an inn. The page's styles live in `web/css/`: `page.css`
 imports the others in order, and `tokens.css` holds every colour, radius and
