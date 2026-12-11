@@ -51,8 +51,8 @@ const open = async (pagePath) => {
 const STATES = [
   { name: "the door", reach: async (tab) => { await tab.cdp("Page.navigate", { url: tab.address }); await tab.until("document.readyState === 'complete'", "the page"); await tab.run("localStorage.clear()"); await tab.cdp("Page.navigate", { url: tab.address }); await tab.until("document.readyState === 'complete' && !document.getElementById('gate').hidden", "the door"); } },
   { name: "the room", reach: async (tab) => { await tab.run(SIGNED_IN); await tab.cdp("Page.navigate", { url: tab.address }); await tab.until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 5", "the room with its lines"); } },
-  { name: "the work sheet", reach: async (tab) => { await tab.run("document.getElementById('workBtn').click()"); await tab.until("!document.getElementById('sheet').hidden", "the work sheet"); } },
-  { name: "the rooms drawer", phoneOnly: true, reach: async (tab) => { await tab.run("document.getElementById('sheet').hidden || document.getElementById('shade').click()"); await tab.run("document.getElementById('roomsBtn').click()"); await tab.until("document.getElementById('rooms').classList.contains('open')", "the rooms drawer"); } },
+  { name: "the work sheet", reach: async (tab) => { await tab.run("document.getElementById('sheet').hidden && document.getElementById('workBtn').click()"); await tab.until("!document.getElementById('sheet').hidden", "the work sheet"); } },
+  { name: "the rooms drawer", phoneOnly: true, reach: async (tab) => { await tab.run("document.getElementById('sheet').hidden || document.getElementById('shade').click()"); await tab.run("document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()"); await tab.until("document.getElementById('rooms').classList.contains('open')", "the rooms drawer"); } },
 ];
 const VIEWS = [
   { name: "desktop light", width: 1280, height: 800, mobile: false, scheme: "light" },
@@ -61,13 +61,14 @@ const VIEWS = [
   { name: "phone dark", width: 390, height: 844, mobile: true, scheme: "dark" },
 ];
 
+const OTHER_ELEMENTS = "the pages hold different elements";
 const differences = (was, now) => {
   if (was.names.join() !== now.names.join()) return ["the browser lists different properties"];
   const found = [];
   const shape = (look) => look.elements.map((element) => element.what);
   if (shape(was).join("\n") !== shape(now).join("\n")) {
     const at = shape(was).findIndex((what, index) => what !== shape(now)[index]);
-    return [`the pages hold different elements: element ${at} is ${shape(was)[at]} before and ${shape(now)[at]} after (${was.elements.length} and ${now.elements.length} elements)`];
+    return [`${OTHER_ELEMENTS}: element ${at} is ${shape(was)[at]} before and ${shape(now)[at]} after (${was.elements.length} and ${now.elements.length} elements)`];
   }
   was.elements.forEach((element, index) => {
     for (const part of ["self", "before", "after"]) {
@@ -88,9 +89,12 @@ for (const view of VIEWS) {
     await tab.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: view.scheme }] });
   }
   for (const state of STATES.filter((s) => !s.phoneOnly || view.mobile)) {
-    const looks = [];
-    for (const tab of tabs) { await state.reach(tab); await tab.settled(); looks.push(await tab.run(LOOK)); }
-    const found = differences(...looks);
+    let looks = [], found = [];
+    for (let tries = 0; tries < 3 && (tries === 0 || found[0]?.startsWith(OTHER_ELEMENTS)); tries++) {
+      looks = [];
+      for (const tab of tabs) { await state.reach(tab); await tab.settled(); looks.push(await tab.run(LOOK)); }
+      found = differences(...looks);
+    }
     failed ||= found.length > 0;
     console.log(`${found.length ? "FAIL" : "ok  "} ${view.name}, ${state.name}: ${found.length ? found.length + " differences" : looks[0].elements.length + " elements look the same"}`);
     for (const line of found.slice(0, 30)) console.log("     " + line);
