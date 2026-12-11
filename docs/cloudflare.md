@@ -29,6 +29,12 @@ npx wrangler secret put INN_KEY        # openssl rand -hex 32
 npx wrangler secret put OWNER_TOKEN    # another long random value
 ```
 
+`npx wrangler deploy` first builds the page into `site/` (`npm run
+build:page`, which needs the `npm install` before it) and uploads that folder
+as the Worker's static assets. Every request reaches the Worker first, so the
+inn's own doors keep their addresses, and with `PAGE` off no file of the page
+is served.
+
 The inn answers 500 until both secrets are set. A 500 the inn did not mean
 leaves one line in the Worker's log (`npx wrangler tail`): `pony-fault`, the
 method, the door's pattern, and the error's name and message, and never the

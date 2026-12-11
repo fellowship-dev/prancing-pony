@@ -5,7 +5,6 @@ import { PAUSED_INN, doorFor, doorIsShutWhilePaused, offersSockets, switchedOff 
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
 import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
-import PAGE from "../docs/index.html";
 
 export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
@@ -98,10 +97,7 @@ async function route(request, env) {
   if (invitation && !(wantsHtml(request) && servesThePage(env))) {
     return new Response(chat.invitationText(url.origin, path.slice(6), servesThePage(env)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
-  if (path === "/" && method === "GET" && !servesThePage(env)) return new Response("not found", { status: 404 });
-  if ((path === "/" && method === "GET") || invitation) {
-    return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
-  }
+  if (invitation) return env.ASSETS.fetch(new URL("/", url.origin));
   const discovered = method === "GET" && signInIsOn(env) ? discoveryDocument(env, url.origin, path) : null;
   if (discovered) return Response.json(discovered);
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -111,7 +107,8 @@ async function route(request, env) {
   if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
   const asksForAFile = path.startsWith("/files/") && method === "GET";
   const postsToAHook = path.startsWith("/hook/") && method === "POST";
-  if (!path.startsWith("/api/") && !asksForAFile && !postsToAHook) return new Response("not found", { status: 404 });
+  const asksForAFileOfThePage = servesThePage(env) && (method === "GET" || method === "HEAD");
+  if (!path.startsWith("/api/") && !asksForAFile && !postsToAHook) return asksForAFileOfThePage ? env.ASSETS.fetch(request) : new Response("not found", { status: 404 });
 
   let door = asksForAFile ? "/files" : "";
   try {
