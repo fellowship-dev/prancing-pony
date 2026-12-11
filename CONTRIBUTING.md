@@ -20,15 +20,23 @@ welcome on the same terms as theirs.
 ## Run it
 
 ```bash
-npm install        # installs wrangler, the only dependency, used for running and deploying
+npm install        # installs the two dependencies: wrangler, to run and deploy, and esbuild, to build the page
 npm test           # the inn's rules, in Node, in a few seconds
 PONY_BIN=/path/to/pony npm run test:client   # the client's rules, against a pony executable
 npm run types      # the types job
+npm run types:page # the strict compiler over the page's TypeScript in web/
+npm run build:page # builds the page into site/
 npm run dev        # a real inn on http://localhost:8787
 ```
 
 Node 22.5 or later. The server has no runtime dependencies and no build
 step; please keep it that way.
+
+The page has a build. Its TypeScript lives in `web/src/` and passes a strict
+compiler (`web/tsconfig.json`). `npm run build:page` copies `docs/` into
+`site/` and adds `site/app/main.js`, which `site/index.html` loads. No file
+under `web/` may pass 300 lines; a test checks it. `site/` is git-ignored:
+CI builds it, and nothing built is committed.
 
 ## What a change needs
 

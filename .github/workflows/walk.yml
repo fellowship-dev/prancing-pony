@@ -70,6 +70,7 @@ jobs:
             walk-out-no-socket
             inn.log
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           name: page
           path: site

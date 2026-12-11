@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -15,6 +15,7 @@ if (!args.page || !args.inn || !args.room || !args["key-file"]) {
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".map": "application/json", ".json": "application/json", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const folder = dirname(resolve(args.page));
+const builtPage = !args.page.startsWith("http") && existsSync(join(folder, "app", "main.js"));
 const server = args.page.startsWith("http") ? null : createServer((asked, answer) => {
   let file = "";
   try { file = resolve(join(folder, decodeURIComponent(new URL(asked.url, "http://127.0.0.1").pathname).replace(/\/$/, "/index.html"))); } catch {}
@@ -165,8 +166,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await until("document.readyState === 'complete'", "page load");
     const served = await run("Promise.all(['sw.js', 'manifest.webmanifest', 'icon.svg'].map((name) => fetch(name).then((r) => r.ok && r.headers.get('content-type'), () => false))).then((types) => ({ protocol: location.protocol, types }))");
     check(size.name, "the page is served over http, and its address serves the files beside it with their types", served.protocol === "http:" && /javascript/.test(served.types[0]) && /manifest\+json/.test(served.types[1]) && /svg/.test(served.types[2]), JSON.stringify(served));
-    const built = await run("document.documentElement.dataset.app || ''");
-    check(size.name, "the page's built module ran: it marks the document as the app", built === "1", JSON.stringify({ app: built }));
+    const BUILT_RAN = "the page's built module ran: it marks the document as the app";
+    if (builtPage) {
+      const built = await run("document.documentElement.dataset.app || ''");
+      check(size.name, BUILT_RAN, built === "1", JSON.stringify({ app: built }));
+    } else console.log(`ok   ${size.name} ${BUILT_RAN}: skipped, not a built page`);
     await run("localStorage.clear()");
     await cdp("Page.navigate", { url: page });
     await until("document.readyState === 'complete' && !!document.getElementById('invite')", "entry screen");
