@@ -1,0 +1,184 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WRANGLER_VERSION_WITHOUT_A_LOCKFILE, bucketAddress, namespacesAddress } from "../bin/workspace.mjs";
+import { main, objectAddress, objectsAddress } from "../bin/pool.mjs";
+
+const HEAD = "1111111111111111111111111111111111111111";
+const ACCOUNT = "made-up-account";
+const CLOUDFLARE_TOKEN = "made-up-cloudflare-token";
+const POOL_TOKEN = "made-up-pool-token";
+const START = "https://app.prancingpony.chat";
+const WRANGLER = "wrangler@" + WRANGLER_VERSION_WITHOUT_A_LOCKFILE;
+const SLUG = "table-01010101";
+const WORKER = "pony-" + SLUG;
+const BUCKET = "pony-table-01010101-files";
+const ADDRESS = `https://${WORKER}.example.workers.dev`;
+const WRANGLER_JSONC = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+const answering = (status, data) => ({ status, json: async () => data });
+
+function poolWorld(dir, { pool = () => null, failing = () => false, files = [["a.png"], ["b.pdf"]] } = {}) {
+  const pages = [...files.map((keys) => keys.map((key) => ({ key }))), []];
+  const world = {
+    ran: [],
+    asked: [],
+    printed: [],
+    env: { PONY_WORKSPACES_DIR: dir, CLOUDFLARE_API_TOKEN: CLOUDFLARE_TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PONY_POOL_TOKEN: POOL_TOKEN },
+    run: (command, args, { stdin } = {}) => {
+      world.ran.push({ command, args, stdin });
+      if (command === "git") return { status: 0, stdout: HEAD + "\n", stderr: "" };
+      if (failing(args)) return { status: 1, stdout: "", stderr: "made to fail" };
+      const named = args[args.indexOf("--name") + 1];
+      return { status: 0, stdout: args[1] === "deploy" ? `Uploaded\n  https://${named}.example.workers.dev\n` : "", stderr: "" };
+    },
+    fetch: async (address, options = {}) => {
+      const body = options.body ? JSON.parse(options.body) : null;
+      world.asked.push({ address, method: options.method || "GET", authorization: options.headers && options.headers.authorization, body });
+      const made = pool(address, body);
+      if (made) return made;
+      if (address === START + "/pool/tables") return answering(201, { worker: body.worker, state: "ready", served: [] });
+      if (address === START + "/pool/deleted") return answering(200, { worker: body.worker, state: "deleted" });
+      if (address === objectsAddress(ACCOUNT, BUCKET)) return answering(200, { success: true, result: pages.shift() || [] });
+      if (address.startsWith(objectAddress(ACCOUNT, BUCKET, ""))) return answering(200, { success: true });
+      if (address === bucketAddress(ACCOUNT, BUCKET)) return answering(200, { success: true });
+      if (address === namespacesAddress(ACCOUNT, 1)) return answering(200, { success: true, result: [{ id: "ns-1", script: WORKER }] });
+      if (address.endsWith("/api/info")) return answering(200, { manifest: JSON.stringify({ inn: "inn_of_" + address.split("//")[1].split(".")[0] }) });
+      return answering(404, {});
+    },
+    lockfile: () => { throw new Error("no lockfile"); },
+    config: () => WRANGLER_JSONC,
+    now: () => new Date("2026-12-12T15:00:00.000Z"),
+    randomCalls: 0,
+    randomBytes: (length) => Buffer.alloc(length, ++world.randomCalls),
+    sleep: async () => {},
+    print: (text) => world.printed.push(text),
+    complain: (text) => world.printed.push(text),
+    remove: (path) => rmSync(path, { force: true }),
+  };
+  return world;
+}
+
+const aFolder = () => mkdtempSync(join(tmpdir(), "pony-pool-"));
+const wranglerRuns = (world) => world.ran.filter(({ command }) => command === "npx").map(({ args }) => args);
+const registerIn = (dir) => JSON.parse(readFileSync(join(dir, "register.json"), "utf8"));
+const keysIn = (dir) => JSON.parse(readFileSync(join(dir, SLUG + ".keys.json"), "utf8"));
+const sweepAnswer = (toDelete = [{ worker: WORKER, slug: "acme", files: BUCKET }]) => (address) => (address === START + "/pool/sweep" ? answering(200, { dry_run: false, paused: ["bo"], to_delete: toDelete, freed: ["cy"], faults: [] }) : null);
+
+test("fill --dry-run says each step for each table, with no keeper's invitation, and runs, asks and writes nothing", async () => {
+  const dir = aFolder();
+  const world = poolWorld(dir);
+  assert.equal(await main(["fill", "2", "--dry-run"], world), 0);
+  assert.deepEqual(world.ran, []);
+  assert.deepEqual(world.asked, []);
+  assert.deepEqual(readdirSync(dir), []);
+  const said = world.printed.join("\n");
+  for (const slug of [SLUG, "table-02020202"]) {
+    assert.ok(said.includes(`npx ${WRANGLER} r2 bucket create pony-${slug}-files`), said);
+    assert.ok(said.includes(`npx ${WRANGLER} deploy --config ${join(dir, slug + ".wrangler.jsonc")} --name pony-${slug}`), said);
+    assert.ok(said.includes(`pony-${slug}: its address, inn id, files bucket and owner token <hidden>`), said);
+  }
+  assert.ok(!said.includes("/api/invites"), said);
+});
+
+test("fill makes the table's files bucket, opens it through the workspace script with no keeper's invitation, and hands its owner token to the pool", async () => {
+  const dir = aFolder();
+  const world = poolWorld(dir);
+  assert.equal(await main(["fill", "1"], world), 0);
+  assert.deepEqual(wranglerRuns(world), [
+    [WRANGLER, "r2", "bucket", "create", BUCKET],
+    [WRANGLER, "deploy", "--config", join(dir, SLUG + ".wrangler.jsonc"), "--name", WORKER, "--var", "INN_NAME:The Prancing Pony", "--var", "OPEN_DOOR:false", "--var", "ROOM_INVITES:true", "--var", "PINTS:true", "--var", "DM_DEFAULT:open"],
+    [WRANGLER, "secret", "put", "INN_KEY", "--name", WORKER],
+    [WRANGLER, "secret", "put", "OWNER_TOKEN", "--name", WORKER],
+  ]);
+  assert.ok(readFileSync(join(dir, SLUG + ".wrangler.jsonc"), "utf8").includes(`"bucket_name": "${BUCKET}"`));
+  assert.ok(!readFileSync(join(dir, SLUG + ".wrangler.jsonc"), "utf8").includes("\"ai\""));
+  assert.ok(!world.asked.some(({ address }) => address.endsWith("/api/invites")));
+  const handed = world.asked.find(({ address }) => address === START + "/pool/tables");
+  assert.equal(handed.authorization, "Bearer " + POOL_TOKEN);
+  assert.deepEqual(handed.body, { worker: WORKER, address: ADDRESS, inn: "inn_of_" + WORKER, owner_token: keysIn(dir).OWNER_TOKEN, files: BUCKET });
+  const [entry] = registerIn(dir);
+  assert.deepEqual([entry.slug, entry.plan, entry.state, entry.files, entry.name], [SLUG, "pool", "ready", BUCKET, "The Prancing Pony"]);
+  const said = world.printed.join("\n");
+  for (const secret of [keysIn(dir).OWNER_TOKEN, keysIn(dir).INN_KEY, POOL_TOKEN, CLOUDFLARE_TOKEN]) assert.ok(!said.includes(secret), "a secret was printed");
+  assert.ok(said.includes(`${SLUG} is ready in the pool`), said);
+});
+
+test("a table the pool did not take stays open in the register, and fill 0 hands it over", async () => {
+  const dir = aFolder();
+  const refusing = poolWorld(dir, { pool: (address) => (address === START + "/pool/tables" ? answering(500, { error: "made to fail" }) : null) });
+  assert.equal(await main(["fill", "1"], refusing), 1);
+  assert.equal(registerIn(dir)[0].state, "open");
+  assert.match(refusing.printed.join("\n"), /pool fill 0/);
+  const world = poolWorld(dir);
+  assert.equal(await main(["fill", "0"], world), 0);
+  assert.deepEqual(wranglerRuns(world), []);
+  assert.equal(registerIn(dir)[0].state, "ready");
+});
+
+test("fill refuses a count it cannot read, and the pool's token missing, before anything runs", async () => {
+  const dir = aFolder();
+  for (const argv of [["fill"], ["fill", "two"], ["fill", "21"], ["fill", "-1"]]) {
+    const world = poolWorld(dir);
+    assert.equal(await main(argv, world), 2, argv.join(" "));
+    assert.deepEqual(world.ran, []);
+  }
+  const tokenless = poolWorld(dir);
+  delete tokenless.env.PONY_POOL_TOKEN;
+  assert.equal(await main(["fill", "1"], tokenless), 2);
+  assert.match(tokenless.printed.join("\n"), /PONY_POOL_TOKEN/);
+});
+
+test("sweep says what was paused and freed, then deletes a trial due on day 30: its Worker, its emptied files bucket, its keys, then tells the pool", async () => {
+  const dir = aFolder();
+  assert.equal(await main(["fill", "1"], poolWorld(dir)), 0);
+  const world = poolWorld(dir, { pool: sweepAnswer() });
+  assert.equal(await main(["sweep"], world), 0);
+  assert.deepEqual(wranglerRuns(world), [[WRANGLER, "delete", "--name", WORKER], [WRANGLER, "r2", "bucket", "delete", BUCKET]]);
+  const deletedFiles = world.asked.filter(({ method }) => method === "DELETE").map(({ address }) => address);
+  assert.deepEqual(deletedFiles, [objectAddress(ACCOUNT, BUCKET, "a.png"), objectAddress(ACCOUNT, BUCKET, "b.pdf")]);
+  assert.equal(existsSync(join(dir, SLUG + ".keys.json")), false);
+  assert.equal(registerIn(dir)[0].state, "deleted");
+  const told = world.asked.at(-1);
+  assert.deepEqual([told.address, told.authorization, told.body], [START + "/pool/deleted", "Bearer " + POOL_TOKEN, { worker: WORKER }]);
+  const said = world.printed.join("\n");
+  assert.ok(said.includes("bo paused") && said.includes("cy freed") && said.includes(`deleted acme (${WORKER})`), said);
+});
+
+test("sweep --dry-run asks the pool what is due and deletes nothing", async () => {
+  const dir = aFolder();
+  assert.equal(await main(["fill", "1"], poolWorld(dir)), 0);
+  const world = poolWorld(dir, { pool: sweepAnswer() });
+  assert.equal(await main(["sweep", "--dry-run"], world), 0);
+  assert.deepEqual(world.ran, []);
+  assert.deepEqual(world.asked.map(({ address, body }) => [address, body]), [[START + "/pool/sweep", { dry_run: true }]]);
+  assert.ok(existsSync(join(dir, SLUG + ".keys.json")));
+  assert.equal(registerIn(dir)[0].state, "ready");
+  assert.ok(world.printed.join("\n").includes(`npx ${WRANGLER} delete --name ${WORKER}`));
+});
+
+test("a deletion that stops part way goes on from where it stopped on the next sweep", async () => {
+  const dir = aFolder();
+  assert.equal(await main(["fill", "1"], poolWorld(dir)), 0);
+  const stuck = poolWorld(dir, { pool: sweepAnswer(), failing: (args) => args[1] === "r2" && args[3] === "delete" });
+  assert.equal(await main(["sweep"], stuck), 1);
+  assert.equal(registerIn(dir)[0].state, "deleting after worker");
+  assert.ok(existsSync(join(dir, SLUG + ".keys.json")));
+  assert.ok(!stuck.asked.some(({ address }) => address === START + "/pool/deleted"));
+
+  const world = poolWorld(dir, { pool: sweepAnswer(), files: [] });
+  assert.equal(await main(["sweep"], world), 0);
+  assert.deepEqual(wranglerRuns(world), [[WRANGLER, "r2", "bucket", "delete", BUCKET]]);
+  assert.equal(registerIn(dir)[0].state, "deleted");
+});
+
+test("upgrade --all leaves a deleted table alone", async () => {
+  const dir = aFolder();
+  assert.equal(await main(["fill", "1"], poolWorld(dir)), 0);
+  assert.equal(await main(["sweep"], poolWorld(dir, { pool: sweepAnswer() })), 0);
+  const { main: workspace } = await import("../bin/workspace.mjs");
+  const world = poolWorld(dir);
+  assert.equal(await workspace(["upgrade", "--all"], world), 0);
+  assert.deepEqual(wranglerRuns(world), []);
+});

@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { pageSourceFiles } from "./page-source.mjs";
 
 const PAGE_SOURCE = pageSourceFiles();
+const CLAIM_WORKER_SOURCE = readdirSync(new URL("../start/src/", import.meta.url)).filter((name) => name.endsWith(".ts")).map((name) => "start/src/" + name);
 
 const COVERED = [
   "docs/index.html",
@@ -26,6 +27,8 @@ const COVERED = [
   "test/page-files-short.test.mjs",
   "test/page-styles.test.mjs",
   "test/page-source.mjs",
+  "bin/pool.mjs",
+  ...CLAIM_WORKER_SOURCE,
   ...PAGE_SOURCE,
 ];
 
@@ -155,6 +158,10 @@ for (const { what, path, source, comments } of TOLD_APART) {
 
 test("the page's source under web/ is among the covered files", () => {
   assert.ok(PAGE_SOURCE.includes("web/src/main.ts"), PAGE_SOURCE.join(", "));
+});
+
+test("the claim Worker's source under start/ is among the covered files", () => {
+  assert.ok(CLAIM_WORKER_SOURCE.includes("start/src/index.ts"), CLAIM_WORKER_SOURCE.join(", "));
 });
 
 test("the covered files carry no comments", () => {
