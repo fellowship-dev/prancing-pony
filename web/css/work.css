@@ -1,0 +1,21 @@
+#sheet .over { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; }
+#sheet .wrong { color: var(--negative); font-size: 13px; margin: -6px 0 10px; overflow-wrap: anywhere; }
+#sheet .wrong:empty { display: none; }
+#sheet .acts button:disabled { opacity: .55; cursor: default; }
+#sheet { max-height: 86dvh; overflow-y: auto; }
+.work { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 8px; }
+.work h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+.work .top { display: flex; gap: 8px; align-items: baseline; }
+.work .ref { flex: none; color: var(--text-muted); font-size: 13px; text-decoration: none; }
+.group > summary { padding: 8px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
+.work .meta { color: var(--text-muted); font-size: 13px; }
+.work .proof { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.work .acts { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
+.tally { color: var(--text-muted); font-size: 13px; margin: -4px 0 12px; }
+.tally .more { display: inline; padding: 0; }
+.jump { color: var(--text-link); font-weight: 500; text-decoration: none; }
+.work.aim { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.board { margin: 0 0 12px; padding: 0; list-style: none; counter-reset: place; }
+.board li { display: flex; gap: 8px; padding: 2px 0; font-size: 14px; counter-increment: place; }
+.board li::before { content: counter(place) "."; color: var(--text-muted); width: 22px; text-align: right; }
+.board li b { margin-left: auto; font-weight: 600; }

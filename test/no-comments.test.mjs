@@ -10,6 +10,8 @@ const COVERED = [
   "docs/authorize.html",
   "docs/sw.js",
   "test/walk.mjs",
+  "test/browser.mjs",
+  "test/same-look.mjs",
   "test/no-comments.test.mjs",
   "test/design-tokens.test.mjs",
   "design/index.html",
@@ -22,6 +24,7 @@ const COVERED = [
   "design/components/navigation.css",
   "design/components/surfaces.css",
   "test/page-files-short.test.mjs",
+  "test/page-styles.test.mjs",
   "test/page-source.mjs",
   ...PAGE_SOURCE,
 ];

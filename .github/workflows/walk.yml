@@ -61,6 +61,13 @@ jobs:
           sleep 1
           curl -sf http://127.0.0.1:8788/api/info > /dev/null
           CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8788 --room walk-test --key-file walk.key --owner-file walk.owner --out walk-out-no-socket
+      - name: The page looks as the page on main does, in every computed style
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          git worktree add --detach "$RUNNER_TEMP/page-on-main" FETCH_HEAD
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/page-on-main/node_modules"
+          node "$RUNNER_TEMP/page-on-main/web/build.mjs"
+          CHROME="$PWD/chrome-here" node test/same-look.mjs --before "$RUNNER_TEMP/page-on-main/site/index.html" --after site/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key
       - uses: actions/upload-artifact@v4
         if: always()
         with:

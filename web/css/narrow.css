@@ -1,0 +1,29 @@
+@media (max-width: 1100px) {
+  #app { grid-template-columns: 64px 256px minmax(0, 1fr); }
+  #people { position: fixed; z-index: 25; top: 0; right: 0; bottom: 0; width: min(280px, 85vw); transform: translateX(100%); transition: transform .15s; }
+  #people.open { transform: none; }
+  #peopleBtn { display: flex; }
+}
+@media (max-width: 760px) {
+  #app { grid-template-columns: minmax(0, 1fr); }
+  #rooms { position: fixed; z-index: 25; top: 0; left: 0; bottom: 0; width: min(300px, 85vw); transform: translateX(-100%); transition: transform .15s; }
+  #rooms.open { transform: none; }
+  #roomsBtn { display: flex; }
+  body { font-size: 16px; }
+  #text, .field { font-size: 16px; }
+  .field, .primary { height: 44px; }
+  .row { min-height: 42px; }
+  .icon { width: 40px; height: 40px; }
+  .head { padding: 0 8px; }
+  #composer, #archivedBar, #dmShut { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+  .msg { padding: 2px 12px; }
+  #peopleList .remove { font-size: 13px; padding: 10px 4px; }
+  #friendList .act { font-size: 13px; padding: 10px 4px; }
+  #sheet .work .acts:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
+  #sheet .work .acts:has(> :nth-child(4)) button { text-align: center; white-space: nowrap; padding: 0 6px; }
+}
+@media (max-width: 760px) {
+  #inns { position: fixed; z-index: 26; top: 0; left: 0; width: min(300px, 85vw); height: 64px; flex-direction: row; padding: 0 14px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); transform: translateX(-100%); transition: transform .15s; }
+  #rooms.open ~ #inns { transform: none; }
+  #rooms { padding-top: 64px; }
+}
