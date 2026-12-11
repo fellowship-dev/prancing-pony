@@ -1914,9 +1914,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const leftSecond = await letSocketGo(fromSecond);
       check(size.name, "a tap on the first badge takes the page back to the first inn, its socket and its room", leftSecond.fair && socketsTo(innBase) > toFirstBefore && back.badges[0].on && !back.badges[1].on && back.stored === innBase && back.storedHolds === "first", JSON.stringify({ ...leftSecond, back }));
 
+      const friendAndDmRows = "[...document.querySelectorAll('#friendList .row, #dmList .row')].filter((row) => row.offsetParent !== null).map((row) => row.textContent)";
+      const rowsInFirst = await run(friendAndDmRows);
+      await run(`(() => { const real = window.fetch; window.walkFriendsFetch = real; window.fetch = (asked, how = {}) => (/\\/api\\/(friends|dm\\/setting)/.test(String(asked)) && (how.headers || {}).authorization === ${JSON.stringify("Bearer " + secondKey)} ? new Promise(() => {}) : real(asked, how)); })()`);
       await addInn(innBase, secondKey);
       await until(inside(innBase, "second"), "the same inn under a second key opens", 20000);
       await sleep(800);
+      const rowsInThird = await run(`({ rows: ${friendAndDmRows}, friends: friendsNow.friends.length + friendsNow.asked_you.length + friendsNow.you_asked.length })`);
+      await run("window.fetch = window.walkFriendsFetch");
+      check(size.name, "the friends and direct messages of the inn left behind are gone in the next inn, even before that inn has said who its friends are", rowsInFirst.length > 0 && rowsInThird.rows.length === 0 && rowsInThird.friends === 0, JSON.stringify({ first: rowsInFirst.length, third: rowsInThird }));
       const third = await run(innsNow);
       const thirdId = third.kept[2] ? third.kept[2].id : "";
       check(size.name, "a second key at the same inn is a third inn on the rail: both keys are kept and the page talks as that key's own name", third.kept.length === 3 && third.kept.map((one) => one.holds).join() === "first,first,second" && third.kept[2].base === innBase && third.badges[2].on && third.nick === secondMe.nick && third.storedHolds === "second", JSON.stringify({ kept: third.kept, nick: third.nick, wanted: secondMe.nick }));
