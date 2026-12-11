@@ -84,6 +84,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: The page's TypeScript under web/ passes the strict compiler with no fault
+        run: npm run --silent types:page
       - name: The compiler finds no fault of a kind the source did not already have as JavaScript
         run: |
           had="error TS(2339|2345|2349|2362|2363|2365|2554|2794):"

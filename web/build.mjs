@@ -1,0 +1,29 @@
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
+const site = at("site");
+const indexPage = at("site/index.html");
+const appScript = '<script type="module" src="app/main.js"></script>';
+
+rmSync(site, { recursive: true, force: true });
+cpSync(at("docs"), site, { recursive: true });
+
+await build({
+  entryPoints: [at("web/src/main.ts")],
+  bundle: true,
+  format: "esm",
+  jsx: "automatic",
+  jsxImportSource: "preact",
+  external: ["preact*", "@preact/*"],
+  sourcemap: true,
+  outdir: at("site/app"),
+  logLevel: "warning",
+});
+
+const page = readFileSync(indexPage, "utf8");
+const heads = page.split("</head>").length - 1;
+if (heads !== 1) throw new Error(`site/index.html has ${heads} closing head tags; the build puts its script before exactly one`);
+writeFileSync(indexPage, page.replace("</head>", `${appScript}\n</head>`));
+console.log(`built ${site}: docs plus app/main.js, loaded by index.html`);

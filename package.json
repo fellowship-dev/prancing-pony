@@ -10,9 +10,12 @@
     "deploy": "wrangler deploy",
     "test": "node --import ./test/register.mjs --test \"test/*.test.mjs\"",
     "test:client": "node --import ./test/register.mjs --test \"test/client/*.test.mjs\"",
-    "types": "npx --yes --package typescript@5.9.3 tsc --pretty false"
+    "types": "npx --yes --package typescript@5.9.3 tsc --pretty false",
+    "types:page": "npx --yes --package typescript@5.9.3 tsc -p web --pretty false",
+    "build:page": "node web/build.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "wrangler": "^4"
   },
   "cloudflare": {
