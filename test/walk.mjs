@@ -35,7 +35,7 @@ const { cdp, close: closeChrome } = await openChrome((message, tell) => {
   if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") problems.push("console error: " + message.params.args.map((a) => a.value || a.description || "").join(" ").slice(0, 200));
 });
 const pageSource = pageFile ? readFileSync(resolve(args.page), "utf8") : await (await fetch(page)).text();
-const pageNames = new Set(pageSource.slice(pageSource.indexOf("<script>")).split("\n").flatMap((line) => {
+const pageNames = new Set(pageSource.slice(pageSource.indexOf('<script type="module">')).split("\n").flatMap((line) => {
   const declared = line.match(/^(?:async\s+)?(?:function\*?|class)\s+([\w$]+)/);
   if (declared) return [declared[1]];
   const list = line.match(/^(?:let|const|var)\s+(.*)/);

@@ -37,7 +37,10 @@ compiler (`web/tsconfig.json`). `npm run build:page` copies `docs/` into
 `site/` and adds `site/app/main.js` and `site/app/page.css`, which
 `site/index.html` loads. The page names its files from the root of its
 address (`/app/page.css`, `/sw.js`), so it works when the inn serves it at
-`/join/<code>`. The page's styles live in `web/css/`: `page.css`
+`/join/<code>`. The script inside `docs/index.html` is a module that imports
+what `web/src/main.ts` exports from `/app/main.js`: the requests and the
+socket to the inn (`web/src/api.ts`, `web/src/socket.ts`). So the page runs
+only as built; `docs/index.html` on its own does not reach an inn. The page's styles live in `web/css/`: `page.css`
 imports the others in order, and `tokens.css` holds every colour, radius and
 font as a custom property, named as in the design system (`design/`). No file
 under `web/` may pass 300 lines; a test checks it. `site/` is git-ignored:
