@@ -686,16 +686,16 @@ async function checkUnread() {
 }
 
 async function checkUnreadDms() {
-  if (guest || !rooms.some((room) => room.dm && room.name !== current)) return;
+  if (guest) return;
   const turn = innTurn;
-  try {
-    const peeked = await apiAt({ base, key }, "GET", withMe("/api/inbox?peek=1&limit=200"));
-    if (turn !== innTurn) return;
-    for (const line of peeked.messages) {
-      const room = rooms.find((one) => one.name === line.room);
-      if (room && room.dm && room.name !== current && line.seq > (seen[room.name] || 0) && !isMe(line.nick)) unread.add(room.name);
-    }
-  } catch (error) {}
+  for (const room of rooms) {
+    if (!room.dm || room.name === current) continue;
+    try {
+      const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room.name) + "/messages?peek=1&after=" + (seen[room.name] || 0) + "&limit=50"));
+      if (turn !== innTurn) return;
+      if (data.messages.some((m) => !isMe(m.nick))) unread.add(room.name);
+    } catch (error) {}
+  }
 }
 
 const pinned = () => { const log = $("log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 80; };
