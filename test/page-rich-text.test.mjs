@@ -89,6 +89,8 @@ test("a job link opens that job and a mention of someone else is not yours", () 
 });
 
 test("everyone keeps the same picture and colour", () => {
+  const SVG = "http://www.w3.org/2000/svg", picture = identicon("sam");
+  assert.deepEqual([picture, ...picture.childNodes].map((node) => node.namespaceURI), Array(picture.childNodes.length + 1).fill(SVG));
   assert.equal(colour("sam"), "hsl(356, 45%, 40%)");
   const WHITE = (x, y) => `<rect fill="rgba(255,255,255,.9)" height="1.02" width="1.02" x="${x}" y="${y}"></rect>`;
   assert.equal(html(identicon("sam")), '<svg aria-hidden="true" class="ident" viewBox="0 0 7 7"><rect fill="hsl(356, 45%, 40%)" height="7" width="7"></rect>' + [[2, 2], [4, 2], [3, 2], [2, 4], [4, 4], [3, 4], [1, 5], [5, 5]].map(([x, y]) => WHITE(x, y)).join("") + "</svg>");
@@ -114,9 +116,11 @@ test("a picture kept by the inn is fetched with the key once it comes near, then
   assert.equal(find(again, "img").src, blob);
   find(again, "img").onerror();
   assert.equal(inner(again), "<p><span class=\"unshown\">Picture a.png is not shown: this page cannot draw it</span></p>");
+  drawn(AT_THE_INN + "unseen.png");
   drawing.forgetKeptFiles();
   await settle();
   assert.deepEqual(revoked, [blob]);
+  assert.equal(pictures.watched.size, 0, "pictures from the log just forgotten are no longer watched");
 });
 
 test("in a direct message the picture is fetched as you, and a guest sends no key", async () => {

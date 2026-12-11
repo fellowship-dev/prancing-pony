@@ -20,8 +20,8 @@ const reasonOf = (error: unknown) => (error as Error).message;
 export class Pictures {
   readonly shelf: Shelf;
   readonly toCome: IntersectionObserver;
-  readonly fetchers = new WeakMap<Element, () => Promise<void>>();
-  kept = new Map<string, Promise<string>>();
+  private readonly fetchers = new WeakMap<Element, () => Promise<void>>();
+  private kept = new Map<string, Promise<string>>();
 
   constructor(shelf: Shelf) {
     this.shelf = shelf;
@@ -58,6 +58,7 @@ export class Pictures {
   forget = (): void => {
     for (const fetched of this.kept.values()) fetched.then((held) => URL.revokeObjectURL(held), () => {});
     this.kept = new Map();
+    this.toCome.disconnect();
   };
 
   show(link: HTMLAnchorElement, address: string): void {

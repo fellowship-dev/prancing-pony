@@ -280,7 +280,13 @@ test("the page is served and its script is valid JavaScript", async () => {
   const [imports, ...rest] = script.trimStart().split("\n");
   assert.match(imports, /^import \{ [\w, ]+ \} from "\/app\/main\.js";$/);
   assert.doesNotThrow(() => new Function("return async () => {" + rest.join("\n") + "}"));
-  assert.equal(/innerHTML|insertAdjacentHTML|document\.write/.test(script), false, "participants' words must never be written as markup");
+  const MARKUP = /innerHTML|insertAdjacentHTML|document\.write/;
+  assert.equal(MARKUP.test(script), false, "participants' words must never be written as markup");
+  const { readdir } = await import("node:fs/promises");
+  const source = new URL("../web/src/", import.meta.url);
+  for (const name of (await readdir(source, { recursive: true })).filter((one) => /\.tsx?$/.test(one))) {
+    assert.equal(MARKUP.test(await readFile(new URL(name, source), "utf8")), false, "web/src/" + name + ": participants' words must never be written as markup");
+  }
   for (const path of ["/", "/join/" + "0".repeat(32)]) {
     const response = await worker.fetch(new Request("https://pony.test" + path, { headers: { accept: "text/html,application/xhtml+xml" } }), makeEnv());
     assert.equal(response.status, 200);
