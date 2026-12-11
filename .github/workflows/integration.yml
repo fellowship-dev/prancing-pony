@@ -405,3 +405,99 @@ jobs:
       - name: What every container said
         if: failure()
         run: every_log
+
+  sign-in:
+    name: An app signs its agent in at the MCP door (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["latest","release"]' || '["latest"]') }}
+    env:
+      WALK_CLIENT: https://fellowship-dev.github.io/prancing-pony/oauth-walk-client.json
+      MCP_SDK: "@modelcontextprotocol/sdk@1.32.2"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the newest Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          set-host: true
+      - name: Pull the published image
+        env:
+          WHICH: ${{ matrix.image }}
+        run: |
+          if [ "$WHICH" = release ]; then image="ghcr.io/$GITHUB_REPOSITORY:${GITHUB_REF_NAME#v}"; else image="ghcr.io/$GITHUB_REPOSITORY:latest"; fi
+          for attempt in $(seq 1 60); do docker pull -q "$image" && break; sleep 30; done
+          docker image inspect "$image" > /dev/null || fail "the image $image could not be pulled"
+          docker image inspect "$image" --format '{{index .RepoDigests 0}} {{.Os}}/{{.Architecture}}'
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Start an inn with OAUTH and OAUTH_WING on, a room, and bella with a key of her own
+        run: |
+          docker network create inns > /dev/null
+          open_inn inn 8787 -e OAUTH=true -e OAUTH_WING=true
+          ask inn inn.owner POST /api/rooms '{"name":"first-round"}' > /dev/null || fail "the inn would not open first-round"
+          ask inn inn.owner POST /api/keys '{"label":"bella","rooms":["first-round"]}' | jq -er .key > inn.bella || fail "the inn would not make a key for bella"
+          hello inn inn.bella bella > /dev/null || fail "bella could not take her name"
+      - name: The app finds where to sign in from the MCP door's 401
+        run: discover inn
+      - name: The app signs in with an invitation, trades the code with its verifier and speaks over the MCP door
+        run: |
+          ask inn inn.owner POST /api/invites '{"rooms":["first-round"],"minutes":10,"uses":1}' | jq -er .code > invitation || fail "the inn would not make an invitation"
+          begin_sign_in inn wren
+          approve_sign_in inn wren "$(jq -nc --arg code "$(cat invitation)" '{invitation: $code, name: "wren"}')"
+          trade_code inn wren
+          mcp inn wren.access '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"walk","version":"1"}}}' | jq -e '.result.instructions | contains("`wren`")' > /dev/null || fail "initialize does not tell the agent its name, wren"
+          mcp inn wren.access '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -e '["hello", "say", "read"] - [.result.tools[].name] == []' > /dev/null || fail "tools/list does not offer hello, say and read"
+          mcp_tool inn wren.access hello > wren.hello || fail "hello was refused"
+          jq -e '.nick == "wren"' wren.hello > /dev/null || fail "hello with no name did not give the agent its sign-in name, wren"
+          mcp_tool inn wren.access say "$(jq -c '{room: "first-round", as, body: "said by an app signed in with an invitation"}' wren.hello)" > /dev/null || fail "say was refused"
+          heard inn first-round "said by an app signed in with an invitation" || fail "the inn does not hold the line the agent said"
+          ask inn inn.owner GET /api/keys | jq -e --arg host "$(echo "$WALK_CLIENT" | cut -d/ -f3)" 'any(.keys[]; .label == "wren" and .oauth.client == $host and .oauth.under == "" and .oauth.signed_in)' > /dev/null || fail "the innkeeper's key list does not show wren as signed in by the walk's app"
+      - name: The token opens the MCP door and no other, and the same code works once
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$(address inn)/api/rooms" -H "authorization: Bearer $(cat wren.access)")" = 403 || fail "the agent's token opened /api/rooms"
+          again="$(curl -s -X POST "$(address inn)/oauth/token" --data-urlencode grant_type=authorization_code --data-urlencode "code=$(cat wren.code)" --data-urlencode "redirect_uri=$WALK_CALLBACK" --data-urlencode "client_id=$WALK_CLIENT" --data-urlencode "code_verifier=$(cat wren.verifier)" --data-urlencode "resource=$(address inn)/mcp" | jq -r .error)"
+          test "$again" = invalid_grant || fail "a code traded a second time was answered \"$again\", not invalid_grant"
+          test "$(mcp_status inn wren.access wren-after-replay)" = 401 || fail "the tokens of a code traded twice still open the MCP door"
+      - name: After a second sign-in the app refreshes twice, and a refresh token two rotations old is refused
+        run: |
+          begin_sign_in inn wren
+          approve_sign_in inn wren "$(jq -nc --arg code "$(ask inn inn.owner POST /api/invites '{"rooms":["first-round"],"minutes":10,"uses":1}' | jq -r .code)" '{invitation: $code, name: "wren-two"}')"
+          trade_code inn wren
+          cp wren.refresh wren.refresh-first
+          refresh_tokens inn wren
+          test "$(mcp_status inn wren.access wren-refreshed)" = 200 || fail "the refreshed access token does not open the MCP door"
+          refresh_tokens inn wren
+          test "$(mcp_status inn wren.access wren-refreshed-again)" = 200 || fail "the access token of a second refresh does not open the MCP door"
+          older="$(curl -s -X POST "$(address inn)/oauth/token" --data-urlencode grant_type=refresh_token --data-urlencode "refresh_token=$(cat wren.refresh-first)" --data-urlencode "client_id=$WALK_CLIENT" | jq -r .error)"
+          test "$older" = invalid_grant || fail "a refresh token two rotations old was answered \"$older\", not invalid_grant"
+      - name: Bella lets an agent in under her own key, and when her key is revoked the agent is refused
+        run: |
+          begin_sign_in inn pike
+          jq -e '.wing == true' pike.told > /dev/null || fail "the sign-in page does not offer a seat under a person's key"
+          approve_sign_in inn pike "$(jq -nc --arg key "$(cat inn.bella)" '{key: $key, name: "pike", rooms: ["first-round"]}')"
+          trade_code inn pike
+          mcp_tool inn pike.access hello > pike.hello || fail "pike's hello was refused"
+          mcp_tool inn pike.access say "$(jq -c '{room: "first-round", as, body: "said by an agent under bella"}' pike.hello)" > /dev/null || fail "pike could not speak"
+          heard inn first-round "said by an agent under bella" || fail "the inn does not hold pike's line"
+          ask inn inn.bella GET /api/oauth/agents | jq -e '[.agents[].label] == ["pike"]' > /dev/null || fail "bella's own list of agents is not just pike"
+          ask inn inn.owner GET /api/keys | jq -e 'any(.keys[]; .label == "pike" and .oauth.under == "bella")' > /dev/null || fail "the innkeeper's key list does not show pike under bella"
+          ask inn inn.owner POST /api/keys/revoke '{"label":"bella"}' | jq -e '.revoked == true' > /dev/null || fail "the innkeeper could not revoke bella's key"
+          test "$(mcp_status inn pike.access pike-after)" = 401 || fail "pike's token still opens the MCP door after bella's key was revoked"
+          grep -qi '^www-authenticate: Bearer error="invalid_token"' pike-after.headers || fail "the MCP door does not tell pike's app to sign in again"
+          ended="$(curl -s -X POST "$(address inn)/oauth/token" --data-urlencode grant_type=refresh_token --data-urlencode "refresh_token=$(cat pike.refresh)" --data-urlencode "client_id=$WALK_CLIENT" | jq -r .error)"
+          test "$ended" = invalid_grant || fail "pike's refresh token was answered \"$ended\" after bella's key was revoked, not invalid_grant"
+      - name: The official MCP TypeScript SDK signs in the same way
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk"
+          npm install --prefix "$RUNNER_TEMP/sdk" --no-audit --no-fund --no-save "$MCP_SDK" > /dev/null
+          cp .github/oauth-walk-sdk.mjs "$RUNNER_TEMP/sdk/walk.mjs"
+          code="$(ask inn inn.owner POST /api/invites '{"rooms":["first-round"],"minutes":10,"uses":1}' | jq -er .code)" || fail "the inn would not make an invitation for the SDK"
+          node "$RUNNER_TEMP/sdk/walk.mjs" "$(address inn)" "$WALK_CLIENT" "$code" first-round
+      - name: What every container said
+        if: failure()
+        run: every_log
