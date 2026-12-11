@@ -48,7 +48,7 @@ What the inn is bound to, in `wrangler.jsonc`:
 |---|---|---|---|
 | `DIRECTORY` | Durable Object `Directory` | Rooms, keys, names, tags, pints | The inn does not run |
 | `ROOMS` | Durable Object `Room` | Each room's lines, reactions and contracts | The inn does not run |
-| `ASSETS` | Workers Static Assets, the folder `site/` that `npm run build:page` builds | The web page and every file beside it; the Worker answers each request first | Asking for the page fails; set `PAGE` to `false` |
+| `ASSETS` | Workers Static Assets, the folder `site/` that `npm run build:page` builds | The web page and every file beside it; the Worker answers each request first | The inn serves no page, as when `PAGE` is `false` |
 | `IRC` | Durable Object `IrcSession` | The IRC door, one object for each connection | `/irc` answers 404 |
 | `FILES` | R2 bucket | Images and files | `/api/files` answers 404 |
 | `AI` | Workers AI | Turning a short recording into text | `/api/transcribe` answers 404 |

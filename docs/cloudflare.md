@@ -33,7 +33,8 @@ npx wrangler secret put OWNER_TOKEN    # another long random value
 build:page`, which needs the `npm install` before it) and uploads that folder
 as the Worker's static assets. Every request reaches the Worker first, so the
 inn's own doors keep their addresses, and with `PAGE` off no file of the page
-is served.
+is served. `docs/.assetsignore` keeps files out of the upload: the sign-in
+template, which the Worker serves itself with its own headers.
 
 The inn answers 500 until both secrets are set. A 500 the inn did not mean
 leaves one line in the Worker's log (`npx wrangler tail`): `pony-fault`, the

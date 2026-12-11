@@ -6,12 +6,11 @@ RUN apt-get update \
 
 WORKDIR /inn
 COPY package.json ./
-RUN npm install --no-audit --no-fund --no-save wrangler@4.172.1 esbuild@0.28.2
+RUN npm install --no-audit --no-fund --no-save wrangler@4.172.1
 COPY wrangler.jsonc ./
 COPY src ./src
 COPY docs ./docs
 COPY web ./web
-RUN npm run build:page
 COPY bin/relay.mjs ./bin/relay.mjs
 COPY docker/start.sh /usr/local/bin/start-inn
 

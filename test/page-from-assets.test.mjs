@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OWNER, assetsFrom, makeEnv, serverOn, worker } from "./inn.mjs";
@@ -43,6 +43,22 @@ test("with the page off, the inn serves no file of the page and never asks its a
     assert.match(invitation.headers.get("content-type"), /^text\/plain/);
     assert.deepEqual(assets.asked, [], `PAGE=${off}: nothing reached the assets`);
   }
+});
+
+test("an inn with no assets bound serves no page, as with the page off, and its doors still answer", async () => {
+  const env = makeEnv({ ASSETS: undefined });
+  for (const path of ["/", "/app/main.js", "/sw.js"]) assert.equal((await get(env, path)).status, 404, path);
+  const invitation = await get(env, "/join/" + "0".repeat(32));
+  assert.equal(invitation.status, 200);
+  assert.match(invitation.headers.get("content-type"), /^text\/plain/);
+  assert.equal((await serverOn(env)("GET", "/api/info")).status, 200);
+});
+
+test("the raw sign-in template is not among the page's files", async () => {
+  const template = readFileSync(new URL("../docs/authorize.html", import.meta.url), "utf8");
+  const answered = await get(makeEnv(), "/authorize.html");
+  assert.equal(answered.status, 404);
+  assert.notEqual(await answered.text(), template);
 });
 
 test("the inn's own doors answer as before beside the page's files", async () => {

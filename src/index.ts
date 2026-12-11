@@ -36,7 +36,7 @@ export default {
 
 const NEVER_KEPT = { "cache-control": "no-store" };
 const wantsHtml = (request) => (request.headers.get("accept") || "").includes("text/html");
-const servesThePage = (env) => !switchedOff(env.PAGE);
+const servesThePage = (env) => !switchedOff(env.PAGE) && !!env.ASSETS;
 const SOCKET_PROTOCOL = "pony.v1";
 const KEY_AS_PROTOCOL = "pony.key.";
 
