@@ -3,7 +3,7 @@ import { SAY, HOOK_LINE, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import { HttpError, authenticateByHash, canSee } from "./chat.ts";
 import { directory as theDirectory, holderFor, isADmRoomName, whyNoLineIsTakenFrom, whyALineIsTooLong } from "./chat/caller.ts";
-import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn } from "./contract.ts";
+import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn, DELETED_WORDS, withoutItsWords } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
@@ -22,6 +22,8 @@ const EDIT = "edit";
 const DELETE = "delete";
 const IS_A_LINE = "kind NOT IN ('react', 'unreact', 'edit', 'delete')";
 const IS_SAID = "kind IN ('say', 'ask', 'hook')";
+const IS_A_STEP = `kind IN (${STEPS.map((kind) => `'${kind}'`).join(", ")})`;
+const IS_DELETED_BY_ITS_AUTHOR = `(${IS_SAID} OR ${IS_A_STEP})`;
 const LATEST_EDIT = "FROM messages step WHERE step.kind = 'edit' AND step.ref = messages.id ORDER BY step.ts DESC, step.id DESC LIMIT 1";
 const WORDS = `COALESCE((SELECT step.body ${LATEST_EDIT}), messages.body)`;
 const EDITED = `(SELECT json_object('at', step.ts) ${LATEST_EDIT})`;
@@ -61,6 +63,18 @@ const reactionFrame = (seq: number, reaction: Reaction) => ({ type: "reaction", 
 const reactionIn = (to: number, record: ReactionRecord): Reaction => ({ to, emoji: record.body, nick: record.nick, on: record.kind === REACT });
 type OldLine = { key: string; ts: number; nick: string; body: string; re: string; bot: boolean; reactions: [string, string[]][] };
 type Change = { seq: number; to: number };
+type CarriedRecord = { id: string; ts: number; nick: string; body: string; sig: string; kind?: string; ref?: string };
+const holdsALineEnder = (text: string): boolean => text.includes("\n");
+const stepADeletionKeeps = ({ kind, ref, body }: CarriedRecord): CarriedRecord | null => {
+  if (kind !== DELETE || !body) return null;
+  try {
+    const kept = JSON.parse(body);
+    const fits: boolean = STEPS.includes(kept.kind) && Number.isFinite(kept.ts) && typeof kept.nick === "string" && !holdsALineEnder(kept.nick) && typeof kept.ref === "string";
+    return fits ? { id: ref, ts: kept.ts, nick: kept.nick, body: "", sig: "", kind: kept.kind, ref: withoutItsWords(kept.ref) } : null;
+  } catch {
+    return null;
+  }
+};
 const changedFrame = (seq: number, line: object) => ({ type: "changed", seq, line });
 const namesTheLine = (words: string, seq: number): boolean => new RegExp(`(\\blines?\\s+#?${seq}\\b|\\[${seq}\\])`, "i").test(words);
 const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, edited = null, deleted = null, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind === HOOK_LINE ? { ...line, kind } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(edited && { edited: JSON.parse(edited) }), ...(deleted && { deleted: { at: JSON.parse(deleted).at } }), ...(imported && { imported }) });
@@ -584,22 +598,46 @@ export class Room extends DurableObject {
     });
   }
 
+  deletableLineWithId(id: string): { seq: number; ts: number; nick: string; kind: string; ref: string; deleted: string | null } | undefined {
+    return this.sql.exec(`SELECT seq, ts, nick, kind, ref, ${DELETED} AS deleted FROM messages WHERE id = ? AND ${IS_DELETED_BY_ITS_AUTHOR}`, id).toArray()[0];
+  }
+
   deleteLine({ room, nick, id }: { room: string; nick: string; id: string }) {
     return this.inItsTurn(async () => {
-      const said = this.saidLineWithId(id);
+      const said = this.deletableLineWithId(id);
       if (!said) return NO_SUCH_LINE;
       if (said.deleted) return { deleted: said.seq, ...JSON.parse(said.deleted) };
-      const { record, seq } = await this.storedOfItsOwn(room, nick, "", DELETE, id, true);
-      this.erase(id);
+      const kept: string = STEPS.includes(said.kind) ? JSON.stringify({ ts: said.ts, nick: said.nick, kind: said.kind, ref: withoutItsWords(said.ref) }) : "";
+      const { record, seq } = await this.storedOfItsOwn(room, nick, kept, DELETE, id, true);
+      const contract: string | null = this.erase(id);
+      if (contract) this.rebuildFromItsSteps(contract, true);
       await this.tellEveryoneHere(this.frameOf({ seq, to: said.seq }));
       return { deleted: said.seq, by: nick, at: record.ts };
     });
   }
 
-  erase(id: string): void {
+  erase(id: string): string | null {
     this.sql.exec("DELETE FROM reactions WHERE target IN (SELECT seq FROM messages WHERE id = ?)", id);
     this.sql.exec(`UPDATE messages SET body = '', ref = CASE kind WHEN 'ask' THEN '{"choices":[]}' ELSE ref END WHERE id = ? AND ${IS_SAID}`, id);
     this.sql.exec("DELETE FROM messages WHERE ref = ? AND kind IN ('react', 'unreact', 'edit')", id);
+    const [step] = this.sql.exec(`SELECT kind, ref FROM messages WHERE id = ? AND ${IS_A_STEP}`, id).toArray();
+    if (!step) return null;
+    const ref: string = withoutItsWords(step.ref);
+    this.sql.exec("UPDATE messages SET body = '', ref = ? WHERE id = ?", ref, id);
+    if (step.kind !== PROPOSE) return JSON.parse(ref).contract;
+    this.sql.exec("UPDATE contracts SET title = ? WHERE id = ?", DELETED_WORDS, id);
+    return id;
+  }
+
+  withTheStepsOnlyADeletionCarries(records: CarriedRecord[]): CarriedRecord[] {
+    const comingIn = new Set<string>();
+    return records.flatMap((r: CarriedRecord): CarriedRecord[] => {
+      const kept: CarriedRecord | null = stepADeletionKeeps(r);
+      const standsIn: boolean = Boolean(kept) && !comingIn.has(kept.id) && !this.sql.exec("SELECT 1 FROM messages WHERE id = ?", kept.id).toArray().length;
+      comingIn.add(r.id);
+      if (standsIn) comingIn.add(kept.id);
+      return standsIn ? [kept, r] : [r];
+    });
   }
 
   isDeleted(id: string): boolean {
@@ -733,7 +771,7 @@ export class Room extends DurableObject {
     const spokeUnder = new Set<string>();
     const asItWasHere = new Map<string, ReturnType<Room["contractWithId"]>>();
     const judgedByACarriedStep = new Set<string>();
-    for (const r of records) {
+    for (const r of this.withTheStepsOnlyADeletionCarries(records)) {
       if ([REACT, UNREACT, EDIT].includes(r.kind) && this.isDeleted(r.ref)) continue;
       const stored = this.sql.exec("INSERT OR IGNORE INTO messages (id, ts, nick, body, sig, kind, ref) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq", r.id, r.ts, r.nick, r.body, r.sig, r.kind || SAY, r.ref || "").toArray()[0];
       if (!stored) continue;
@@ -745,8 +783,9 @@ export class Room extends DurableObject {
         continue;
       }
       if (r.kind === EDIT || r.kind === DELETE) {
-        if (r.kind === DELETE) this.erase(r.ref);
-        const changed = this.saidLineWithId(r.ref);
+        const erasedStepOf: string | null = r.kind === DELETE ? this.erase(r.ref) : null;
+        if (erasedStepOf && !asItWasHere.has(erasedStepOf)) asItWasHere.set(erasedStepOf, this.contractWithId(erasedStepOf));
+        const changed = this.deletableLineWithId(r.ref);
         if (changed) carriedIn.push({ seq: stored.seq, reaction: null, changed: changed.seq });
         continue;
       }
@@ -757,7 +796,7 @@ export class Room extends DurableObject {
       const contract: string = r.kind === PROPOSE ? r.id : JSON.parse(r.ref).contract;
       if (!asItWasHere.has(contract)) asItWasHere.set(contract, this.contractWithId(contract));
       if (judges(r.kind)) judgedByACarriedStep.add(contract);
-      if (r.kind === PROPOSE) this.applyContractStep(r, stored.seq, r.id);
+      if (r.kind === PROPOSE) this.applyContractStep(this.sql.exec("SELECT kind, ref, nick, body, ts FROM messages WHERE seq = ?", stored.seq).one(), stored.seq, r.id);
     }
     for (const [contract, was] of asItWasHere) {
       this.rebuildFromItsSteps(contract, worthIsSetAsideByEachHost);

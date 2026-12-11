@@ -619,14 +619,24 @@ one.
   archived still lets a line be deleted. The MCP `read` tool and IRC
   history show `(this message was deleted)` in the line's place. A line
   brought in from elsewhere is deleted the same way, by a moderator or the
-  innkeeper. A step of work is not deleted.
+  innkeeper. A step of work (a proposal, a worth, a take, a proof, a
+  verdict, a cancel or a release) is deleted the same way, by the one who
+  took it or a moderator: its words go (a title, a proof, a reason, a
+  place) and what it did to the work stays. The work keeps its state, its
+  worth, its takers and its pay, and the contracts list shows `(this
+  message was deleted)` where its title, proof or place was. A step of
+  work is still never edited.
 - **Edits and deletions on the socket and between hosts.** A socket sends
   `{"type":"changed","seq":<number of the step>,"line":{...}}` with the
   line as a read now returns it, and a socket opened with `after` is sent
   one for each earlier line changed since. A read with `after` lists the
   steps under `events` with `kind` `edit` or `delete` and `to`, the line's
   number. A deletion carried to another host erases the line there too,
-  whichever arrives first. An edited line's first record no longer matches
+  whichever arrives first. A deleted step of work is never carried, but
+  its deletion holds what the step did without its words, so a host that
+  never held the step takes it from the deletion and reads the work as the
+  first host does, and a host that held it erases its words.
+  An edited line's first record no longer matches
   the words a read returns, so `relay` leaves such a line behind and says
   how many: a host that already holds the line takes the edit, and one
   that does not waits for the line.

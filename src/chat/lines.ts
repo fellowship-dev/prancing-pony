@@ -1,6 +1,7 @@
 import { HttpError, logOldWait } from "../records.ts";
 import { whyALineIsTooLong, directory, roomStub, holderIn, holderFor, nickFrom, findRoom, speakerIn, nickIn, isOfThisKey, mustBeItsKeyOrModerator, orRefuse, ownerOnly, rateLimitFor, unlessTheRoomRunsOlderCode } from "./caller.ts";
 import { pintsAreOn, pintName, whoGetsThePint } from "./pints.ts";
+import { STEPS } from "../contract.ts";
 
 const MAX_MARK = 64;
 const MOST_SECONDS_AN_OLD_READER_IS_SLOWED = 25;
@@ -105,7 +106,7 @@ export async function deleteLine(env: Env, auth: Auth, { room, as, line }: Hidin
   const nick = await nickIn(env, auth, found, as);
   const stub = roomStub(env, found.name);
   const [said] = orRefuse(await stub.lineAndItsReplies(Number(line), 1)).messages;
-  if (!isSaid(said)) throw new HttpError(409, "only a line someone said is deleted");
+  if (!isSaid(said) && !STEPS.includes(said.kind)) throw new HttpError(409, "only a line someone said or a step of work is deleted");
   await mustBeItsKeyOrModerator(env, auth, said.nick, "deleting a line another key said");
   return orRefuse(await unlessTheRoomRunsOlderCode(() => stub.deleteLine({ room: found.name, nick, id: said.id }), NOT_READY_IN_THIS_ROOM));
 }

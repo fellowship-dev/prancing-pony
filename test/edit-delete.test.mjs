@@ -98,8 +98,10 @@ test("nobody but the key that said a line edits it, and only a line someone said
   const job = (await call("POST", "/api/rooms/lobby/contracts", sam.key, { as: sam.as, title: "Mend the stable door" })).data;
   const ofAJob = await edits(sam, job.contract, "Mend the gate");
   assert.deepEqual([ofAJob.status, ofAJob.data.error], [409, "only a line someone said is edited"], "a step of work is not edited");
-  const jobDeleted = await deletes(sam, job.contract);
-  assert.deepEqual([jobDeleted.status, jobDeleted.data.error], [409, "only a line someone said is deleted"], "nor deleted");
+  assert.equal((await call("POST", "/api/rooms/lobby/note", sam.key, { as: sam.as, body: "boots off at the door" })).status, 200);
+  const noted = (await reads()).messages.find((m) => m.kind === "note");
+  const noteDeleted = await deletes(sam, noted.seq);
+  assert.deepEqual([noteDeleted.status, noteDeleted.data.error], [409, "only a line someone said or a step of work is deleted"], "a room note's line is not deleted");
   const importedDeleted = await deletes(nob, brought.seq);
   assert.deepEqual([importedDeleted.status, (await line(brought.seq)).body, (await line(brought.seq)).deleted], [200, "", { at: importedDeleted.data.at }], "a line brought in from elsewhere is deleted like any other, and shows only that it was");
 

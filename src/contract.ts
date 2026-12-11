@@ -11,6 +11,10 @@ export const STEPS = [PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELE
 export const finishes = (kind) => kind === ACCEPT || kind === CANCEL;
 export const judges = (kind) => finishes(kind) || kind === REJECT;
 
+export const DELETED_WORDS = "(this message was deleted)";
+const WORDS_OF_A_STEP = ["title", "proof", "reason", "at"];
+export const withoutItsWords = (ref: string): string => JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(ref)).map(([field, value]) => [field, WORDS_OF_A_STEP.includes(field) ? DELETED_WORDS : value])));
+
 export const STATES_LATEST_FIRST = [["cancelled", (row) => row.cancelled_by], ["accepted", (row) => row.accepted_by], ["proven", (row) => row.proof], ["claimed", (row, takers) => takers.length], ["open", (row) => row.validated], ["proposed", () => true]];
 export const STATES = STATES_LATEST_FIRST.map(([name]) => name).reverse();
 
