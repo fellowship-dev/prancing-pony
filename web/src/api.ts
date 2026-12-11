@@ -38,10 +38,10 @@ export async function apiAt<T>(one: Door, method: string, path: string, body?: u
   return answered<T>(await fetch(one.base + path, { method, headers, body: body ? JSON.stringify(body) : null }));
 }
 
-export async function handAt<T>(one: Door, path: string, bytes: BodyInit, type?: string): Promise<T> {
+export async function handAt<T>(one: Door, path: string, bytes: BodyInit, type?: string, method = "POST"): Promise<T> {
   const headers: Record<string, string> = { "content-type": type || "application/octet-stream" };
   if (one.key) headers.authorization = "Bearer " + one.key;
-  return answered<T>(await fetch(one.base + path, { method: "POST", headers, body: bytes }));
+  return answered<T>(await fetch(one.base + path, { method, headers, body: bytes }));
 }
 
 export const fromBase64url = (text: string) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));

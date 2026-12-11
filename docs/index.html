@@ -83,6 +83,8 @@
       <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
       <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
       <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
+      <button class="row" id="logoBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></span><span class="name">Inn logo</span></button>
+      <button class="row" id="unlogoBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Remove logo</span></button>
       <button class="row" id="archiveBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg></span><span class="name">Archive this room</span></button>
       <button class="row" id="leaveDmBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave these direct messages</span></button>
       <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
@@ -130,7 +132,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, logoOf, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { LOGO_TYPES, LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, logoOf, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -364,7 +366,7 @@ async function open(known, landIn = []) {
   $("me").textContent = me.nick;
   await loadRooms();
   if (stale()) return;
-  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick, tint: inn.tint, logo: inn.logo });
+  keepHere();
   drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
@@ -379,6 +381,8 @@ async function open(known, landIn = []) {
   timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS), setInterval(checkInns, INNS_CHECKED_EVERY_MS));
   checkUnread(); checkInns();
 }
+
+function keepHere() { keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick, tint: inn.tint, logo: inn.logo }); }
 
 function leave() {
   dropDoor();
@@ -535,7 +539,7 @@ async function loadRooms() {
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
-  $("inviteBtn").hidden = !owner; $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
+  $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; $("unlogoBtn").hidden = !owner || !inn.logo; $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   offerArchive();
   if ($("archivedList").hidden) showRooms(); else await loadArchived();
   keepDmShutTrue();
@@ -1273,6 +1277,7 @@ function sheet(title, fields, action, run, whileAsking) {
   const inputs = {}, wrongs = {};
   for (const field of fields) {
     if (field.type === "text") { if (field.title) box.append(el("div", "over", field.title)); const input = el("input", "field"); if (field.max) input.maxLength = field.max; input.placeholder = field.label; input.setAttribute("aria-label", field.title || field.label || title); input.value = field.value || ""; input.readOnly = !!field.readOnly; input.autocapitalize = "off"; inputs[field.name] = input; wrongs[field.name] = el("div", "wrong"); wrongs[field.name].setAttribute("role", "alert"); box.append(input, wrongs[field.name]); }
+    else if (field.type === "file") { const input = el("input", "field"); input.type = "file"; input.accept = field.accept; input.setAttribute("aria-label", field.label); inputs[field.name] = input; box.append(input); }
     else if (field.type === "check") { const label = el("label"); const input = el("input"); input.type = "checkbox"; inputs[field.name] = input; label.append(input, el("span", null, field.label)); box.append(label); }
     else box.append(el("p", null, field.label));
   }
@@ -1290,7 +1295,7 @@ function sheet(title, fields, action, run, whileAsking) {
     go.onclick = async () => {
       if (go.disabled) return;
       const values = {};
-      for (const name in inputs) values[name] = inputs[name].type === "checkbox" ? inputs[name].checked : inputs[name].value.trim();
+      for (const name in inputs) values[name] = inputs[name].type === "checkbox" ? inputs[name].checked : inputs[name].type === "file" ? inputs[name].files[0] || null : inputs[name].value.trim();
       problem.textContent = ""; for (const name in wrongs) wrongs[name].textContent = "";
       let taken = false, refused = null;
       const settled = (async () => run(values, go))().then((got) => { taken = got !== false; }, (error) => { refused = error; });
@@ -1686,6 +1691,23 @@ $("inviteBtn").onclick = () => {
     shown.link.select();
     return false;
   }, "Creating…");
+};
+
+function wearLogo(logo) { inn.logo = logo; keepHere(); drawInns(); $("unlogoBtn").hidden = !owner || !logo; }
+
+$("logoBtn").onclick = () => {
+  sheet("Inn logo", [{ type: "note", label: "Everyone sees it on the inn's badge in place of its initial. A PNG, JPEG or WebP picture of at most 1 MB." }, { type: "file", name: "picture", label: "Picture for the inn's logo", accept: LOGO_TYPES.join(",") }], "Upload", async ({ picture }) => {
+    const unfit = logoUnfit(picture);
+    if (unfit) throw new Error(unfit);
+    try { wearLogo((await hand("/api/inn/logo", picture, picture.type, "PUT")).logo); }
+    catch (error) { throw new Error("Not uploaded: " + logoRefusal(error)); }
+  }, "Uploading…");
+};
+
+$("unlogoBtn").onclick = async () => {
+  if (!confirm("Remove the inn's logo? Its badge shows the inn's initial again.")) return;
+  try { wearLogo((await api("DELETE", "/api/inn/logo")).logo); }
+  catch (error) { note("Not removed: " + logoRefusal(error)); }
 };
 
 $("closeBtn").onclick = async () => {

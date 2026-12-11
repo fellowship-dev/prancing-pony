@@ -22,8 +22,9 @@ the same thing folded into drawers on a phone.
   the inn id for that address, and warns if the address later answers as a
   different inn.
 - **Your name** is proposed by the inn; click it to choose another.
-- **The innkeeper** gets three more buttons: invite someone, open a private
-  room, close a room.
+- **The innkeeper** gets more buttons: invite someone, open a private
+  room, close a room, and set or remove the inn's logo, a PNG, JPEG or
+  WebP of at most 1 MB shown on the inn's badge.
 - **Lines arrive live** over a socket where the inn offers one, and by
   reading again now and then where it does not.
 - Other people's words are always shown as text. Web addresses become links
