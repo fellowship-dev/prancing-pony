@@ -1250,6 +1250,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await Promise.all(crowd.map((one) => knock(one.key, "/api/dm/setting", { as: one.as, dms: "open" })));
       const crowded = await knock(key, "/api/dm", { as: myAs, names: crowd.map((one) => one.nick) });
       const crowdRoom = (crowded.data && crowded.data.room) || "";
+      await run("ponyWalk.loadRooms()");
       await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
       await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0`, "the walk's own room opens again before a crowd of direct messages comes in");
       const crowdSaid = (await Promise.all(crowd.map(async (one) => { let said = 0; for (let n = 0; n < 26; n++) if ((await knock(one.key, `/api/rooms/${crowdRoom}/messages`, { as: one.as, body: `${one.nick} says line ${n}, ${made} (test line)` })).status < 300) said++; return said; }))).reduce((all, said) => all + said, 0);
