@@ -1,4 +1,5 @@
 import { el } from "./dom.ts";
+import { bareName } from "./names.ts";
 import { Pictures, type Shelf } from "./pictures.ts";
 
 export type JobNamed = number | string;
@@ -132,7 +133,7 @@ export class LineText {
       const tag = part.match(NAME);
       if (tag) {
         const name = tag[0].slice(1).toLowerCase(), me = this.reader.me();
-        const mine = me && (name === me.nick.replace("@", "").toLowerCase() || name === "all" || name === "everyone" || name === "here");
+        const mine = me && (name === bareName(me.nick).toLowerCase() || name === "all" || name === "everyone" || name === "here");
         frag.append(el("span", "tag" + (mine ? " me" : ""), tag[0]), document.createTextNode(part.slice(tag[0].length)));
         continue;
       }
