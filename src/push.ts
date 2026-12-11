@@ -1,8 +1,7 @@
 import { HttpError, base64url, fromBase64url, innKeyHex } from "./records.ts";
-import type { Bytes, InnEnv } from "./records.ts";
+import type { Bytes } from "./records.ts";
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
-export type PushEnv = InnEnv & { PUSH_CONTACT?: string };
 export type PushOutcome = "sent" | "gone" | "failed";
 type BrowserSubscription = { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
 
@@ -35,7 +34,7 @@ export function checkSubscription(subscription: BrowserSubscription): PushTarget
 }
 
 const cache = new Map<string, { signer: CryptoKey; key: string }>();
-async function vapidKeyFromInnKey(env: InnEnv): Promise<{ signer: CryptoKey; key: string }> {
+async function vapidKeyFromInnKey(env: Pick<Env, "INN_KEY">): Promise<{ signer: CryptoKey; key: string }> {
   const hexSeed = innKeyHex(env);
   if (!cache.has(hexSeed)) {
     const d = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode("vapid:" + hexSeed)));
@@ -46,7 +45,7 @@ async function vapidKeyFromInnKey(env: InnEnv): Promise<{ signer: CryptoKey; key
   return cache.get(hexSeed);
 }
 
-export const applicationServerKey = async (env: InnEnv): Promise<string> => (await vapidKeyFromInnKey(env)).key;
+export const applicationServerKey = async (env: Pick<Env, "INN_KEY">): Promise<string> => (await vapidKeyFromInnKey(env)).key;
 
 const hkdf = async (salt: Bytes, secret: Bytes, info: Bytes, bytes: number): Promise<Bytes> => new Uint8Array(await crypto.subtle.deriveBits(
   { name: "HKDF", hash: "SHA-256", salt, info }, await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]), bytes * 8));
@@ -65,7 +64,7 @@ export async function sealRfc8291(target: PushTarget, text: string): Promise<Byt
   return join(salt, new Uint8Array([0, 0, 16, 0, ours.length]), ours, sealed);
 }
 
-export async function send(env: PushEnv, target: PushTarget, payload: unknown): Promise<PushOutcome> {
+export async function send(env: Pick<Env, "INN_KEY" | "PUSH_CONTACT">, target: PushTarget, payload: unknown): Promise<PushOutcome> {
   try {
     const { signer, key } = await vapidKeyFromInnKey(env);
     const part = (value: unknown): string => base64url(encoder.encode(JSON.stringify(value)));

@@ -10,11 +10,6 @@ const REPLAY_WITHOUT_CHATHISTORY = 50;
 const BODY_CHUNK = 350;
 const SIGN_IN_WITHIN_MS = 60 * 1000;
 
-interface IrcEnv {
-  INN_NAME?: string;
-  [name: string]: any;
-}
-
 export interface SessionState {
   ip: string;
   caps: string[];
@@ -46,7 +41,7 @@ interface ParsedLine {
 }
 
 interface ConversationOptions {
-  env: IrcEnv;
+  env: Env;
   host: string;
   state: SessionState;
   send: (line: string) => void;
@@ -103,7 +98,7 @@ function chunksOf(body: unknown): string[] {
 }
 
 export class IrcConversation {
-  declare env: IrcEnv;
+  declare env: Env;
   declare host: string;
   declare state: SessionState;
   declare close: () => void;

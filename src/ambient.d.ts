@@ -31,10 +31,10 @@ interface Env {
   DIRECTORY: Namespace;
   ROOMS: Namespace;
   IRC: Namespace;
-  FILES: any;
+  FILES?: import("./files.ts").FileBucket;
   PAGE: any;
   SOCKETS: any;
-  AI: any;
+  AI?: import("./speech.ts").SpeechModel;
   OWNER_TOKEN?: string;
   INN_KEY?: string;
   INN_NAME?: string;

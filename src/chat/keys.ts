@@ -21,8 +21,6 @@ type InviteBody = {
 
 type RoomCounted = { name: string; here: number; lines: number };
 
-type RoomRow = { name: string; reward?: unknown; closed?: unknown; ends_at?: number };
-
 const ADJECTIVES = ["amber", "brisk", "calm", "dusty", "eager", "faint", "gold", "hazy", "idle", "jade", "keen", "lucid", "mild", "noble", "odd", "pale", "quick", "rusty", "shy", "tidy", "vivid", "wry"];
 const ANIMALS = ["otter", "heron", "lynx", "moth", "newt", "ibis", "crab", "finch", "gecko", "hare", "koi", "mole", "owl", "pike", "quail", "raven", "seal", "toad", "vole", "wren", "yak", "pony"];
 

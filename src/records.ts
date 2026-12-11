@@ -1,5 +1,3 @@
-export type InnEnv = { INN_KEY?: string };
-
 export type UnsignedRecord = {
   ts: number;
   nick: string;
@@ -52,14 +50,14 @@ export async function sha256(text: string): Promise<string> {
   return hex(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
 }
 
-export function innKeyHex(env: InnEnv): string {
+export function innKeyHex(env: Pick<Env, "INN_KEY">): string {
   if (!/^[0-9a-f]{64}$/i.test(env.INN_KEY || "")) throw new HttpError(500, "INN_KEY must be 64 hex characters (openssl rand -hex 32)");
   return env.INN_KEY.toLowerCase();
 }
 
 const ED25519_PKCS8_PREFIX = "302e020100300506032b657004220420";
 const cache = new Map<string, InnKeys>();
-export async function innKey(env: InnEnv): Promise<InnKeys> {
+export async function innKey(env: Pick<Env, "INN_KEY">): Promise<InnKeys> {
   const hexSeed = innKeyHex(env);
   if (!cache.has(hexSeed)) {
     const signer = await crypto.subtle.importKey("pkcs8", fromHex(ED25519_PKCS8_PREFIX + hexSeed), { name: "Ed25519" }, true, ["sign"]);
@@ -70,7 +68,7 @@ export async function innKey(env: InnEnv): Promise<InnKeys> {
   return cache.get(hexSeed);
 }
 
-export async function signText(env: InnEnv, text: string): Promise<string> {
+export async function signText(env: Pick<Env, "INN_KEY">, text: string): Promise<string> {
   return base64url(await crypto.subtle.sign("Ed25519", (await innKey(env)).signer, encoder.encode(text)));
 }
 
@@ -79,7 +77,7 @@ export const HOOK_LINE = "hook";
 const recordId = (room: string, { ts, nick, body, kind = SAY, ref = "" }: UnsignedRecord): Promise<string> =>
   sha256((kind === SAY && !ref ? ["pony1", room, ts, nick, body] : ["pony2", room, ts, nick, kind, ref, body]).join("\n"));
 
-export async function makeRecord(env: InnEnv, room: string, nick: string, body: string, kind: string = SAY, ref: string = "", ts: number = Date.now()): Promise<PonyRecord> {
+export async function makeRecord(env: Pick<Env, "INN_KEY">, room: string, nick: string, body: string, kind: string = SAY, ref: string = "", ts: number = Date.now()): Promise<PonyRecord> {
   const unsigned: UnsignedRecord = kind === SAY ? { ts, nick, body, ...(ref ? { ref } : {}) } : { ts, nick, body, kind, ref };
   const id = await recordId(room, unsigned);
   return { ...unsigned, id, sig: await signText(env, id) };
@@ -87,7 +85,7 @@ export async function makeRecord(env: InnEnv, room: string, nick: string, body: 
 
 const holdsALineEnder = (field: string): boolean => field.includes("\n");
 
-export async function verifyRecord(env: InnEnv, room: string, record: Partial<PonyRecord> | null | undefined): Promise<boolean> {
+export async function verifyRecord(env: Pick<Env, "INN_KEY">, room: string, record: Partial<PonyRecord> | null | undefined): Promise<boolean> {
   if (!record || typeof record.body !== "string" || typeof record.nick !== "string" || !Number.isFinite(record.ts)) return false;
   if (typeof (record.kind ?? "") !== "string" || typeof (record.ref ?? "") !== "string") return false;
   if ([record.nick, record.kind ?? "", record.ref ?? ""].some(holdsALineEnder)) return false;

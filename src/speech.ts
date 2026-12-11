@@ -11,9 +11,8 @@ interface Heard {
   text?: string;
 }
 
-interface SpeechEnv {
-  AI?: { run(model: string, input: { audio: string; language?: string }): Promise<Heard> };
-  [name: string]: any;
+export interface SpeechModel {
+  run(model: string, input: { audio: string; language?: string }): Promise<Heard>;
 }
 
 interface SpeechAuth {
@@ -29,7 +28,7 @@ function base64(bytes: ArrayBuffer): string {
   return btoa(binary);
 }
 
-export async function transcribe(env: SpeechEnv, auth: SpeechAuth, request: Request): Promise<{ text: string }> {
+export async function transcribe(env: Env, auth: SpeechAuth, request: Request): Promise<{ text: string }> {
   if (!env.AI) throw new HttpError(404, "this inn does not write down speech");
   if (auth.guest) throw new HttpError(403, "guests cannot dictate; ask the innkeeper for a key");
   const tooLong = new HttpError(413, `a recording is at most ${megabytes(MAX_CLIP_BYTES)} MB, about a minute of speech`);

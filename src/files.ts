@@ -19,16 +19,11 @@ interface StoredFile {
   httpMetadata?: { contentType?: string };
 }
 
-interface FileBucket {
+export interface FileBucket {
   put(key: string, value: ArrayBuffer, options: { httpMetadata: { contentType: string }; customMetadata: Kept }): Promise<unknown>;
   get(key: string): Promise<StoredFile | null>;
   head(key: string): Promise<StoredFile | null>;
   delete(key: string): Promise<void>;
-}
-
-interface FilesEnv {
-  FILES?: FileBucket;
-  [name: string]: any;
 }
 
 interface FilesAuth {
@@ -57,7 +52,7 @@ const safeType = (type: unknown): string => {
   return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(plain) ? plain : "application/octet-stream";
 };
 
-async function roomToLeaveAFileIn(env: FilesEnv, auth: FilesAuth, name: string | null, as: string | null): Promise<LeftIn> {
+async function roomToLeaveAFileIn(env: Env, auth: FilesAuth, name: string | null, as: string | null): Promise<LeftIn> {
   if (!name) throw new HttpError(400, "name the room this file is for: POST /api/files?room=<room>&name=<name>");
   const room = await roomToChange(env, auth, name, as);
   if (room.archived) throw new HttpError(409, "this room is archived: it takes no more files until a moderator or the innkeeper brings it back; those left in it can still be read");
@@ -67,13 +62,13 @@ async function roomToLeaveAFileIn(env: FilesEnv, auth: FilesAuth, name: string |
 
 const LEFT_BEFORE_FILES_RECORDED_A_ROOM = { name: "", visibility: "public" };
 
-async function mayRead(env: FilesEnv, auth: FilesAuth, kept: Kept, as: string | null): Promise<boolean> {
+async function mayRead(env: Env, auth: FilesAuth, kept: Kept, as: string | null): Promise<boolean> {
   if (!kept.room) return canSee(auth, LEFT_BEFORE_FILES_RECORDED_A_ROOM);
   const found = await directory(env).getRoom(kept.room);
   return !!found && (await sees(env, auth, found, as)) && String(await directory(env).roomOpenedAt(kept.room)) === kept.room_opened_at;
 }
 
-export async function upload(env: FilesEnv, auth: FilesAuth, request: Request, origin: string): Promise<Uploaded> {
+export async function upload(env: Env, auth: FilesAuth, request: Request, origin: string): Promise<Uploaded> {
   if (!env.FILES) throw new HttpError(404, "this inn keeps no files");
   if (auth.guest) throw new HttpError(403, "guests cannot leave files; ask the innkeeper for a key");
   const asked = new URL(request.url).searchParams;
@@ -99,7 +94,7 @@ export async function upload(env: FilesEnv, auth: FilesAuth, request: Request, o
   return { url: `${origin}/files/${id}/${name}`, name, type, bytes: bytes.byteLength, room: leftIn.room };
 }
 
-export async function serve(env: FilesEnv, auth: FilesAuth, path: string, as: string | null = null): Promise<Response> {
+export async function serve(env: Env, auth: FilesAuth, path: string, as: string | null = null): Promise<Response> {
   const found = env.FILES && FILE_PATH.exec(path);
   const stored = found && (await env.FILES.get(`${found[1]}/${found[2]}`));
   if (!stored || !(await mayRead(env, auth, stored.customMetadata || {}, as))) throw new HttpError(404, "no such file");
@@ -117,7 +112,7 @@ export async function serve(env: FilesEnv, auth: FilesAuth, path: string, as: st
   });
 }
 
-export async function remove(env: FilesEnv, auth: FilesAuth, { url }: { url?: string } = {}): Promise<{ removed: string }> {
+export async function remove(env: Env, auth: FilesAuth, { url }: { url?: string } = {}): Promise<{ removed: string }> {
   if (!env.FILES) throw new HttpError(404, "this inn keeps no files");
   let path = "";
   try { path = new URL(String(url), "https://inn.invalid").pathname; } catch {}
