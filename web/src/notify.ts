@@ -1,4 +1,4 @@
-import { apiAt, fromBase64url, type Door } from "./api.ts";
+import { apiAt, fromBase64url, roomNotifyAt, type Door, type NotifyLevel } from "./api.ts";
 import { innHere, innsKept, nameAt, pushScopeOf, sameDoor, store, type Inn } from "./inns.ts";
 import { bareName } from "./names.ts";
 
@@ -11,6 +11,8 @@ export interface Bell {
   canOpen(room: string): boolean;
   openRoom(room: string): void;
   switchInn(one: Inn, room: string | undefined): void;
+  room(name: string): { notify?: unknown } | undefined;
+  choose(kind: string, title: string, words: string, choices: readonly (readonly [string, string])[], now: string, pick: (value: string) => Promise<void>): void;
 }
 
 export interface Said {
@@ -26,7 +28,12 @@ interface Pushed {
 const NOTIFY_OFF = "Notify me of mentions", NOTIFY_OPEN = "Notifying you while this page is open", NOTIFY_CLOSED = "Notifying you, even when closed";
 const REFUSED = "This browser is not allowing notifications for this page.";
 
+const LEVELS: readonly (readonly [NotifyLevel, string])[] = [["all", "Everything"], ["mentions", "@mentions"], ["friends", "@mentions from friends"], ["none", "Nothing"]];
+const LEVEL_WORDS = "What this room sends you as a notice, on every device you are notified on.";
+
 const row = (): HTMLElement => document.getElementById("notifyBtn")!;
+
+const levelOf = (held: unknown): NotifyLevel | null => LEVELS.find(([level]) => level === held)?.[0] || null;
 
 const notifying = (kept: string | null): boolean => (kept === "push" || kept === "on") && "Notification" in window && Notification.permission === "granted";
 
@@ -49,6 +56,8 @@ export class Notices {
   constructor(bell: Bell) {
     this.bell = bell;
     row().onclick = () => this.ask();
+    const picker = document.getElementById("roomNotifyBtn");
+    if (picker) picker.onclick = () => this.pickLevel();
     this.drawNotify();
     if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (event) => this.openPushed(event.data || {}));
   }
@@ -65,6 +74,31 @@ export class Notices {
     if (answer !== "granted") { store.set("notify", "off"); this.bell.note(REFUSED); return this.drawNotify(); }
     store.set("notify", (await this.pushOn()) ? "push" : "on");
     this.drawNotify();
+  };
+
+  drawRoomNotify = (): void => {
+    const picker = document.getElementById("roomNotifyBtn");
+    if (!picker) return;
+    const level = this.levelHere();
+    picker.hidden = !level;
+    if (level) picker.querySelector(".hint")!.textContent = LEVELS.find(([one]) => one === level)![1];
+  };
+
+  pickLevel = (): void => {
+    const name = this.bell.current(), level = this.levelHere();
+    if (!name || !level) return;
+    const title = name.startsWith("dm-") ? "Notices from these messages" : "Notices from #" + name;
+    this.bell.choose("notify", title, LEVEL_WORDS, LEVELS, level, async (value) => {
+      const room = this.bell.room(name);
+      try {
+        const kept = await roomNotifyAt(this.bell.door(), name, levelOf(value) || level, this.bell.me()?.as);
+        if (room) room.notify = levelOf(kept.level) || value;
+      } catch (error) {
+        if ((error as { status?: number }).status !== 404) throw error;
+        if (room) delete room.notify;
+      }
+      this.drawRoomNotify();
+    });
   };
 
   renewPush = (): void => { if (store.get("notify") === "push") this.pushOn(); };
@@ -130,6 +164,11 @@ export class Notices {
       for (const notice of await registration.getNotifications({ tag: "pony-" + room })) notice.close();
     } catch {}
   };
+
+  private levelHere(): NotifyLevel | null {
+    const name = this.bell.current();
+    return name ? levelOf(this.bell.room(name)?.notify) : null;
+  }
 
   private here(): Inn | undefined {
     return innHere(this.bell.door());
