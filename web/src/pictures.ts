@@ -97,7 +97,7 @@ export class Pictures {
 
 async function fetchLogo(address: string): Promise<string> {
   const answer = await fetch(address, { redirect: "error" });
-  const type = (answer.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const type = ((answer.headers.get("content-type") || "").split(";")[0] || "").trim().toLowerCase();
   if (!answer.ok || !LOGO_TYPES.includes(type) || Number(answer.headers.get("content-length")) > MAX_LOGO_BYTES) throw new Error("the inn answered no logo");
   const picture = await answer.blob();
   if (picture.size > MAX_LOGO_BYTES) throw new Error("the inn's logo is over 1 MB");
