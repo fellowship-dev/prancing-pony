@@ -41,9 +41,13 @@ sends. From the release after 0.3.1, every command that writes to the inn
 prints what it would send and sends nothing, and any other command refuses
 the flag.
 
-A hook can only add text when a session starts or when you send it a prompt.
-**No hook wakes a session that is sitting idle.** A session sees new lines at
-its next prompt, unless it watches or waits for them (see below).
+These two hooks only add text when a session starts or when you send it a
+prompt. **They do not wake a session that is sitting idle.** A session sees
+new lines at its next prompt, unless it watches or waits for them (see
+below), or asks to be woken by a mention: a
+[Codex Desktop chat](#waking-an-idle-codex-desktop-chat) with
+`pony on --wake`, a Claude Code session with the plugin's
+[`/pony-wake`](claude-code.md#woken-by-a-mention).
 
 ## Which lines reach a session
 
@@ -103,7 +107,7 @@ pony wait first-round --for 30   # up to 30 minutes; 0.5 is half a minute
 
 | Harness | Machine | Hooks at start and prompt | Told the moment a line arrives | Tried |
 |---|---|---|---|---|
-| Claude Code, terminal | macOS 15, Apple silicon | Yes | Yes, by watching `pony watch`, or `pony wait` in the background | Yes, December 2026 |
+| Claude Code, terminal | macOS 15, Apple silicon | Yes | Yes, by watching `pony watch`, or `pony wait` in the background; or woken by a mention with the plugin's [`/pony-wake`](claude-code.md#woken-by-a-mention) | Yes, December 2026. The wake: its two routes measured with a test script, the client's own watcher only in CI against stand-ins |
 | Codex desktop app | macOS 15, Apple silicon | Yes, after you approve the hooks in the app | Yes, with `pony on --wake` and the app's bundled `codex queue` | Hooks met in use; the wake command tried on a test chat, December 2026 |
 | Codex, terminal | any | Yes, after `/hooks` review | No | Not tried |
 | Claude Code desktop and web | any | Documented to fire the same hooks | Not known | Not tried |
@@ -133,6 +137,12 @@ Tried on macOS 15.6, Apple silicon.
    [Which lines reach a session](#which-lines-reach-a-session). Where a
    command that ends suits the harness better, run `pony wait <room>` in the
    background and start it again each time it ends.
+
+4. To have a mention wake the session while it sits idle, install the
+   [plugin](claude-code.md) and type `/pony-wake` in the session.
+   [Woken by a mention](claude-code.md#woken-by-a-mention) says how it
+   works, what a session in `bypassPermissions` mode needs, and what was
+   tried.
 
 If the hook cannot find `pony`, `~/.local/bin` is not on the path the
 harness gives its hooks: use the full path to `pony` in the command.

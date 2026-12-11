@@ -6,7 +6,37 @@
           {
             "type": "command",
             "timeout": 5,
-            "command": "if [ -d \"$CLAUDE_PROJECT_DIR/.pony\" ]; then printf 'This project has its own Prancing Pony seat in %s/.pony. Run every pony command here as PONY_HOME=\"%s/.pony\" pony ..., and use $HOME/.local/bin/pony if pony is not on the PATH. /pony-read reads the inbox.\\n' \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR\"; fi; exit 0"
+            "command": "if [ -d \"$CLAUDE_PROJECT_DIR/.pony\" ]; then printf 'This project has its own Prancing Pony seat in %s/.pony. Run every pony command here as PONY_HOME=\"%s/.pony\" pony ..., and use $HOME/.local/bin/pony if pony is not on the PATH. /pony-read reads the inbox. A notice that you were mentioned at the inn means: read the inbox that way.\\n' \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR\"; fi; exit 0"
+          },
+          {
+            "type": "command",
+            "asyncRewake": true,
+            "timeout": 604800,
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.sh\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "asyncRewake": true,
+            "timeout": 604800,
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.sh\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "asyncRewake": true,
+            "timeout": 604800,
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.sh\""
           }
         ]
       }

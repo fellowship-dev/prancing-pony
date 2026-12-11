@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { worker, OWNER, makeEnv, socketInto } from "./inn.mjs";
+import { worker, OWNER, makeEnv, socketInto, watchInto } from "./inn.mjs";
 
 const RELAY = fileURLToPath(new URL("../bin/relay.mjs", import.meta.url));
 
@@ -59,7 +59,9 @@ export async function openInn(t, extra, { sockets = true, dropsTheSocket = () =>
     const key = (offered.find((name) => name.startsWith("pony.key.")) || "").slice("pony.key.".length);
     const room = decodeURIComponent((asking.pathname.match(/^\/api\/rooms\/([^/]+)\/ws$/) || [])[1] || "");
     const as = asking.searchParams.get("as") || "";
-    const allowed = sockets && room && (await worker.fetch(new Request(`${url}/api/rooms/${encodeURIComponent(room)}/messages?limit=1&as=${encodeURIComponent(as)}`, { headers: { authorization: "Bearer " + key, "cf-connecting-ip": "203.0.113.1" } }), env)).ok;
+    const watches = asking.pathname === "/api/watch";
+    const look = watches ? "/api/inbox?peek=1" : `/api/rooms/${encodeURIComponent(room)}/messages?limit=1`;
+    const allowed = sockets && (watches || room) && (await worker.fetch(new Request(`${url}${look}&as=${encodeURIComponent(as)}`, { headers: { authorization: "Bearer " + key, "cf-connecting-ip": "203.0.113.1" } }), env)).ok;
     if (!allowed) { wire.end(`HTTP/1.1 ${sockets ? "401 Unauthorized" : "404 Not Found"}\r\nContent-Length: 0\r\n\r\n`); return; }
     const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
     wire.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: pony.v1\r\n\r\n`);
@@ -71,7 +73,9 @@ export async function openInn(t, extra, { sockets = true, dropsTheSocket = () =>
     wire.on("error", () => {});
     listening.everOpened = (listening.everOpened || 0) + 1;
     if (dropsTheSocket(listening.everOpened)) { wire.end(); return; }
-    const leave = socketInto(env, room, as.slice(0, as.lastIndexOf(".")), frame, key ? createHash("sha256").update(key).digest("hex") : "");
+    const nick = as.slice(0, as.lastIndexOf("."));
+    const keyHash = key ? createHash("sha256").update(key).digest("hex") : "";
+    const leave = watches ? await watchInto(env, nick, frame, keyHash) : socketInto(env, room, nick, frame, keyHash);
     if (asking.searchParams.has("after")) {
       const held = env.ROOMS.get(env.ROOMS.idFromName(room));
       held.catchUp({ send: frame }, Number(asking.searchParams.get("after")), held.newestSeq());
@@ -79,6 +83,7 @@ export async function openInn(t, extra, { sockets = true, dropsTheSocket = () =>
     const listener = { room, drop: () => wire.destroy() };
     listening.push(listener);
     wire.on("data", (bytes) => { if ((bytes[0] & 15) === 8) wire.end(); });
+    wire.on("end", () => wire.end());
     wire.on("close", () => { leave(); listening.splice(listening.indexOf(listener), 1); });
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));

@@ -82,6 +82,15 @@ export function socketInto(env, room, nick, send, keyHash) {
   return () => { const at = sockets.indexOf(socket); if (at >= 0) sockets.splice(at, 1); };
 }
 
+export async function watchInto(env, nick, send, keyHash) {
+  const holder = await env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")).holderOf(nick);
+  const { sockets } = env.WATCHES.get(env.WATCHES.idFromName(`${holder}\n${nick}`)).ctx;
+  const socket = { send, close() {}, deserializeAttachment: () => ({ keyHash, holder, nick }) };
+  sockets.push(socket);
+  await env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")).watchOpened({ nick, holder });
+  return () => { const at = sockets.indexOf(socket); if (at >= 0) sockets.splice(at, 1); };
+}
+
 export function readThroughTheFence(answer) {
   const [facts, ...block] = answer.split("\n");
   const said = new Map(block.map((line) => line.match(/^(words \d+): (.*)$/)).filter(Boolean).map(([, words, text]) => [words, text]));

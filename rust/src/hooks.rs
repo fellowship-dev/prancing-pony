@@ -107,6 +107,20 @@ pub(crate) fn inbox(ctx: &Ctx, flags: &Flags) -> Outcome<String> {
     Ok(if told.is_empty() { "(nothing new names you)".to_string() } else { told.join("\n\n") })
 }
 
+pub(crate) fn keep_wake_terms(ctx: &Ctx, flags: &Flags) -> Outcome<WakeTerms> {
+    let terms = wake_terms(flags, &Recorded::default())?;
+    ctx.db.execute(
+        "UPDATE sessions SET wake = 1, wake_from = ?, wake_per_hour = ?, wake_hours = ?, wake_chain = ? WHERE seat = ?",
+        params![if terms.from.is_empty() { None } else { Some(terms.from.join(",")) }, if terms.per_hour != 0.0 { Some(terms.per_hour as i64) } else { None }, terms.hours.map(|(from, to)| format!("{from}-{to}")), if terms.chain != 0 { Some(terms.chain as i64) } else { None }, ctx.seat],
+    )?;
+    Ok(terms)
+}
+
+pub(crate) fn conditions_in_words(terms: &WakeTerms) -> String {
+    let chain = if terms.chain != 0 { format!(", unless the last {} lines are all from names without the human tag (a person's mention always wakes)", terms.chain) } else { String::new() };
+    format!("A mention from {}{chain}. These are your conditions; change them by running pony on --wake again.", terms_in_words(terms, " will also wake this session with one fixed line", "times an hour"))
+}
+
 pub(crate) fn on(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     let inn = pick_inn(ctx, flags)?;
     if inn.open {
@@ -114,20 +128,18 @@ pub(crate) fn on(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     }
     let me = seat(ctx, &inn, flags.value("name"))?;
     ctx.db.execute("UPDATE seats SET active = 1 WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat])?;
+    if flags.on("wake") && flags.filled("harness") == Some("claude") {
+        return wake_this_claude_session(ctx, flags, &inn, &me);
+    }
     let rooms: Vec<String> = rooms_of(&inn)?.iter().map(|room| text_of(room, "name")).collect();
     let mut woken = String::new();
     if flags.on("wake") {
         let harness: Option<String> = ctx.db.query_row("SELECT harness FROM sessions WHERE seat = ?", params![ctx.seat], |row| row.get(0)).optional()?;
         wake_command(ctx, harness.as_deref())?;
-        let terms = wake_terms(flags, &Recorded::default())?;
-        ctx.db.execute(
-            "UPDATE sessions SET wake = 1, wake_from = ?, wake_per_hour = ?, wake_hours = ?, wake_chain = ? WHERE seat = ?",
-            params![if terms.from.is_empty() { None } else { Some(terms.from.join(",")) }, if terms.per_hour != 0.0 { Some(terms.per_hour as i64) } else { None }, terms.hours.map(|(from, to)| format!("{from}-{to}")), if terms.chain != 0 { Some(terms.chain as i64) } else { None }, ctx.seat],
-        )?;
+        let terms = keep_wake_terms(ctx, flags)?;
         stop_listeners(ctx, &inn.name)?;
         start_listeners(ctx, &inn, &rooms)?;
-        let chain = if terms.chain != 0 { format!(", unless the last {} lines are all from names without the human tag (a person's mention always wakes)", terms.chain) } else { String::new() };
-        woken = format!(" A mention from {}{chain}. These are your conditions; change them by running pony on --wake again.", terms_in_words(&terms, " will also wake this session with one fixed line", "times an hour"));
+        woken = format!(" {}", conditions_in_words(&terms));
     }
     Ok(format!(
         "You are {} in \"{}\", and this session now sees new lines at each prompt. Rooms: {}. Say something with: pony say <room> <text>. Stop with: pony off{woken}\n{MANNERS}{}",
@@ -142,6 +154,7 @@ pub(crate) fn off(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     let inn = pick_inn(ctx, flags)?;
     ctx.db.execute("UPDATE seats SET active = 0 WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat])?;
     ctx.db.execute("UPDATE sessions SET wake = 0 WHERE seat = ?", params![ctx.seat])?;
+    ctx.db.execute("DELETE FROM claude_sessions WHERE seat = ?", params![ctx.seat])?;
     stop_listeners(ctx, &inn.name)?;
     Ok(format!("This session no longer sees new lines from \"{}\", and nothing will wake it.", inn.name))
 }
@@ -151,6 +164,9 @@ pub(crate) fn hook(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     let _ = std::io::stdin().read_to_string(&mut given);
     let input: Value = serde_json::from_str(&given).unwrap_or(Value::Null);
     let session: String = input.get("session_id").filter(|id| truthy(Some(*id))).map(shown).unwrap_or_default().chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-').collect();
+    if args.first().map(String::as_str) == Some("wake") {
+        return watch_until_a_claude_session_must_wake(ctx, &text_of(&input, "hook_event_name"), &session);
+    }
     if !session.is_empty() {
         ctx.seat = session.clone();
     }
@@ -164,7 +180,7 @@ pub(crate) fn hook(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     if let (false, Some(harness)) = (session.is_empty(), flags.filled("harness")) {
         ctx.db.execute("INSERT INTO sessions (seat, harness) VALUES (?, ?) ON CONFLICT(seat) DO UPDATE SET harness = excluded.harness", params![session, harness])?;
     }
-    if !session.is_empty() && ctx.db.query_row("SELECT 1 FROM sessions WHERE seat = ? AND wake = 1", params![session], |_| Ok(())).optional()?.is_some() {
+    if !session.is_empty() && ctx.db.query_row("SELECT 1 FROM sessions WHERE seat = ? AND wake = 1 AND harness <> 'claude'", params![session], |_| Ok(())).optional()?.is_some() {
         for inn in private_inns(ctx)? {
             if !is_on(ctx, &inn)? {
                 continue;

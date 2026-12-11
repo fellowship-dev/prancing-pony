@@ -13,6 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use tungstenite::client::IntoClientRequest;
 
+mod claude;
 mod commands;
 mod doorbell;
 mod fence;
@@ -22,6 +23,7 @@ mod store;
 mod wake;
 mod work;
 
+use claude::*;
 use commands::*;
 use doorbell::*;
 use fence::*;

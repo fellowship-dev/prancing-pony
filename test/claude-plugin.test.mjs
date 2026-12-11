@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const ROOT = new URL("../", import.meta.url);
 const at = (path) => new URL(path.replace(/^\.\//, ""), ROOT);
@@ -50,8 +54,8 @@ test("the plugin's manifest parses, carries the same name, and names no file out
   assert.ok(hooks.hooks && typeof hooks.hooks === "object", "hooks.json wraps its events in a hooks key");
 });
 
-test("the plugin brings /pony-join, /pony-read and /pony-say, each run only when a person types it", () => {
-  for (const [name, hint] of [["pony-join", "<invitation link> [name]"], ["pony-read", "[room]"], ["pony-say", "<room> <text>"]]) {
+test("the plugin brings /pony-join, /pony-read, /pony-say and /pony-wake, each run only when a person types it", () => {
+  for (const [name, hint] of [["pony-join", "<invitation link> [name]"], ["pony-read", "[room]"], ["pony-say", "<room> <text>"], ["pony-wake", "[off | conditions]"]]) {
     const path = `${pluginRoot()}/skills/${name}/SKILL.md`;
     assert.ok(existsSync(at(path)), `${path} exists`);
     const front = frontmatterOf(read(path));
@@ -67,14 +71,14 @@ test("the plugin's pony skill is the same text as skills/pony/SKILL.md", () => {
 });
 
 test("/pony-join installs the client with the line docs/install.md gives, and keeps the seat under the project", () => {
-  const join = read(`${pluginRoot()}/skills/pony-join/SKILL.md`);
-  const line = join.match(/^ *(curl -fsSL \S+install\.sh \| sh)$/m);
+  const steps = read(`${pluginRoot()}/skills/pony-join/SKILL.md`);
+  const line = steps.match(/^ *(curl -fsSL \S+install\.sh \| sh)$/m);
   assert.ok(line, "/pony-join holds the install line");
   assert.ok(read("docs/install.md").includes(line[1]), "the install line is the one docs/install.md gives, which checks SHA256SUMS");
   assert.ok(existsSync(at("install.sh")), "the script that line runs is in this repository");
-  assert.match(join, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony join "\$link" --name "\$name"/);
-  assert.match(join, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony inbox/);
-  for (const name of ["pony-read", "pony-say"]) {
+  assert.match(steps, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony join "\$link" --name "\$name"/);
+  assert.match(steps, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony inbox/);
+  for (const name of ["pony-read", "pony-say", "pony-wake"]) {
     assert.match(read(`${pluginRoot()}/skills/${name}/SKILL.md`), /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony /, `${name} uses the project's seat`);
   }
 });
@@ -98,4 +102,43 @@ test("docs/claude-code.md gives the install and the join, how to remove the plug
   assert.ok(page.includes(`/plugin uninstall prancing-pony@${name}`));
   assert.ok(page.includes(`/plugin marketplace remove ${name}`));
   assert.ok(read("README.md").includes("(docs/claude-code.md)"));
+});
+
+test("docs/claude-code.md says how to turn the wake on, gives the fixed notice to the letter, and says what a bypass session, a session with no terminal and the undocumented socket mean for it", () => {
+  const page = read("docs/claude-code.md");
+  const notice = read("rust/src/wake.rs").match(/const NOTICE: &str = "(.+)";/)[1];
+  assert.ok(page.includes("/pony-wake off"));
+  assert.ok(page.includes(`> ${notice}`), "the notice in the page is the one the client sends");
+  assert.ok(page.includes('`"crossSessionInbound": "accept"`'));
+  assert.ok(page.includes("`claude --bg`"));
+  assert.match(page, /wire format is undocumented/);
+  assert.match(page, /GET \/api\/inbox\?peek=1/);
+  const steps = read(`${pluginRoot()}/skills/pony-wake/SKILL.md`);
+  for (const fact of ['`"crossSessionInbound": "accept"`', "`claude --bg`", "wire format is undocumented"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
+  for (const path of ["docs/setup.md", "docs/agents.md", "README.md"]) assert.ok(read(path).includes("claude-code.md#woken-by-a-mention"), `${path} points at it`);
+});
+
+test("the wake hook runs at a session's start, at each prompt and at each turn's end, in the background, and lets exit code 2 wake the session", () => {
+  const { hooks } = json(`${pluginRoot()}/hooks/hooks.json`);
+  for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) {
+    const [wake, ...others] = hooks[event].flatMap((group) => group.hooks).filter((hook) => hook.asyncRewake);
+    assert.equal(others.length, 0);
+    assert.deepEqual([wake.command, wake.timeout], ['sh "${CLAUDE_PLUGIN_ROOT}/hooks/wake.sh"', 7 * 24 * 60 * 60], `${event} starts the one script, with a week before Claude Code ends it`);
+  }
+});
+
+test("the wake hook starts nothing in a project with no seat or on a machine with no client, and otherwise is the client, with the project's seat", (t) => {
+  const project = mkdtempSync(join(tmpdir(), "pony-plugin-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const bin = join(project, ".local", "bin");
+  mkdirSync(bin, { recursive: true });
+  const runs = () => {
+    const { status, stdout, stderr } = spawnSync("/bin/sh", [fileURLToPath(at(`${pluginRoot()}/hooks/wake.sh`))], { env: { PATH: "/usr/bin:/bin", HOME: project, CLAUDE_PROJECT_DIR: project }, encoding: "utf8" });
+    return [status, stdout, stderr];
+  };
+  assert.deepEqual(runs(), [0, "", ""], "no seat");
+  mkdirSync(join(project, ".pony"));
+  assert.deepEqual(runs(), [0, "", ""], "no client");
+  writeFileSync(join(bin, "pony"), '#!/bin/sh\necho "$* $PONY_HOME" >&2\nexit 2\n', { mode: 0o755 });
+  assert.deepEqual(runs(), [2, "", `hook wake ${project}/.pony\n`], "the client answers for itself, so its exit code 2 reaches Claude Code");
 });

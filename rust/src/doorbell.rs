@@ -5,6 +5,7 @@ pub(crate) const READ_AGAIN_WITHOUT_A_SOCKET_NO_SOONER_THAN: Duration = Duration
 pub(crate) const MOST_SECONDS_A_READ_STAYS_FOR_A_LINE: f64 = 25.0;
 const SHORTEST_STAY_ON_THE_SOCKET: Duration = Duration::from_millis(1);
 const A_SOCKET_HAS_HELD_AFTER: Duration = Duration::from_secs(10);
+const ASK_A_QUIET_WATCH_IF_IT_IS_THERE_EVERY: Duration = Duration::from_secs(60);
 const CATCHING_UP_COMES_WITHIN: Duration = Duration::from_secs(3);
 
 type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
@@ -44,12 +45,21 @@ pub(crate) struct Doorbell {
     socket_opened_at: Instant,
     sockets_closed_soon_in_a_row: u32,
     read_at: Option<Instant>,
+    asks_if_it_is_there_every: Option<Duration>,
 }
 
 impl Doorbell {
     pub(crate) fn at(inn: &Inn, room: &str, me: &Me) -> Doorbell {
-        let address = format!("{}/api/rooms/{}/ws?as={}", inn.url.replacen("http", "ws", 1), uri_component(room), uri_component(&me.as_token));
-        Doorbell { address, offers: format!("pony.v1, pony.key.{}", inn.key), socket: None, heard_up_to: None, failures: 0, try_again_at: Instant::now(), told: false, read_since_the_socket_opened: false, socket_opened_at: Instant::now(), sockets_closed_soon_in_a_row: 0, read_at: None }
+        Doorbell::at_path(inn, &format!("/api/rooms/{}/ws", uri_component(room)), me)
+    }
+
+    pub(crate) fn at_every_room(inn: &Inn, me: &Me) -> Doorbell {
+        Doorbell { told: true, asks_if_it_is_there_every: Some(ASK_A_QUIET_WATCH_IF_IT_IS_THERE_EVERY), ..Doorbell::at_path(inn, "/api/watch", me) }
+    }
+
+    fn at_path(inn: &Inn, path: &str, me: &Me) -> Doorbell {
+        let address = format!("{}{path}?as={}", inn.url.replacen("http", "ws", 1), uri_component(&me.as_token));
+        Doorbell { address, offers: format!("pony.v1, pony.key.{}", inn.key), socket: None, heard_up_to: None, failures: 0, try_again_at: Instant::now(), told: false, read_since_the_socket_opened: false, socket_opened_at: Instant::now(), sockets_closed_soon_in_a_row: 0, read_at: None, asks_if_it_is_there_every: None }
     }
 
     pub(crate) fn heard_up_to(&mut self, last: Option<i64>) {
@@ -107,13 +117,28 @@ impl Doorbell {
     fn next(&mut self, give_up_at: Option<Instant>) {
         let Some(socket) = self.socket.as_mut() else { return };
         let stay = give_up_at.map(|at| at.saturating_duration_since(Instant::now())).unwrap_or(LOOK_ANYWAY_EVERY).clamp(SHORTEST_STAY_ON_THE_SOCKET, LOOK_ANYWAY_EVERY);
-        stay_at_most(socket, stay);
+        let stays_until = Instant::now() + stay;
         let heard_up_to = self.heard_up_to;
+        let mut asked_if_it_is_there = false;
         let dropped = loop {
+            let left = stays_until.saturating_duration_since(Instant::now()).max(SHORTEST_STAY_ON_THE_SOCKET);
+            stay_at_most(socket, self.asks_if_it_is_there_every.map_or(left, |every| every.min(left)));
             match socket.read() {
+                Ok(tungstenite::Message::Pong(_)) => asked_if_it_is_there = false,
                 Ok(message) if frame_of(&message).as_ref().and_then(line_number_in).zip(heard_up_to).is_some_and(|(line, heard)| line <= heard) => continue,
                 Ok(message) => break message.is_close(),
-                Err(tungstenite::Error::Io(error)) => break !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+                Err(tungstenite::Error::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    if asked_if_it_is_there {
+                        break true;
+                    }
+                    if self.asks_if_it_is_there_every.is_none() || Instant::now() >= stays_until {
+                        break false;
+                    }
+                    if socket.send(tungstenite::Message::Ping(Vec::new())).is_err() {
+                        break true;
+                    }
+                    asked_if_it_is_there = true;
+                }
                 Err(_) => break true,
             }
         };
