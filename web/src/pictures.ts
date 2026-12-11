@@ -11,6 +11,10 @@ export interface Shelf {
 const FILE_KEPT_BY_THE_INN = /^\/files\/[0-9a-f]{32}\/[A-Za-z0-9._-]{1,80}$/;
 const PICTURE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif" };
 
+const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const MAX_LOGO_BYTES = 1024 * 1024;
+const logos = new Map<string, Promise<string>>();
+
 class Unreached extends Error {}
 
 const pictureType = (address: string): string | undefined => PICTURE_TYPES[(address.split(".").pop() || "").toLowerCase()];
@@ -89,4 +93,25 @@ export class Pictures {
     }
     save.click();
   }
+}
+
+async function fetchLogo(address: string): Promise<string> {
+  const answer = await fetch(address, { redirect: "error" });
+  const type = ((answer.headers.get("content-type") || "").split(";")[0] || "").trim().toLowerCase();
+  if (!answer.ok || !LOGO_TYPES.includes(type) || Number(answer.headers.get("content-length")) > MAX_LOGO_BYTES) throw new Error("the inn answered no logo");
+  const picture = await answer.blob();
+  if (picture.size > MAX_LOGO_BYTES) throw new Error("the inn's logo is over 1 MB");
+  return URL.createObjectURL(new Blob([picture], { type }));
+}
+
+export function logoOf(one: { base: string; logo?: string | null }): Promise<string> | null {
+  let home: URL, at: URL;
+  try { home = new URL(one.base || location.origin); at = new URL(one.logo || "", home); } catch { return null; }
+  if (!one.logo || at.origin !== home.origin) return null;
+  const known = logos.get(at.href);
+  if (known) return known;
+  const fetched = fetchLogo(at.href);
+  fetched.catch(() => { if (logos.get(at.href) === fetched) logos.delete(at.href); });
+  logos.set(at.href, fetched);
+  return fetched;
 }

@@ -1,4 +1,4 @@
-import { apiAt, type Door } from "./api.ts";
+import { apiAt, type Door, type Tint } from "./api.ts";
 
 export interface Inn extends Door {
   id: string;
@@ -7,12 +7,16 @@ export interface Inn extends Door {
   name?: string;
   inn?: string;
   nick?: string;
+  tint?: Tint;
+  logo?: string | null;
 }
 
 export interface Facts {
   name: string;
   inn: string;
   nick: string;
+  tint: Tint;
+  logo: string | null;
 }
 
 export interface Address {

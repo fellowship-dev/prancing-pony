@@ -130,7 +130,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, unmark, unread, upgradeToInns } from "/app/main.js";
+import { LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, logoOf, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -229,7 +229,7 @@ async function enterWith(value, keep) {
     if (openedAs) note("Opened " + inn.name + " as " + bareName(me.nick) + ". The invitation is still unused.");
   } catch (error) {
     if (openedAs) dropRefused({ base, key }, error);
-    if (!(keep && !isHere(keep) && (await backTo(keep, error)))) { $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; doorBack(); gateError(error.message); }
+    if (!(keep && !isHere(keep) && (await backTo(keep, error)))) { wearTint("hall"); $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; doorBack(); gateError(error.message); }
   }
   if (wayBack === keep) wayBack = null;
   busy(false);
@@ -357,13 +357,14 @@ async function open(known, landIn = []) {
   keepDoor({ base, key });
   seen = seenAt(slot);
   $("gate").hidden = true; $("app").hidden = false; doorBack();
+  wearTint(inn.tint);
   $("innName").textContent = inn.name;
   $("innName").title = inn.inn + (inn.checked ? " (signature checked)" : " (signature not checked by this browser)");
   $("innName").dataset.checked = inn.checked ? "yes" : "no";
   $("me").textContent = me.nick;
   await loadRooms();
   if (stale()) return;
-  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick });
+  keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick, tint: inn.tint, logo: inn.logo });
   drawInns();
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
@@ -412,13 +413,18 @@ function forgetAsked(...names) {
 function drawInns() {
   const badges = innsKept().map((one) => {
     const named = one.name || hostOf(one), news = !isHere(one) && innNews.get(one.id);
-    const badge = el("button", "inn" + (isHere(one) ? " on" : ""), named.replace(/^the\s+/i, "").slice(0, 1));
+    const badge = el("button", "inn" + (isHere(one) ? " on" : ""));
+    const initial = document.createTextNode(named.replace(/^the\s+/i, "").slice(0, 1));
+    badge.append(initial);
     badge.type = "button";
     badge.title = named + " · " + hostOf(one);
-    badge.style.background = colour(one.inn || one.base);
+    const tint = tintOf(one.tint);
+    if (tint === "hall") badge.style.background = colour(one.inn || one.base); else badge.dataset.tint = tint;
     badge.setAttribute("aria-label", named + (news ? ", unread lines" : ""));
     if (isHere(one)) badge.setAttribute("aria-current", "true");
     if (news) badge.append(el("span", "news"));
+    const logo = logoOf(one);
+    if (logo) logo.then((address) => { const face = el("img", "face"); face.alt = ""; face.src = address; if (initial.parentNode === badge) initial.replaceWith(face); }, () => {});
     badge.onclick = () => { if (!isHere(one)) switchInn(one); };
     badge.oncontextmenu = (event) => { event.preventDefault(); forgetInn(one); };
     return badge;
@@ -448,6 +454,7 @@ function leaveInnHere() {
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
   if (($("sheet").dataset.kind || "").startsWith("person ")) closeSheet();
+  wearTint("hall");
 }
 
 async function swapInn(enter, back) {
@@ -462,11 +469,11 @@ async function swapInn(enter, back) {
       const another = await openAnotherInn(tried, error);
       dropRefused(tried, error);
       if (another) { drawInns(); return; }
-      dropDoor(); $("app").hidden = true; $("gate").hidden = false; gateError(error.message); return;
+      dropDoor(); wearTint("hall"); $("app").hidden = true; $("gate").hidden = false; gateError(error.message); return;
     }
     dropRefused(tried, error);
     base = back.base; key = back.key;
-    try { await open(); } catch (again) { $("app").hidden = true; $("gate").hidden = false; gateError(again.message); }
+    try { await open(); } catch (again) { wearTint("hall"); $("app").hidden = true; $("gate").hidden = false; gateError(again.message); }
     throw error;
   }
 }
@@ -1783,7 +1790,7 @@ window.ponyWalk = {
       const another = await openAnotherInn(keep, error);
       dropRefused(keep, error);
       if (another) { drawInns(); busy(false); $("boot").hidden = true; return; }
-      busy(false); $("boot").hidden = true; gateError(error.message); $("gate").hidden = false; $("app").hidden = true;
+      busy(false); wearTint("hall"); $("boot").hidden = true; gateError(error.message); $("gate").hidden = false; $("app").hidden = true;
     }
   }
   try {
