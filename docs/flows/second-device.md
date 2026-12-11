@@ -58,6 +58,7 @@ stateDiagram-v2
     state "device.link_spent<br/>used or expired" as spent
 
     [*] --> you : phone, tap your name
+    [*] --> link : phone, Add a device in Settings
     you --> link : Add a device
     you --> key : Save your key
     link --> rec : open the link on the laptop
@@ -98,6 +99,7 @@ stateDiagram-v2
 
 | From | To | Caused by |
 | --- | --- | --- |
+| `settings.keys` | `device.link_shown` | you: Add a device ([settings.md](settings.md), FL-42) |
 | `device.you_menu` | `device.link_shown` / `device.key_shown` | you: Add a device / Save your key |
 | `device.link_shown` | `device.recognised` | you, on the laptop: open the link |
 | `device.link_shown` | `device.link_spent` | inn: used or expired |

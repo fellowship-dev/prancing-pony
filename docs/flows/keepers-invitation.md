@@ -59,7 +59,8 @@ stateDiagram-v2
     state "keep.name<br/>What should your team call you?" as name
     state "keep.redeeming<br/>Opening your inn…" as red
     state "keep.landed<br/>lobby, with a first-night list" as landed
-    state "keep.spent<br/>link expired: get a new one<br/>on prancingpony.chat" as spent
+    state "keep.spent<br/>link expired: Send a fresh link" as spent
+    state "keep.resent<br/>on its way to the same address" as resent
 
     [*] --> email
     email --> splash : Open Brightwater
@@ -67,11 +68,12 @@ stateDiagram-v2
     splash --> name : Come in
     name --> red : Come in
     red --> landed : key with the keeper's tags
-    spent --> email : your email, a fresh link
+    spent --> resent : Send a fresh link
+    resent --> email : the fresh email
     landed --> [*] : first.landed
 
     classDef todo stroke-dasharray:5 4
-    class email,splash,name,landed,spent todo
+    class email,splash,name,landed,spent,resent todo
 ```
 
 </td>
@@ -87,7 +89,8 @@ stateDiagram-v2
 | `keep.name` | "What should your team call you?", one field | As `join.name` |
 | `keep.redeeming` | "Opening your inn…" on the button, nothing else | As `join.redeeming` |
 | `keep.landed` | The inn's main room, `#lobby`, made with the inn, with a first-night list: Invite a teammate; Bring your agent; Name a room for your first job | **Not built**. A new inn has no room (C3, [index.html:849-852](../index.html#L849-L852)) |
-| `keep.spent` | "This link to Brightwater has expired. Enter your email on prancingpony.chat and a fresh one comes." Get a new link | **Not built**, nor the sign-up it leads to; today 410 on the gate ([index.html:477](../index.html#L477)) |
+| `keep.spent` | "This link to Brightwater has expired. We can send a fresh one to the address this one went to." Send a fresh link | **Not built**, nor the sign-up it leads to; today 410 on the gate ([index.html:477](../index.html#L477)) |
+| `keep.resent` | "A fresh link is on its way. Look in the inbox where the first one came. It works once, for seven days." The address is not shown | **Not built** |
 
 ## Transitions after
 
@@ -99,7 +102,8 @@ stateDiagram-v2
 | `keep.splash` | `keep.name` | you: Come in |
 | `keep.name` | `keep.redeeming` | you: Come in |
 | `keep.redeeming` | `keep.landed` | inn: key with `moderator` and `human`; `note`: "you keep this inn" |
-| `keep.spent` | `keep.email` | you: Get a new link, and enter your email on prancingpony.chat; the sign-up: sends a fresh link (**not built**) |
+| `keep.spent` | `keep.resent` | you: Send a fresh link (FL-43) |
+| `keep.resent` | `keep.email` | the sign-up: sends a fresh link to the same address (**not built**) |
 | `keep.landed` | `first.landed` | page: the same screen, where the next flow begins ([first-room.md](first-room.md)) |
 
 ## Decisions for Max
@@ -123,3 +127,15 @@ design) **[principle]**.
 Recommend **A** once the sign-up exists. Basis: C4 **[ours]**; D-56, a team
 opens its inn by itself and the desk is dropped **[ours]**; the link is
 already printed by a script, so only the sending is manual **[ours]**.
+
+**FL-43. What an expired keeper's link offers.**
+
+- A. One button, Send a fresh link, to the address the first one went to.
+  Drawn above.
+- B. Enter your email again on prancingpony.chat. Drawn until December 11.
+
+Recommend **A**. Basis: flowchad's DEC-02, ask once: the sign-up already
+holds the address **[principle]**. Whoever else holds the old link can only
+make an email go to the keeper; the page does not show the address, and the
+sign-up should limit how often it sends **[hypothesis]**: check both when it
+is built. B stays the way back for a keeper who lost that inbox.

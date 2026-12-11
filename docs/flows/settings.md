@@ -110,7 +110,7 @@ stateDiagram-v2
     inns --> [*] : Log out of one, logout.confirm_one
     inns --> [*] : Leave, leave.inn_confirm
     inns --> [*] : Log out of all, logout.confirm
-    keys --> [*] : Add a device, device.you_menu
+    keys --> [*] : Add a device, device.link_shown
     [*] --> room : the room's name
     room --> level : Notifications
     notes --> level : a room's level
@@ -199,7 +199,7 @@ is a section of the settings page.
 | `settings.saved` | `settings.sidebar` / `settings.page` | you: Back, from the short menu / Back, from a section |
 | `settings.page` | each section | you: a row; Back returns |
 | `settings.inns` | `logout.confirm_one` / `leave.inn_confirm` / `logout.confirm` | you: Log out of one inn / Leave it / Log out of all |
-| `settings.keys` | `device.you_menu` | you: Add a device |
+| `settings.keys` | `device.link_shown` | you: Add a device (FL-42) |
 | a room's header | `settings.room_menu` | you: tap the room's name |
 | `settings.room_menu` / `settings.notifications` | `settings.room_notify` | you: Notifications / a room's level |
 
@@ -245,7 +245,7 @@ button"; on a phone the bottom of the drawer is where the thumb is
 - C. Only Settings and Log out.
 
 Recommend **A**, and move Add a device and Save your key to Keys and
-devices, starting `device.you_menu` from there. Basis: the menu is for what
+devices. Where Add a device leads from there is FL-42. Basis: the menu is for what
 changes often; a key is saved and a device added once per device. Slack's
 and Discord's menus keep both out **[principle]**. Six rows fit a phone
 sheet without scrolling; B makes eight.
@@ -296,3 +296,12 @@ Recommend **A** now. Basis: nothing on the inn holds it today and a phone
 and a laptop often want different density (design README rule 7)
 **[principle]**. Test: if three people ask why their laptop forgot their
 palette, add B.
+
+**FL-42. Where Add a device leads from Keys and devices.**
+
+- A. Straight to the device link (`device.link_shown`). Drawn above.
+- B. To the short menu (`device.you_menu`), where you tap Add a device a
+  second time. Drawn until December 11.
+
+Recommend **A**. Basis: flowchad's DEC-02, ask once: a choice already made is
+not asked for again **[principle]**.

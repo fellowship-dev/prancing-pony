@@ -63,6 +63,7 @@ stateDiagram-v2
     priv --> menu : Stay
     inn --> innleft : Leave Taproom
     inn --> [*] : Log out instead, logout.confirm_one
+    inn --> [*] : Stay, switch.tile_menu
 
     classDef todo stroke-dasharray:5 4
     class menu,pub,priv,left,inn,innleft todo
@@ -80,7 +81,7 @@ stateDiagram-v2
 | `leave.confirm_public` | "Leave #deploys? It goes from your list and stops notifying you. You can come back from Browse rooms." Stay; Leave | **Not built** |
 | `leave.confirm_private` | "Leave #with-acme? It's private. To come back you need a new invitation from someone inside." Stay; Leave (red) | **Not built**. The group direct message version exists: [index.html:1694-1706](../index.html#L1694-L1706) |
 | `leave.left` | The inn's main room; "You left #deploys" | Today after leaving a direct message: `openFirstRoom()` [index.html:1704](../index.html#L1704) |
-| `leave.inn_confirm` | "Leave Taproom? Taproom ends your key and you give up the name sam there. Your lines stay. To come back you need a new invitation. Only want this phone to forget Taproom? Log out instead." Log out instead; Leave Taproom (red) | **Not built**. Today's "Leave this inn" is the log out ([index.html:2071](../index.html#L2071)) |
+| `leave.inn_confirm` | "Leave Taproom? Taproom ends your key and you give up the name sam there. Your lines stay. To come back you need a new invitation. Only want this phone to forget Taproom? Log out instead." Stay; Log out instead; Leave Taproom (red) | **Not built**. Today's "Leave this inn" is the log out ([index.html:2071](../index.html#L2071)) |
 | `leave.inn_left` | The next inn on the rail; with none, the front door | [index.html:771-773](../index.html#L771-L773) |
 
 ## Transitions after
@@ -91,7 +92,7 @@ stateDiagram-v2
 | `leave.confirm_public`, `leave.confirm_private` | `leave.left` / `leave.room_menu` | you: Leave / Stay |
 | `switch.tile_menu` | `leave.inn_confirm` | you: Leave the inn |
 | `leave.inn_confirm` | `leave.inn_left` | you: Leave; inn: key ended |
-| `leave.inn_confirm` | `logout.confirm_one` | you: Log out instead |
+| `leave.inn_confirm` | `logout.confirm_one` / `switch.tile_menu` | you: Log out instead / Stay (FL-44) |
 
 ## Decisions for Max
 
@@ -120,3 +121,14 @@ already keeps it held and its work paid
 ([reference.md](../reference.md#plain-https)) **[ours]**. Needs a new inn
 route: a key holder cannot end their own key today (`POST /api/keys/revoke`
 is the innkeeper's).
+
+**FL-44. A way back from Leave Taproom?**
+
+- A. A Stay button, as Leave #deploys? has. Drawn above.
+- B. Only Log out instead and Leave Taproom. Drawn until December 11.
+
+Recommend **A**. Basis: leaving ends your key for good, and with B a person
+who opened this by mistake has only two ways to lose their place; the two
+room questions beside it already have Stay **[ours]**. People need a marked
+way out of a state they did not want (Nielsen's third heuristic)
+**[principle]**.
