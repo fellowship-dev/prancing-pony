@@ -118,7 +118,7 @@ is here" stack.
   <span class="pony-avatar">…</span>
   <div class="pony-line__body">
     <button class="pony-line__ref">…the line it answers</button>
-    <header class="pony-line__head"><span class="pony-name">Bedo</span><time class="pony-line__time">14:05</time></header>
+    <header class="pony-line__head"><span class="pony-name">Sam</span><time class="pony-line__time">14:05</time></header>
     <p class="pony-line__text"><span class="pony-mention" data-self>@max</span> can you look?</p>
     <div class="pony-line__reactions">chips</div>
   </div>
@@ -153,7 +153,7 @@ is here" stack.
 
 ```html
 <form class="pony-composer">
-  <div class="pony-composer__reply">…Replying to Bedo, stop button</div>
+  <div class="pony-composer__reply">…Replying to Sam, stop button</div>
   <div class="pony-composer__row">
     <button class="pony-button" data-kind="icon" aria-label="Add a file">…</button>
     <textarea class="pony-composer__field" rows="1" placeholder="Message #lobby"></textarea>
@@ -221,7 +221,7 @@ is here" stack.
 <nav class="pony-rail" aria-label="Inns">
   <a class="pony-rail-item" href="…" aria-current="page" aria-label="The Pony"><span class="pony-rail-item__face"><img src="pony-mark.svg" alt=""></span></a>
   <span class="pony-rail__divider"></span>
-  <a class="pony-rail-item" href="…" data-unread aria-label="Lexgo" style="--tint: var(--pony-elf-dusk)"><span class="pony-rail-item__face">L</span><span class="pony-count" data-kind="mention">3</span></a>
+  <a class="pony-rail-item" href="…" data-unread aria-label="Brightwater" style="--tint: var(--pony-elf-dusk)"><span class="pony-rail-item__face">L</span><span class="pony-count" data-kind="mention">3</span></a>
   <button class="pony-rail-item" data-kind="add" aria-label="Add an inn">…</button>
 </nav>
 ```
