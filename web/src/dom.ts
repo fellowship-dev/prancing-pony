@@ -4,3 +4,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: st
   if (text != null) node.textContent = text;
   return node;
 }
+
+const hallColours = new Map<HTMLMetaElement, string>();
+const LIGHT_AND_DARK = /^light-dark\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)$/;
+
+export function wearTint(tint: string): void {
+  const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+  metas.forEach((meta) => { if (!hallColours.has(meta)) hallColours.set(meta, meta.content); });
+  root.dataset.tint = tint;
+  const page = tint === "hall" ? null : LIGHT_AND_DARK.exec(getComputedStyle(root).getPropertyValue("--surface-page").trim());
+  metas.forEach((meta) => { meta.content = page ? page[/dark/.test(meta.media) ? 2 : 1] : hallColours.get(meta) || meta.content; });
+}

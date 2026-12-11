@@ -12,6 +12,7 @@ const FILE_KEPT_BY_THE_INN = /^\/files\/[0-9a-f]{32}\/[A-Za-z0-9._-]{1,80}$/;
 const PICTURE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif" };
 
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const MAX_LOGO_BYTES = 1024 * 1024;
 const logos = new Map<string, Promise<string>>();
 
 class Unreached extends Error {}
@@ -95,10 +96,12 @@ export class Pictures {
 }
 
 async function fetchLogo(address: string): Promise<string> {
-  const answer = await fetch(address);
+  const answer = await fetch(address, { redirect: "error" });
   const type = (answer.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-  if (!answer.ok || !LOGO_TYPES.includes(type)) throw new Error("the inn answered no logo");
-  return URL.createObjectURL(new Blob([await answer.blob()], { type }));
+  if (!answer.ok || !LOGO_TYPES.includes(type) || Number(answer.headers.get("content-length")) > MAX_LOGO_BYTES) throw new Error("the inn answered no logo");
+  const picture = await answer.blob();
+  if (picture.size > MAX_LOGO_BYTES) throw new Error("the inn's logo is over 1 MB");
+  return URL.createObjectURL(new Blob([picture], { type }));
 }
 
 export function logoOf(one: { base: string; logo?: string | null }): Promise<string> | null {

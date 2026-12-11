@@ -1,6 +1,6 @@
 export { apiAt, fromBase64url, tintOf } from "./api.ts";
 export { Link } from "./socket.ts";
-export { el } from "./dom.ts";
+export { el, wearTint } from "./dom.ts";
 export { colour, identicon } from "./identicon.ts";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
 export { logoOf } from "./pictures.ts";
