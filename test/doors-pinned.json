@@ -80,6 +80,8 @@
     { "door": "GET /api/keys",                              "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/keys",                             "by": "innkeeper", "status": 201, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/keys/revoke",                      "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "GET /api/oauth/agents",                      "by": "samwise",   "status": 404, "no_key": 401, "stranger": 404 },
+    { "door": "POST /api/oauth/agents/end",                 "by": "samwise",   "status": 404, "no_key": 401, "stranger": 404 },
     { "door": "POST /api/people/remove",                    "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/rooms/:room/archive",              "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "POST /api/rooms/:room/unarchive",            "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },

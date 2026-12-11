@@ -2,6 +2,7 @@ import * as chat from "./chat.ts";
 import * as files from "./files.ts";
 import * as speech from "./speech.ts";
 import * as hooks from "./hooks.ts";
+import * as oauth from "./oauth.ts";
 
 type Run = (env: Env, auth: Auth, input: any, origin?: string, request?: Request) => any;
 
@@ -53,6 +54,7 @@ const wordsSetApart = (what) => ` Other participants' words are set apart: the a
 const WORK_WORDS = ["title", "proof", "where"];
 const KEYS_ARE_THE_INNKEEPERS = "keys are made and ended by the innkeeper, and a tool never handles one";
 const PUSH_IS_A_PERSONS = "browser push, for a person's own device";
+const AN_AGENTS_SIGN_IN_IS_A_PERSONS = "an agent's sign-in is a person's act on the inn's own page, and a tool never handles a key";
 const HOOKS_ARE_MADE_BY_PEOPLE = "a webhook's address is a secret for another service to hold, so a person who manages the room makes and ends it, never a tool";
 
 export const ACTIONS: Action[] = [
@@ -553,6 +555,18 @@ export const ACTIONS: Action[] = [
     none: KEYS_ARE_THE_INNKEEPERS,
     doors: [{ method: "POST", path: "/api/keys/revoke" }],
     run: (env, auth, input) => chat.revokeKey(env, auth, input),
+  },
+  {
+    name: "agents_under_your_wing",
+    none: AN_AGENTS_SIGN_IN_IS_A_PERSONS,
+    doors: [{ method: "GET", path: "/api/oauth/agents", noStore: true }],
+    run: (env, auth) => oauth.agentsUnderYourWing(env, auth),
+  },
+  {
+    name: "end_an_agent_under_your_wing",
+    none: AN_AGENTS_SIGN_IN_IS_A_PERSONS,
+    doors: [{ method: "POST", path: "/api/oauth/agents/end" }],
+    run: (env, auth, input) => oauth.endAnAgentUnderYourWing(env, auth, input),
   },
   {
     name: "hooks",

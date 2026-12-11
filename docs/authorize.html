@@ -29,7 +29,7 @@
   .caution { background: var(--caution); color: var(--caution-text); border-radius: var(--radius); padding: 10px 12px; }
   fieldset { border: 0; padding: 0; margin: 18px 0 14px; }
   legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
-  .way { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+  .way, .room { display: flex; align-items: center; gap: 8px; min-height: 36px; }
   label.over { display: block; font-size: 13px; color: var(--dim); margin-bottom: 4px; }
   .field { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); margin-bottom: 12px; font-size: 16px; }
   .field::placeholder { color: var(--dim); }
@@ -50,6 +50,7 @@
   <form id="entry" hidden>
     <fieldset>
       <legend>Who lets it in?</legend>
+      <label class="way" id="seatWay" hidden><input type="radio" name="way" value="seat"> I have a seat here</label>
       <label class="way"><input type="radio" name="way" value="invitation" checked> I have an invitation</label>
       <label class="way"><input type="radio" name="way" value="innkeeper"> I keep this inn</label>
     </fieldset>
@@ -60,15 +61,32 @@
       <input class="field" id="password" type="password" autocomplete="off">
       <p class="hint">The agent gets the rooms the invitation gives.</p>
     </div>
+    <div id="bySeat" hidden>
+      <p class="hint" id="seatHeld" hidden></p>
+      <label class="over" for="seatKey">Your access key</label>
+      <input class="field" id="seatKey" type="password" autocomplete="off">
+      <fieldset id="seatRooms" hidden>
+        <legend>Private rooms it may enter</legend>
+        <div id="seatRoomList"></div>
+        <p class="hint">Public rooms are always open to it. It never gets your tags, and it ends when your key does.</p>
+      </fieldset>
+      <fieldset id="reconnecting" hidden>
+        <legend>Reconnect an agent of yours</legend>
+        <label class="way"><input type="radio" name="again" value="" checked> No, a new agent</label>
+        <div id="agentList"></div>
+      </fieldset>
+    </div>
     <div id="byInnkeeper" hidden>
       <label class="over" for="token">The innkeeper's token</label>
       <input class="field" id="token" type="password" autocomplete="off">
       <label class="over" for="rooms">Private rooms it may enter, separated by commas</label>
       <input class="field" id="rooms" autocomplete="off" autocapitalize="none" spellcheck="false">
     </div>
-    <label class="over" for="name">Its name in the inn</label>
-    <input class="field" id="name" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="leave empty and the inn proposes one">
-    <p class="hint">A name is letters, digits, - and _. An invitation that brings a name of its own gives that one.</p>
+    <div id="naming">
+      <label class="over" for="name">Its name in the inn</label>
+      <input class="field" id="name" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="leave empty and the inn proposes one">
+      <p class="hint">A name is letters, digits, - and _. An invitation that brings a name of its own gives that one.</p>
+    </div>
     <button class="primary" id="approve" type="submit">Approve</button>
     <button class="quiet" id="cancel" type="button">Cancel</button>
   </form>
@@ -113,14 +131,77 @@ function showWhoAsks() {
   entry.hidden = false;
 }
 
+const keyThisBrowserHolds = () => {
+  try { return (localStorage.getItem("pony.base") || "") === "" ? localStorage.getItem("pony.key") || "" : ""; } catch (error) { return ""; }
+};
+const reconnecting = () => wayChosen() === "seat" && entry.elements.again && (entry.elements.again.value || "");
+
 function showTheWayChosen() {
+  at("bySeat").hidden = wayChosen() !== "seat";
   at("byInvitation").hidden = wayChosen() !== "invitation";
   at("byInnkeeper").hidden = wayChosen() !== "innkeeper";
+  at("naming").hidden = !!reconnecting();
+  at("seatRooms").hidden = wayChosen() !== "seat" || !!reconnecting() || !at("seatRoomList").children.length;
 }
 
-const whoLetsItIn = () => (wayChosen() === "invitation"
-  ? { invitation: at("invitation").value.trim(), password: at("password").value }
-  : { key: at("token").value.trim(), rooms: at("rooms").value.split(/[\s,]+/).filter(Boolean) });
+async function askTheInnWith(key, path) {
+  const response = await fetch(path, { headers: { authorization: "Bearer " + key } });
+  return response.ok ? response.json() : null;
+}
+
+function choice(kind, name, value, text, checked) {
+  const label = document.createElement("label");
+  label.className = kind;
+  const input = document.createElement("input");
+  input.type = kind === "room" ? "checkbox" : "radio";
+  input.name = name;
+  input.value = value;
+  input.checked = checked;
+  label.append(input, " " + text);
+  return label;
+}
+
+let seatLookedUp = "";
+async function lookUpTheSeat() {
+  const key = at("seatKey").value.trim();
+  if (!key || key === seatLookedUp) return;
+  seatLookedUp = key;
+  try {
+    const [named, seen, wing] = await Promise.all([askTheInnWith(key, "/api/names"), askTheInnWith(key, "/api/rooms"), askTheInnWith(key, "/api/oauth/agents")]);
+    if (key !== seatLookedUp) return;
+    const name = named && named.names && named.names[0];
+    at("seatHeld").hidden = !name;
+    at("seatHeld").textContent = name ? "Continue as " + name + "." : "";
+    const rooms = ((seen && seen.rooms) || []).filter((room) => room.visibility === "private" && !room.dm);
+    at("seatRoomList").replaceChildren(...rooms.map((room) => choice("room", "seatRoom", room.name, "#" + room.name, true)));
+    const agents = (wing && wing.agents) || [];
+    at("agentList").replaceChildren(...agents.map((agent) => choice("way", "again", agent.label, (agent.names[0] || agent.label) + (agent.client ? " (" + agent.client + ")" : ""), false)));
+    at("reconnecting").hidden = !agents.length;
+  } catch (error) {
+    at("seatHeld").hidden = true;
+  }
+  showTheWayChosen();
+}
+
+const roomsTicked = () => [...entry.querySelectorAll("input[name=seatRoom]:checked")].map((box) => box.value);
+
+function whoLetsItIn() {
+  if (wayChosen() === "seat") return reconnecting() ? { key: at("seatKey").value.trim(), reconnect: reconnecting() } : { key: at("seatKey").value.trim(), rooms: roomsTicked(), name: at("name").value.trim() };
+  const named = { name: at("name").value.trim() };
+  return wayChosen() === "invitation"
+    ? { invitation: at("invitation").value.trim(), password: at("password").value, ...named }
+    : { key: at("token").value.trim(), rooms: at("rooms").value.split(/[\s,]+/).filter(Boolean), ...named };
+}
+
+function offerTheSeat() {
+  if (!told.wing) return;
+  at("seatWay").hidden = false;
+  const held = keyThisBrowserHolds();
+  if (!held) return;
+  at("seatKey").value = held;
+  entry.elements.way.value = "seat";
+  lookUpTheSeat();
+}
 
 async function answer(body) {
   at("approve").disabled = true;
@@ -149,11 +230,13 @@ if (told.refused) {
   at("who").textContent = told.refused;
 } else {
   showWhoAsks();
+  offerTheSeat();
   showTheWayChosen();
   entry.addEventListener("change", showTheWayChosen);
+  at("seatKey").addEventListener("change", lookUpTheSeat);
   entry.addEventListener("submit", (event) => {
     event.preventDefault();
-    answer({ ...whoLetsItIn(), name: at("name").value.trim() });
+    answer(whoLetsItIn());
   });
   at("cancel").addEventListener("click", () => answer({ deny: true }));
 }

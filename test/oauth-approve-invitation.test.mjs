@@ -187,12 +187,12 @@ test("a room's own invitation gives an agent that sees that room alone and ends 
   assert.equal(directory.grantOf("wren"), null);
 });
 
-test("the innkeeper's token lets an agent in to the rooms the innkeeper names, and no other key does", async () => {
-  const { env, call, begin, keys, waiting } = await innThatSignsIn({ OAUTH_WING: "true" });
+test("the innkeeper's token lets an agent in to the rooms the innkeeper names, and while OAUTH_WING is off no other key does", async () => {
+  const { env, call, begin, keys, waiting } = await innThatSignsIn();
   const sam = (await call("POST", "/api/keys", OWNER, { label: "sam", rooms: ["stable"] })).data.key;
   const request = await begin();
   const withAKey = await approve(env, { request, key: sam, name: "wren" });
-  assert.deepEqual([withAKey.status, waiting()[0].tries], [403, 0], "a person's key lets no agent in yet");
+  assert.deepEqual([withAKey.status, waiting()[0].tries], [403, 0], "a person's key lets no agent in while the wing is off");
   const unknown = await approve(env, { request, key: "pony_" + "ab".repeat(24), name: "wren" });
   assert.deepEqual([unknown.status, unknown.said, waiting()[0].tries], [401, "unknown key", 1]);
   assert.equal((await approve(env, { request, key: OWNER, name: "sam" })).status, 409);

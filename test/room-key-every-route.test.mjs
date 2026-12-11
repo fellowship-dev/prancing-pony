@@ -230,6 +230,8 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "GET /api/keys": { at: () => "/api/keys", status: 403, says: OWNER_ONLY },
   "POST /api/keys": { at: () => "/api/keys", send: () => ({ label: "merry" }), status: 403, says: OWNER_ONLY },
   "POST /api/keys/revoke": { at: () => "/api/keys/revoke", send: () => ({ label: "sam" }), status: 403, says: OWNER_ONLY },
+  "GET /api/oauth/agents": { at: () => "/api/oauth/agents", status: 404 },
+  "POST /api/oauth/agents/end": { at: () => "/api/oauth/agents/end", send: () => ({ label: "sam" }), status: 404 },
   "POST /api/rooms/:room/archive": { ...sent(`${ACME}/archive`), status: 200 },
   "POST /api/rooms/:room/unarchive": { ...sent(`${ACME}/unarchive`), status: 200 },
   "POST /api/rooms/:room/old-lines": { at: () => `${ACME}/old-lines`, send: () => ({ source: "slack", lines: [{ key: "C1:1", ts: 1700000000000, nick: "ana-1", body: "an old line" }] }), status: 403, says: OWNER_ONLY },

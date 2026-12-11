@@ -44,6 +44,9 @@ const A_CLIENT_IS_ASKED_FOR_ONCE_IN_MS = 60 * 1000;
 type PendingSignIn = { hash: string; client_id: string; redirect_uri: string; state: string; code_challenge: string; resource: string; expires_at: number; tries: number };
 type SignInAsked = { requestHash: string; clientId: string; redirectUri: string; state: string; codeChallenge: string; resource: string; now?: number };
 type SignInApproved = { requestHash: string; invitationHash?: string; passwordHash?: string | null; keyHash?: string; keyIsTheInnkeepers?: boolean; name?: string; proposed?: string[]; rooms?: string[]; codeHash: string; now?: number };
+type SignInUnderAWing = { requestHash: string; keyHash: string; name?: string; proposed?: string[]; rooms?: string[]; reconnect?: string; codeHash: string; now?: number };
+type KeyFound = { label: string; rooms: string[]; only?: string; oauth?: { resource: string } };
+export type AgentUnderAWing = { label: string; names: string[]; client: string; client_name: string; signed_in: boolean; last_refreshed_at: number };
 type AgentAdmitted = Refusable & { label?: string; wasAWrongTry?: boolean };
 type InvitationRedeemed = { error?: string; status?: number; needsPassword?: boolean; rooms?: string[]; name?: string | null; only?: string };
 type BackToTheApp = Refusable & { redirectUri?: string; state?: string; name?: string };
@@ -57,6 +60,8 @@ const ASKS_FOR_ITS_PASSWORD = "this invitation asks for its password";
 const TAGS_SEAT_A_PERSON = "this invitation carries tags, and those seat a person: open its link in a browser for yourself, and ask the innkeeper for a plain invitation for your app's agent";
 const ONLY_AN_INVITATION_LETS_AN_AGENT_IN = "only an invitation or the innkeeper's token lets an app's agent into this inn";
 const NO_FREE_NAME = "could not find a free name; ask for one, or try again";
+const ADDS_NO_AGENT_UNDER_ITS_WING = "this key lets no agent in under its wing: a key that came with a room, an agent's own key and a webhook's key do not";
+const NOT_UNDER_YOUR_WING = "no agent under your wing has that label";
 type TokenRefusal = { oauthError?: string; description?: string };
 type TokensToIssue = { accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number; now?: number };
 type CodeKept = { label: string; client_id: string; redirect_uri: string; code_challenge: string; resource: string };
@@ -218,7 +223,7 @@ export class Directory extends DurableObject {
     return { error: NO_FREE_NAME, status: 503 };
   }
 
-  admitAnAgentOfTheInnkeeper({ name, proposed, rooms }: { name: string; proposed: string[]; rooms: string[] }): AgentAdmitted {
+  admitAnAgentWithItsOwnName({ name, proposed, rooms }: { name: string; proposed: string[]; rooms: string[] }): AgentAdmitted {
     const asked: string = this.nameFreeForANewKey(name, proposed);
     if (!asked) return { error: NO_FREE_NAME, status: 503 };
     if (this.isRefusedToANewKeyThatWouldBeLabelledWithIt(asked) || !this.createKey({ hash: hashNobodyHolds(), label: asked, rooms })) return { error: NAME_IS_TAKEN, status: 409 };
@@ -227,7 +232,7 @@ export class Directory extends DurableObject {
   }
 
   admitAnAgentByKey({ keyHash, keyIsTheInnkeepers, name, proposed, rooms }: { keyHash: string; keyIsTheInnkeepers: boolean; name: string; proposed: string[]; rooms: string[] }): AgentAdmitted {
-    if (keyIsTheInnkeepers) return this.admitAnAgentOfTheInnkeeper({ name, proposed, rooms });
+    if (keyIsTheInnkeepers) return this.admitAnAgentWithItsOwnName({ name, proposed, rooms });
     return this.checkKey(keyHash) ? { error: ONLY_AN_INVITATION_LETS_AN_AGENT_IN, status: 403 } : { error: "unknown key", status: 401, wasAWrongTry: true };
   }
 
@@ -236,10 +241,58 @@ export class Directory extends DurableObject {
     if (!waiting) return { error: NO_SUCH_SIGN_IN, status: 404 };
     const admitted: AgentAdmitted = invitationHash ? this.admitAnAgentByInvitation({ hash: invitationHash, passwordHash, name, proposed }) : this.admitAnAgentByKey({ keyHash, keyIsTheInnkeepers, name, proposed, rooms });
     if (admitted.error || !admitted.label) return admitted.wasAWrongTry ? this.aWrongTryAt(waiting, admitted.error) : { error: admitted.error, status: admitted.status };
-    this.sql.exec("DELETE FROM oauth_requests WHERE hash = ?", requestHash);
     this.openGrant({ label: admitted.label, clientId: waiting.client_id, resource: waiting.resource, now });
-    this.sql.exec("INSERT INTO oauth_codes (hash, label, client_id, redirect_uri, code_challenge, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", codeHash, admitted.label, waiting.client_id, waiting.redirect_uri, waiting.code_challenge, waiting.resource, now + A_CODE_LASTS_MS);
-    return { redirectUri: waiting.redirect_uri, state: waiting.state, name: admitted.label };
+    return this.sentBackWithACode(waiting, admitted.label, codeHash, now);
+  }
+
+  sentBackWithACode(waiting: PendingSignIn, label: string, codeHash: string, now: number): BackToTheApp {
+    this.sql.exec("DELETE FROM oauth_requests WHERE hash = ?", waiting.hash);
+    this.sql.exec("INSERT INTO oauth_codes (hash, label, client_id, redirect_uri, code_challenge, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", codeHash, label, waiting.client_id, waiting.redirect_uri, waiting.code_challenge, waiting.resource, now + A_CODE_LASTS_MS);
+    return { redirectUri: waiting.redirect_uri, state: waiting.state, name: label };
+  }
+
+  mayAddAgentsUnderItsWing(person: KeyFound): boolean {
+    return !person.only && !person.oauth && !this.hookOf(person.label);
+  }
+
+  isUnderTheWingOf(holder: string, label: string): boolean {
+    const grant: Grant | null = this.grantOf(label);
+    return !!grant && holder !== UNDER_NOBODY && grant.under === holder && this.keyIsAlive(label);
+  }
+
+  approveSignInUnderAWing({ requestHash, keyHash, name = "", proposed = [], rooms = [], reconnect = "", codeHash, now = Date.now() }: SignInUnderAWing): BackToTheApp {
+    const waiting: PendingSignIn | null = this.signInWaiting(requestHash, now);
+    if (!waiting) return { error: NO_SUCH_SIGN_IN, status: 404 };
+    const person: KeyFound | null = this.checkKey(keyHash);
+    if (!person) return this.aWrongTryAt(waiting, "unknown key");
+    if (!this.mayAddAgentsUnderItsWing(person)) return { error: ADDS_NO_AGENT_UNDER_ITS_WING, status: 403 };
+    if (reconnect) {
+      if (!this.isUnderTheWingOf(person.label, reconnect)) return { error: NOT_UNDER_YOUR_WING, status: 404 };
+      this.endGrantTokens(reconnect);
+      this.sql.exec("UPDATE oauth_grants SET client_id = ?, resource = ? WHERE label = ?", waiting.client_id, waiting.resource, reconnect);
+      return this.sentBackWithACode(waiting, reconnect, codeHash, now);
+    }
+    const roomsOfThePerson: string[] = person.rooms;
+    const admitted: AgentAdmitted = this.admitAnAgentWithItsOwnName({ name, proposed, rooms: [...new Set(rooms)].filter((room: string): boolean => roomsOfThePerson.includes(room)) });
+    if (admitted.error || !admitted.label) return { error: admitted.error, status: admitted.status };
+    this.openGrant({ label: admitted.label, clientId: waiting.client_id, under: person.label, resource: waiting.resource, now });
+    return this.sentBackWithACode(waiting, admitted.label, codeHash, now);
+  }
+
+  agentsUnderTheWingOf(holder: string): AgentUnderAWing[] {
+    const labels: { label: string }[] = this.sql.exec("SELECT label FROM oauth_grants WHERE under = ? AND label != ? ORDER BY created_at, label", holder, holder).toArray();
+    return labels
+      .filter(({ label }: { label: string }): boolean => this.isUnderTheWingOf(holder, label))
+      .map(({ label }: { label: string }): AgentUnderAWing => {
+        const { client, client_name, signed_in, last_refreshed_at }: GrantShown = this.grantAsTheInnkeeperSeesIt(label).oauth;
+        return { label, names: this.namesOf(label), client, client_name, signed_in, last_refreshed_at };
+      });
+  }
+
+  endAnAgentUnderTheWingOf({ holder, label }: { holder: string; label: string }): Refusable {
+    if (!this.isUnderTheWingOf(holder, label)) return { error: NOT_UNDER_YOUR_WING, status: 404 };
+    this.revokeKey(label);
+    return { ended: label };
   }
 
   grantMayBeRenewed(label: string): boolean {

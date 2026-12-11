@@ -1,7 +1,8 @@
 import { HttpError, logFault, sha256 } from "./records.ts";
-import { ROOM_NAME, directory, hex, innName, isPaused, orRefuse } from "./chat/caller.ts";
+import { ROOM_NAME, directory, hex, holderIn, innName, isPaused, orRefuse } from "./chat/caller.ts";
 import { nameAskedFor, nameTheInnProposes } from "./chat/keys.ts";
 import { PAUSED_INN } from "./actions.ts";
+import type { AgentUnderAWing } from "./directory.ts";
 import SIGN_IN_PAGE from "../docs/authorize.html";
 
 const SCOPE = "inn";
@@ -153,7 +154,7 @@ export async function clientNamed(env: Env, clientId: string, now: number = Date
 
 type Refused = { status: number; said: string };
 type Told = Record<string, unknown>;
-type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown };
+type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown; reconnect?: unknown };
 type BackToTheApp = Refusable & { redirectUri?: string; state?: string };
 type TokenRefusal = { oauthError?: string; description?: string };
 
@@ -187,7 +188,10 @@ const NOT_READY_YET = "the inn is between two versions and cannot sign an app in
 const NOT_FROM_THE_INNS_OWN_PAGE = "an agent is let in from the inn's own sign-in page and from nowhere else";
 const NO_SUCH_SIGN_IN = "this sign-in is over or was never begun; start again from your app";
 const NOT_AN_INVITATION = "that is not an invitation link or code";
-const ONE_WAY_IN = "say who lets the agent in: an invitation, or the innkeeper's token, and not both";
+const ONE_WAY_IN = "say who lets the agent in: an invitation, or a key, and not both";
+const RECONNECTS_UNDER_A_WING = "an agent is reconnected only under the wing of the person whose key let it in: sign in with that key";
+const NO_WING_HERE = "this inn lets no agent in under a person's own key: its host has not switched that on";
+const NO_WING_FOR_THIS_KEY = "this key has no wing: a guest and a key that came with a room let no agent in";
 const NOT_A_FORM = "send the request as application/x-www-form-urlencoded, within 8 KB";
 const SEND_THE_CODE = "send code, redirect_uri and client_id, each once";
 const SEND_THE_VERIFIER = "send code_verifier once: 43 to 128 letters, digits, -, ., _ or ~";
@@ -279,6 +283,7 @@ async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
     app: { name: client.name, host: appHost },
     back: { host: backHost, on_this_computer: backOnThisComputer },
     hosts_not_known: [...new Set([appHost, ...(backOnThisComputer ? [] : [backHost])])].filter((host: string): boolean => !HOSTS_THE_INN_KNOWS.includes(host)),
+    ...(wingIsOn(env) ? { wing: true } : {}),
   });
 }
 
@@ -307,20 +312,45 @@ async function approve(request: Request, env: Env, url: URL, ip: string): Promis
   const keyHash: string = key ? await sha256(key) : "";
   const keyIsTheInnkeepers: boolean = !!key && !!env.OWNER_TOKEN && keyHash === (await sha256(env.OWNER_TOKEN));
   if (isPaused(env) && !keyIsTheInnkeepers) throw new HttpError(402, PAUSED_INN);
+  const underAWing: boolean = !!key && !keyIsTheInnkeepers && wingIsOn(env);
+  const reconnect: string = typeof asked.reconnect === "string" ? asked.reconnect.trim() : "";
+  if (reconnect && !underAWing) throw new HttpError(400, RECONNECTS_UNDER_A_WING);
   const invitation: string = byInvitation ? invitationCodeIn(asked.invitation) : "";
   const code: string = "pony_ac_" + randomHex(32);
-  const approved: BackToTheApp = orRefuse(await fromTheDirectory(async (): Promise<BackToTheApp> => directory(env).approveSignIn({
-    requestHash,
-    invitationHash: invitation ? await sha256(invitation) : "",
-    passwordHash: invitation && asked.password ? await sha256(invitation + ":" + String(asked.password)) : null,
-    keyHash,
-    keyIsTheInnkeepers,
-    name: nameAskedFor(asked.name),
-    proposed: Array.from({ length: NAMES_PROPOSED_AT_ONCE }, nameTheInnProposes),
-    rooms: (Array.isArray(asked.rooms) ? asked.rooms : []).map((room: unknown): string => String(room).replace(/^#/, "")).filter((room: string): boolean => ROOM_NAME.test(room)),
-    codeHash: await sha256(code),
-  })));
+  const name: string = reconnect ? "" : nameAskedFor(asked.name);
+  const proposed: string[] = Array.from({ length: NAMES_PROPOSED_AT_ONCE }, nameTheInnProposes);
+  const rooms: string[] = (Array.isArray(asked.rooms) ? asked.rooms : []).map((room: unknown): string => String(room).replace(/^#/, "")).filter((room: string): boolean => ROOM_NAME.test(room));
+  const codeHash: string = await sha256(code);
+  const approved: BackToTheApp = orRefuse(await fromTheDirectory(async (): Promise<BackToTheApp> => (underAWing
+    ? directory(env).approveSignInUnderAWing({ requestHash, keyHash, name, proposed, rooms, reconnect, codeHash })
+    : directory(env).approveSignIn({
+      requestHash,
+      invitationHash: invitation ? await sha256(invitation) : "",
+      passwordHash: invitation && asked.password ? await sha256(invitation + ":" + String(asked.password)) : null,
+      keyHash,
+      keyIsTheInnkeepers,
+      name,
+      proposed,
+      rooms,
+      codeHash,
+    }))));
   return sentBack(addressToGoBackTo(approved, url.origin, { code }));
+}
+
+function mustHaveAWing(env: Env, auth: Auth): void {
+  if (!wingIsOn(env)) throw new HttpError(404, NO_WING_HERE);
+  if (auth.guest || auth.only) throw new HttpError(403, NO_WING_FOR_THIS_KEY);
+}
+
+export async function agentsUnderYourWing(env: Env, auth: Auth): Promise<{ agents: AgentUnderAWing[] }> {
+  mustHaveAWing(env, auth);
+  return { agents: await fromTheDirectory((): Promise<AgentUnderAWing[]> => directory(env).agentsUnderTheWingOf(holderIn(auth))) };
+}
+
+export async function endAnAgentUnderYourWing(env: Env, auth: Auth, { label }: { label?: unknown } = {}): Promise<Refusable> {
+  mustHaveAWing(env, auth);
+  const asked: string = typeof label === "string" ? label.trim() : "";
+  return orRefuse(await fromTheDirectory((): Promise<Refusable> => directory(env).endAnAgentUnderTheWingOf({ holder: holderIn(auth), label: asked })));
 }
 
 type TokensMade = { access: string; refresh: string; hashes: { accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number } };
