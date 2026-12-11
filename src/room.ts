@@ -63,7 +63,7 @@ type OldLine = { key: string; ts: number; nick: string; body: string; re: string
 type Change = { seq: number; to: number };
 const changedFrame = (seq: number, line: object) => ({ type: "changed", seq, line });
 const namesTheLine = (words: string, seq: number): boolean => new RegExp(`(\\blines?\\s+#?${seq}\\b|\\[${seq}\\])`, "i").test(words);
-const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, edited = null, deleted = null, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind === HOOK_LINE ? { ...line, kind } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(edited && { edited: JSON.parse(edited) }), ...(deleted && { deleted: JSON.parse(deleted) }), ...(imported && { imported }) });
+const withoutKindOnPlainLines = ({ kind, ref, re, re_nick, hidden, edited = null, deleted = null, imported, ...line }) => ({ ...(kind === ASK ? { ...line, kind, ref, choices: JSON.parse(ref).choices } : kind === HOOK_LINE ? { ...line, kind } : kind !== SAY ? { ...line, kind, ref } : ref ? { ...line, ref, re, re_nick } : line), ...(hidden && { hidden: JSON.parse(hidden) }), ...(edited && { edited: JSON.parse(edited) }), ...(deleted && { deleted: { at: JSON.parse(deleted).at } }), ...(imported && { imported }) });
 
 export class Room extends DurableObject {
   constructor(ctx, env) {

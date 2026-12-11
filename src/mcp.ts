@@ -22,7 +22,7 @@ function fenceUntrusted(room, lines) {
   ];
 }
 
-const foldedIfHidden = (m, unfolded, words) => (m.deleted ? `(deleted by ${m.deleted.by})` : !m.hidden ? words : `(hidden by ${m.hidden.by})${unfolded ? " " + words : ""}`);
+const foldedIfHidden = (m, unfolded, words) => (m.deleted ? "(this message was deleted)" : !m.hidden ? words : `(hidden by ${m.hidden.by})${unfolded ? " " + words : ""}`);
 
 function linesOf(result, unfolded) {
   const reactionsOn = (m) => Object.entries(m.reactions || {}).map(([emoji, nicks]) => ` (${emoji} ${nicks.join(", ")})`).join("");

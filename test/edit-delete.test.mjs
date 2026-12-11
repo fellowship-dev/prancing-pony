@@ -100,6 +100,8 @@ test("nobody but the key that said a line edits it, and only a line someone said
   assert.deepEqual([ofAJob.status, ofAJob.data.error], [409, "only a line someone said is edited"], "a step of work is not edited");
   const jobDeleted = await deletes(sam, job.contract);
   assert.deepEqual([jobDeleted.status, jobDeleted.data.error], [409, "only a line someone said is deleted"], "nor deleted");
+  const importedDeleted = await deletes(nob, brought.seq);
+  assert.deepEqual([importedDeleted.status, (await line(brought.seq)).body, (await line(brought.seq)).deleted], [200, "", { at: importedDeleted.data.at }], "a line brought in from elsewhere is deleted like any other, and shows only that it was");
 
   const refused = [await edits(sam, 99, "nothing there"), await edits(sam, slip.seq, "   "), await edits(sam, slip.seq, "x".repeat(701)), await call("POST", `/api/rooms/lobby/messages/${slip.seq}/edit`, sam.key, { body: "no name" })];
   assert.deepEqual(refused.map((answer) => answer.status), [404, 400, 400, 403], "there is no line 99, an edit gives words, within the length any line keeps to, under a name as a line is said");
@@ -127,7 +129,7 @@ test("once a step of work names a line by its number, the line is no longer edit
 });
 
 test("a line is deleted by the key that said it or by a moderator: its number stays, its replies stay and its reactions go", async () => {
-  const { call, max, sam, pip, nob, says, edits, deletes, reads, line } = await innWithALobby();
+  const { call, max, sam, pip, nob, says, edits, deletes, reads, line, history } = await innWithALobby();
   const slip = await says(sam, "the key is under the mat");
   const other = await says(sam, "and the spare is in the shed");
   const reply = await says(pip, "found it", { re: slip.seq });
@@ -141,7 +143,7 @@ test("a line is deleted by the key that said it or by a moderator: its number st
   const deleted = await deletes(sam, slip.seq);
   assert.deepEqual([deleted.status, deleted.data.deleted, deleted.data.by, typeof deleted.data.at], [200, slip.seq, "samwise", "number"], "whoever deletes a line is told which line, under which name and when");
   const gone = await line(slip.seq);
-  assert.deepEqual([gone.seq, gone.nick, gone.ts, gone.body, gone.deleted, gone.reactions], [slip.seq, "samwise", slip.ts, "", { by: "samwise", at: deleted.data.at }, undefined], "the line keeps its number, its author and its time, has no words and no reactions, and says who deleted it and when");
+  assert.deepEqual([gone.seq, gone.nick, gone.ts, gone.body, gone.deleted, gone.reactions], [slip.seq, "samwise", slip.ts, "", { at: deleted.data.at }, undefined], "the line keeps its number, its author and its time, has no words and no reactions, and says when it was deleted but not by whom");
   assert.deepEqual([(await line(reply.seq)).body, (await line(reply.seq)).re], ["found it", slip.seq], "a reply to it stays, and still answers that number");
   assert.equal((await reads()).messages.length, 3, "a deletion is no line of its own");
 
@@ -152,7 +154,8 @@ test("a line is deleted by the key that said it or by a moderator: its number st
   assert.equal((await says(pip, "what was it?", { re: slip.seq })).re, slip.seq, "and may still be replied to");
 
   const byAModerator = await deletes(nob, other.seq);
-  assert.deepEqual([byAModerator.status, byAModerator.data.by, (await line(other.seq)).deleted.by, (await line(other.seq)).body], [200, "nob", "nob", ""], "a moderator deletes another's line, and the line says so");
+  assert.deepEqual([byAModerator.status, byAModerator.data.by, (await line(other.seq)).deleted, (await line(other.seq)).body], [200, "nob", { at: byAModerator.data.at }, ""], "a moderator deletes another's line, and a reader is not told who did");
+  assert.deepEqual((await history({ key: OWNER }, other.seq)).data.deleted, { by: "nob", at: byAModerator.data.at }, "the innkeeper's history of the line still names who deleted it");
   const third = await says(sam, "the back door is open");
   assert.equal((await deletes(max, third.seq)).data.by, "@max", "and so does the innkeeper");
   assert.equal((await deletes(sam, 99)).status, 404);
@@ -207,8 +210,9 @@ test("the words of a deleted line are gone from every door that returned them an
   assert.deepEqual(everyDoor["the innkeeper's history of the line"].versions, [], "the history is erased with the line");
   assert.deepEqual((await inboxOf(pip)).messages.map((m) => m.body), [], "a deleted line names nobody");
   const fenced = everyDoor["the MCP read"].split("\n");
-  assert.ok(fenced[2].endsWith("<samwise> (deleted by samwise)"), `an agent reading the room sees that the line was deleted and by whom: ${fenced[2]}`);
-  assert.ok(merry.heard.some((heard) => heard.endsWith(" PRIVMSG #lobby :(deleted by samwise)")), "and so does an IRC app");
+  assert.ok(fenced[2].endsWith("<samwise> (this message was deleted)"), `an agent reading the room sees that the line was deleted, and not by whom: ${fenced[2]}`);
+  assert.ok(merry.heard.some((heard) => heard.endsWith(" PRIVMSG #lobby :(this message was deleted)")), "and so does an IRC app");
+  assert.doesNotMatch(JSON.stringify([everyDoor["a read"], everyDoor["the inbox"], everyDoor["a socket catching up"], everyDoor["the MCP read"], everyDoor["IRC history"]]), /deleted by|"by":"samwise"/, "no reader is told who deleted a line");
   assert.equal(everyDoor["a read"].messages.find((m) => m.seq === question.seq).choices.length, 0, "a deleted question offers no choices");
 
   const kept = stored();
@@ -290,12 +294,12 @@ test("a deletion carried to another host erases the line there whichever arrives
   const arrived = await carried(there, plan);
   assert.deepEqual([arrived.body, arrived.edited], ["meet at the bridge", { at: edited.at }], "carry, then edit: the line reads with its new words where it was carried");
   const erased = await carried(there, slip);
-  assert.deepEqual([erased.body, erased.deleted], ["", { by: "samwise", at: deleted.at }], "carry, then delete: the line is deleted there too, by the same name at the same time");
+  assert.deepEqual([erased.body, erased.deleted], ["", { at: deleted.at }], "carry, then delete: the line is deleted there too, at the same time");
   assert.doesNotMatch(JSON.stringify(there.stored()), /under the mat/, "and its words are erased from what that host keeps");
 
   assert.deepEqual(await carry(far, await stepsOf("delete")), { added: 1, rejected: 0 }, "delete, then carry: the deletion arrives before the line");
   assert.deepEqual(await carry(far, asTheyWereSaid), { added: 2, rejected: 0 }, "and a copy of the line from before it was deleted arrives after");
-  assert.deepEqual([(await carried(far, slip)).body, (await carried(far, slip)).deleted.by], ["", "samwise"], "it is deleted on arrival");
+  assert.deepEqual([(await carried(far, slip)).body, (await carried(far, slip)).deleted.at], ["", deleted.at], "it is deleted on arrival");
   assert.doesNotMatch(JSON.stringify(far.stored()), /under the mat/, "and its words are never kept there");
 
   const fresh = await innWithALobby();
@@ -330,7 +334,7 @@ test("the relay carries an edited line with the words it was signed over and its
   await changes(plan.seq, "delete");
   assert.equal((await relayOnce(here, there)).err, "");
   const followed = await heldThere();
-  assert.deepEqual(followed.map(({ id, body, edited, deleted }) => [id, body, Boolean(edited), deleted?.by]), [[plan.id, "", false, max.nick], [later.id, "good evening all", true, undefined]], "an edit and a deletion made after a line was carried follow it there");
+  assert.deepEqual(followed.map(({ id, body, edited, deleted }) => [id, body, Boolean(edited), Boolean(deleted)]), [[plan.id, "", false, true], [later.id, "good evening all", true, false]], "an edit and a deletion made after a line was carried follow it there");
   assert.doesNotMatch(keptThere(), /under the mat|the ford|the bridge/, "and the other host keeps none of the erased words");
 });
 

@@ -610,12 +610,16 @@ one.
   earlier wording, and no door returns them again: not a read, a search,
   the inbox, the history above or a carried copy. The line keeps its
   number, its author and its time, with an empty `body` and `"deleted": {
-  "by": "sam", "at": ... }`; replies to it stay, its reactions go and it
-  takes no new ones. What stays is a signed record of who deleted which
-  line and when. Deleting a line already deleted answers with the deletion
-  that stands. Hiding stays the step that can be undone. A room that is
-  closed or archived still lets a line be deleted. The MCP `read` tool and
-  IRC history show `(deleted by sam)` in the line's place.
+  "at": ... }`; replies to it stay, its reactions go and it takes no new
+  ones. A read does not say who deleted it. What stays is a signed record
+  of who deleted which line and when, which only the innkeeper reads, in
+  the line's history above, as `"deleted": { "by": "sam", "at": ... }`.
+  Deleting a line already deleted answers with the deletion that stands.
+  Hiding stays the step that can be undone. A room that is closed or
+  archived still lets a line be deleted. The MCP `read` tool and IRC
+  history show `(this message was deleted)` in the line's place. A line
+  brought in from elsewhere is deleted the same way, by a moderator or the
+  innkeeper. A step of work is not deleted.
 - **Edits and deletions on the socket and between hosts.** A socket sends
   `{"type":"changed","seq":<number of the step>,"line":{...}}` with the
   line as a read now returns it, and a socket opened with `after` is sent
@@ -1009,8 +1013,9 @@ curl -X POST $URL/api/rooms/dm-81c2…/leave -H "authorization: Bearer $KEY" \
   later. One name in `names` is the room of two above. `to` and `names`
   together, an empty list or your own name are answered 400, and a name
   nobody holds 404.
-- A room holds 8 names at most, you among them, or the number the host set
-  as `DM_GROUP_MOST` ([settings](settings.md)); more is answered 400.
+- A room holds any number of names, unless the host set the most as
+  `DM_GROUP_MOST` ([settings](settings.md)), you among them; more is then
+  answered 400.
 - Each of the others is asked once, when the room is opened, whether they
   take direct messages from the one who opens it, by
   [their setting](#who-may-send-you-direct-messages). The first who does

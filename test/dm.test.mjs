@@ -536,19 +536,19 @@ test("three names open direct messages between them through the same door: one p
   assert.deepEqual([nobody.status, nobody.data.error], [404, "nobody holds the name gollum"]);
 });
 
-test("DM_GROUP_MOST sets the most names direct messages hold, 8 when it is unset or unreadable, and 2 keeps them to two", async () => {
+test("DM_GROUP_MOST sets the most names direct messages hold, with no limit when it is unset or unreadable, and 2 keeps them to two", async () => {
   const crowdOf = async (settings) => {
     const doors = seatsOn(makeEnv({ DM_DEFAULT: "open", ...settings }));
     const sam = await doors.seat("sam", "samwise");
     const names = [];
-    for (let nth = 1; nth <= 8; nth += 1) names.push((await doors.seat(`shire${nth}`, `hobbit${nth}`)).nick);
+    for (let nth = 1; nth <= 12; nth += 1) names.push((await doors.seat(`shire${nth}`, `hobbit${nth}`)).nick);
     const answered = async (others) => { const answer = await doors.openGroup(sam, names.slice(0, others)); return [answer.status, answer.data.error]; };
     return { answered };
   };
   const tooMany = (most) => [400, `direct messages in this inn are between ${most} names at most, you among them`];
   for (const settings of [{}, { DM_GROUP_MOST: "many" }, { DM_GROUP_MOST: "1" }, { DM_GROUP_MOST: "2.5" }, { DM_GROUP_MOST: "" }]) {
     const { answered } = await crowdOf(settings);
-    assert.deepEqual([await answered(7), await answered(8)], [[200, undefined], tooMany(8)], `with ${JSON.stringify(settings)} eight names open theirs and nine do not`);
+    assert.deepEqual([await answered(8), await answered(12)], [[200, undefined], [200, undefined]], `with ${JSON.stringify(settings)} nine names open theirs, and thirteen too`);
   }
   const three = await crowdOf({ DM_GROUP_MOST: "3" });
   assert.deepEqual([await three.answered(2), await three.answered(3)], [[200, undefined], tooMany(3)]);

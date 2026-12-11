@@ -55,12 +55,11 @@ export async function setDmSetting(env: Env, auth: Auth, { as, dms }: FriendAske
 }
 
 const DIGITS_OF_A_DM_ROOM_NAME = 24;
-const MOST_NAMES_IN_A_GROUP_DM_WHEN_UNSET = 8;
 const NAMES_IN_A_DM_OF_TWO = 2;
 
 export const mostNamesInAGroupDm = (env: Env): number => {
   const set = Number(env.DM_GROUP_MOST);
-  return Number.isInteger(set) && set >= NAMES_IN_A_DM_OF_TWO ? set : MOST_NAMES_IN_A_GROUP_DM_WHEN_UNSET;
+  return Number.isInteger(set) && set >= NAMES_IN_A_DM_OF_TWO ? set : Infinity;
 };
 
 const dmRoomOf = async (names: string[]): Promise<string> => DM_ROOM_PREFIX + (await sha256([...names].sort().join(" "))).slice(0, DIGITS_OF_A_DM_ROOM_NAME);

@@ -36,7 +36,7 @@ interface IrcMessage {
   body: string;
   re?: number | string;
   hidden?: { by: string };
-  deleted?: { by: string };
+  deleted?: { at: number };
   choices?: string[];
 }
 
@@ -354,7 +354,7 @@ export class IrcConversation {
   say(room: string, message: IrcMessage, batch?: string): void {
     const name = ircName(message.nick);
     const answers = message.re && !this.has("message-tags") ? `re [${message.re}] ` : "";
-    chunksOf(answers + (message.deleted ? `(deleted by ${message.deleted.by})` : message.hidden ? `(hidden by ${message.hidden.by})` : message.body + (message.choices ? ` [${message.choices.join(" | ")}]` : ""))).forEach((chunk, index) => {
+    chunksOf(answers + (message.deleted ? "(this message was deleted)" : message.hidden ? `(hidden by ${message.hidden.by})` : message.body + (message.choices ? ` [${message.choices.join(" | ")}]` : ""))).forEach((chunk, index) => {
       const tags = [
         batch ? `batch=${batch}` : "",
         this.has("server-time") ? `time=${new Date(message.ts).toISOString()}` : "",
