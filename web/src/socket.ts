@@ -52,7 +52,7 @@ export class Link {
   socketTriedNoSoonerThanMs = 15000;
   socketTriedAt = 0;
   socketDue = false;
-  readsInView = new Set<Promise<void>>();
+  private readonly hereInFlight = new Set<Promise<void>>();
   private readonly page: Page;
 
   constructor(page: Page) {
@@ -80,19 +80,24 @@ export class Link {
 
   read = <T>(path: string): Promise<T> => {
     const as = this.reading(), asked = this.api<T>("GET", path + as);
-    if (!as) return asked;
-    const settled = asked.then(() => {}, () => {});
-    this.readsInView.add(settled);
-    settled.then(() => this.readsInView.delete(settled));
-    return asked;
+    return as ? this.keptHere(asked) : asked;
   };
+
+  postHere = <T>(path: string, body: unknown): Promise<T> => this.keptHere(this.api<T>("POST", path, body));
 
   stepOut = (): void => {
     if (this.page.inAGroupDm()) return;
     const room = String(this.page.current()), as = this.page.me()!.as;
     this.leave(room, as);
-    if (this.readsInView.size) Promise.all(this.readsInView).then(() => { if (document.hidden) this.leave(room, as); });
+    if (this.hereInFlight.size) Promise.all(this.hereInFlight).then(() => { if (document.hidden) this.leave(room, as); });
   };
+
+  private keptHere<T>(asked: Promise<T>): Promise<T> {
+    const settled = asked.then(() => {}, () => {});
+    this.hereInFlight.add(settled);
+    settled.then(() => this.hereInFlight.delete(settled));
+    return asked;
+  }
 
   private leave(room: string, as: string): void {
     const { base, key } = this.page.door();
