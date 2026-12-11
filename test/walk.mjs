@@ -77,7 +77,7 @@ const check = (size, name, pass, detail = "") => { results.push({ size, name, pa
 await cdp("Page.enable");
 await cdp("Runtime.enable");
 await cdp("Network.enable");
-await cdp("Fetch.enable", { patterns: [{ urlPattern: INN_BEFORE_FILES_HAD_ROOMS }, { urlPattern: "*/app/main.js" }] });
+await cdp("Fetch.enable", { patterns: [{ urlPattern: INN_BEFORE_FILES_HAD_ROOMS + "*" }, { urlPattern: "*/app/main.js" }] });
 const READS_AGAIN_EVERY_MS = 120000, READS_HURRIED_EVERY_MS = 500, SOCKET_TRIED_HURRIED_EVERY_MS = 5000;
 const SCRIPT_NOT_LOADED = "The page could not load its script. Reload to try again.";
 const NOT_LIVE = "No live connection: new lines show every two minutes, or when you send.";
