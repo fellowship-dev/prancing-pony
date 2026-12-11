@@ -1,6 +1,7 @@
 import { HttpError, innKey, innKeyHex, sha256, signText } from "../records.ts";
 import { displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { DM_ROOM_PREFIX, holdsItsPlaceAs } from "../directory.ts";
+import type { NotifyLevel } from "../directory.ts";
 
 export { HttpError, sha256 };
 
@@ -102,17 +103,19 @@ export async function nameAsking(env: Env, auth: Auth, as: unknown): Promise<str
   }
 }
 
-export async function nameAKeyWatches(env: Env, auth: Auth, name: unknown): Promise<string> {
-  if (auth.guest) throw new HttpError(403, "guests share one key and hold no name to watch; ask the innkeeper for a key");
-  const asked: string = String(name ?? "");
-  if (asked) {
-    if ((await holderFor(env, asked)) !== holderIn(auth)) throw new HttpError(403, "that name is not this key's");
-    return asked;
-  }
-  const held: string[] = (await directory(env).namesOf(holderIn(auth))).map((nick: string): string => (auth.owner && !isInnkeeperName(nick) ? "@" + nick : nick));
-  const only: string | null = theOnlyOneOf(held);
-  if (only) return only;
-  throw held.length ? new HttpError(400, "this key holds several names: choose the one to watch with ?name=") : new HttpError(409, "this key holds no name yet: say hello first");
+export async function nameAsked(env: Env, auth: Auth, as: unknown): Promise<string> {
+  if (auth.guest) throw new HttpError(403, "guests share one key and hold no name of their own; ask the innkeeper for a key");
+  if (as != null && as !== "") return nickFrom(env, auth, as);
+  const only: string | null = await nameAsking(env, auth, as);
+  if (only) return auth.owner && !isInnkeeperName(only) ? "@" + only : only;
+  throw (await directory(env).namesOf(holderIn(auth))).length ? new HttpError(400, "this key holds several names: say which with the `as` value hello returned") : new HttpError(409, "this key holds no name yet: say hello first");
+}
+
+export async function nameAKeyWatches(env: Env, auth: Auth, { as, name }: { as?: unknown; name?: unknown }): Promise<string> {
+  const named: string = String(name ?? "");
+  if (!named || (as != null && as !== "") || auth.guest) return nameAsked(env, auth, as);
+  if ((await holderFor(env, named)) !== holderIn(auth)) throw new HttpError(403, "that name is not this key's");
+  return named;
 }
 
 const isInItAs = (auth: Auth, room: RoomRow, nick: string | null): boolean => !auth.guest && !auth.only && holdsItsPlaceAs(holderIn(auth), room, nick);
@@ -122,6 +125,7 @@ export const canSee = (auth: Auth, room: RoomRow, nick: string | null = null): b
 export const isListedFor = (auth: Auth, room: RoomRow, nick: string | null = null): boolean => canSee(auth, room, nick) && (!room.dm || isInItAs(auth, room, nick));
 export const sees = async (env: Env, auth: Auth, room: RoomRow, as: unknown): Promise<boolean> => canSee(auth, room, room.dm ? await nameAsking(env, auth, as) : null);
 export const isADmRoomName = (name: unknown): boolean => String(name || "").startsWith(DM_ROOM_PREFIX);
+export const notifyLevelByDefault = (room: string): NotifyLevel => (isADmRoomName(room) ? "all" : "mentions");
 
 const betweenOtherNames = (dm: DirectMessages): string => (dm.left ? "these direct messages are between other names" : "these direct messages are between two other names");
 const RUNS_CODE_FROM_BEFORE_THE_METHOD = /does not implement the method|is not a function/;

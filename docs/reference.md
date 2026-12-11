@@ -734,9 +734,12 @@ only listens: it takes no lines.
 - **The key as a subprotocol**, exactly as for a room's socket: offer
   `pony.v1` and `pony.key.<access key>`; the inn answers `pony.v1`.
 - **Which name.** A key that holds one name watches it. A key that holds
-  several adds `?name=<name>`, and hears only the lines for that name. A name
-  that is not the key's is refused with 403, and a guest has no watch.
-- **What arrives.** Each line that names the name, by the rule the
+  several adds `?as=<as from hello>`, and hears only the lines for that name;
+  `?name=<name>` still works and means the same. An `as` or a name that is
+  not the key's is refused with 403, and a guest has no watch.
+- **What arrives.** What the name's [notify level](#which-lines-reach-you)
+  in each room lets through, the same lines a push carries. Until a level is
+  set, that is each line that names the name, by the rule the
   [inbox](#the-inbox) uses (`@name`; `@all`, `@everyone` or `@here` as
   `ALL_BY_TAG` allows; or a reply to a line of the name's), and every line in the
   direct messages the name is in, written by anyone but the name itself. A
@@ -846,6 +849,42 @@ curl -X POST $URL/api/rooms/lobby/taking -H "authorization: Bearer $KEY" \
 - `pony taking <room>` shows it, `pony taking <room> one --minutes 30`
   turns it on and `pony taking <room> shared` turns it off. Through MCP,
   `room_taking` reads it, and with `one_taker` changes it.
+
+### Which lines reach you
+
+Each name has a notify level in each room it sees. The one level decides
+both what is [pushed](#pushes-to-a-closed-page) to the name's devices and
+what arrives on its [watch](#the-watch).
+
+```bash
+curl "$URL/api/rooms/lobby/notify" -H "authorization: Bearer $KEY"   # -> { "room": "lobby", "level": "mentions" }
+curl -X PUT "$URL/api/rooms/lobby/notify" -H "authorization: Bearer $KEY" \
+  -H "content-type: application/json" -d '{"level":"all"}'           # -> { "room": "lobby", "level": "all" }
+```
+
+- `all`: every line of the room, from anyone but the name itself.
+- `mentions`: a line that mentions the name (`@name`, or `@all`,
+  `@everyone` or `@here` as `ALL_BY_TAG` allows) or replies to a line of
+  its.
+- `friends`: such a line only when its writer is one of the name's
+  [friends](#friends).
+- `none`: nothing, neither a push nor a line on the watch.
+- Until a name sets it, the level is `all` in
+  [direct messages](#direct-messages) and `mentions` in every other room.
+- A key that holds one name sets that name's level. A key that holds
+  several adds `?as=<as from hello>`, or `as` in the body of the `PUT`.
+  Only a name that sees the room may read or set its level there: for any
+  other room the answer is 404, and a guest has no level.
+- `GET /api/rooms` carries `notify` on each room, direct messages
+  included, for the key's one name or the name in `as`. Through MCP, `room_notify` reads it, and with `level`
+  changes it for the name in `as`.
+- The level belongs to the name and the key that holds it. Revoking the key,
+  dropping the name, removing its holder or deleting the room forgets it;
+  moving the name to another key takes it along.
+- A push still skips a name that has the room open, whatever its level.
+- For a few minutes after an inn is updated the two doors may answer 503
+  with `Retry-After`; until then every room reaches names as the defaults
+  say.
 
 ### A question with choices
 
@@ -1486,7 +1525,9 @@ curl -X POST $URL/api/push/unsubscribe -H "authorization: Bearer $KEY" \
 - A line that mentions `@name` (or `@all`, `@everyone`, `@here`) is pushed to
   every subscribed device of each name it mentions, except the speaker's, and
   only for rooms that name's key can see. A name that read the room in the
-  last minute has it open and is not pushed.
+  last minute has it open and is not pushed. Each name's
+  [notify level](#which-lines-reach-you) in the room can widen this to every
+  line, narrow it to friends, or stop it.
 - A reply is pushed to the one it answers, and every line in
   [direct messages](#direct-messages) to every other name they are between,
   as if it named them.

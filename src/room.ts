@@ -3,13 +3,14 @@ import { SAY, HOOK_LINE, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import type { PushTarget } from "./push.ts";
 import { watchOf } from "./watch.ts";
-import type { Watcher } from "./directory.ts";
+import type { NotifyLevel, NotifyLevelHeld, Watcher } from "./directory.ts";
 import { HttpError, authenticateByHash, canSee } from "./chat.ts";
-import { directory as theDirectory, holderFor, isADmRoomName, whyNoLineIsTakenFrom, whyALineIsTooLong } from "./chat/caller.ts";
+import { directory as theDirectory, holderFor, isADmRoomName, notifyLevelByDefault, whyNoLineIsTakenFrom, whyALineIsTooLong } from "./chat/caller.ts";
 import { PROPOSE, VALUE, CLAIM, PROOF, ACCEPT, REJECT, CANCEL, RELEASE, STEPS, judges, STATES_LATEST_FIRST, STATES, isFinished, takersChanged, proofReworded, wentStaleBy, VALUING_WORK_YOU_TOOK, TAKING_WORK_YOU_VALUED, JUDGING_YOUR_OWN_WORK, cellarIsShort, noKeyOnRecordFor, tookItThemselves, judgesTheirOwnWork, payFor, unpaidIn, DELETED_WORDS, withoutItsWords } from "./contract.ts";
 
 const HERE_WINDOW_MS = 10 * 60 * 1000;
 const READING_NOW_MS = 60 * 1000;
+const NOTIFY_LEVELS_KEPT_MS = 60 * 1000;
 const NUL = "\u0000";
 const MARKS_KEPT_FOR_LINES = 1000;
 const SEARCH_FINDS = 50;
@@ -58,6 +59,8 @@ const A_JOB_STEP_NAMES_IT: Refusal = { error: "a step of work names this line, s
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 type Said = { nick: string; body: string; re_nick?: string | null };
 type PushRow = PushTarget & Watcher;
+type NotifyLevelsHeld = { levels: Map<string, NotifyLevel>; until: number };
+const EVERY_LINE: NotifyLevel = "all";
 const lineNames = (line: Said, name: string, everyone: boolean, thoseOfADm: string[] = []): boolean => line.nick !== name && (thoseOfADm.includes(name) || line.re_nick === name || mentions(line.body, name, { everyone }));
 type SocketTheRoomHolds = { send(text: string): void; serializeAttachment(kept: object): void };
 const lineNumberIn = (frame: object): number => ("message" in frame ? Number((frame.message as { seq?: number }).seq) : 0);
@@ -90,6 +93,7 @@ export class Room extends DurableObject {
     this.sayTimesByLimiter = new Map();
     this.stepsBefore = Promise.resolve();
     this.beingSaidOnce = new Map();
+    this.notifyLevelsHeld = null;
     this.schema();
   }
 
@@ -325,7 +329,7 @@ export class Room extends DurableObject {
     if (!lastWord) this.touch(nick);
     await this.tellEveryoneHere({ type: "message", message });
     this.ctx.waitUntil(this.tellIrcSessions(room, message));
-    if (body.includes("@") || message.re_nick || isADmRoomName(room)) this.ctx.waitUntil(this.tellThoseItNames(room, message));
+    this.ctx.waitUntil(this.tellThoseItNames(room, message));
     return message;
   }
 
@@ -746,10 +750,47 @@ export class Room extends DurableObject {
     return { read_to: seq };
   }
 
+  async notifyLevelsHere(room: string): Promise<Map<string, NotifyLevel>> {
+    const held: NotifyLevelsHeld | null = this.notifyLevelsHeld;
+    if (held && held.until > Date.now()) return held.levels;
+    let levels = new Map<string, NotifyLevel>();
+    try {
+      levels = new Map((await theDirectory(this.env).notifyLevelsIn(room)).map((row: NotifyLevelHeld): [string, NotifyLevel] => [row.nick, row.level]));
+    } catch (error) {
+      logFault(error, "NOTIFY", "levels");
+    }
+    this.notifyLevelsHeld = { levels, until: Date.now() + NOTIFY_LEVELS_KEPT_MS };
+    return levels;
+  }
+
+  forgetNotifyLevels(): void {
+    this.notifyLevelsHeld = null;
+  }
+
+  async isAFriendOf(name: string, author: string): Promise<boolean> {
+    try {
+      return await theDirectory(this.env).areFriends(name, author);
+    } catch (error) {
+      logFault(error, "NOTIFY", "friends");
+      return true;
+    }
+  }
+
+  async reachesAtItsLevel(level: NotifyLevel, line: Said, name: string, everyone: boolean): Promise<boolean> {
+    if (line.nick === name || level === "none") return false;
+    if (level === EVERY_LINE) return true;
+    if (line.re_nick !== name && !mentions(line.body, name, { everyone })) return false;
+    return level !== "friends" || (await this.isAFriendOf(name, line.nick));
+  }
+
   async namesTheLineReaches(room: string, line: Said, names: string[]): Promise<Set<string>> {
     const everyone: boolean = await this.callsEveryoneWhenTheySayAll(line.nick);
-    const thoseOfIt: string[] = await this.thoseOfTheDm(room);
-    return new Set(names.filter((name: string): boolean => lineNames(line, name, everyone, thoseOfIt)));
+    const levels: Map<string, NotifyLevel> = await this.notifyLevelsHere(room);
+    const reached = new Set<string>();
+    for (const name of new Set(names)) {
+      if (await this.reachesAtItsLevel(levels.get(name) ?? notifyLevelByDefault(room), line, name, everyone)) reached.add(name);
+    }
+    return reached;
   }
 
   async watchesVisibleIn(room: string): Promise<Watcher[]> {
@@ -763,6 +804,8 @@ export class Room extends DurableObject {
   }
 
   async tellThoseItNames(room: string, message: Said & { seq: number }): Promise<void> {
+    const mayNameSomeone: boolean = message.body.includes("@") || !!message.re_nick || isADmRoomName(room);
+    if (!mayNameSomeone && ![...(await this.notifyLevelsHere(room)).values()].includes(EVERY_LINE)) return;
     const directory = theDirectory(this.env);
     const [pushes, watches]: [PushRow[], Watcher[]] = await Promise.all([directory.pushesVisibleIn(room), this.watchesVisibleIn(room)]);
     const reached: Set<string> = await this.namesTheLineReaches(room, message, [...pushes, ...watches].map((target: Watcher): string => target.nick));

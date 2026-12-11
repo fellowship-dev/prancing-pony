@@ -26,7 +26,7 @@
  {
   "pony": "rooms --json",
   "code": 0,
-  "out": "[\n  {\n    \"name\": \"common-room\",\n    \"topic\": \"\",\n    \"visibility\": \"public\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>\n  },\n  {\n    \"name\": \"parlour\",\n    \"topic\": \"by invitation\",\n    \"visibility\": \"private\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>\n  }\n]",
+  "out": "[\n  {\n    \"name\": \"common-room\",\n    \"topic\": \"\",\n    \"visibility\": \"public\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>,\n    \"notify\": \"mentions\"\n  },\n  {\n    \"name\": \"parlour\",\n    \"topic\": \"by invitation\",\n    \"visibility\": \"private\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>,\n    \"notify\": \"mentions\"\n  }\n]",
   "err": ""
  },
  {
@@ -908,7 +908,7 @@
  {
   "pony": "rooms --closed --archived --json",
   "code": 0,
-  "out": "[\n  {\n    \"name\": \"common-room\",\n    \"topic\": \"\",\n    \"visibility\": \"public\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>\n  },\n  {\n    \"name\": \"parlour\",\n    \"topic\": \"by invitation\",\n    \"visibility\": \"private\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>\n  }\n]",
+  "out": "[\n  {\n    \"name\": \"common-room\",\n    \"topic\": \"\",\n    \"visibility\": \"public\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>,\n    \"notify\": \"mentions\"\n  },\n  {\n    \"name\": \"parlour\",\n    \"topic\": \"by invitation\",\n    \"visibility\": \"private\",\n    \"created_by\": \"owner\",\n    \"created_at\": <when>,\n    \"notify\": \"mentions\"\n  }\n]",
   "err": ""
  },
  {

@@ -18,6 +18,10 @@ type JobOnThisHost = { room: string; id: string; line?: number; contract?: numbe
 const numberOnThisHost = (job: JobOnThisHost): number | undefined => job.line ?? job.contract;
 type Taker = { nick: string; holder: string };
 export type Watcher = { nick: string; holder: string };
+export const NOTIFY_LEVELS = ["all", "mentions", "friends", "none"] as const;
+export type NotifyLevel = (typeof NOTIFY_LEVELS)[number];
+export type NotifyLevelHeld = { nick: string; level: NotifyLevel };
+type NotifyLevelOf = Watcher & { room: string };
 type Person = { name: string; holder: string };
 export type NameTakenAlong = { name: string; display?: string; tags: string[]; held: boolean; removed?: boolean; hook?: boolean };
 type Friendship = { nick_a: string; nick_b: string; state: string; asked_by: string; ts: number };
@@ -147,6 +151,7 @@ export class Directory extends DurableObject {
       nick TEXT NOT NULL, endpoint TEXT NOT NULL, holder TEXT NOT NULL,
       p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, endpoint))`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS watches (nick TEXT NOT NULL, holder TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick, holder))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS notify_levels (holder TEXT NOT NULL, nick TEXT NOT NULL, room TEXT NOT NULL, level TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (holder, nick, room))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS labels_given (label TEXT PRIMARY KEY)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS friends (nick_a TEXT NOT NULL, nick_b TEXT NOT NULL, state TEXT NOT NULL, asked_by TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (nick_a, nick_b))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS dm_settings (nick TEXT PRIMARY KEY, setting TEXT NOT NULL)");
@@ -429,6 +434,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM one_taker_rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM dm_rooms WHERE name = ?", name);
     this.sql.exec("DELETE FROM dm_members WHERE room = ?", name);
+    this.sql.exec("DELETE FROM notify_levels WHERE room = ?", name);
     this.sql.exec("INSERT OR REPLACE INTO deleted_rooms (name, deleted_at) VALUES (?, ?)", name, Date.now());
     this.roomWasBroughtBack(name);
     this.endWhatCameWithTheRoom(name);
@@ -553,6 +559,7 @@ export class Directory extends DurableObject {
     const removal = { by, at: Date.now(), names };
     this.sql.exec("INSERT INTO removed (holder, removed_by, removed_at) VALUES (?, ?, ?)", holder, removal.by, removal.at);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", holder);
+    this.sql.exec("DELETE FROM notify_levels WHERE holder = ?", holder);
     for (const name of names) this.forgetThePersonNamed(name);
     if (!A_REMOVED_NAME_STAYS_HELD) this.sql.exec("DELETE FROM nicks WHERE holder = ?", holder);
     return removal;
@@ -714,6 +721,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM statuses WHERE nick = ?", nick);
     this.sql.exec("DELETE FROM display_names WHERE nick = ?", nick);
     this.sql.exec("DELETE FROM pushes WHERE nick = ?", nick);
+    this.sql.exec("DELETE FROM notify_levels WHERE nick = ?", nick);
     this.forgetThePersonNamed(nick);
     return { names: this.namesOf(holder) };
   }
@@ -726,6 +734,7 @@ export class Directory extends DurableObject {
     this.sql.exec("UPDATE display_names SET holder = ? WHERE nick = ?", to, nick);
     this.clearDisplayNamesOfOthersThatReadAs(nick, to);
     this.sql.exec("UPDATE pushes SET holder = ? WHERE nick = ?", to, nick);
+    this.sql.exec("UPDATE OR REPLACE notify_levels SET holder = ? WHERE nick = ?", to, nick);
     this.forgetThePersonNamed(nick);
     return from;
   }
@@ -772,6 +781,23 @@ export class Directory extends DurableObject {
     const found: RoomRow | null = this.getRoom(room);
     if (!found) return [];
     return this.sql.exec("SELECT nick, holder FROM watches").toArray().filter((row: Watcher): boolean => this.holderSeesTheRoomAs(found, row.holder, row.nick));
+  }
+
+  setNotifyLevel({ holder, nick, room, level }: NotifyLevelOf & { level: NotifyLevel }): void {
+    this.sql.exec("INSERT INTO notify_levels (holder, nick, room, level, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(holder, nick, room) DO UPDATE SET level = excluded.level, ts = excluded.ts", holder, nick, room, level, Date.now());
+  }
+
+  notifyLevelOf({ holder, nick, room }: NotifyLevelOf): NotifyLevel | null {
+    const row: { level: NotifyLevel } | undefined = this.sql.exec("SELECT level FROM notify_levels WHERE holder = ? AND nick = ? AND room = ?", holder, nick, room).toArray()[0];
+    return row ? row.level : null;
+  }
+
+  notifyLevelsOf({ holder, nick }: Watcher): Record<string, NotifyLevel> {
+    return Object.fromEntries(this.sql.exec("SELECT room, level FROM notify_levels WHERE holder = ? AND nick = ?", holder, nick).toArray().map((row: { room: string; level: NotifyLevel }): [string, NotifyLevel] => [row.room, row.level]));
+  }
+
+  notifyLevelsIn(room: string): NotifyLevelHeld[] {
+    return this.sql.exec("SELECT nick, level FROM notify_levels WHERE room = ?", room).toArray();
   }
 
   countUpload({ holder, day, bytes, most }) {
@@ -1181,6 +1207,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM tags WHERE holder = ?", label);
     this.sql.exec("DELETE FROM pushes WHERE holder = ?", label);
     this.sql.exec("DELETE FROM watches WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM notify_levels WHERE holder = ?", label);
     this.sql.exec("DELETE FROM removed WHERE holder = ?", label);
     this.endInvitationsMadeBy(label);
     this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", label);

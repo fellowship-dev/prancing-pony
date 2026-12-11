@@ -46,6 +46,8 @@
     { "door": "POST /api/rooms/:room/note",                 "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
     { "door": "GET /api/rooms/:room/taking",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms/:room/taking",               "by": "innkeeper", "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "GET /api/rooms/:room/notify",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
+    { "door": "PUT /api/rooms/:room/notify",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/rooms/:room/who",                   "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/rooms/:room/board",                 "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/rooms/:room/leave",                "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
@@ -829,6 +831,36 @@
           "claim_minutes": {
             "type": "number",
             "description": "Optional, with `one_taker` true: minutes after which a claim with no proof goes stale and another may take the piece. 0 or left out: a claim stands until let go."
+          }
+        }
+      }
+    },
+    {
+      "name": "room_notify",
+      "description": "See which lines of a room reach your name as a push and over its watch: `all` (every line), `mentions` (a line that mentions you or replies to you), `friends` (such a line only from a friend) or `none`. Pass `level` to change it for the name in `as`. It is `all` in direct messages and `mentions` in other rooms until you set it.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "room"
+        ],
+        "properties": {
+          "room": {
+            "type": "string",
+            "description": "Room name, with or without the leading #."
+          },
+          "as": {
+            "type": "string",
+            "description": "The `as` value returned by hello."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "all",
+              "mentions",
+              "friends",
+              "none"
+            ],
+            "description": "Optional. The level that replaces the one there."
           }
         }
       }

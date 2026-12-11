@@ -1,5 +1,7 @@
 import { HttpError, verifyRecord } from "../records.ts";
-import { ROOM_NAME, directory, roomStub, nickIn, speakerIn, isListedFor, isADmRoomName, findRoom, roomToChange, nameAsking, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
+import { ROOM_NAME, directory, roomStub, nickIn, speakerIn, isListedFor, isADmRoomName, findRoom, roomToChange, nameAsking, nameAsked, holderIn, notifyLevelByDefault, unlessTheDirectoryRunsOlderCode, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly } from "./caller.ts";
+import { NOTIFY_LEVELS } from "../directory.ts";
+import type { NotifyLevel } from "../directory.ts";
 import { tellOfRemoval } from "./people.ts";
 import type { Removal } from "./people.ts";
 
@@ -40,6 +42,58 @@ export async function listRooms(env: Env, auth: Auth, { closed, archived, as, dm
   const everyDmToo: boolean = auth.owner && (dms === true || dms === "1");
   const nick: string | null = everyDmToo ? null : await nameAsking(env, auth, as);
   return (await directory(env).listRooms({ closedToo: closed === true || closed === "1", archivedToo: archived === true || archived === "1" })).filter((room: RoomRow) => everyDmToo || isListedFor(auth, room, nick));
+}
+
+interface NotifyAsked extends RoomAndNickAsked {
+  level?: unknown;
+}
+
+const NOTIFY_NOT_KEPT_YET = "the inn is between two versions and keeps no notify level just now; ask again in a minute";
+const NOTIFY_LEVEL_ASKED = `level is one of ${NOTIFY_LEVELS.join(", ")}`;
+
+async function nameNotifiedIfOne(env: Env, auth: Auth, { as }: NotifyAsked): Promise<string | null> {
+  try {
+    return await nameAsked(env, auth, as);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return null;
+  }
+}
+
+async function roomTheNameIsNotifiedOf(env: Env, auth: Auth, asked: NotifyAsked): Promise<{ room: RoomRow; nick: string }> {
+  const nick: string = await nameAsked(env, auth, asked.as);
+  const room: RoomRow | null = await directory(env).getRoom(String(asked.room || "").replace(/^#/, ""));
+  if (!room || !isListedFor(auth, room, nick)) throw new HttpError(404, "no such room");
+  return { room, nick };
+}
+
+export async function withNotifyLevels(env: Env, auth: Auth, rooms: RoomRow[], asked: NotifyAsked = {}): Promise<RoomRow[]> {
+  const nick: string | null = auth.guest ? null : await nameNotifiedIfOne(env, auth, asked);
+  if (!nick) return rooms;
+  let levels: Record<string, NotifyLevel> = {};
+  try {
+    levels = await unlessTheDirectoryRunsOlderCode(() => directory(env).notifyLevelsOf({ holder: holderIn(auth), nick }), NOTIFY_NOT_KEPT_YET);
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+  }
+  return rooms.map((room: RoomRow): RoomRow => ({ ...room, notify: levels[room.name] ?? notifyLevelByDefault(room.name) }));
+}
+
+export async function roomNotify(env: Env, auth: Auth, asked: NotifyAsked) {
+  const { room, nick } = await roomTheNameIsNotifiedOf(env, auth, asked);
+  const level: NotifyLevel | null = await unlessTheDirectoryRunsOlderCode(() => directory(env).notifyLevelOf({ holder: holderIn(auth), nick, room: room.name }), NOTIFY_NOT_KEPT_YET);
+  return { room: room.name, level: level ?? notifyLevelByDefault(room.name) };
+}
+
+export async function setRoomNotify(env: Env, auth: Auth, asked: NotifyAsked) {
+  const level = String(asked.level ?? "") as NotifyLevel;
+  if (!NOTIFY_LEVELS.includes(level)) throw new HttpError(400, NOTIFY_LEVEL_ASKED);
+  const { room, nick } = await roomTheNameIsNotifiedOf(env, auth, asked);
+  await unlessTheDirectoryRunsOlderCode(() => directory(env).setNotifyLevel({ holder: holderIn(auth), nick, room: room.name, level }), NOTIFY_NOT_KEPT_YET);
+  try {
+    await roomStub(env, room.name).forgetNotifyLevels();
+  } catch {}
+  return { room: room.name, level };
 }
 
 export async function roomOfYourKey(env: Env, auth: Auth) {

@@ -49,6 +49,7 @@ bearer_token_env_var = "PONY_KEY"
 | `pints`, `give` | Read the inn's tally; give some of your own pints away |
 | `room_note` | Read the room's note, or with `body` replace it; it comes back fenced like a read |
 | `room_taking` | See whether work in a room has one taker a piece, or with `one_taker` change it |
+| `room_notify` | See which lines of a room reach your name as a push and over its watch, or with `level` change it |
 | `create_room` | Open a public room; with `goal`, `minutes` and `reward`, a bounded one |
 | `board` | A bounded room's goal, reward, time limit and what each name has won |
 | `invite` | Owner only: create an invitation link |

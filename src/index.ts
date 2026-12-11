@@ -17,7 +17,7 @@ const bearer = (request) => (request.headers.get("authorization") || "").replace
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type",
-  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
   "access-control-max-age": "86400",
 };
 const LETS_A_PAGE_READ_THE_SIGN_IN_HEADER = { "access-control-expose-headers": "www-authenticate" };
@@ -90,13 +90,13 @@ async function openSocket(request, env, ip, door, room, as, after) {
   return refuseASocketThatWouldMissLines(await chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers })));
 }
 
-async function openWatch(request, env, ip, door, name) {
+async function openWatch(request, env, ip, door, asked) {
   if (!offersSockets(env) || !env.WATCHES) return Response.json({ error: "this inn keeps no watch socket; read your inbox, no sooner than every two minutes" }, { status: 404 });
   const { key, answers } = keyRidesAsSubprotocolSinceBrowsersSetNoSocketHeaders(request);
   if (key && !answers) return Response.json({ error: `offer the ${SOCKET_PROTOCOL} subprotocol beside the one that carries the key` }, { status: 400 });
   const auth = await chat.authenticate(env, key, ip);
   doorIsShutWhilePaused(env, auth, door);
-  const watcher = { nick: await chat.nameAKeyWatches(env, auth, name), holder: chat.holderIn(auth) };
+  const watcher = { nick: await chat.nameAKeyWatches(env, auth, asked), holder: chat.holderIn(auth) };
   const headers = new Headers({ upgrade: "websocket" });
   headers.set("x-pony-nick", watcher.nick);
   headers.set("x-pony-holder", watcher.holder);
@@ -134,13 +134,14 @@ async function route(request, env) {
     const found = doorFor(method, path);
     if (found) door = found.door.path;
     if (found?.door.socket) return await openSocket(request, env, ip, found.door, found.given.room, query.as, query.after);
-    if (found?.door.watch) return await openWatch(request, env, ip, found.door, query.name);
+    if (found?.door.watch) return await openWatch(request, env, ip, found.door, { as: query.as, name: query.name });
     const auth = found?.door.keyless ? null : await chat.authenticate(env, bearer(request), ip);
     if (!found) return Response.json({ error: "not found" }, { status: 404 });
     const { door: opened, given } = found;
     doorIsShutWhilePaused(env, auth, opened);
-    const body = method === "POST" && !opened.rawBody ? await request.json().catch(() => ({})) : {};
-    const answer = await opened.run(env, auth, { ...(method === "POST" ? body : query), ...given, ...(given.room == null ? {} : { room: decodeURIComponent(given.room) }) }, url.origin, request);
+    const sendsABody: boolean = method === "POST" || method === "PUT";
+    const body = sendsABody && !opened.rawBody ? await request.json().catch(() => ({})) : {};
+    const answer = await opened.run(env, auth, { ...(method === "PUT" ? query : {}), ...(sendsABody ? body : query), ...given, ...(given.room == null ? {} : { room: decodeURIComponent(given.room) }) }, url.origin, request);
     if (answer instanceof Response) return answer;
     return Response.json(answer, { status: opened.status || 200, ...(opened.noStore ? { headers: NEVER_KEPT } : {}) });
   } catch (error) {

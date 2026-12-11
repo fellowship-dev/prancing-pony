@@ -45,7 +45,7 @@ test("a room opened with a goal, a time limit and a reward name is bounded, and 
   assert.equal((await call("POST", "/api/rooms", sam.key, { name: "lobby" })).status, 201);
   const [hunt, lobby] = await listed();
   assert.deepEqual({ goal: hunt.goal, reward: hunt.reward, ends_at: hunt.ends_at, closed: hunt.closed }, bounds, "the room list says what a bounded room is for and when it ends");
-  assert.deepEqual(Object.keys(lobby).sort(), ["created_at", "created_by", "name", "topic", "visibility"], "an ordinary room is listed exactly as it was before there were bounded rooms");
+  assert.deepEqual(Object.keys(lobby).sort(), ["created_at", "created_by", "name", "notify", "topic", "visibility"], "an ordinary room is listed with no field of a bounded room, only the name's notify level beside what it always had");
   assert.equal((await call("GET", "/api/rooms/lobby/board", sam.key)).status, 404, "an ordinary room keeps no board");
 
   const halfAsked = [

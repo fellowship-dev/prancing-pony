@@ -42,6 +42,7 @@ async function metByTheWallOnEveryRouteThatNamesAnotherRoom({ env, call, elsewhe
       ["POST", `${base}/reactions`, { as, to: line, emoji: "👍" }],
       ["GET", `${base}/note`], ["POST", `${base}/note`, { as, body: "mine now" }],
       ["GET", `${base}/taking`], ["POST", `${base}/taking`, { one_taker: true }],
+      ["GET", `${base}/notify`], ["PUT", `${base}/notify`, { level: "all" }],
       ["GET", `${base}/who`], ["GET", `${base}/board`], ["POST", `${base}/leave`, { as }],
       ["POST", `${base}/import`, { records: [] }], ["POST", `${base}/delete`, {}],
       ["POST", `${base}/old-lines`, { source: "slack", lines: [] }], ["GET", `${base}/records`], ["GET", `${base}/records?dms=1`], ["GET", `${base}/hooks`], ["POST", `${base}/hooks`, { name: "builds" }], ["POST", `${base}/hooks/remove`, { name: "builds" }],
@@ -92,7 +93,7 @@ async function metByTheWallInEveryToolThatNamesAnotherRoom({ call, elsewhere }, 
       ["hide_line", { ...w, line }], ["show_line", { ...w, line }], ["edit_line", { ...w, line, body: "mine now" }], ["delete_line", { ...w, line }], ["contracts", { room }], ["propose", { ...w, title: "work" }],
       ["claim", { ...w, contract }], ["release", { ...w, contract }], ["prove", { ...w, contract, body: "done" }], ["value", { ...w, contract, pints: 1 }],
       ["accept", { ...w, contract }], ["reject", { ...w, contract, body: "no" }], ["cancel", { ...w, contract }],
-      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["room_taking", { room }], ["room_taking", { room, one_taker: true }], ["board", { room }], ["close_room", { room }], ["invite", { room }], ["archive_room", w], ["unarchive_room", w],
+      ["who", { room }], ["leave", w], ["room_note", { room }], ["room_note", { ...w, body: "mine now" }], ["room_taking", { room }], ["room_taking", { room, one_taker: true }], ["room_notify", { room }], ["room_notify", { ...w, level: "all" }], ["board", { room }], ["close_room", { room }], ["invite", { room }], ["archive_room", w], ["unarchive_room", w],
     ]) await refused(name, args);
   }
   await refused("create_room", { name: "den" });
@@ -186,6 +187,8 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "POST /api/rooms/:room/note": { ...sent(`${ACME}/note`, () => ({ body: "Acme and us" })), status: 200 },
   "GET /api/rooms/:room/taking": { at: () => `${ACME}/taking`, status: 200 },
   "POST /api/rooms/:room/taking": { at: () => `${ACME}/taking`, send: () => ({ one_taker: true }), status: 200 },
+  "GET /api/rooms/:room/notify": { ...asked(`${ACME}/notify`), status: 200 },
+  "PUT /api/rooms/:room/notify": { ...sent(`${ACME}/notify`, () => ({ level: "all" })), status: 200 },
   "GET /api/rooms/:room/who": { at: () => `${ACME}/who`, status: 200 },
   "GET /api/rooms/:room/board": { at: () => `${ACME}/board`, status: 404 },
   "POST /api/rooms/:room/leave": { ...sent(`${ACME}/leave`), status: 200 },
@@ -281,6 +284,7 @@ const WHAT_A_PASS_MEETS_IN_EACH_TOOL = {
   leave: answers(here()),
   room_note: answers(here(() => ({ body: "Acme and us" }))),
   room_taking: answers(() => ({ room: "acme", one_taker: true })),
+  room_notify: answers(here(() => ({ level: "all" }))),
   status: answers((w) => ({ as: w.as, status: "reading the contract" })),
   display_name: answers((w) => ({ as: w.as, display: "Ana of Acme" })),
   contracts: answers(() => ({ room: "acme" })),

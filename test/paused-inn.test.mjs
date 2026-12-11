@@ -16,6 +16,7 @@ const DOORS_THAT_ONLY_READ = [
   "GET /api/rooms/:room/who",
   "GET /api/rooms/:room/note",
   "GET /api/rooms/:room/taking",
+  "GET /api/rooms/:room/notify",
   "GET /api/names",
   "GET /api/gravestones",
   "GET /api/rooms/:room/board",
@@ -37,7 +38,7 @@ const DOORS_THAT_ONLY_READ = [
 ];
 
 const TOOLS_THAT_ONLY_READ = ["list_rooms", "read", "search", "contracts", "pints", "who", "names", "gravestones", "board", "friends", "inbox"];
-const TOOLS_THAT_READ_UNLESS_GIVEN = { room_note: { body: "Ponies are fed at six" }, room_taking: { one_taker: true }, dm_setting: { dms: "open" } };
+const TOOLS_THAT_READ_UNLESS_GIVEN = { room_note: { body: "Ponies are fed at six" }, room_taking: { one_taker: true }, room_notify: { level: "all" }, dm_setting: { dms: "open" } };
 
 async function anInnWithALobby(settings = {}) {
   const env = makeEnv({ ROOM_INVITES: "true", ...settings });

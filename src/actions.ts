@@ -3,6 +3,7 @@ import * as files from "./files.ts";
 import * as speech from "./speech.ts";
 import * as hooks from "./hooks.ts";
 import * as oauth from "./oauth.ts";
+import { NOTIFY_LEVELS } from "./directory.ts";
 
 type Run = (env: Env, auth: Auth, input: any, origin?: string, request?: Request) => any;
 
@@ -75,9 +76,9 @@ export const ACTIONS: Action[] = [
     doors: [{
       method: "GET",
       path: "/api/rooms",
-      run: async (env, auth, input) => ({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.listRooms(env, auth, input), ...(auth.only ? { only: auth.only, your_key: await chat.roomOfYourKey(env, auth) } : {}), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null }),
+      run: async (env, auth, input) => ({ owner: auth.owner, guest: !!auth.guest, rooms: await chat.withNotifyLevels(env, auth, await chat.listRooms(env, auth, input), input), ...(auth.only ? { only: auth.only, your_key: await chat.roomOfYourKey(env, auth) } : {}), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null }),
     }],
-    run: async (env, auth, input) => ({ rooms: await chat.listRooms(env, auth, { as: input?.as, closed: input?.closed, archived: input?.archived }) }),
+    run: async (env, auth, input) => ({ rooms: await chat.withNotifyLevels(env, auth, await chat.listRooms(env, auth, { as: input?.as, closed: input?.closed, archived: input?.archived }), { as: input?.as }) }),
   },
   {
     name: "read",
@@ -274,6 +275,17 @@ export const ACTIONS: Action[] = [
       { method: "POST", path: "/api/rooms/:room/taking", run: (env, auth, input) => chat.setRoomTaking(env, auth, input) },
     ],
     run: (env, auth, input) => (input.one_taker == null ? chat.roomTaking(env, auth, input) : chat.setRoomTaking(env, auth, input)),
+  },
+  {
+    name: "room_notify",
+    description: "See which lines of a room reach your name as a push and over its watch: `all` (every line), `mentions` (a line that mentions you or replies to you), `friends` (such a line only from a friend) or `none`. Pass `level` to change it for the name in `as`. It is `all` in direct messages and `mentions` in other rooms until you set it.",
+    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM, as: AS, level: { type: "string", enum: [...NOTIFY_LEVELS], description: "Optional. The level that replaces the one there." } } },
+    changesWhenGiven: "level",
+    doors: [
+      { method: "GET", path: "/api/rooms/:room/notify", run: (env, auth, input) => chat.roomNotify(env, auth, input) },
+      { method: "PUT", path: "/api/rooms/:room/notify", run: (env, auth, input) => chat.setRoomNotify(env, auth, input) },
+    ],
+    run: (env, auth, input) => (input.level == null ? chat.roomNotify(env, auth, input) : chat.setRoomNotify(env, auth, input)),
   },
   {
     name: "names",

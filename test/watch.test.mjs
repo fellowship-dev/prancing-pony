@@ -48,10 +48,10 @@ async function anInn() {
   };
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
-  const knock = (key, name, protocols = `pony.v1, pony.key.${key}`) => worker.fetch(new Request(`https://pony.test/api/watch${name ? "?name=" + encodeURIComponent(name) : ""}`, { headers: { upgrade: "websocket", ...(key ? { "sec-websocket-protocol": protocols } : {}) } }), env);
-  const watches = async (who, name) => {
-    const answered = await knock(who.key, name);
-    assert.equal(answered.status, 101, `the watch of ${name || who.nick} was answered ${answered.status}`);
+  const knock = (key, as, protocols = `pony.v1, pony.key.${key}`, name = null) => worker.fetch(new Request(`https://pony.test/api/watch${as ? "?as=" + encodeURIComponent(as) : name ? "?name=" + encodeURIComponent(name) : ""}`, { headers: { upgrade: "websocket", ...(key ? { "sec-websocket-protocol": protocols } : {}) } }), env);
+  const watches = async (who, as) => {
+    const answered = await knock(who.key, as);
+    assert.equal(answered.status, 101, `the watch of ${who.nick} was answered ${answered.status}`);
     return answered.webSocket;
   };
   const says = async (who, room, body, more = {}) => {
@@ -97,12 +97,16 @@ test("a key with two names opens a watch for one of them, and hears only the lin
   const { call, sam, pip, knock, watches, says, heardIn } = await anInn();
   const gamgee = { key: sam.key, ...(await call("POST", "/api/hello", sam.key, { name: "gamgee" })).data };
   assert.equal((await knock(sam.key)).status, 400, "a key with two names says which it watches");
-  assert.equal((await knock(sam.key, "pippin")).status, 403, "a name of another key is refused");
-  assert.equal((await knock(pip.key, "gamgee")).status, 403, "the other way round too");
-  const watch = await watches(gamgee, "gamgee");
+  assert.equal((await knock(sam.key, pip.as)).status, 403, "a name of another key is refused");
+  assert.equal((await knock(pip.key, gamgee.as)).status, 403, "the other way round too");
+  const watch = await watches(gamgee, gamgee.as);
+  const byName = await knock(sam.key, null, undefined, "gamgee");
+  assert.equal(byName.status, 101, "the name itself, as watches first took it, still opens the same watch");
+  assert.equal((await knock(sam.key, null, undefined, "pippin")).status, 403, "and a name of another key is still refused");
   await says(pip, "lobby", "@samwise one for the first name");
   await says(pip, "lobby", "@gamgee one for the second");
   assert.deepEqual(heardIn(watch), [["message", "lobby", "pippin", "@gamgee one for the second"]]);
+  assert.deepEqual(heardIn(byName.webSocket), [["message", "lobby", "pippin", "@gamgee one for the second"]]);
 });
 
 test("the watch takes the key only as a subprotocol beside pony.v1, and no guest holds one", async () => {
