@@ -1,0 +1,78 @@
+name: compare
+
+# Two builds' first visit, state by state, beside the drawing: each build runs
+# its own inn, and test/flow-shots.mjs photographs every state.
+on:
+  push:
+    branches: ["wren/**"]
+  workflow_dispatch:
+    inputs:
+      before:
+        description: The build on the left (branch, tag or commit)
+        default: main
+      after:
+        description: The build on the right
+        required: true
+      drawing:
+        description: Where docs/flows/mockups is
+        default: burr/artifacts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Without inputs: the page before and after 299e064, which changed the first visit.
+      BEFORE: ${{ inputs.before || '299e064~1' }}
+      AFTER: ${{ inputs.after || 'main' }}
+      DRAWING: ${{ inputs.drawing || 'burr/artifacts' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Photograph each build, then the drawing
+        run: |
+          set -eu
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > "$RUNNER_TEMP/chrome" && chmod +x "$RUNNER_TEMP/chrome"
+          export CHROME="$RUNNER_TEMP/chrome"
+          shots="$PWD/shots"; failed=0
+          inn_key=$(openssl rand -hex 32)
+          commit_of() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
+          photograph() { # <folder> <ref>
+            commit=$(commit_of "$2"); tree="$RUNNER_TEMP/$1"
+            git worktree add --detach "$tree" "$commit"
+            (cd "$tree" && npm install --no-audit --no-fund --silent && npm run build:page)
+            printf 'OWNER_TOKEN=compare-owner\nINN_NAME=Brightwater\nINN_KEY=%s\n' "$inn_key" > "$tree/.dev.vars"
+            for size in phone desktop; do
+              # A new inn for each size, at the same address for both builds.
+              (cd "$tree" && exec npx wrangler dev --port 8787 --ip 127.0.0.1 --persist-to "$RUNNER_TEMP/state-$1-$size") > "$RUNNER_TEMP/inn-$1-$size.log" 2>&1 &
+              for attempt in $(seq 1 90); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+              node test/flow-shots.mjs --inn http://brightwater.localhost:8787 --owner-key compare-owner --side "$2" --commit "$commit" --size "$size" --out "$shots/$1" || failed=1
+              pkill -f 'wrangler.* dev' || true; pkill workerd || true
+              for attempt in $(seq 1 30); do curl -s http://127.0.0.1:8787/ > /dev/null || break; sleep 1; done
+            done
+          }
+          photograph before "$BEFORE"
+          photograph after "$AFTER"
+          commit=$(commit_of "$DRAWING")
+          git worktree add --detach "$RUNNER_TEMP/drawing" "$commit"
+          node test/flow-shots.mjs --drawing "$RUNNER_TEMP/drawing" --side "The drawing" --commit "$commit" --out "$shots/drawing" || failed=1
+          cp "$RUNNER_TEMP/drawing/docs/flows/first-visit-invitation.md" "$shots/"
+          cp "$RUNNER_TEMP"/inn-*.log "$shots/"
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
