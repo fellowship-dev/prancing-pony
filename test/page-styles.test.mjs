@@ -23,11 +23,11 @@ test("web/css/page.css imports every other stylesheet under web/css, once each",
 
 test("only tokens.css defines custom properties, the other stylesheets read only those, and every radius it names is read by name", () => {
   const sheets = pageSourceFiles().filter((path) => path.startsWith("web/css/") && path !== "web/css/tokens.css" && path !== "web/css/page.css");
-  const defined = new Set([...read("web/css/tokens.css").matchAll(/(--[a-z-]+):/g)].map((found) => found[1]));
+  const defined = new Set([...read("web/css/tokens.css").matchAll(/(--[a-z0-9-]+):/g)].map((found) => found[1]));
   for (const path of sheets) {
     const css = read(path);
-    assert.equal(/--[a-z-]+:/.test(css), false, `${path} defines a custom property; tokens.css holds them all`);
-    const unknown = [...css.matchAll(/var\((--[a-z-]+)\)/g)].map((found) => found[1]).filter((name) => !defined.has(name));
+    assert.equal(/--[a-z0-9-]+:/.test(css), false, `${path} defines a custom property; tokens.css holds them all`);
+    const unknown = [...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((found) => found[1]).filter((name) => !defined.has(name));
     assert.deepEqual(unknown, [], `${path} reads tokens that tokens.css does not define`);
     assert.equal(/border-radius: (?:999px|50%|10px|16px|6px);/.test(css), false, `${path} writes a radius that tokens.css names`);
   }

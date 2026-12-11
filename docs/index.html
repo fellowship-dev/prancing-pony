@@ -225,7 +225,7 @@ async function enterWith(value, keep) {
       throw new Error("That does not look like an invitation link. It contains /join/.");
     }
     await open(met, landIn);
-    if (openedAs) note("Opened " + inn.name + " as " + me.nick + ". The invitation is still unused.");
+    if (openedAs) note("Opened " + inn.name + " as " + bareName(me.nick) + ". The invitation is still unused.");
   } catch (error) {
     if (openedAs) dropRefused({ base, key }, error);
     if (!(keep && !isHere(keep) && (await backTo(keep, error)))) { $("app").hidden = true; $("boot").hidden = true; $("gate").hidden = false; doorBack(); gateError(error.message); }
@@ -253,9 +253,11 @@ async function lookAtInvitation(code) {
   try { const answer = await fetch(base + "/api/invites/" + code); return answer.ok ? await answer.json() : null; } catch (error) { return null; }
 }
 
+function comeInAgain() { $("comeIn").disabled = false; $("comeIn").textContent = "Come in"; }
+
 function doorBack() {
   $("splash").hidden = true; $("recognised").hidden = true; $("gateCard").hidden = false;
-  $("comeIn").disabled = false; $("comeIn").textContent = "Come in"; $("openAs").disabled = false;
+  comeInAgain(); $("openAs").disabled = false;
 }
 
 function heldFor(id, back) {
@@ -291,12 +293,11 @@ function splashed(code, held, stayAs) {
     $("comeIn").onclick = async () => {
       $("splashError").textContent = "";
       $("comeIn").disabled = true; $("comeIn").textContent = "Coming in…";
-      try { cameIn(await redeem(code, $("splashName").value.trim())); return; }
+      try { cameIn(await redeem(code, $("splashName").value.trim())); }
       catch (error) {
-        if ($("splashName").value.trim() && NAME_REFUSED_BEFORE_USE.includes(error.status)) { $("splashError").textContent = error.message; $("splashName").focus(); }
-        else turnedAway(error);
+        if (!$("splashName").value.trim() || !NAME_REFUSED_BEFORE_USE.includes(error.status)) return turnedAway(error);
+        comeInAgain(); $("splashError").textContent = error.message; $("splashName").focus();
       }
-      $("comeIn").disabled = false; $("comeIn").textContent = "Come in";
     };
   });
 }

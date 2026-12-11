@@ -128,10 +128,11 @@ export function forgetKept(one: Door & { id?: string }): Inn[] {
   return left;
 }
 
-const FORGOTTEN_AT_LOG_OUT = /^pony\.(key|base|inns|notify|(seen|room|name)\..*)$/;
+const FORGOTTEN_AT_LOG_OUT = ["key", "base", "inns", "notify"];
+const FORGOTTEN_BY_PREFIX = [...PLACES, "inn"].map((part) => "pony." + part + ".");
 
 export function forgetEveryInn() {
-  try { for (const name of Object.keys(localStorage)) if (FORGOTTEN_AT_LOG_OUT.test(name)) localStorage.removeItem(name); } catch { return; }
+  try { for (const name of Object.keys(localStorage)) if (FORGOTTEN_AT_LOG_OUT.some((one) => name === "pony." + one) || FORGOTTEN_BY_PREFIX.some((prefix) => name.startsWith(prefix))) localStorage.removeItem(name); } catch { return; }
 }
 
 export function seenAt(id: string): Seen {

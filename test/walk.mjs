@@ -2128,6 +2128,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await showInns(true);
       await run(`${badge(0)}.click()`);
       await until(inside(innBase, "first"), "back in the first inn after the invitations", 20000);
+      const viaStay = await invitation();
+      await run(`(() => { const list = JSON.parse(localStorage.getItem('pony.inns')); const here = list.find((one) => one.key === ${JSON.stringify(key)} && one.base === ${JSON.stringify(innBase)}); here.inn = 'walk-another-inn'; here.name = 'Elsewhere'; localStorage.setItem('pony.inns', JSON.stringify(list)); })()`);
+      const stayHereFrom = requested.length;
+      await run(`location.hash = ${JSON.stringify(viaStay)}`);
+      const stayHereShown = await soon(`${RECOGNISED_SHOWN} && !document.getElementById('stayHere').hidden`, 10000);
+      const stayHereWords = stayHereShown ? await run("document.getElementById('stayHere').textContent") : "";
+      if (stayHereShown) await run("document.getElementById('stayHere').click()");
+      const stayedInFirst = stayHereShown && (await soon(inside(innBase, "first"), 15000));
+      const redeemedOnStayHere = requested.slice(stayHereFrom).filter((one) => one.address.endsWith("/api/invites/redeem")).length;
+      check(size.name, "an invitation to an inn this device holds, opened while in another inn, offers Stay in that inn, and Stay redeems nothing and leaves you in the inn you were in", !!viaStay && stayHereShown && stayHereWords === "Stay in Elsewhere" && stayedInFirst && redeemedOnStayHere === 0, JSON.stringify({ stayHereShown, stayHereWords, stayedInFirst, redeemedOnStayHere }));
       const elsewhere = async () => (await invitation()).replace(innBase, secondBase);
       const firstLink = await elsewhere(), secondLink = await elsewhere();
       const elseFrom = requested.length, askedElse = asked.length;
@@ -2189,7 +2199,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const logoutSays = await run("[...document.querySelectorAll('#sheet p')].map((p) => p.textContent).join(' ')");
       if (logoutAsked) await run("document.querySelector('#sheet .acts .go').click()");
       const loggedOut = logoutAsked && (await soon("document.readyState === 'complete' && !!document.getElementById('gate') && !document.getElementById('gate').hidden && document.getElementById('app').hidden && !document.getElementById('gateCard').hidden", 15000));
-      const leftBehind = await run("Object.keys(localStorage).filter((name) => /^pony\\.(key|base|inns|seen\\.|room\\.|name\\.)/.test(name))");
+      const leftBehind = await run("Object.keys(localStorage).filter((name) => /^pony\\.(key|base|inns|inn\\.|seen\\.|room\\.|name\\.)/.test(name))");
       check(size.name, "Log out on this device asks first, saying what this device forgets and what the inns keep, then forgets every inn here, their keys, read places, rooms and names, and shows the front door", railBefore.kept.length > 1 && logoutAsked && /forgets/.test(logoutSays) && /stay in each inn/.test(logoutSays) && asked.length === logoutFrom && loggedOut && leftBehind.length === 0, JSON.stringify({ kept: railBefore.kept.length, logoutAsked, logoutSays, loggedOut, leftBehind }));
       for (const name of [...cameInAs.filter(Boolean), secondName]) { const gone = await knock(ownerKey, "/api/keys/revoke", { label: name }); if (gone.status !== 200) console.log(`note ${size.name}: the key that came in as ${name} was not revoked: ${gone.status}`); }
       await showInns(false);

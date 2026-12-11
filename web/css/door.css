@@ -11,10 +11,10 @@
 .quiet { display: inline-block; margin-top: 14px; color: var(--text-muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; padding: 6px 0; }
 #gateError { color: var(--negative); margin-top: 10px; min-height: 1.4em; font-size: 13px; }
 #status { color: var(--text-muted); font-size: 12px; text-align: center; padding: 4px; flex: none; }
-#splash .kicker, #recognised .kicker { display: block; color: var(--text-muted); font-size: 13px; margin: 0 0 4px; }
+#splash .kicker, #recognised .kicker { display: block; color: var(--text-muted); font-size: var(--text-sm); margin: 0 0 var(--space-1); }
 #splash h1, #recognised h1 { overflow-wrap: anywhere; }
-#splashRooms p, #splash #splashAbout { margin: 0 0 8px; font-size: 13px; overflow-wrap: anywhere; }
-#splashRooms:not(:empty) { margin-bottom: 16px; }
+#splashRooms p, #splash #splashAbout { margin: 0 0 var(--space-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+#splashRooms:not(:empty) { margin-bottom: var(--space-4); }
 #recognised .quiet { display: block; }
 #splash #splashWhere { margin-bottom: 16px; font-size: 13px; overflow-wrap: anywhere; }
 #splashInside { display: flex; align-items: center; gap: 4px; margin: 0 0 16px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-sidebar); color: var(--text-muted); font-size: 13px; }
