@@ -1,7 +1,7 @@
 import { batch, effect, signal } from "@preact/signals";
 import { render, type VNode } from "preact";
-import { people, type People } from "../session.ts";
-import { answer, drawn, KeptLine, quoteOf, rowAt, type Line, type LineProps, type Said } from "./line.tsx";
+import { archivedHere, current, people, type People } from "../session.ts";
+import { answer, drawn, KeptLine, picked, quoteOf, rowAt, type Line, type LineProps, type Said } from "./line.tsx";
 
 interface Told {
   is: "note";
@@ -12,6 +12,13 @@ interface Told {
 
 type Entry = Said | Told;
 type Earlier = "" | "offered" | "asking";
+
+export interface Reaction {
+  to: number;
+  emoji?: string;
+  nick?: string;
+  on?: boolean;
+}
 
 export interface Showing {
   pending?: boolean;
@@ -25,6 +32,7 @@ const emptyWords = signal("");
 const opened = signal<ReadonlySet<number>>(new Set());
 const choosing = signal<ReadonlySet<number>>(new Set());
 const sought = signal("");
+const missed = signal(0);
 let made = 0, cleared = 0, held: HTMLElement | null = null;
 
 const flip = (marks: ReadonlySet<number>, key: number, on: boolean) => { const next = new Set(marks); if (on) next.add(key); else next.delete(key); return next; };
@@ -37,10 +45,53 @@ async function choose(said: Said, choice: string) {
   if (!(await answer.choose(words))) choosing.value = flip(choosing.value, said.key, false);
 }
 
+export const pinned = () => !held || held.scrollHeight - held.scrollTop - held.clientHeight < 80;
+export function toBottom() {
+  if (held) held.scrollTop = held.scrollHeight;
+  missed.value = 0;
+}
+export const missOne = () => { missed.value += 1; };
+function keepPinned(change: () => void) {
+  const stick = pinned();
+  change();
+  if (stick) toBottom();
+}
+
+function firstSeq(): number {
+  for (const one of entries.value) if (isLine(one) && !one.pending && one.line.seq) return one.line.seq;
+  return 0;
+}
+
 async function readEarlier() {
-  const turn = cleared;
+  const turn = cleared, room = current.peek(), first = firstSeq();
   earlier.value = "asking";
-  try { await answer.loadEarlier(); } catch { if (turn === cleared) earlier.value = "offered"; }
+  try {
+    const data = await answer.wire.read<{ messages: Line[] }>("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
+    const older = data.messages.filter((line) => line.seq < first);
+    if (room !== current.peek() || !held) return;
+    const from = held.scrollHeight - held.scrollTop;
+    showLines(older, { before: true, earlier: older.length === 100 });
+    answer.earlier(older);
+    held.scrollTop = held.scrollHeight - from;
+  } catch { if (turn === cleared) earlier.value = "offered"; }
+}
+
+export function applyReaction({ to, emoji, nick, on }: Reaction) {
+  if (!emoji || !nick || !lineAt(to)) return;
+  changeLine(to, (line) => {
+    const reactions = line.reactions || (line.reactions = {});
+    const names = (reactions[emoji] || []).filter((name) => name !== nick);
+    if (on) names.push(nick);
+    reactions[emoji] = names;
+  });
+}
+
+export async function react(seq: number, emoji: string, on: boolean) {
+  picked.value = null;
+  if (archivedHere.peek()) return;
+  const me = answer.me();
+  try { await answer.wire.postHere("/api/rooms/" + encodeURIComponent(current.peek()) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
+  catch (error) { tell("Reaction not saved: " + error.message); }
 }
 
 interface Drawing {
@@ -56,7 +107,7 @@ interface Drawing {
 function lineProps(said: Said, first: boolean, quoted: string, now: Drawing): LineProps {
   const line = said.line, nick = line.nick, tags = first ? (now.people.tags[nick] || []).filter((tag) => tag !== "innkeeper").map(String) : [];
   const mention = !!now.me && nick !== now.me && answer.mentionsMe(line.body);
-  return { said, first, quoted, display: first ? now.people.display[nick] || "" : "", tags, me: now.me, mention, work: answer.isWork(line), opened: now.unfolded.has(said.key), choosing: now.asked.has(said.key), unfold, choose };
+  return { said, first, quoted, display: first ? now.people.display[nick] || "" : "", tags, me: now.me, mention, work: answer.isWork(line), opened: now.unfolded.has(said.key), choosing: now.asked.has(said.key), unfold, choose, react };
 }
 
 function Log(now: Drawing) {
@@ -114,7 +165,7 @@ export function showLines(lines: readonly Line[], how: Showing = {}): () => void
 }
 
 export function tell(text: string, tone = "") {
-  entries.value = [...entries.value, { is: "note", key: ++made, text, tone }];
+  keepPinned(() => { entries.value = [...entries.value, { is: "note", key: ++made, text, tone }]; });
 }
 
 export function forgetNotes(test: (note: { text: string; tone: string }) => boolean) {
@@ -124,7 +175,7 @@ export function forgetNotes(test: (note: { text: string; tone: string }) => bool
 
 export function clearLog(empty = "") {
   cleared++;
-  batch(() => { entries.value = []; emptyWords.value = empty; earlier.value = ""; opened.value = new Set(); choosing.value = new Set(); });
+  batch(() => { entries.value = []; emptyWords.value = empty; earlier.value = ""; opened.value = new Set(); choosing.value = new Set(); missed.value = 0; picked.value = null; });
 }
 
 function lastAt(seq: number): number {
@@ -142,13 +193,23 @@ export function changeLine(seq: number, change: (line: Line) => void): boolean {
   const at = lastAt(seq), one = entries.value[at];
   if (!isLine(one)) return false;
   change(one.line);
-  entries.value = entries.value.map((each, index) => (index === at ? { ...one } : each));
+  keepPinned(() => { entries.value = entries.value.map((each, index) => (index === at ? { ...one } : each)); });
   return true;
+}
+
+export function mountPill(pill: HTMLElement) {
+  pill.addEventListener("click", () => { toBottom(); answer.seen(); });
+  effect(() => {
+    const count = missed.value;
+    pill.hidden = !count;
+    render(count ? <>{count + " new ↓"}</> : null, pill);
+  });
 }
 
 export function mountLog(at: HTMLElement) {
   held = at;
   at.replaceChildren();
+  at.addEventListener("scroll", () => { if (missed.peek() && pinned()) { missed.value = 0; answer.seen(); } });
   effect(() => {
     const me = answer.me(), now: Drawing = { list: entries.value, earlierAs: earlier.value, empty: emptyWords.value, people: people.value, me: me ? me.nick : "", unfolded: opened.value, asked: choosing.value };
     drawn.log += 1;

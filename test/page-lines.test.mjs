@@ -5,23 +5,25 @@ import { readFileSync, readdirSync } from "node:fs";
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const page = read("docs/index.html");
 const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
-const MOVED = ["paint", "drawChips", "fillBody", "offerEarlier", "showLine", "pillsFor", "fillPills", "fillWho", "whoFor", "find"];
-const REACHED_BY_THE_VIEWS = /\$\("log"\)\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector)|#log |\$\("earlier"\)|\bchipRows\b|\.closest\("\.msg"\)|\blog\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector)/;
-const MOST_CALLS = 10;
-const MOST_ANSWERS = 10;
+const MOVED = ["paint", "drawChips", "fillBody", "offerEarlier", "showLine", "pillsFor", "fillPills", "fillWho", "whoFor", "find", "openPicker", "closePicker", "react", "hideOrShow", "applyReaction", "loadEarlier", "pinned", "toBottom"];
+const REACHED_BY_THE_VIEWS = /\$\("(?:log|picker|pill|earlier)"\)|#log |#picker|\bchipRows\b|\bpickerFor\b|\bmissed\b|\.closest\("\.msg"\)|\blog\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector|scrollTop|scrollHeight)/;
+const MOST_CALLS = 14;
+const MOST_ANSWERS = 12;
 const SESSION_BEFORE_THE_LINES = ["archived", "archivedHere", "archivedWord", "bridge", "current", "holdRooms", "listRooms", "markRooms", "mentioned", "noteAnswer", "onTheList", "rooms", "showRooms", "unmark", "unread"];
 const lineFiles = () => {
   try { return readdirSync(new URL("../web/src/lines/", import.meta.url)).map((name) => read("web/src/lines/" + name)); } catch { return []; }
 };
 
-test("the page's HTML holds the log empty: the lines, the notices and Load earlier lines are drawn by the Preact views in web/src/lines", () => {
+test("the page's HTML holds the log, the reactions picker and the new-lines pill empty: the lines, the notices, Load earlier lines, the picker and the pill are drawn by the Preact views in web/src/lines", () => {
   assert.match(page, /<div id="log" aria-live="polite"><\/div>/, "docs/index.html keeps #log, empty, for the log to be drawn in");
+  assert.match(page, /<div id="picker" hidden role="menu" aria-label="React"><\/div>/, "docs/index.html keeps #picker, empty, for the picker to be drawn in");
+  assert.match(page, /<button id="pill" hidden><\/button>/, "docs/index.html keeps #pill, empty, for the pill to be drawn in");
   const views = lineFiles().join("\n");
-  for (const words of ['"Load earlier lines"', '"Show more"', '"Show less"', '"↩ an earlier line"', '"React to this line"', '"· imported from "', '"hidden by "', '"fold it again"', 'class="reacts"', 'class="choices"', 'class="head-row"']) assert.ok(views.includes(words), `web/src/lines draws ${words}`);
-  assert.match(read("web/src/main.ts"), /mountLog\(/, "web/src/main.ts mounts the log");
+  for (const words of ['"Load earlier lines"', '"Show more"', '"Show less"', '"↩ an earlier line"', '"React to this line"', '"· imported from "', '"hidden by "', '"fold it again"', 'class="reacts"', 'class="choices"', 'class="head-row"', '"React with "', '"Hide this line"', '"Show this line again"', '"Reply to this line"', '"Reaction not saved: "', '"Not hidden: "', '" new ↓"', '"/reactions"', '"/messages?before="']) assert.ok(views.includes(words), `web/src/lines draws ${words}`);
+  for (const mount of ["mountLog", "mountPicker", "mountPill"]) assert.match(read("web/src/main.ts"), new RegExp(mount + "\\("), `web/src/main.ts calls ${mount}`);
 });
 
-test("the page's own script keeps none of the lines' drawing: it neither defines its parts nor reaches into the log's elements", () => {
+test("the page's own script keeps none of the lines' drawing, the picker or the log's scroll: it neither defines their parts nor reaches into their elements", () => {
   const defined = MOVED.filter((name) => new RegExp(`(?:^|\\n)\\s*(?:async\\s+)?function\\s+${name}\\s*\\(|(?:^|\\n)\\s*(?:const|let)\\s+${name}\\s*=`).test(pageScript));
   assert.deepEqual(defined, [], "these are in web/src/lines; the page uses them from there");
   const reached = pageScript.match(REACHED_BY_THE_VIEWS);

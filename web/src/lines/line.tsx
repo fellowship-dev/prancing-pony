@@ -1,7 +1,10 @@
+import { signal } from "@preact/signals";
 import { Component } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { el } from "../dom.ts";
 import { identicon } from "../identicon.ts";
+import { archivedHere } from "../session.ts";
+import type { Link } from "../socket.ts";
 import { AddReaction, Reactions, type Reacted } from "./reactions.tsx";
 
 export interface Line {
@@ -29,17 +32,24 @@ export interface Said {
   dayWords: string;
 }
 
+export interface Offered {
+  palette: string[];
+  fold: boolean;
+}
+
 export interface OnTheLog {
-  me(): { nick: string } | null;
+  me(): { nick: string; as: string } | null;
   guest(): boolean;
   rich(text: string): DocumentFragment;
   mentionsMe(body: string): boolean;
   isWork(line: Line): boolean;
   openWork(): void;
-  openPicker(seq: number, anchor: HTMLElement): void;
-  react(seq: number, emoji: string, on: boolean): void;
   choose(words: string): Promise<boolean>;
-  loadEarlier(): Promise<void>;
+  wire: Pick<Link, "read" | "postHere" | "catchUp">;
+  offers(line: Line): Offered;
+  replyTo(seq: number): void;
+  earlier(lines: Line[]): void;
+  seen(): void;
 }
 
 export interface LineProps {
@@ -55,11 +65,13 @@ export interface LineProps {
   choosing: boolean;
   unfold: (key: number) => void;
   choose: (said: Said, choice: string) => void;
+  react: (seq: number, emoji: string, on: boolean) => void;
 }
 
 const nothing = () => {};
 const asWords = (text: string) => { const words = document.createDocumentFragment(); words.append(text); return words; };
-export let answer: OnTheLog = { me: () => null, guest: () => false, rich: asWords, mentionsMe: () => false, isWork: () => false, openWork: nothing, openPicker: nothing, react: nothing, choose: async () => false, loadEarlier: async () => {} };
+const away = () => Promise.reject(new Error("no inn is open"));
+export let answer: OnTheLog = { me: () => null, guest: () => false, rich: asWords, mentionsMe: () => false, isWork: () => false, openWork: nothing, choose: async () => false, wire: { read: away, postHere: away, catchUp: async () => {} }, offers: () => ({ palette: [], fold: false }), replyTo: nothing, earlier: nothing, seen: nothing };
 export interface Drawn {
   log: number;
   lines: Record<number, number>;
@@ -70,6 +82,18 @@ export const answerInTheLog = (given: OnTheLog): (() => Drawn) => {
   answer = given;
   return () => ({ log: drawn.log, lines: { ...drawn.lines } });
 };
+
+export interface Picked {
+  seq: number;
+  anchor: HTMLElement;
+}
+
+export const picked = signal<Picked | null>(null);
+export function pick(seq: number, anchor: HTMLElement) {
+  const open = picked.peek();
+  if (open && open.seq === seq) picked.value = null;
+  else if (!archivedHere.peek()) picked.value = { seq, anchor };
+}
 
 const ASIDE = ["note", "hide", "show", "remove", "archive", "unarchive"];
 const rows = new Map<number, HTMLElement>();
@@ -113,7 +137,7 @@ function Choices({ said, choosing, choose }: { said: Said; choosing: boolean; ch
   );
 }
 
-function SaidLine({ said, first, quoted, display, tags, me, mention, work, opened, choosing, unfold, choose }: LineProps) {
+function SaidLine({ said, first, quoted, display, tags, me, mention, work, opened, choosing, unfold, choose, react }: LineProps) {
   const { line, pending } = said, seq = line.seq || 0;
   const row = useRef<HTMLDivElement>(null), left = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), add = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -131,13 +155,13 @@ function SaidLine({ said, first, quoted, display, tags, me, mention, work, opene
       ? (event: MouseEvent) => {
           if (inAControl(event) || String(getSelection())) return;
           event.stopPropagation();
-          if (add.current) answer.openPicker(seq, add.current);
+          if (add.current) pick(seq, add.current);
         }
       : undefined;
   const look = "msg" + (first ? " first" : "") + (mention ? " mention" : "") + (work ? " step" : ASIDE.includes(line.kind || "") ? " aside" : "") + (pending ? " pending" : "");
   return (
     <div ref={row} class={look} title={when.toLocaleString()} onClick={tap}>
-      {seq ? <AddReaction at={add} open={(anchor) => answer.openPicker(seq, anchor)} /> : null}
+      {seq ? <AddReaction at={add} open={(anchor) => pick(seq, anchor)} /> : null}
       <div ref={left} />
       <div>
         {first ? <Head line={line} display={display} tags={tags} when={when} /> : null}
@@ -145,7 +169,7 @@ function SaidLine({ said, first, quoted, display, tags, me, mention, work, opene
         <div ref={body} class={long && !opened ? "body clip" : "body"} />
         {long ? <button class="more" type="button" onClick={() => unfold(said.key)}>{opened ? "Show less" : "Show more"}</button> : null}
         {said.offers ? <Choices said={said} choosing={choosing} choose={choose} /> : null}
-        {seq ? <Reactions reacted={line.reactions || {}} me={me} react={(emoji, on) => answer.react(seq, emoji, on)} /> : null}
+        {seq ? <Reactions reacted={line.reactions || {}} me={me} react={(emoji, on) => react(seq, emoji, on)} /> : null}
       </div>
     </div>
   );

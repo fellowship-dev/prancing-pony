@@ -63,7 +63,10 @@ its notices and Load earlier lines, is drawn by `web/src/lines/log.tsx` in the
 empty `#log`; a line, with its name row, its reply quote, its body as
 `web/src/richtext.ts` draws it, Show more and its choices, by
 `web/src/lines/line.tsx`, and its reactions and the + that reacts by
-`web/src/lines/reactions.tsx`. The display names and role tags the lines
+`web/src/lines/reactions.tsx`. The log also keeps its own scroll, the
+new-lines pill in the empty `#pill`, what a reaction changes and Load earlier
+lines' read; the reactions picker is drawn by `web/src/lines/picker.tsx` in
+the empty `#picker`. The display names and role tags the lines
 show are signals in `web/src/session.ts`. Preact and its signals are
 vendored in `web/vendor/`, copied unedited from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
