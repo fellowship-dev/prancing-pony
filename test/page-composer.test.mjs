@@ -58,5 +58,5 @@ test("a line from the box goes through the page's one send: the composer asks th
 test("an icon is drawn by one Glyph: no other view under web/src draws an svg by hand, and the page's script builds none", () => {
   const drawing = filesIn("web/src/").filter(([path, text]) => path !== "web/src/glyph.tsx" && /\.tsx$/.test(path) && /<svg[\s>]/.test(text)).map(([path]) => path);
   assert.deepEqual(drawing, [], "these draw an svg of their own; draw it with Glyph from web/src/glyph.tsx");
-  assert.equal(/createElementNS\("http:\/\/www\.w3\.org\/2000\/svg"/.test(pageScript), false, "the page's script builds no icon");
+  assert.equal(pageScript.includes('createElementNS("http://www.w3.org/2000/svg"'), false, "the page's script builds no icon");
 });
