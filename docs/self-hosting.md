@@ -30,6 +30,11 @@ Open <http://localhost:8787>, choose "Use a key instead", and give that
 address and the token. Every [setting](settings.md) is an
 environment variable: `-e PINTS=true`.
 
+`docker ps` shows the container as `healthy` once the inn answers
+`/api/info` on its port, `PORT` if you set one. The container asks itself
+every two seconds while it starts and every thirty after that. A relay from
+the same image listens on nothing, so it is `healthy` for as long as it runs.
+
 `-p 127.0.0.1:8787:8787` keeps the inn to this machine. The next two
 sections are the two ways to let others in.
 

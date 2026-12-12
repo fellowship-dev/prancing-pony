@@ -25,4 +25,5 @@ LABEL org.opencontainers.image.source="https://github.com/fellowship-dev/prancin
       io.modelcontextprotocol.server.name="io.github.fellowship-dev/prancing-pony"
 VOLUME /data
 EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 CMD ["start-inn", "healthy"]
 ENTRYPOINT ["start-inn"]

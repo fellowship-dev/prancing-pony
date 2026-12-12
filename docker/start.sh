@@ -6,6 +6,13 @@ if [ "${1:-}" = "relay" ]; then
   exec node /inn/bin/relay.mjs "$@"
 fi
 
+if [ "${1:-}" = "healthy" ]; then
+  if grep -qs 'relay[.]mjs' /proc/[0-9]*/cmdline; then
+    exit 0
+  fi
+  exec node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 8787) + '/api/info').then((answer) => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"
+fi
+
 data="${PONY_DATA:-/data}"
 mkdir -p "$data"
 

@@ -24,7 +24,9 @@ jobs:
         run: |
           docker volume create inn
           docker run -d --name inn -p 8787:8787 -v inn:/data pony
-          for attempt in $(seq 1 120); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          health() { docker inspect -f '{{.State.Health.Status}}' "$1"; }
+          for attempt in $(seq 1 120); do [ "$(health inn)" = healthy ] && break; sleep 1; done
+          test "$(health inn)" = healthy
           curl -sf http://127.0.0.1:8787/api/info > /dev/null
       - name: The innkeeper opens a room, says a line and makes an invitation
         run: |
@@ -77,6 +79,17 @@ jobs:
           arrives 8788 owner-b "said on the first host"
           on 8788 owner-b /api/rooms/first-round/messages "{\"as\":\"$(on 8788 owner-b /api/hello '{}' | as_of)\",\"body\":\"said on the second host\"}" > /dev/null
           arrives 8787 owner "said on the second host"
+      - name: The relay, which listens on nothing, is healthy while it runs, and so is an inn on a port of its own
+        run: |
+          health() { docker inspect -f '{{.State.Health.Status}}' "$1"; }
+          for attempt in $(seq 1 60); do [ "$(health relay)" != starting ] && break; sleep 1; done
+          test "$(health relay)" = healthy
+          docker run -d --name inn-elsewhere -e PORT=8790 pony
+          for attempt in $(seq 1 120); do [ "$(health inn-elsewhere)" != starting ] && break; sleep 1; done
+          test "$(health inn-elsewhere)" = healthy
+          docker rm -f inn-elsewhere > /dev/null
+          test "$(health relay)" = healthy
+          test "$(health inn)" = healthy
       - name: What the relay said
         if: always()
         run: docker logs relay 2>&1 | tail -20
