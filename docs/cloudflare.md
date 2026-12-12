@@ -35,6 +35,10 @@ as the Worker's static assets. Every request reaches the Worker first, so the
 inn's own doors keep their addresses, and with `PAGE` off no file of the page
 is served. `docs/.assetsignore` keeps files out of the upload: the sign-in
 template, which the Worker serves itself with its own headers.
+`docs/_headers` serves the page's HTML with `Cache-Control: public,
+max-age=0, must-revalidate, no-transform`, because Cloudflare does not inject
+its Web Analytics beacon, a third-party script, into a `no-transform` page,
+and the page holds the visitor's key.
 
 The inn answers 500 until both secrets are set. A 500 the inn did not mean
 leaves one line in the Worker's log (`npx wrangler tail`): `pony-fault`, the

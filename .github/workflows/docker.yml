@@ -39,6 +39,17 @@ jobs:
           face="$(curl -sf http://127.0.0.1:8787/ | grep -o '<link rel="preload" href="/app/vendor/[^"]*\.woff2"' | cut -d'"' -f4)"
           test -n "$face"
           test "$(curl -sf -o /dev/null -w '%{content_type}' "http://127.0.0.1:8787$face")" = font/woff2
+      - name: The page is served no-transform, so a Cloudflare zone injects no script into it
+        run: |
+          as_owner() { curl -sf -X "$1" "http://127.0.0.1:8787$2" -H "authorization: Bearer $(cat owner)" -H "content-type: application/json" ${3:+-d "$3"}; }
+          invitation="$(as_owner POST /api/invites '{"rooms":["first-round"],"label":"page","minutes":5,"uses":1}' | grep -o '/join/[0-9A-Za-z_-]*' | head -1)"
+          cache_control() { curl -sf -o /dev/null -D - -H 'accept: text/html' "http://127.0.0.1:8787$1" | tr -d '\r' | grep -i '^cache-control:'; }
+          for page in / /design "$invitation"; do
+            said="$(cache_control "$page")"
+            case "$page" in /join/*) echo "/join/<code>: $said" ;; *) echo "$page: $said" ;; esac
+            case "$said" in *no-transform*) ;; *) exit 1 ;; esac
+          done
+          case "$(cache_control /app/main.js)" in *no-transform*) exit 1 ;; esac
       - name: The inn is the same after a restart
         run: |
           before="$(curl -sf http://127.0.0.1:8787/api/info)"
