@@ -1479,7 +1479,7 @@ $("mic").onclick = async () => {
   hear("starting");
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (error) { if (!mine()) return; hear(""); return note("This browser is not allowing the microphone for this page."); }
+  catch (error) { if (!mine()) return; hear(""); return note("This browser is not allowing the microphone for this page. Allow it when the browser asks, or in its settings for this site, then tap the mic again."); }
   if (!mine()) return stream.getTracks().forEach((track) => track.stop());
   const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), parts = [];
   recording = (dropped) => { if (dropped) stream.getTracks().forEach((track) => track.stop()); if (recorder.state !== "inactive") recorder.stop(); };

@@ -90,7 +90,7 @@ const bell = {
 const MOVED = ["notify", "pushOn", "pushOff", "pushesHere", "pushesOf", "activated", "openPushed", "notifying", "drawNotify", "forgetPushesOf", "clearNotices"];
 
 const OFF = "Notify me of mentions", OPEN = "Notifying you while this page is open", CLOSED = "Notifying you, even when closed";
-const REFUSED = "This browser is not allowing notifications for this page.";
+const REFUSED = "This browser is not allowing notifications for this page. Allow them when the browser asks, or in its settings for this site, then tap again.";
 const ROOT = "https://inn.test/";
 const keep = (kept) => (kept === null ? store.drop("notify") : store.set("notify", kept));
 

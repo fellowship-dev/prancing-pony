@@ -24,7 +24,7 @@ interface Pushed {
 }
 
 const NOTIFY_OFF = "Notify me of mentions", NOTIFY_OPEN = "Notifying you while this page is open", NOTIFY_CLOSED = "Notifying you, even when closed";
-const REFUSED = "This browser is not allowing notifications for this page.";
+const REFUSED = "This browser is not allowing notifications for this page. Allow them when the browser asks, or in its settings for this site, then tap again.";
 
 const row = (): HTMLElement => document.getElementById("notifyBtn")!;
 
