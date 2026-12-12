@@ -1915,8 +1915,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-3-talking-dark`);
     await cdp("Emulation.setEmulatedMedia", { features: [] });
     if (size.mobile) {
-      const reactClear = await run(`(() => { const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; const lines = [...document.querySelectorAll('#log .msg.first')].filter((m) => m.querySelector('.top .time') && m.querySelector('.addreact')); return { lines: lines.length, tagged: lines.filter((m) => m.querySelectorAll('.top .pill').length >= 2).length, clashes: lines.filter((m) => hit(m.querySelector('.top .time').getBoundingClientRect(), m.querySelector('.addreact').getBoundingClientRect())).length }; })()`);
-      check(size.name, "on a phone the + that reacts covers the time on no line, role tags or none", reactClear.lines > 0 && reactClear.clashes === 0, JSON.stringify(reactClear));
+      const reach = `reach-${Date.now()}`;
+      await run(`for (let more = 0; more <= 30; more += 1) { ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-reach-" + "n".repeat(more), ts: Date.now(), body: ${JSON.stringify(reach + " (test line)")} }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop(); }`);
+      const reactClear = await run(`(() => { const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; const lines = [...document.querySelectorAll('#log .msg.first')].filter((m) => m.querySelector('.head-row .time') && m.querySelector('.addreact')); const parts = (m) => [...m.querySelector('.head-row .time').getClientRects()], plus = (m) => m.querySelector('.addreact').getBoundingClientRect(); const reaching = lines.filter((m) => m.textContent.includes(${JSON.stringify(reach)}) && parts(m).some((r) => r.top < plus(m).bottom && r.right > plus(m).left - 20)); return { lines: lines.length, reaching: reaching.length, clashes: lines.filter((m) => parts(m).some((r) => hit(r, plus(m)))).map((m) => m.querySelector('.who').textContent) }; })()`);
+      check(size.name, "on a phone the + that reacts covers the time on no line, among them lines whose names run the top row right up to the +", reactClear.reaching > 0 && reactClear.clashes.length === 0, JSON.stringify(reactClear));
     }
 
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
