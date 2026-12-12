@@ -1926,18 +1926,23 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const whileWriting = await run(dictationState);
         const dropped = { asked, whileListening, whileWriting };
         check(size.name, "dictation started in one room is dropped when another room is opened: the recorder stops, the microphone is let go, no recording is sent to be written down, and words written down late are not put in the other room's box", whileListening.recorder === "inactive" && !whileListening.tracksLive && whileListening.transcribes === asked && !whileListening.live && !whileListening.heard && whileListening.current === elsewhere && whileWriting.transcribes === asked + 1 && !whileWriting.live && !whileWriting.micDisabled && !whileWriting.heard && !whileWriting.box.includes("dictated in the walk") && whileWriting.current === elsewhere, JSON.stringify(dropped));
+        await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+        await backInTheRoom();
         const refusedLater = `refused-after-switch ${size.name} ${Date.now()} (test line)`;
         await run(`(() => { const real = window.fetch; let letGo; const held = new Promise((done) => { letGo = done; }); window.walkLetSayGo = () => { window.fetch = real; letGo(); }; window.fetch = async (asked, how = {}) => { if (how.method === "POST" && String(asked).endsWith("/messages")) { await held; return new Response(JSON.stringify({ error: "the walk refused this line" }), { status: 409, headers: { "content-type": "application/json" } }); } return real(asked, how); }; const box = document.getElementById('text'); box.value = ${JSON.stringify(refusedLater)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
         const sentFrom = await soon(`[...document.querySelectorAll('#log .msg.pending .body')].some((b) => b.textContent === ${JSON.stringify(refusedLater)}) && document.getElementById('text').value === ''`, 3000);
+        const saidIn = await run("ponyWalk.current");
         await run(`ponyWalk.openRoom(${JSON.stringify(elsewhere)})`);
         await run("window.walkLetSayGo()");
         const toldThere = await soon("[...document.querySelectorAll('#log .note.unsent')].some((n) => n.textContent.includes('the walk refused this line'))", 3000);
         await sleep(300);
-        const switchedAway = { sentFrom, toldThere, current: await run("ponyWalk.current"), box: await run("document.getElementById('text').value") };
-        check(size.name, "a line refused after the reader opened another room is not put in that other room's box", sentFrom && toldThere && switchedAway.current === elsewhere && !switchedAway.box.includes(refusedLater), JSON.stringify(switchedAway));
-        await run("(() => { ponyWalk.forgetNotes((one) => one.tone === 'unsent'); const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+        const switchedAway = { sentFrom, saidIn, toldThere, current: await run("ponyWalk.current"), box: await run("document.getElementById('text').value") };
+        await run("ponyWalk.forgetNotes((one) => one.tone === 'unsent')");
         await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
         await backInTheRoom();
+        switchedAway.boxOnReturn = await run("document.getElementById('text').value");
+        check(size.name, "a line refused after the reader opened another room is not put in that other room's box, and is back in the box when the room it was said in is opened again", sentFrom && saidIn === room && toldThere && switchedAway.current === elsewhere && !switchedAway.box.includes(refusedLater) && switchedAway.boxOnReturn === refusedLater, JSON.stringify(switchedAway));
+        await run("(() => { const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
       } finally {
         const shut = await fetch(`${innBase}/api/rooms/${elsewhere}/delete`, { method: "POST", headers: asOwner, body: "{}" });
         if (!shut.ok) slowed.push(`closing ${elsewhere} answered ${shut.status}`);
