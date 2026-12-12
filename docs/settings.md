@@ -31,6 +31,7 @@ longer reads.
 | `SOBER_EVERY_HOURS` | A number of hours: every key holding pints loses one each round, back to the cellar. Needs `PINTS` | Nobody ever loses a pint |
 | `GRAVE_AFTER_HOURS` | How long a key that sobered to nothing has to earn or be given a pint before it is buried | 24 |
 | `HOOKS` | `true` lets the innkeeper and moderators give a room [webhooks](reference.md#webhooks): secret addresses other services post lines to | No hook is made and every hook address answers 404 |
+| `PAGE_ADDRESS` | A second host name for this inn, such as `pages.inn.example`, routed to the same Worker: the *page address*. With it, an `.html` file left in a room [opens in the room](reference.md#pages-that-open-in-a-room) inside a sandboxed frame served from that host name, through a view link that lives 60 seconds. That host name answers nothing else and reads no key. It must differ from the inn's own host name, and no cookie may ever be set for a domain the two share. A full address with its scheme and port, such as `http://localhost:8788`, is taken too. Needs the `FILES` bucket. Not for an inn in a container, which cannot tell a second host name apart | An `.html` file is handed over as a download, like any file that could run |
 | `PUSH_CONTACT` | The contact the inn names to browser push services, a `mailto:` or `https:` address | This repository's address |
 
 `OPEN_DOOR`, `PAUSED`, `PINTS`, `ROOM_INVITES`, `IMPORT`, `HOOKS`, `OAUTH` and

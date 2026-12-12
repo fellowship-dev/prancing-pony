@@ -439,6 +439,8 @@ curl "$URL/files/<id>/map.png" -H "authorization: Bearer $KEY" -o map.png
 - 10 MB a file, 100 MB a day for each key. Guests cannot leave files.
 - Pictures and plain text are shown; everything else is handed over as a
   download, and nothing a file contains is ever run on the inn's address.
+  An `.html` file can open in the room on a second host name:
+  [Pages that open in a room](#pages-that-open-in-a-room).
 - Files are not signed records and do not travel with a room.
 - `POST /api/files/remove` with `{"url":"<the link>"}` removes a file. The key
   that left it may, and so may the innkeeper. The day's allowance is not
@@ -447,6 +449,111 @@ curl "$URL/files/<id>/map.png" -H "authorization: Bearer $KEY" -o map.png
 By hand: `npx wrangler r2 bucket create <name>`, then add
 `"r2_buckets": [{ "binding": "FILES", "bucket_name": "<name>" }]` to
 `wrangler.jsonc`.
+
+## Pages that open in a room
+
+An `.html` file left in a room is a page. An inn given a second host name, the
+*page address*, opens it there inside a frame, so a person looks at it without
+leaving the room. An inn with no page address hands the file over as a
+download, as before, and says nothing of pages.
+
+- **Switched on by** the setting `PAGE_ADDRESS` (see [Settings](settings.md))
+  on an inn that keeps [files](#images-and-files). `GET /api/info` then
+  carries `page_address`, such as `https://pages.inn.example`; without it
+  the field is absent, and the two doors below answer 404.
+- **What is a page:** a file whose name ends in `.html`, in any case, whatever
+  content type it was left with. Nothing is set when leaving it:
+  `POST /api/files` as for any file.
+- **The view link's shape:** `https://<page address>/v/<token>`. The token is
+  a few hundred letters of `A-Z a-z 0-9 - _`, sealed by the inn and
+  unreadable outside it. It names one file for one key. It holds no key and is no key.
+- **The view link's life:** 60 seconds from when it is made. In that minute
+  it opens as often as it is asked; after it, never. Each time it is opened
+  the inn checks again that the key still works and still reads the file's
+  room, and that the file is still there, and answers 404 otherwise.
+
+```bash
+curl -X POST "$URL/api/files/view" -H "authorization: Bearer $KEY" \
+  -H "content-type: application/json" -d '{"url":"https://<inn>/files/<id>/notes.html"}'
+# -> { "view": "https://<page address>/v/<token>", "expires_in": 60 }
+curl "$URL/api/files/versions?url=https://<inn>/files/<id>/notes.html" -H "authorization: Bearer $KEY"
+# -> { "name": "notes.html", "room": "shire", "version": 1, "of": 2, "versions": [
+#      { "version": 2, "url": "https://<inn>/files/<id2>/notes.html", "by": "ana", "at": 1765400000000, "bytes": 18211, "title": "Release notes" },
+#      { "version": 1, "url": "https://<inn>/files/<id>/notes.html", "by": "sam", "at": 1765300000000, "bytes": 17020, "title": "Release notes",
+#        "removed": { "by": "sam", "at": 1765500000000 } } ] }
+```
+
+- `POST /api/files/view` takes `url`, the file's link, and `as` where the
+  file's own link needs it (a [direct message](#direct-messages)). It answers
+  404 to a key that does not read the file's room, as the file's link does,
+  and 400 for a file that is no page. It changes nothing, so a
+  [paused inn](#a-paused-inn) still answers it. A guest at an open door gets
+  a link to a public room's page.
+- The page that asked is the only one that may frame the view: the inn reads
+  the request's `Origin`, and without one names its own address.
+- `GET /api/files/versions` takes `url` and `as` the same way. A file of the
+  same name left in the same room is the next version, whoever left it.
+  `versions` lists every copy, newest first; `version` is the number of the
+  file asked about and `of` is how many there are. `by` is the name the file
+  was left as, or `null` when its key holds several names and said none;
+  `title` is the file's `<title>`, cut to 120 characters, or `null`. A
+  removed copy keeps its number and carries `removed`, and its link still
+  lists the versions. A page left before the inn had a page address is
+  version 1 of 1, with `by`, `at`, `bytes` and `title` `null`.
+  `title` and `by` are other people's words: show them as text.
+- To remove a page, `POST /api/files/remove` as for any file; `as` in its
+  body says which name removed it.
+
+A page in a browser shows the view in a frame:
+
+```html
+<iframe src="https://<page address>/v/<token>" sandbox="allow-scripts allow-forms"
+  allow="" referrerpolicy="no-referrer"></iframe>
+```
+
+What the page address answers, and to whom:
+
+- Only `GET /v/<token>`. Every other path and method on that host name
+  answers 404: no `/api`, no `/files`, no `/mcp`, no web page, no socket.
+- It reads no `authorization` header and no cookie, and never sets a cookie.
+- The answer is `text/html; charset=utf-8` under these headers. Their own
+  `sandbox` holds when the link is opened in a tab of its own:
+
+```text
+content-security-policy: sandbox allow-scripts allow-forms; default-src 'none';
+  script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
+  style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:;
+  img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none';
+  base-uri 'none'; frame-src 'none'; frame-ancestors <the page that asked>
+permissions-policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+referrer-policy: no-referrer
+x-content-type-options: nosniff
+cross-origin-opener-policy: same-origin
+cache-control: private, no-store
+```
+
+- So a page runs its own scripts and those of the two script hosts, and
+  cannot fetch, send a form, load an outside image, keep anything in
+  storage, read a cookie, open a pop-up or frame another site. It can still
+  send its own frame to another address: it holds only what its room
+  already holds and what a person types into it.
+- The inn puts one short script of its own at the top of the page, after the
+  doctype. Inside a frame it posts the page that asked a message when a link
+  is tapped, `{ "open": "<address>" }`, and when the browser refuses the page
+  something, `{ "blocked": "<address>" }`, and stops the link itself from
+  opening. The page may forge either message, so they are shown, not obeyed.
+  Opened in a tab of its own, the script does nothing.
+- The inn's own address goes on handing every `.html` file over as a
+  download that runs nothing, and with a page address set it serves its own
+  web page with `content-security-policy: frame-ancestors 'none'`.
+- The two host names must differ. A request that arrives at the page address
+  is never answered as the inn.
+
+By hand, on Cloudflare: give the Worker a second custom domain, such as
+`pages.inn.example`, and set `PAGE_ADDRESS` to it. Never set a cookie for
+the domain the two host names share. An inn in a container reads every
+request as arriving at its `PUBLIC_URL`, so it cannot tell a second host name
+apart: leave `PAGE_ADDRESS` unset there, and pages stay downloads.
 
 ## Speaking a message
 

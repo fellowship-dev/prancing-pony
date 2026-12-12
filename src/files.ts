@@ -16,14 +16,14 @@ const LOGO_OF_THIS_VERSION_KEPT = "public, max-age=31536000, immutable";
 const LOGO_KEPT_AND_ASKED_AGAIN = "public, no-cache";
 const VERSION_LENGTH = 12;
 
-interface Kept {
+export interface Kept {
   by?: string;
   room?: string;
   room_opened_at?: string;
   version?: string;
 }
 
-interface StoredFile {
+export interface StoredFile {
   body: ReadableStream | null;
   customMetadata?: Kept;
   httpMetadata?: { contentType?: string };
@@ -36,14 +36,14 @@ export interface FileBucket {
   delete(key: string): Promise<void>;
 }
 
-interface FilesAuth {
+export interface FilesAuth {
   label: string;
   guest?: boolean;
   owner?: boolean;
   [name: string]: any;
 }
 
-interface LeftIn {
+export interface LeftIn {
   room: string;
   room_opened_at: string;
 }
@@ -52,7 +52,7 @@ interface Logo {
   logo: string | null;
 }
 
-interface Uploaded {
+export interface Uploaded {
   url: string;
   name: string;
   type: string;
@@ -67,6 +67,26 @@ const IS_AN_IMAGE_OF_ITS_TYPE: Map<string, (bytes: Uint8Array) => boolean> = new
   ["image/jpeg", (bytes: Uint8Array): boolean => begins(bytes, 0, [0xff, 0xd8, 0xff])],
   ["image/webp", (bytes: Uint8Array): boolean => begins(bytes, 0, [0x52, 0x49, 0x46, 0x46]) && begins(bytes, 8, [0x57, 0x45, 0x42, 0x50])],
 ]);
+
+export interface FileNamed {
+  id: string;
+  name: string;
+  key: string;
+}
+
+export interface KeptNow {
+  uploaded: Uploaded;
+  id: string;
+  bytes: ArrayBuffer;
+  leftIn: LeftIn;
+}
+
+export function fileAt(link: unknown): FileNamed | null {
+  let path = "";
+  try { path = new URL(String(link), "https://inn.invalid").pathname; } catch {}
+  const found = FILE_PATH.exec(path);
+  return found ? { id: found[1], name: found[2], key: `${found[1]}/${found[2]}` } : null;
+}
 
 const safeName = (name: unknown): string => String(name || "").split(/[\\/]/).pop().replace(/[^A-Za-z0-9._-]/g, "-").replace(/^\.+/, "").slice(-80) || "file";
 const safeType = (type: unknown): string => {
@@ -84,13 +104,13 @@ async function roomToLeaveAFileIn(env: Env, auth: FilesAuth, name: string | null
 
 const LEFT_BEFORE_FILES_RECORDED_A_ROOM = { name: "", visibility: "public" };
 
-async function mayRead(env: Env, auth: FilesAuth, kept: Kept, as: string | null): Promise<boolean> {
+export async function mayRead(env: Env, auth: FilesAuth, kept: Kept, as: string | null): Promise<boolean> {
   if (!kept.room) return canSee(auth, LEFT_BEFORE_FILES_RECORDED_A_ROOM);
   const found = await directory(env).getRoom(kept.room);
   return !!found && (await sees(env, auth, found, as)) && String(await directory(env).roomOpenedAt(kept.room)) === kept.room_opened_at;
 }
 
-export async function upload(env: Env, auth: FilesAuth, request: Request, origin: string): Promise<Uploaded> {
+export async function keep(env: Env, auth: FilesAuth, request: Request, origin: string): Promise<KeptNow> {
   if (!env.FILES) throw new HttpError(404, NO_FILES);
   if (auth.guest) throw new HttpError(403, "guests cannot leave files; ask the innkeeper for a key");
   const asked = new URL(request.url).searchParams;
@@ -113,7 +133,7 @@ export async function upload(env: Env, auth: FilesAuth, request: Request, origin
     await directory(env).uncountUpload({ holder: auth.label, day: today, bytes: bytes.byteLength });
     throw error;
   }
-  return { url: `${origin}/files/${id}/${name}`, name, type, bytes: bytes.byteLength, room: leftIn.room };
+  return { uploaded: { url: `${origin}/files/${id}/${name}`, name, type, bytes: bytes.byteLength, room: leftIn.room }, id, bytes, leftIn };
 }
 
 export async function serve(env: Env, auth: FilesAuth, path: string, as: string | null = null): Promise<Response> {
@@ -136,10 +156,7 @@ export async function serve(env: Env, auth: FilesAuth, path: string, as: string 
 
 export async function remove(env: Env, auth: FilesAuth, { url }: { url?: string } = {}): Promise<{ removed: string }> {
   if (!env.FILES) throw new HttpError(404, NO_FILES);
-  let path = "";
-  try { path = new URL(String(url), "https://inn.invalid").pathname; } catch {}
-  const found = FILE_PATH.exec(path);
-  const key = found && `${found[1]}/${found[2]}`;
+  const key = fileAt(url)?.key;
   const stored = key && (await env.FILES.head(key));
   if (!stored) throw new HttpError(404, "no such file");
   const leftBy = stored.customMetadata && stored.customMetadata.by;

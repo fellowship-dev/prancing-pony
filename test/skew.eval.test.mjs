@@ -241,3 +241,27 @@ test("an inn of the older commit that wakes as this commit over what it stored r
   assert.deepEqual(faultsOf(inn), [], "every later step is taken");
   assert.deepEqual(asItEnds(inn.read), asItEnds(allNew.read), "work taken and proven before the change is paid after it as if there had been none");
 });
+
+test("a page is left, opened and removed while the directory is of the older commit, which may keep no record of pages", { skip: withoutOlder }, async () => {
+  const env = makeEnv({ PAGE_ADDRESS: "pages.pony.test" }, { Room, Directory: older.Directory });
+  const kept = new Map();
+  env.FILES = {
+    put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
+    get: async (key) => (kept.has(key) ? { body: kept.get(key).bytes, httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
+    head: async (key) => (kept.has(key) ? { httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
+    delete: async (key) => { kept.delete(key); },
+  };
+  const call = serverOn(env);
+  await call("POST", "/api/rooms", OWNER, { name: WORKS });
+  const key = (await call("POST", "/api/keys", OWNER, { label: "sam" })).data.key;
+  await call("POST", "/api/hello", key, { name: "samwise" });
+  const left = await worker.fetch(new Request(`https://pony.test/api/files?room=${WORKS}&name=notes.html`, { method: "POST", body: "<title>Notes</title>", headers: { "content-type": "text/html", authorization: "Bearer " + key } }), env);
+  assert.equal(left.status, 201, "the page is left");
+  const { url } = await left.json();
+  const listed = await call("GET", "/api/files/versions?url=" + encodeURIComponent(url), key);
+  assert.deepEqual([listed.status, listed.data.version, listed.data.of], [200, 1, 1], "its card can be drawn");
+  const made = await call("POST", "/api/files/view", key, { url });
+  assert.equal(made.status, 200);
+  assert.equal((await worker.fetch(new Request(made.data.view), env)).status, 200, "it opens");
+  assert.equal((await call("POST", "/api/files/remove", key, { url })).status, 200, "and is removed");
+});

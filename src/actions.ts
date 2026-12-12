@@ -1,5 +1,6 @@
 import * as chat from "./chat.ts";
 import * as files from "./files.ts";
+import * as pages from "./pages.ts";
 import * as speech from "./speech.ts";
 import * as hooks from "./hooks.ts";
 import * as oauth from "./oauth.ts";
@@ -17,6 +18,7 @@ interface Door {
   socket?: boolean;
   watch?: boolean;
   rawBody?: boolean;
+  reads?: boolean;
   run?: Run;
 }
 
@@ -37,7 +39,7 @@ export const switchedOff = (setting) => /^(false|0|off|no)$/i.test(String(settin
 export const offersSockets = (env) => !switchedOff(env.SOCKETS);
 
 export const PAUSED_INN = "this inn is paused: it can be read, and nothing can be said or changed until its host resumes it";
-const onlyReads = (door: Door): boolean => door.method === "GET" && !door.socket;
+const onlyReads = (door: Door): boolean => door.reads === true || (door.method === "GET" && !door.socket);
 const toolChanges = (action: Action, input: Record<string, unknown>): boolean => (action.changesWhenGiven ? input[action.changesWhenGiven] != null : !action.doors.every(onlyReads));
 
 async function refuseWhilePaused(env: Env, auth: Auth | null, changes: boolean): Promise<void> {
@@ -489,7 +491,7 @@ export const ACTIONS: Action[] = [
     name: "info",
     none: "describes the inn to a client before it has a key",
     doors: [{ method: "GET", path: "/api/info", anyMethod: true, keyless: true }],
-    run: async (env, auth, input, origin) => ({ ...(await chat.info(env)), main_room: await chat.mainRoom(env), logo: await files.innLogo(env, origin) }),
+    run: async (env, auth, input, origin) => ({ ...(await chat.info(env)), main_room: await chat.mainRoom(env), logo: await files.innLogo(env, origin), ...(pages.pageAddress(env) ? { page_address: pages.pageAddress(env) } : {}) }),
   },
   {
     name: "my_status",
@@ -533,13 +535,25 @@ export const ACTIONS: Action[] = [
     name: "upload",
     none: "an upload of bytes, which a JSON tool call does not carry",
     doors: [{ method: "POST", path: "/api/files", status: 201, rawBody: true }],
-    run: (env, auth, input, origin, request) => files.upload(env, auth, request, origin),
+    run: (env, auth, input, origin, request) => pages.leave(env, auth, request, origin),
   },
   {
     name: "remove_upload",
     none: "removing an upload goes with uploading it",
     doors: [{ method: "POST", path: "/api/files/remove" }],
-    run: (env, auth, input) => files.remove(env, auth, input),
+    run: (env, auth, input) => pages.remove(env, auth, input),
+  },
+  {
+    name: "view_page",
+    none: "a page is opened by a person in a browser; an agent reads the file's source with its key",
+    doors: [{ method: "POST", path: "/api/files/view", reads: true, noStore: true }],
+    run: (env, auth, input, origin, request) => pages.viewLink(env, auth, input, origin, request),
+  },
+  {
+    name: "page_versions",
+    none: "the copies of a page are listed for the card a browser draws; an agent reads each file's source with its key",
+    doors: [{ method: "GET", path: "/api/files/versions" }],
+    run: (env, auth, input, origin) => pages.versions(env, auth, input, origin),
   },
   {
     name: "transcribe",

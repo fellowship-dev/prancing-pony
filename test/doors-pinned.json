@@ -24,6 +24,8 @@
     { "door": "POST /api/transcribe",                       "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/files",                            "by": "samwise",   "status": 201, "no_key": 401, "stranger": 201 },
     { "door": "POST /api/files/remove",                     "by": "samwise",   "status": 200, "no_key": 401, "stranger": 403 },
+    { "door": "POST /api/files/view",                       "by": "samwise",   "status": 404, "no_key": 401, "stranger": 404 },
+    { "door": "GET /api/files/versions",                    "by": "samwise",   "status": 404, "no_key": 401, "stranger": 404 },
     { "door": "POST /api/hello",                            "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "GET /api/names",                             "by": "samwise",   "status": 200, "no_key": 401, "stranger": 200 },
     { "door": "POST /api/names/drop",                       "by": "samwise",   "status": 409, "no_key": 401, "stranger": 404 },

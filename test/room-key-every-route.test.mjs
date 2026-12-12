@@ -224,6 +224,8 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "POST /api/dm": friendsDoor(sent("/api/dm", () => ({ to: "samwise" }))),
   "GET /api/inbox": { ...asked("/api/inbox"), status: 200 },
   "POST /api/files": { at: () => "/api/files?room=acme&name=terms.txt", send: () => "the terms", status: 201, keeps: (w, data) => { w.file = data.url; } },
+  "POST /api/files/view": { at: () => "/api/files/view", send: (w) => ({ url: w.file }), status: 404 },
+  "GET /api/files/versions": { at: (w) => "/api/files/versions?url=" + encodeURIComponent(w.file), status: 404 },
   "POST /api/files/remove": { at: () => "/api/files/remove", send: (w) => ({ url: w.file }), status: 200 },
   "POST /api/transcribe": { at: () => "/api/transcribe", send: () => "a recording of a few words", status: 200 },
   "POST /api/push/subscribe": { ...sent("/api/push/subscribe", () => ({ subscription: SUBSCRIPTION })), status: 201 },

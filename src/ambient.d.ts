@@ -59,6 +59,7 @@ interface Env {
   GRAVE_AFTER_HOURS?: string;
   PUSH_CONTACT?: string;
   HOOKS?: string;
+  PAGE_ADDRESS?: string;
 }
 
 interface Auth {

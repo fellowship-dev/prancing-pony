@@ -1,6 +1,7 @@
 import * as chat from "./chat.ts";
 import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
+import * as pages from "./pages.ts";
 import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
@@ -12,8 +13,6 @@ export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
 export { NameWatch } from "./watch.ts";
 
-const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
-
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type",
@@ -24,6 +23,7 @@ const LETS_A_PAGE_READ_THE_SIGN_IN_HEADER = { "access-control-expose-headers": "
 
 export default {
   async fetch(request, env) {
+    if (pages.isAtThePageAddress(env, request)) return pages.serveAtThePageAddress(request, env);
     const path = new URL(request.url).pathname;
     const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp" || (signInIsOn(env) && isOpenToPagesElsewhere(path));
     const cors: Record<string, string> = signInIsOn(env) ? { ...CORS, ...LETS_A_PAGE_READ_THE_SIGN_IN_HEADER } : CORS;
@@ -103,27 +103,27 @@ async function route(request, env) {
   if (invitation && !(wantsHtml(request) && servesThePage(env))) {
     return new Response(chat.invitationText(url.origin, path.slice(6), servesThePage(env)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
-  if (invitation) return env.ASSETS.fetch(new URL("/", url.origin));
+  if (invitation) return pages.withThePageNeverFramed(env, await env.ASSETS.fetch(new URL("/", url.origin)));
   const discovered = method === "GET" && signInIsOn(env) ? discoveryDocument(env, url.origin, path) : null;
   if (discovered) return Response.json(discovered);
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   const signedIn: Response | null = signInIsOn(env) && isASignInPath(path) ? await signInDoor(request, env, path, ip) : null;
   if (signedIn) return signedIn;
-  if (path === "/mcp") return handleMcp(request, env, bearer(request), ip);
+  if (path === "/mcp") return handleMcp(request, env, chat.bearer(request), ip);
   const asksForAFile = path.startsWith("/files/") && method === "GET";
   const postsToAHook = path.startsWith("/hook/") && method === "POST";
   const asksForAFileOfThePage = servesThePage(env) && (method === "GET" || method === "HEAD");
-  if (!path.startsWith("/api/") && !asksForAFile && !postsToAHook) return asksForAFileOfThePage ? env.ASSETS.fetch(request) : new Response("not found", { status: 404 });
+  if (!path.startsWith("/api/") && !asksForAFile && !postsToAHook) return asksForAFileOfThePage ? pages.withThePageNeverFramed(env, await env.ASSETS.fetch(request)) : new Response("not found", { status: 404 });
 
   let door = asksForAFile ? "/files" : "";
   try {
-    if (asksForAFile) return await files.serve(env, await chat.authenticate(env, bearer(request), ip), path, url.searchParams.get("as"));
+    if (asksForAFile) return await files.serve(env, await chat.authenticate(env, chat.bearer(request), ip), path, url.searchParams.get("as"));
     const query = Object.fromEntries(url.searchParams);
     const found = doorFor(method, path);
     if (found) door = found.door.path;
     if (found?.door.socket) return await openSocket(request, env, ip, found.door, found.given.room, query.as, query.after);
     if (found?.door.watch) return await openWatch(request, env, ip, found.door, { as: query.as, name: query.name });
-    const auth = found?.door.keyless ? null : await chat.authenticate(env, bearer(request), ip);
+    const auth = found?.door.keyless ? null : await chat.authenticate(env, chat.bearer(request), ip);
     if (!found) return Response.json({ error: "not found" }, { status: 404 });
     const { door: opened, given } = found;
     await doorIsShutWhilePaused(env, auth, opened);

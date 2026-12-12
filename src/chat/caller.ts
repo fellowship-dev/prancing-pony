@@ -117,6 +117,8 @@ export async function authenticateByHash(env: Env, hash?: string | null, ip: str
   return { owner: false, label: found.label, rooms: found.rooms, ...(found.only ? { only: found.only } : {}), ...(found.oauth ? { oauth: found.oauth } : {}) };
 }
 
+export const bearer = (request: Request): string => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+
 export const holderIn = (auth: Auth): string => (auth.owner ? "owner" : auth.guest ? "guest" : auth.label);
 
 export async function nickFrom(env: Env, auth: Auth, as: unknown): Promise<string> {

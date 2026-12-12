@@ -36,6 +36,8 @@ const DOORS_THAT_ONLY_READ = [
   "GET /api/export/names",
   "GET /api/invites/:code",
   "GET /api/oauth/agents",
+  "POST /api/files/view",
+  "GET /api/files/versions",
 ];
 
 const TOOLS_THAT_ONLY_READ = ["list_rooms", "read", "search", "contracts", "pints", "who", "names", "gravestones", "board", "friends", "inbox"];
