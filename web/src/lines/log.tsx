@@ -1,7 +1,7 @@
 import { batch, effect, signal } from "@preact/signals";
 import { render, type VNode } from "preact";
 import { people, type People } from "../session.ts";
-import { answer, drawn, KeptLine, rowAt, type Line, type LineProps, type Said } from "./line.tsx";
+import { answer, drawn, KeptLine, quoteOf, rowAt, type Line, type LineProps, type Said } from "./line.tsx";
 
 interface Told {
   is: "note";
@@ -54,13 +54,9 @@ interface Drawing {
 }
 
 function lineProps(said: Said, first: boolean, quoted: string, now: Drawing): LineProps {
-  const line = said.line, nick = line.nick, tags = (now.people.tags[nick] || []).filter((tag) => tag !== "innkeeper").map(String);
+  const line = said.line, nick = line.nick, tags = first ? (now.people.tags[nick] || []).filter((tag) => tag !== "innkeeper").map(String) : [];
   const mention = !!now.me && nick !== now.me && answer.mentionsMe(line.body);
-  return { said, first, quoted, display: now.people.display[nick] || "", tags, me: now.me, mention, work: answer.isWork(line), opened: now.unfolded.has(said.key), choosing: now.asked.has(said.key), unfold, choose };
-}
-
-function quote(parent: Line | undefined) {
-  return parent ? "↩ " + parent.nick.replace("@", "") + ": " + String(parent.body).replace(/\s+/g, " ").slice(0, 120) : "↩ an earlier line";
+  return { said, first, quoted, display: first ? now.people.display[nick] || "" : "", tags, me: now.me, mention, work: answer.isWork(line), opened: now.unfolded.has(said.key), choosing: now.asked.has(said.key), unfold, choose };
 }
 
 function Log(now: Drawing) {
@@ -71,7 +67,7 @@ function Log(now: Drawing) {
     const line = one.line, newDay = !last || last.day !== one.day;
     const first = !last || newDay || last.line.nick !== line.nick || line.ts - last.line.ts > 5 * 60000;
     if (newDay) parts.push(<div key={"d" + one.key} class={one.pending ? "day pending" : "day"}><span>{one.dayWords}</span></div>);
-    parts.push(<KeptLine key={one.key} {...lineProps(one, first, line.re ? quote(bySeq.get(line.re)) : "", now)} />);
+    parts.push(<KeptLine key={one.key} {...lineProps(one, first, line.re ? quoteOf(bySeq.get(line.re)) : "", now)} />);
     if (one.pending) continue;
     last = one;
     if (line.seq && !bySeq.has(line.seq)) bySeq.set(line.seq, line);

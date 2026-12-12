@@ -74,6 +74,7 @@ export const answerInTheLog = (given: OnTheLog): (() => Drawn) => {
 const ASIDE = ["note", "hide", "show", "remove", "archive", "unarchive"];
 const rows = new Map<number, HTMLElement>();
 export const rowAt = (seq: number) => rows.get(seq) || null;
+export const quoteOf = (line: Line | undefined) => (line ? "↩ " + (line.nick.replace("@", "") + ": " + String(line.body).replace(/\s+/g, " ")).slice(0, 120) : "↩ an earlier line");
 const inAControl = (event: Event) => event.target instanceof Element && !!event.target.closest("button, a");
 const isLong = (line: Line) => String(line.body).length > 600 || String(line.body).split("\n").length > 9;
 

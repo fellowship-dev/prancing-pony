@@ -99,7 +99,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, drawInns, dropDoor, el, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, people, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, store, tabTitle, tell, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, drawInns, dropDoor, el, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, people, pointsByTouch, preview, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, store, tabTitle, tell, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -116,7 +116,7 @@ function icon(name) {
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let lastSeq = 0, missed = 0;
 let seen = {}, timers = [], shown = [], present = [], listed = new Set();
-let palette = [], currency = null, moderatorsJudge = false, replyingTo = null;
+let palette = [], currency = null, moderatorsJudge = false, replyingTo = null, pickerFor = 0;
 let keptOfMe = { display: "", status: "" };
 let attaching = [], hearing = "", hearingSince = 0, hearingTick = null, hearingTurn = 0;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
@@ -538,7 +538,7 @@ async function react(seq, emoji, on) {
 }
 
 function openPicker(seq, anchor) {
-  if (!$("picker").hidden) { closePicker(); return; }
+  if (!$("picker").hidden && pickerFor === seq) { closePicker(); return; }
   if (archivedHere.value) return;
   const picker = $("picker"), frame = document.querySelector("main").getBoundingClientRect(), at = anchor.getBoundingClientRect();
   const line = lineAt(seq).line, mine = line.reactions || {}, moderate = moderates();
@@ -557,7 +557,7 @@ function openPicker(seq, anchor) {
     reply.onclick = () => { closePicker(); replyTo(seq); };
     picker.append(reply);
   }
-  picker.hidden = false;
+  picker.hidden = false; pickerFor = seq;
   const width = picker.getBoundingClientRect().width;
   picker.style.left = Math.max(8, Math.min(at.right - frame.left - width, frame.width - width - 8)) + "px";
   picker.style.top = Math.max(60, at.top - frame.top - 48) + "px";
@@ -663,7 +663,7 @@ function replyTo(seq, label) {
   replyingTo = there || label ? seq : null;
   $("replying").hidden = !replyingTo;
   if (!replyingTo) return;
-  $("replying").firstChild.textContent = "↩ " + (label || there.line.nick.replace("@", "") + ": " + String(there.line.body).replace(/\s+/g, " ")).slice(0, 120);
+  $("replying").firstChild.textContent = label ? "↩ " + label.slice(0, 120) : quoteOf(there.line);
   $("text").focus();
 }
 $("replyOff").append(icon("cross"));
@@ -701,7 +701,7 @@ async function loadPeople() {
     const tags = { ...people.value.tags }, shownAs = { ...people.value.display };
     for (const person of data.here) if (Array.isArray(person.tags)) tags[person.nick] = person.tags.map(String);
     for (const person of data.here) { if (person.display) shownAs[person.nick] = String(person.display).slice(0, 40); else delete shownAs[person.nick]; }
-    people.value = { display: shownAs, tags };
+    if (JSON.stringify({ display: shownAs, tags }) !== JSON.stringify(people.value)) people.value = { display: shownAs, tags };
     offerNote(); offerArchive();
     drawPeople();
   } catch (error) {}

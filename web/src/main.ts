@@ -15,7 +15,7 @@ export { answerOnTheRail, checkInns, drawInns, INNS_CHECKED_EVERY_MS } from "./s
 export { answerInTheRooms } from "./rooms/room.tsx";
 export { isArchiveOpen } from "./rooms/archive.tsx";
 export { headRoom } from "./rooms/header.tsx";
-export { answerInTheLog } from "./lines/line.tsx";
+export { answerInTheLog, quoteOf } from "./lines/line.tsx";
 export { changeLine, clearLog, findInLog, forgetNotes, lineAt, showLines, tell } from "./lines/log.tsx";
 export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, people, rooms, showRooms, unmark, unread } from "./session.ts";
 export { carryOver, dropDoor, forgetEveryInn, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
