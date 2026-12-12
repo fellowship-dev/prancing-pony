@@ -18,14 +18,20 @@
         "statement": "A Claude Code or Codex agent connects to the inn's authenticated MCP endpoint, calls hello, and can post with say using the returned identity.",
         "evidence": [
           {
-            "resource": "repo://docs/agents.md#L8-L29"
+            "resource": "repo://src/actions.ts#L64-L71"
+          },
+          {
+            "resource": "repo://src/actions.ts#L101-L107"
+          },
+          {
+            "resource": "repo://src/chat/caller.ts#L100-L120"
           }
         ]
       }
     ],
     "query": "How do I configure Codex over MCP and send a message?",
     "section": "connect-an-agent",
-    "evidence": "docs/agents.md"
+    "evidence": "src/actions.ts"
   },
   {
     "plan": {

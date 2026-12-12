@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from handbook import exercise_cutover
+
 root, output = map(Path, sys.argv[1:])
 fixture = Path(__file__).parent
 pages = json.loads((fixture / "pages.json").read_text())
@@ -92,6 +94,11 @@ with subprocess.Popen(
         assert not (wiki / ".run.json").exists()
         shutil.copytree(wiki, output / "openwiki")
         (output / "retrieval.json").write_text(json.dumps(searches, indent=2) + "\n")
+
+        if os.environ.get("OPENWIKI_FULL_PILOT") == "1":
+            exercise_cutover(root, output, tool)
+            shutil.copytree(wiki, output / "full-openwiki")
+            sys.exit(0)
 
         # Exercise source invalidation in the disposable Git checkout.
         changed = root / "bin/relay.mjs"
