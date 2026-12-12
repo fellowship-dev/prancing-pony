@@ -1,7 +1,7 @@
 import { computed } from "@preact/signals";
-import { card, comeIn, coming, fields, inside, invitation, joinAsNew, known, onEnterKey, openAsKnown, opening, splashSaid, stayAsKnown, stayOnSplash, stayWord } from "./door.ts";
+import type { RefObject } from "preact";
+import { comeIn, coming, fields, inside, invitation, joinAsNew, known, onEnterKey, openAsKnown, opening, splashSaid, stayAsKnown, stayOnSplash, stayWord } from "./door.ts";
 
-const splashHidden = computed(() => card.value !== "splash");
 const byWords = computed(() => (invitation.value.by ? invitation.value.by + " invited you to" : "An invitation to"));
 const innName = computed(() => invitation.value.inn);
 const where = computed(() => invitation.value.where);
@@ -10,7 +10,6 @@ const aboutHidden = computed(() => !invitation.value.about);
 const insideHidden = computed(() => !inside.value);
 const comeWord = computed(() => (coming.value ? "Coming in…" : "Come in"));
 const stayHidden = computed(() => !stayWord.value);
-const knownHidden = computed(() => card.value !== "recognised");
 const knownInn = computed(() => known.value.inn);
 const knownAs = computed(() => known.value.as);
 const openWord = computed(() => known.value.open);
@@ -27,9 +26,9 @@ function Rooms() {
   );
 }
 
-export function Splash() {
+export function Splash({ at }: { at: RefObject<HTMLDivElement | null> }) {
   return (
-    <div id="splash" class="doorCard" hidden={splashHidden}>
+    <div id="splash" class="doorCard" ref={at}>
       <p class="kicker" id="splashBy">{byWords}</p>
       <h1 id="splashInn">{innName}</h1>
       <p id="splashWhere">{where}</p>
@@ -47,9 +46,9 @@ export function Splash() {
   );
 }
 
-export function Recognised() {
+export function Recognised({ at }: { at: RefObject<HTMLDivElement | null> }) {
   return (
-    <div id="recognised" class="doorCard" hidden={knownHidden}>
+    <div id="recognised" class="doorCard" ref={at}>
       <p class="kicker">You're already in</p>
       <h1 id="knownInn">{knownInn}</h1>
       <p id="knownAs">{knownAs}</p>
