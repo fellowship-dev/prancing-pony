@@ -1,5 +1,5 @@
 import { computed, effect } from "@preact/signals";
-import { render } from "preact";
+import { options, render } from "preact";
 import { byKey, card, enterIfFree, entering, fields, guestDoor, onEnterKey, said, shown, swapEntry, walkInAsGuest } from "./door.ts";
 import { Recognised, Splash } from "./splash.tsx";
 
@@ -38,6 +38,7 @@ function Door() {
 }
 
 export function mountDoor(at: HTMLElement) {
+  options.requestAnimationFrame = (draw) => draw();
   at.replaceChildren();
   render(<Door />, at);
   effect(() => { at.hidden = !shown.value; });
