@@ -139,10 +139,10 @@ const notices = new Notices({
 });
 const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
-async function enterWith(value, keep, byKey = null, asKeeper = false) {
+async function enterWith(value, keep, byKey = null, asKeeper = null) {
   value = String(value || "").trim();
   busy(true);
-  let met = null, landIn = [], openedAs = false, keeperIn = false;
+  let met = null, landIn = [], openedAs = false, keeperIn = false, turnedAway = null;
   try {
     if (value.includes("/join/")) {
       const at = innAt(value);
@@ -150,13 +150,14 @@ async function enterWith(value, keep, byKey = null, asKeeper = false) {
       let taken = null;
       try { taken = await invitedIn(at.code, keep, keep ? (me ? me.nick.replace("@", "") : "") : null, asKeeper); }
       catch (error) {
-        if (!keep) throw error;
-        base = keep.base; key = keep.key;
+        const refused = asKeeper ? keeperRefused(error) : error;
+        if (!keep) throw refused;
+        base = keep.base; key = keep.key; turnedAway = asKeeper ? refused : null;
       }
       const invitationRooms = taken && taken.look ? taken.look.rooms.map((one) => one.name) : [];
       if (taken && taken.held) { base = taken.held.base; key = taken.held.key; landIn = invitationRooms; openedAs = true; }
       else if (taken) {
-        met = taken.invited; keeperIn = asKeeper;
+        met = taken.invited; keeperIn = !!asKeeper && (taken.redeemed.tags || []).includes("moderator");
         keepRedeemed({ base, key });
         landIn = [taken.redeemed.only, ...(taken.redeemed.rooms || []), ...invitationRooms, met.main_room].filter(Boolean);
       }
@@ -169,6 +170,7 @@ async function enterWith(value, keep, byKey = null, asKeeper = false) {
     }
     await open(met, landIn);
     if (keeperIn) welcomeTheKeeper();
+    if (turnedAway) note(turnedAway.message + " You are in " + inn.name + " as before.");
     if (openedAs) note("Opened " + inn.name + " as " + bareName(me.nick) + ". The invitation is still unused.");
   } catch (error) {
     if (openedAs) dropRefused({ base, key }, error);
@@ -192,6 +194,15 @@ async function redeem(code, name) {
 
 const INVITATION_CODE = /^[0-9a-f]{32}$/;
 
+function keeperRefused(error) {
+  return Object.assign(new Error("This keeper link did not open the inn. " + error.message + " If you came in with it before, open the inn where you did; or come in below with an invitation link or your key."), { status: error.status });
+}
+
+async function keeperRedeems(code, name) {
+  try { return await redeem(code, name); }
+  catch (error) { if (name && (error.status === 400 || error.status === 409)) return redeem(code, ""); throw error; }
+}
+
 function heldFor(id, back) {
   const kept = innsKept().filter((one) => one.inn === id);
   return kept.find((one) => back && isHere(one, back)) || kept[0] || null;
@@ -199,7 +210,7 @@ function heldFor(id, back) {
 
 async function invitedIn(code, back, stayAs, asKeeper) {
   if (!INVITATION_CODE.test(code)) throw new Error("That invitation link is not complete. Ask for it again.");
-  if (asKeeper) { const invited = await meetInn(); return { invited, redeemed: await redeem(code, ""), look: null }; }
+  if (asKeeper) { const invited = await meetInn(); return { invited, redeemed: await keeperRedeems(code, asKeeper.name), look: null }; }
   const { met: invited, look } = await showInvitation(base, code, meetInn());
   $("boot").hidden = true;
   const held = heldFor(invited.inn, back);
@@ -541,7 +552,7 @@ function arrive(message) {
   if (mine) mine.forget();
   if (message.nick === me.nick && unsent.has(message.body)) takeBack(message.body);
   draw([message]);
-  heard(message.nick);
+  heard(message.nick, message.kind);
   if (WORK_STEPS.includes(message.kind) && sheetShows("work")) openWork(workAim, true);
   if (message.kind === "note") loadNote(current.value);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
@@ -1175,9 +1186,15 @@ $("newRoom").onclick = () => {
 const makeInvitation = (asked) => api("POST", "/api/invites", asked);
 const linkForPeople = (link) => (base ? location.origin + location.pathname + "#" + link : link);
 
+async function invitationSpent(code) {
+  try { const answer = await fetch(base + "/api/invites/" + code); return answer.status === 404 ? true : answer.ok ? false : null; }
+  catch (error) { return null; }
+}
+
 function welcomeTheKeeper() {
   welcomeKeeper({
-    invite: async (asked) => (await makeInvitation(asked)).link,
+    invite: makeInvitation,
+    spent: invitationSpent,
     forPeople: linkForPeople,
     known: () => [me.nick, ...roomPeople().map((person) => person.nick)],
     nameRoom: () => $("newRoom").onclick(),
@@ -1326,17 +1343,15 @@ window.ponyWalk = {
   get sockets() { return wire.sockets; }, set sockets(value) { wire.sockets = value; },
 };
 
-const KEEPER_ASKED = /^#keeper=(.*)$/;
-
 (async function start() {
-  const keeperAsked = KEEPER_ASKED.exec(location.hash);
+  const keeperAsked = location.hash.startsWith("#keeper=") ? new URLSearchParams(location.hash.slice(1)) : null;
   if (keeperAsked) history.replaceState(null, "", location.pathname + location.search);
   upgradeToInns(); innFromPush(new URLSearchParams(location.search).get("from")); forgetAsked("from"); innToOpen();
   const hash = readHash();
   const keep = keptDoor();
   if (keeperAsked) {
     hideDoor(); $("boot").hidden = false;
-    await enterWith(location.origin + "/join/" + keeperAsked[1], keep, null, true);
+    await enterWith(location.origin + "/join/" + keeperAsked.get("keeper"), keep, null, { name: keeperAsked.get("name") || "" });
     $("boot").hidden = true;
     return;
   }

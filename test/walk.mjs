@@ -103,6 +103,7 @@ const RECOGNISED_SHOWN = "!document.getElementById('gate').hidden && !!document.
 const joinAsSomeoneNew = async () => { if (await soon(RECOGNISED_SHOWN, 10000)) await run("document.getElementById('joinNew').click()"); };
 const comeInAs = (name) => run(`(() => { document.getElementById('splashName').value = ${JSON.stringify(name)}; document.getElementById('comeIn').click(); })()`);
 const knock = async (as, path, body) => { const answered = await fetch(innBase + path, { method: body ? "POST" : "GET", headers: { ...asWalk, authorization: "Bearer " + as }, body: body ? JSON.stringify(body) : undefined }); return { status: answered.status, data: await answered.json().catch(() => ({})) }; };
+const mainRoomIs = (name) => cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const real = window.fetch; window.fetch = async (asked, how) => { const answer = await real(asked, how); if (!String(asked).endsWith("/api/info")) return answer; const info = await answer.json(); return new Response(JSON.stringify({ ...info, main_room: ${JSON.stringify(name)} }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()` });
 const jobAnswersAre = (reshaped) => run(`(() => { const real = window.walkJobsFetch || window.fetch; window.walkJobsFetch = real; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (how.method !== "GET" || !String(asked).endsWith("/contracts")) return answer; const data = await answer.json(); return new Response(JSON.stringify({ ...data, contracts: data.contracts.map(${reshaped}) })); }; })()`);
 const jobAnswersAreTheInns = () => run("window.fetch = window.walkJobsFetch");
 const pickOne = (await knock(key, "/api/hello", { name: "pick-one" })).data, pickTwo = (await knock(key, "/api/hello", { name: "pick-two" })).data;
@@ -249,65 +250,96 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
       const toMain = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: "landing" });
       const mainName = "walk-main-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
-      const mainNamed = await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const real = window.fetch; window.fetch = async (asked, how) => { const answer = await real(asked, how); if (!String(asked).endsWith("/api/info")) return answer; const info = await answer.json(); return new Response(JSON.stringify({ ...info, main_room: ${JSON.stringify(landing)} }), { status: answer.status, headers: { "content-type": "application/json" } }); }; })()` });
+      const mainNamed = await mainRoomIs(landing);
       await cdp("Page.navigate", { url: "about:blank" });
       await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + toMain.data.code });
       await until(SPLASH_SHOWN, "the splash of an invitation that names no room");
       await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: mainNamed.identifier });
       await comeInAs(mainName);
       const inMain = await soon(`!document.getElementById('app').hidden && !!ponyWalk.me && ponyWalk.me.nick.replace('@', '') === ${JSON.stringify(mainName)} && ponyWalk.current !== null`, 15000);
-      const mainRoom = await run("ponyWalk.current");
-      check(size.name, "an invitation that names no room lands the person in the inn's main room when the inn names one", inMain && mainRoom === landing, JSON.stringify({ inMain, mainRoom }));
+      const mainRoom = await run("({ room: ponyWalk.current, night: document.getElementById('firstNight').hidden })");
+      check(size.name, "an invitation that names no room lands the person in the inn's main room when the inn names one", inMain && mainRoom.room === landing, JSON.stringify({ inMain, ...mainRoom }));
+      check(size.name, "someone who is not a workspace's keeper sees no first-night list", inMain && mainRoom.night, JSON.stringify({ inMain, hidden: mainRoom.night }));
       await run("localStorage.clear()");
       for (const label of [landName, mainName]) await knock(ownerKey, "/api/keys/revoke", { label });
       await knock(ownerKey, `/api/rooms/${landing}/delete`, {});
 
       if (innServesPage) {
         const stamp = size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
-        const keeperLabel = "walkkeeper" + stamp, keeperRoom = "zz-keep-" + stamp;
+        const keeperLabel = "walkkeeper" + stamp, keeperRoom = "zz-keep-" + stamp, keeperName = "walk-keeper-" + stamp;
         await knock(ownerKey, "/api/rooms", { name: keeperRoom });
         const keeperMade = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: keeperLabel, tags: ["moderator", "human"] });
-        await knock(ownerKey, "/api/main-room", { room: keeperRoom });
         const agentName = "walk-agent-" + stamp, otherName = "walk-other-" + stamp;
+        const JOIN_CODE = /\/join\/([0-9a-f]{32})/;
+        const seatText = "[...document.querySelectorAll('#firstNight .seat .waiting')].map((one) => one.textContent)";
         try {
           const watched = await cdp("Page.addScriptToEvaluateOnNewDocument", { source: "window.walkKeeper = { hashAtStart: location.hash, splash: false, door: false }; addEventListener('DOMContentLoaded', () => { const look = () => { const splash = document.getElementById('splash'), card = document.getElementById('gateCard'), gate = document.getElementById('gate'); if (gate && !gate.hidden && splash && splash.offsetParent) walkKeeper.splash = true; if (gate && !gate.hidden && card && card.offsetParent) walkKeeper.door = true; if (document.getElementById('app').hidden) requestAnimationFrame(look); }; requestAnimationFrame(look); });" });
+          const keeperMain = await mainRoomIs(keeperRoom);
           await cdp("Page.navigate", { url: "about:blank" });
-          await cdp("Page.navigate", { url: innBase + "/#keeper=" + keeperMade.data.code });
+          await cdp("Page.navigate", { url: innBase + "/#keeper=" + keeperMade.data.code + "&name=" + encodeURIComponent(keeperName) });
           const keeperLanded = await soon("!document.getElementById('app').hidden && !!window.ponyWalk && !!ponyWalk.me && ponyWalk.current !== null && !document.getElementById('firstNight').hidden", 20000);
-          await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: watched.identifier });
+          for (const one of [watched, keeperMain]) await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: one.identifier });
           await soon("!!window.ponyWalk && ponyWalk.moderates()", 10000);
-          const asKeeper = await run("({ ...window.walkKeeper, hash: location.hash, address: location.href, owner: ponyWalk.owner, moderates: !!ponyWalk.me && ponyWalk.moderates(), room: ponyWalk.current, items: [...document.querySelectorAll('#firstNight li .name')].map((one) => one.textContent), wide: document.documentElement.scrollWidth, w: innerWidth })");
+          const asKeeper = await run("({ ...window.walkKeeper, hash: location.hash, inAddress: /keeper|name=/.test(location.href), me: ponyWalk.me ? ponyWalk.me.nick : '', owner: ponyWalk.owner, moderates: !!ponyWalk.me && ponyWalk.moderates(), room: ponyWalk.current, items: [...document.querySelectorAll('#firstNight li .name')].map((one) => one.textContent), wide: document.documentElement.scrollWidth, w: innerWidth })");
           await shot(`${size.name}-1c-keeper-landed`);
-          check(size.name, "arriving at the inn's page with a keeper's invitation in the address shows no splash and no door, takes the invitation out of the address at once, and lands as the keeper in the inn's main room with the first-night list", keeperMade.status === 201 && keeperLanded && asKeeper.hashAtStart.startsWith("#keeper=") && !asKeeper.splash && !asKeeper.door && asKeeper.hash === "" && !asKeeper.address.includes("keeper") && asKeeper.owner === false && asKeeper.moderates && asKeeper.room === keeperRoom && asKeeper.items.join("|") === "Bring your agent|Invite a teammate|Name a room for your first job" && asKeeper.wide <= asKeeper.w, JSON.stringify({ made: keeperMade.status, keeperLanded, ...asKeeper }));
+          const { hashAtStart, hash, ...seenAsKeeper } = asKeeper;
+          check(size.name, "arriving at the inn's page with a keeper's invitation in the address shows no splash and no door, takes the invitation and the name out of the address at once, and lands as the keeper in the inn's main room with the first-night list", keeperMade.status === 201 && keeperLanded && hashAtStart.startsWith("#keeper=") && !asKeeper.splash && !asKeeper.door && hash === "" && !asKeeper.inAddress && asKeeper.owner === false && asKeeper.moderates && asKeeper.room === keeperRoom && asKeeper.items.join("|") === "Bring your agent|Invite a teammate|Name a room for your first job" && asKeeper.wide <= asKeeper.w, JSON.stringify({ made: keeperMade.status, keeperLanded, hashAtStart: hashAtStart.length, hash: hash.length, ...seenAsKeeper }));
+          check(size.name, "the keeper lands under the name the address gave", asKeeper.me.replace("@", "") === keeperName, JSON.stringify({ me: asKeeper.me, asked: keeperName }));
 
-          const AGENT_LINE = /^Join my inn: (https?:\/\/[^ ]+\/join\/([0-9a-f]{32}))$/;
+          await run("document.querySelectorAll('#firstNight li button')[1]?.click()");
+          await soon("!!document.querySelector('#firstNight .copyLine code')", 10000);
+          const teammateCode = (JOIN_CODE.exec(await run("document.querySelector('#firstNight .copyLine code')?.textContent || ''")) || [])[1] || "";
+          const teammateSeen = teammateCode ? (await knock(key, "/api/invites/" + teammateCode)).data : {};
+          const teammateHours = (teammateSeen.expires_at - Date.now()) / 3600000;
+          check(size.name, "Invite a teammate makes one link of two uses for a day", teammateSeen.uses_left === 2 && teammateHours > 23.5 && teammateHours <= 24, JSON.stringify({ link: !!teammateCode, uses: teammateSeen.uses_left, hours: Math.round(teammateHours * 10) / 10 }));
+          await run("document.querySelector('#firstNight .acts .go')?.click()");
+
           await run("document.querySelector('#firstNight li button')?.click()");
           await soon("document.querySelectorAll('#firstNight .seat').length === 1", 10000);
-          const firstSeat = await run("({ line: document.querySelector('#firstNight .seat code') ? document.querySelector('#firstNight .seat code').textContent : '', waiting: document.querySelector('#firstNight .seat .waiting') ? document.querySelector('#firstNight .seat .waiting').textContent : '', second: !!document.getElementById('secondAgent'), said: document.querySelector('#firstNight .wrong')?.textContent || '' })");
-          const firstCode = (AGENT_LINE.exec(firstSeat.line) || [])[2] || "";
-          check(size.name, "Bring your agent shows the one line to copy, Join my inn with the inn's join link, and waits for the agent to sit down; no second agent is offered yet", !!firstCode && firstSeat.waiting === "Waiting for your agent to sit down…" && !firstSeat.second, JSON.stringify(firstSeat));
+          const firstSeat = await run("({ line: document.querySelector('#firstNight .seat code')?.textContent || '', waiting: document.querySelector('#firstNight .seat .waiting')?.textContent || '', second: !!document.getElementById('secondAgent'), said: document.querySelector('#firstNight .wrong')?.textContent || '' })");
+          const firstCode = firstSeat.line.startsWith("Join my inn: ") ? (JOIN_CODE.exec(firstSeat.line) || [])[1] || "" : "";
+          check(size.name, "Bring your agent shows the one line to copy, Join my inn with the inn's join link, and waits for the agent to sit down; no second agent is offered yet", !!firstCode && firstSeat.waiting === "Waiting for your agent to sit down…" && !firstSeat.second, JSON.stringify({ line: !!firstCode, lineLength: firstSeat.line.length, waiting: firstSeat.waiting, second: firstSeat.second, said: firstSeat.said }));
+
+          const strayFrom = requested.length;
+          await knock(key, `/api/rooms/${keeperRoom}/messages`, { as: outside.as, body: "someone new who is not the agent (test line)" });
+          let weighed = false;
+          for (const end = Date.now() + 10000; !weighed && Date.now() < end; await sleep(200)) weighed = requested.slice(strayFrom).some((one) => one.method === "GET" && one.address.endsWith("/api/invites/" + firstCode));
+          await sleep(1000);
+          const strayed = await run(seatText);
+          check(size.name, "a line from someone new who did not redeem the agent's invitation does not mark its seat", weighed && strayed.length === 1 && strayed[0] === "Waiting for your agent to sit down…", JSON.stringify({ weighed, seats: strayed }));
 
           const sitDown = async (code, name) => { const agent = (await knock(key, "/api/invites/redeem", { code, name })).data; if (agent.key) await knock(agent.key, `/api/rooms/${keeperRoom}/messages`, { as: agent.as, body: `hello from ${name} (test line)` }); return agent; };
           const firstAgent = firstCode ? await sitDown(firstCode, agentName) : {};
-          const marked = await soon(`[...document.querySelectorAll('#firstNight .seat .waiting')].some((one) => one.textContent === ${JSON.stringify(agentName + " sat down.")}) && !!document.getElementById('secondAgent')`, 15000);
-          const offered = await run("({ waiting: [...document.querySelectorAll('#firstNight .seat .waiting')].map((one) => one.textContent), second: document.getElementById('secondAgent') ? document.getElementById('secondAgent').textContent : '' })");
+          const marked = await soon(`${seatText}.some((one) => one === ${JSON.stringify(agentName + " sat down.")}) && !!document.getElementById('secondAgent')`, 15000);
+          const offered = await run(`({ waiting: ${seatText}, second: document.getElementById('secondAgent')?.textContent || '', cut: (() => { const name = document.querySelector('#secondAgent .name'); return !!name && name.scrollWidth > name.clientWidth; })() })`);
           await shot(`${size.name}-1d-first-agent`);
-          check(size.name, "when a line from the agent who redeemed that invitation arrives, its seat says it sat down, and a second agent, from another maker, is offered", !!firstAgent.key && marked && offered.second === "Bring a second agent, from another maker", JSON.stringify({ redeemed: !!firstAgent.key, marked, ...offered }));
+          check(size.name, "when a line from the agent who redeemed that invitation arrives, its seat says it sat down, and a second agent, from another maker, is offered in full", !!firstAgent.key && marked && offered.second === "Bring a second agent, from another maker" && !offered.cut, JSON.stringify({ redeemed: !!firstAgent.key, marked, ...offered }));
 
           await run("document.getElementById('secondAgent')?.click()");
           await soon("document.querySelectorAll('#firstNight .seat').length === 2", 10000);
-          const secondLine = await run("(document.querySelectorAll('#firstNight .seat code')[1] || { textContent: '' }).textContent");
-          const secondCode = (AGENT_LINE.exec(secondLine) || [])[2] || "";
+          const secondCode = (JOIN_CODE.exec(await run("(document.querySelectorAll('#firstNight .seat code')[1] || { textContent: '' }).textContent")) || [])[1] || "";
           const otherAgent = secondCode && secondCode !== firstCode ? await sitDown(secondCode, otherName) : {};
           const talking = await soon(`[...document.querySelectorAll('#firstNight .talk code')].some((one) => one.textContent.startsWith(${JSON.stringify("@" + agentName + " @" + otherName + " ")}))`, 15000);
-          check(size.name, "the second agent gets a line of its own, and once it sits down too the list offers a first line that names them both", !!secondCode && secondCode !== firstCode && !!otherAgent.key && talking, JSON.stringify({ secondLine, talking }));
+          check(size.name, "the second agent gets a line of its own, and once it sits down too the list offers a first line that names them both", !!secondCode && secondCode !== firstCode && !!otherAgent.key && talking, JSON.stringify({ line: !!secondCode, ownLine: secondCode !== firstCode, redeemed: !!otherAgent.key, talking }));
+
+          await cdp("Page.navigate", { url: "about:blank" });
+          await cdp("Page.navigate", { url: innBase + "/#keeper=" + keeperMade.data.code });
+          const keptIn = await soon(`!document.getElementById('app').hidden && !!window.ponyWalk && !!ponyWalk.me && [...document.querySelectorAll('#log .note')].some((one) => one.textContent.startsWith('This keeper link did not open the inn.'))`, 15000);
+          const reopened = await run("({ me: window.ponyWalk && ponyWalk.me ? ponyWalk.me.nick : '', night: document.getElementById('firstNight').hidden, hash: location.hash.length })");
+          check(size.name, "a used keeper link on a device already in the inn opens that inn as before, says the link did not work, and shows no first-night list", keptIn && reopened.me.replace("@", "") === keeperName && reopened.night && reopened.hash === 0, JSON.stringify({ keptIn, ...reopened }));
 
           await run("localStorage.clear()");
+          await cdp("Page.navigate", { url: "about:blank" });
+          await cdp("Page.navigate", { url: innBase + "/#keeper=" + "0".repeat(31) });
+          const turned = await soon("!document.getElementById('gate').hidden && document.getElementById('app').hidden && /keeper link did not open the inn/.test(document.getElementById('gateError').textContent)", 15000);
+          const door = await run("({ night: document.getElementById('firstNight').hidden, said: document.getElementById('gateError').textContent, hash: location.hash.length })");
+          check(size.name, "a keeper link cut short goes to the door with a sentence saying what to do, and does not land as the keeper", turned && door.night && door.hash === 0, JSON.stringify({ turned, ...door }));
         } finally {
           await cdp("Page.navigate", { url: page });
           await until("document.readyState === 'complete'", "the page again, after the keeper's landing");
-          await knock(ownerKey, "/api/main-room", { room: null });
-          const keys = ((await knock(ownerKey, "/api/keys")).data.keys || []).map((one) => one.label).filter((label) => label.startsWith(keeperLabel) || label === agentName || label === otherName);
+          await run("localStorage.clear()");
+          if ((await knock(key, "/api/invites/" + keeperMade.data.code)).status === 200) await knock(key, "/api/invites/redeem", { code: keeperMade.data.code });
+          const keys = ((await knock(ownerKey, "/api/keys")).data.keys || []).map((one) => one.label).filter((label) => label.startsWith(keeperLabel) || [keeperName, agentName, otherName].includes(label));
           for (const label of keys) await knock(ownerKey, "/api/keys/revoke", { label });
           await knock(ownerKey, `/api/rooms/${keeperRoom}/delete`, {});
         }

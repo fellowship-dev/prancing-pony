@@ -1,7 +1,8 @@
 import { effect } from "@preact/signals";
 import { render } from "preact";
+import { useRef } from "preact/hooks";
 import { Glyph } from "../glyph.tsx";
-import { asking, backToList, bringAgent, bringSecond, copied, copy, hideNight, inviteTeammate, nameRoom, night, offerSecond, said, sayToBoth, seated, seats, share, sharing, step, talk, teammate } from "./night.ts";
+import { asking, backToList, bringAgent, bringSecond, copied, copy, hideNight, inviteTeammate, nameRoom, night, offerSecond, said, sayToBoth, seated, seats, share, sharing, step, talk, teammate, uncopied } from "./night.ts";
 
 function Item({ done, onClick, children }: { done: boolean; onClick: () => void; children: string }) {
   return (
@@ -15,11 +16,15 @@ function Item({ done, onClick, children }: { done: boolean; onClick: () => void;
 }
 
 function CopyLine({ text }: { text: string }) {
+  const line = useRef<HTMLElement>(null);
   return (
-    <div class="copyLine">
-      <code>{text}</code>
-      <button type="button" class="go" onClick={() => copy(text)}>{copied.value === text ? "Copied" : "Copy"}</button>
-    </div>
+    <>
+      <div class="copyLine">
+        <code ref={line}>{text}</code>
+        <button type="button" class="go" onClick={() => copy(text, line.current)}>{copied.value === text ? "Copied" : "Copy"}</button>
+      </div>
+      {uncopied.value === text ? <p class="uncopied" role="status">This browser would not copy it. The line is selected: copy it from here.</p> : null}
+    </>
   );
 }
 

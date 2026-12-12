@@ -19,7 +19,15 @@ export function wearTint(tint: string): void {
 
 export const pointsByTouch = () => matchMedia("(pointer: coarse)").matches;
 
-export async function copyOut(text: string, field?: HTMLInputElement | null): Promise<boolean> {
+export function selectAll(shown: HTMLElement) {
+  if (shown instanceof HTMLInputElement) return shown.select();
+  const range = document.createRange();
+  range.selectNodeContents(shown);
+  getSelection()?.removeAllRanges();
+  getSelection()?.addRange(range);
+}
+
+export async function copyOut(text: string, shown?: HTMLElement | null): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; }
-  catch { if (field) field.select(); return false; }
+  catch { if (shown) selectAll(shown); return false; }
 }
