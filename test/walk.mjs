@@ -1763,10 +1763,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(`${bodyOf(theirLine)}.textContent === ${JSON.stringify(`theirs ${secret} (test line)`)}`, "a line shown again reads as before");
       check(size.name, "you can hide your own line; only a moderator is offered to show what another hid; a line shown again reads as before", offers.mine && offers.theirs === offers.moderator, JSON.stringify(offers));
     }
-    await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.endsWith("/api/transcribe")) { await new Promise((heard) => { window.walkHeard = heard; }); return new Response(JSON.stringify({ text: "dictated in the walk" })); } const answer = await real(asked, how); if (/\\/api\\/rooms(\\?as=[^&]*)?$/.test(where) && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] }); window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
+    await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const where = String(asked); if (where.endsWith("/api/transcribe")) { window.walkTranscribes = (window.walkTranscribes || 0) + 1; await new Promise((heard) => { window.walkHeard = heard; }); return new Response(JSON.stringify({ text: "dictated in the walk" })); } const answer = await real(asked, how); if (/\\/api\\/rooms(\\?as=[^&]*)?$/.test(where) && how.method === "GET") return new Response(JSON.stringify({ ...(await answer.json()), speech: true })); return answer; }; navigator.mediaDevices.getUserMedia = async () => { const track = { live: true, stop() { track.live = false; } }; window.walkTracks = (window.walkTracks || []).concat(track); return { getTracks: () => [track] }; }; window.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "audio/webm"; window.walkRecorder = this; } start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new Blob(["a clip"]) }); this.onstop(); } }; })()`);
     await run("ponyWalk.loadRooms()");
-    const tools = await run("(() => { const s = document.getElementById('send').getBoundingClientRect(), t = document.getElementById('text').getBoundingClientRect(); return { attach: !!document.getElementById('attach').offsetParent, mic: !!document.getElementById('mic').offsetParent, sendRight: s.right, w: innerWidth, box: t.width }; })()");
-    check(size.name, keepsFiles ? "an inn that keeps files and writes down speech shows both buttons, with room left to type" : "an inn that keeps no files but writes down speech shows the microphone and no attach button, with room left to type", tools.attach === keepsFiles && tools.mic && tools.sendRight <= tools.w && tools.box >= 150, JSON.stringify(tools));
+    const tools = await run("(() => { const c = document.getElementById('composer').getBoundingClientRect(), t = document.getElementById('text').getBoundingClientRect(); return { attach: !!document.getElementById('attach').offsetParent, mic: !!document.getElementById('mic').offsetParent, composerRight: c.right, w: innerWidth, box: t.width }; })()");
+    check(size.name, keepsFiles ? "an inn that keeps files and writes down speech shows both buttons, with room left to type" : "an inn that keeps no files but writes down speech shows the microphone and no attach button, with room left to type", tools.attach === keepsFiles && tools.mic && tools.composerRight <= tools.w && tools.box >= 150, JSON.stringify(tools));
     await cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
     const shapeWhen = (how) => run(`(() => { const box = document.getElementById('text'); ${how} const shown = (id) => { const one = document.getElementById(id); return one.offsetParent ? one.getBoundingClientRect() : null; }; const t = shown('text'), m = shown('mic'), s = shown('send'), a = shown('attach'); return { rows: document.getElementById('composer').dataset.rows, textAbove: !!m && t.bottom <= m.top + 1, oneLine: !!m && m.top < t.bottom && t.top < m.bottom && (!a || a.right <= t.left + 1), mic: !!m, send: !!s, micLeftOfSend: !!m && !!s && m.right <= s.left && Math.abs(m.top - s.top) < 2, right: s ? s.right : m ? m.right : 0, w: innerWidth }; })()`);
     const shapes = {
@@ -1786,8 +1786,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const tiled = await run(`(() => { const tile = document.querySelector('#attached .tile'), t = document.getElementById('text').getBoundingClientRect(), send = document.getElementById('send'); return { tiles: document.querySelectorAll('#attached .tile').length, name: tile ? tile.querySelector('b').textContent : '', drop: tile ? tile.querySelector('.drop').getAttribute('aria-label') : '', picture: !!(tile && tile.querySelector('img.look')), above: !!tile && tile.getBoundingClientRect().bottom <= t.top + 1, rows: document.getElementById('composer').dataset.rows, box: document.getElementById('text').value, send: !!send.offsetParent && !send.disabled, refusal: ${refused} }; })()`);
       check(size.name, "an attached file shows as a tile above the text, with its picture, its name and an × to remove it; the box has two rows, no link is put in the text, and send is lit with no words", tiled.tiles === 1 && tiled.name === "map.png" && tiled.drop === "Remove map.png" && tiled.picture && tiled.above && tiled.rows === "2" && tiled.box === "" && tiled.send && !tiled.refusal, JSON.stringify(tiled));
       await run("document.querySelector('#attached .drop').click()");
-      const dropped = await run("({ tiles: document.querySelectorAll('#attached .tile').length, shown: !document.getElementById('attached').hidden, rows: document.getElementById('composer').dataset.rows, send: !!document.getElementById('send').offsetParent })");
-      check(size.name, "the × takes the tile away, and with no text and the box not in use the composer is one row again, without send", dropped.tiles === 0 && !dropped.shown && dropped.rows === "1" && !dropped.send, JSON.stringify(dropped));
+      const dropped = await run("(() => { const box = document.getElementById('text'), got = { tiles: document.querySelectorAll('#attached .tile').length, shown: !document.getElementById('attached').hidden, focused: document.activeElement === box, send: !!document.getElementById('send').offsetParent }; box.blur(); got.rows = document.getElementById('composer').dataset.rows; return got; })()");
+      check(size.name, "the × takes the tile away and puts the focus back in the box, without send; left with no text, the composer is one row again", dropped.tiles === 0 && !dropped.shown && dropped.focused && !dropped.send && dropped.rows === "1", JSON.stringify(dropped));
       await pickMap();
       await soon(`!!document.querySelector('#attached .tile:not(.pending)') || !!${refused}`);
       const withMap = `with a map ${size.name}-${Date.now()} (test line)`;
@@ -1814,6 +1814,41 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await until(`document.getElementById('text').value === ${JSON.stringify(inBox + " dictated in the walk")}`, "the dictated words land in the box after what was typed");
     const spoken = await run("({ live: document.getElementById('mic').classList.contains('live'), loader: !document.getElementById('heard').hidden, sent: [...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes('dictated in the walk')) })");
     check(size.name, "dictating adds the words after the line already begun, to edit, the loader goes, and nothing is sent", !spoken.live && !spoken.loader && !spoken.sent, JSON.stringify(spoken));
+    if (args["owner-file"]) {
+      const asOwner = { ...asWalk, authorization: "Bearer " + ownerKey };
+      const elsewhere = `${room}-dictate-${size.name}-${Date.now() % 1000000}`;
+      const opened = await fetch(innBase + "/api/rooms", { method: "POST", headers: asOwner, body: JSON.stringify({ name: elsewhere }) });
+      if (!opened.ok) check(size.name, "dictation started in one room is dropped when another room is opened: the recorder stops, the microphone is let go, no recording is sent to be written down, and words written down late are not put in the other room's box", false, `opening ${elsewhere} answered ${opened.status}`);
+      else try {
+        await run("ponyWalk.loadRooms()");
+        await run("(() => { const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+        const dictationState = `({ recorder: window.walkRecorder ? window.walkRecorder.state : '', tracksLive: (window.walkTracks || []).some((t) => t.live), transcribes: window.walkTranscribes || 0, live: document.getElementById('mic').classList.contains('live'), micDisabled: document.getElementById('mic').disabled, heard: !document.getElementById('heard').hidden, box: document.getElementById('text').value, current: ponyWalk.current })`;
+        const asked = await run("window.walkTranscribes || 0");
+        await run("document.getElementById('mic').click()");
+        await until("document.getElementById('mic').classList.contains('live')", "the microphone records before the room is switched");
+        await run(`ponyWalk.openRoom(${JSON.stringify(elsewhere)})`);
+        await sleep(500);
+        const whileListening = await run(dictationState);
+        await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+        await backInTheRoom();
+        await run("window.walkHeard = null; document.getElementById('mic').click()");
+        await until("document.getElementById('mic').classList.contains('live')", "the microphone records again");
+        await run("document.getElementById('mic').click()");
+        await until("!!document.querySelector('#heard .spin') && typeof window.walkHeard === 'function'", "the recording is out to be written down");
+        await run(`ponyWalk.openRoom(${JSON.stringify(elsewhere)})`);
+        await run("window.walkHeard()");
+        await sleep(500);
+        const whileWriting = await run(dictationState);
+        const dropped = { asked, whileListening, whileWriting };
+        check(size.name, "dictation started in one room is dropped when another room is opened: the recorder stops, the microphone is let go, no recording is sent to be written down, and words written down late are not put in the other room's box", whileListening.recorder === "inactive" && !whileListening.tracksLive && whileListening.transcribes === asked && !whileListening.live && !whileListening.heard && whileListening.current === elsewhere && whileWriting.transcribes === asked + 1 && !whileWriting.live && !whileWriting.micDisabled && !whileWriting.heard && !whileWriting.box.includes("dictated in the walk") && whileWriting.current === elsewhere, JSON.stringify(dropped));
+        await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+        await backInTheRoom();
+      } finally {
+        const shut = await fetch(`${innBase}/api/rooms/${elsewhere}/delete`, { method: "POST", headers: asOwner, body: "{}" });
+        if (!shut.ok) slowed.push(`closing ${elsewhere} answered ${shut.status}`);
+        await run("ponyWalk.loadRooms()");
+      }
+    }
     await run("(() => { const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
     const pictured = `picture-${size.name}-${Date.now()}`;
     const lineWith = (mark) => `[...document.querySelectorAll('#log .body')].reverse().find((b) => b.textContent.includes(${JSON.stringify(mark)}))`;
