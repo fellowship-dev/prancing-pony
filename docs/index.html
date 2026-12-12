@@ -111,12 +111,14 @@
     <button id="pill" hidden>New messages ↓</button>
     <div id="status" hidden></div>
     <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <form id="composer">
+    <form id="composer" data-rows="1">
+      <div id="attached" hidden aria-label="Attached files"></div>
       <textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea>
       <input type="file" id="file" hidden aria-label="File to attach">
-      <button class="tool" id="attach" type="button" hidden aria-label="Attach a file"><svg viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5 5 0 0 1-7-7L13.5 4.4a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.1a1.7 1.7 0 0 1-2.3-2.3L15 7.6"/></svg></button>
-      <button class="tool" id="mic" type="button" hidden aria-label="Dictate a message"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-      <button id="send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      <button class="tool" id="attach" type="button" hidden aria-label="Attach a file"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <div id="heard" hidden role="status"></div>
+      <button class="tool" id="mic" type="button" hidden aria-label="Dictate a message"><svg class="speak" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg class="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+      <button id="send" type="submit" hidden aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     </form>
     <div id="archivedBar" hidden><span>This room is archived. It can be read, and takes nothing new until a moderator or the innkeeper brings it back.</span><button type="button" id="bringBack" hidden>Bring it back</button></div>
     <div id="dmShut" hidden><span></span></div>
@@ -141,6 +143,7 @@ const SHAPES = {
   lock: ["M7 11V8a5 5 0 0 1 10 0v3", "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"],
   person: ["M20 21a8 8 0 0 0-16 0", "M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"],
   plus: ["M12 5v14", "M5 12h14"],
+  cross: ["M6 6l12 12", "M18 6 6 18"],
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -154,6 +157,7 @@ let lastSeq = 0, lastShown = null, missed = 0;
 let seen = {}, timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
+let attaching = [], hearing = "", hearingSince = 0, hearingTick = null;
 let archivedHere = false, noteAnswer = null;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
@@ -623,7 +627,7 @@ async function openRoom(name) {
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
   noteAnswer = null; replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
   if (!$("find").hidden) closeFind();
-  $("log").replaceChildren(); forgetKeptFiles();
+  $("log").replaceChildren(); forgetKeptFiles(); dropAttached();
   closeDrawers();
   unmark(name); showRooms();
   keepRoom(slot, name);
@@ -1523,9 +1527,10 @@ $("leaveBtn").onclick = () => forgetInn(innHere({ base, key }) || { base, key, n
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
   const box = $("text");
-  const text = box.value.trim();
+  if (hearing || attaching.some((one) => !one.url)) return;
+  const text = [box.value.trim(), ...attaching.map((one) => one.url)].filter(Boolean).join(" ");
   if (!text || !current.value) return;
-  box.value = ""; grow();
+  box.value = ""; dropAttached(); grow();
   const room = current.value, shownAsSending = showAsSending(text);
   const sent = await say(text);
   if (sent && current.value === room) await catchUp(room);
@@ -1533,6 +1538,7 @@ $("composer").onsubmit = async (event) => {
   if (!sent) { box.value = box.value ? box.value + "\n" + text : text; grow(); }
   if (!touch) box.focus();
 };
+$("composer").onmousedown = (event) => { if (event.target.closest("button")) event.preventDefault(); };
 function putInBox(text) {
   const box = $("text");
   box.value = box.value && !/\s$/.test(box.value) ? box.value + " " + text : box.value + text;
@@ -1540,15 +1546,47 @@ function putInBox(text) {
   if (!touch) box.focus();
 }
 
+function shapeComposer() {
+  const box = $("text");
+  $("composer").dataset.rows = document.activeElement === box || box.value || attaching.length || hearing ? "2" : "1";
+  $("send").hidden = !!hearing || !(box.value.trim() || attaching.length);
+  $("send").disabled = attaching.some((one) => !one.url);
+}
+const sizeOf = (bytes) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
+function tileFor(one) {
+  const name = one.file.name || "file", tile = el("div", "tile pending"), what = el("span", "what"), drop = el("button", "drop");
+  const look = one.file.type.startsWith("image/") ? el("img", "look") : el("span", "look", (name.includes(".") ? name.split(".").pop() : "file").slice(0, 4).toUpperCase());
+  if (look.tagName === "IMG") { look.src = one.seen = URL.createObjectURL(one.file); look.alt = ""; }
+  what.append(el("b", null, name), el("small", null, sizeOf(one.file.size) + " · uploading"));
+  drop.type = "button"; drop.setAttribute("aria-label", "Remove " + name); drop.append(icon("cross"));
+  drop.onclick = () => dropAttached(one);
+  tile.append(look, what, drop);
+  return tile;
+}
+function dropAttached(one) {
+  const leaving = one ? [one] : attaching;
+  leaving.forEach((gone) => { if (gone.seen) URL.revokeObjectURL(gone.seen); });
+  attaching = attaching.filter((kept) => !leaving.includes(kept));
+  showAttached();
+}
+function showAttached() {
+  $("attached").replaceChildren(...attaching.map((one) => one.tile)); $("attached").hidden = !attaching.length;
+  shapeComposer();
+}
+
 async function attach(file) {
-  $("attach").disabled = true;
+  const one = { file, url: "", seen: "" };
+  one.tile = tileFor(one); attaching.push(one); showAttached();
   const leaving = "/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current.value);
-  try { putInBox((await hand(inADm() ? withMe(leaving) : leaving, file, file.type)).url); }
-  catch (error) { note("Not attached: " + error.message); }
-  $("attach").disabled = false;
+  let url;
+  try { url = (await hand(inADm() ? withMe(leaving) : leaving, file, file.type)).url; }
+  catch (error) { if (attaching.includes(one)) { note("Not attached: " + error.message); dropAttached(one); } return; }
+  if (!attaching.includes(one)) return;
+  one.url = url; one.tile.classList.remove("pending"); one.tile.querySelector("small").textContent = sizeOf(file.size);
+  shapeComposer();
 }
 $("attach").onclick = () => $("file").click();
-$("file").onchange = () => { const file = $("file").files[0]; $("file").value = ""; if (file) attach(file); };
+$("file").onchange = () => { const files = [...$("file").files]; $("file").value = ""; files.forEach(attach); };
 $("text").onpaste = (event) => {
   const file = event.clipboardData && event.clipboardData.files[0];
   if (file && !$("attach").hidden) { event.preventDefault(); attach(file); }
@@ -1557,8 +1595,22 @@ $("text").onpaste = (event) => {
 const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 const LONGEST_CLIP_MS = 50 * 1000;
 let recording = null;
+function hear(now) {
+  const heard = $("heard"), since = () => { const secs = Math.floor((Date.now() - hearingSince) / 1000); return "Listening · " + Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"); };
+  hearing = now; clearInterval(hearingTick); hearingTick = null;
+  if (now === "listening") {
+    hearingSince = Date.now();
+    const said = el("span", null, since());
+    heard.replaceChildren(el("span", "rec"), said);
+    hearingTick = setInterval(() => { said.textContent = since(); }, 1000);
+  } else if (now === "writing") heard.replaceChildren(el("span", "spin"), el("span", null, "Writing it down…"));
+  else heard.replaceChildren();
+  heard.hidden = !now;
+  shapeComposer();
+}
 $("mic").onclick = async () => {
   if (recording) return recording();
+  if (hearing) return;
   const mic = $("mic");
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
@@ -1572,14 +1624,15 @@ $("mic").onclick = async () => {
     stream.getTracks().forEach((track) => track.stop());
     mic.classList.remove("live"); mic.setAttribute("aria-label", "Dictate a message");
     const clip = new Blob(parts, { type: recorder.mimeType });
-    if (!clip.size) return;
-    mic.disabled = true;
+    if (!clip.size) return hear("");
+    mic.disabled = true; hear("writing");
     try { const heard = await hand("/api/transcribe", clip, clip.type); if (heard.text) putInBox(heard.text); else note("Nothing was heard."); }
     catch (error) { note("Not written down: " + error.message); }
-    mic.disabled = false;
+    mic.disabled = false; hear("");
   };
   recorder.start();
   mic.classList.add("live"); mic.setAttribute("aria-label", "Stop and write it down");
+  hear("listening");
 };
 
 let choice = 0;
@@ -1616,9 +1669,10 @@ function pick(name) {
   $("suggest").hidden = true; choice = 0; box.focus(); grow();
 }
 
-function grow() { const box = $("text"); box.style.height = "auto"; box.style.height = Math.min(160, box.scrollHeight + 2) + "px"; }
+function grow() { const box = $("text"); shapeComposer(); box.style.height = "auto"; box.style.height = Math.min(160, box.scrollHeight + 2) + "px"; }
 $("text").oninput = () => { grow(); choice = 0; suggest(); };
-$("text").onblur = () => setTimeout(() => ($("suggest").hidden = true), 150);
+$("text").onfocus = shapeComposer;
+$("text").onblur = () => { shapeComposer(); setTimeout(() => ($("suggest").hidden = true), 150); };
 $("text").onkeydown = (event) => {
   const list = $("suggest");
   if (!list.hidden) {
