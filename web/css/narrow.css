@@ -11,9 +11,11 @@
   #roomsBtn { display: flex; }
   body { font-size: 16px; }
   #text, .field { font-size: 16px; }
-  .field, .primary { height: 44px; }
-  .row { min-height: 42px; }
-  .icon { width: 40px; height: 40px; }
+  .field, .primary { height: var(--row-h); }
+  .row { min-height: var(--row-h); }
+  .icon { width: var(--row-h); height: var(--row-h); }
+  .quiet { min-height: var(--row-h); margin-top: var(--space-2); padding: calc((var(--row-h) - 1lh) / 2) 0; }
+  #sheet .acts button { height: var(--row-h); }
   .head { padding: 0 8px; }
   #composer, #archivedBar, #dmShut { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
   .msg { padding: 2px 12px; }
