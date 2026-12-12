@@ -430,12 +430,12 @@ function showEmpty() {
 }
 
 function showWhetherArchived() {
-  const shut = archivedHere.value;
+  const archivedNow = archivedHere.value;
   keepPinned(() => {
-    $("composer").hidden = shut || !!dmShut; $("archivedBar").hidden = !shut;
-    $("dmShut").hidden = shut || !dmShut; $("dmShut").firstChild.textContent = dmShut;
-    document.querySelector("main").classList.toggle("archived", shut);
-    if (shut) replyTo(null);
+    $("composer").hidden = archivedNow || !!dmShut; $("archivedBar").hidden = !archivedNow;
+    $("dmShut").hidden = archivedNow || !dmShut; $("dmShut").firstChild.textContent = dmShut;
+    document.querySelector("main").classList.toggle("archived", archivedNow);
+    if (archivedNow) replyTo(null);
     offerNote(); offerArchive();
   });
 }
