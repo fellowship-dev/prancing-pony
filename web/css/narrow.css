@@ -32,4 +32,6 @@
 @media (pointer: coarse) {
   .tool, #send { position: relative; }
   .tool::before, #send::before, #attached .drop::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--row-h); height: var(--row-h); transform: translate(-50%, -50%); }
+  .addreact { width: var(--react-w); height: var(--react-h); opacity: var(--at-rest); }
+  main:not(.archived) .addreact ~ div:last-child::before { content: ""; float: right; width: calc(var(--react-w) + var(--space-1)); height: calc(var(--react-h) - var(--space-1)); }
 }
