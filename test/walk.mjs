@@ -1917,11 +1917,21 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(300);
     await shot(`${size.name}-3-talking-dark`);
     await cdp("Emulation.setEmulatedMedia", { features: [] });
-    if (size.mobile) {
+    {
       const reach = `reach-${Date.now()}`;
-      await run(`for (let more = 0; more <= 30; more += 1) { ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-reach-" + "n".repeat(more), ts: Date.now(), body: ${JSON.stringify(reach + " (test line)")} }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop(); }`);
+      await run(`for (let more = 0; more <= ${size.mobile ? 30 : 110}; more += 1) { ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-reach-" + "n".repeat(more), ts: Date.now(), body: ${JSON.stringify(reach + " (test line)")} }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop(); }`);
       const reactClear = await run(`(() => { const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; const lines = [...document.querySelectorAll('#log .msg.first')].filter((m) => m.querySelector('.head-row .time') && m.querySelector('.addreact')); const parts = (m) => [...m.querySelector('.head-row .time').getClientRects()], plus = (m) => m.querySelector('.addreact').getBoundingClientRect(); const reaching = lines.filter((m) => m.textContent.includes(${JSON.stringify(reach)}) && parts(m).some((r) => r.top < plus(m).bottom && r.right > plus(m).left - 20)); return { lines: lines.length, reaching: reaching.length, clashes: lines.filter((m) => parts(m).some((r) => hit(r, plus(m)))).map((m) => m.querySelector('.who').textContent) }; })()`);
-      check(size.name, "on a phone the + that reacts covers the time on no line, among them lines whose names run the top row right up to the +", reactClear.reaching > 0 && reactClear.clashes.length === 0, JSON.stringify(reactClear));
+      check(size.name, "on a phone and under a mouse the + that reacts covers the time on no line, among them lines whose names run the top row right up to the +", reactClear.reaching > 0 && reactClear.clashes.length === 0, JSON.stringify(reactClear));
+    }
+    if (size.mobile) {
+      const brought = `brought-${Date.now()}`;
+      await run(`ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-brought-in", ts: Date.now(), imported: "w".repeat(20), body: ${JSON.stringify(brought + " (test line)")} }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop();`);
+      await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: size.height, deviceScaleFactor: 2, mobile: true });
+      await sleep(300);
+      const broughtFits = await run(`(() => { const log = document.getElementById('log'), line = [...log.querySelectorAll('.msg')].reverse().find((m) => m.textContent.includes(${JSON.stringify(brought)})); const edge = line.querySelector('.head-row').getBoundingClientRect().right, from = line.querySelector('.imported'); return { sideways: log.scrollWidth - log.clientWidth, past: Math.round(Math.max(...[...line.querySelectorAll('.head-row > *')].flatMap((part) => [...part.getClientRects()].map((r) => r.right))) - edge), clockRows: line.querySelector('.time').getClientRects().length, from: from ? from.textContent : '' }; })()`);
+      await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: true });
+      await sleep(300);
+      check(size.name, "on a screen 360 wide a line brought in from elsewhere with a long source runs nothing sideways: its time stays whole and the words on where it came from wrap", broughtFits.sideways <= 0 && broughtFits.past <= 0 && broughtFits.clockRows === 1 && broughtFits.from.includes("imported from W"), JSON.stringify(broughtFits));
     }
 
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
@@ -2003,7 +2013,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await shot(`${size.name}-4-name`);
       await run("document.querySelector('#sheet .acts button').click()");
     }
-    const NOTIFY_OFF = "Notify me of mentions", NOTIFY_OPEN = "Notifying you while this page is open", NOTIFY_CLOSED = "Notifying you, even when closed", NOTIFY_REFUSED = "This browser is not allowing notifications for this page.";
+    const NOTIFY_OFF = "Notify me of mentions", NOTIFY_OPEN = "Notifying you while this page is open", NOTIFY_CLOSED = "Notifying you, even when closed", NOTIFY_REFUSED = "This browser is not allowing notifications for this page. Allow them when the browser asks, or in its settings for this site, then tap again.";
     const notifyRow = `(() => { const row = document.getElementById('notifyBtn'), name = row.querySelector('.name'), r = row.getBoundingClientRect(); return { label: name.textContent, kept: ponyWalk.store.get('notify'), seen: !row.hidden && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, whole: name.scrollWidth <= name.clientWidth + 1, refusals: [...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify(NOTIFY_REFUSED)}).length, unsubscribed: window.walkNotify.offs }; })()`;
     const tapNotify = async (label) => { await run("document.getElementById('notifyBtn').click()"); await soon(`document.querySelector('#notifyBtn .name').textContent === ${JSON.stringify(label)}`, 4000); await sleep(200); return run(notifyRow); };
     const showRooms = async (open) => { if (!size.mobile) return; await run(open ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click()" : "ponyWalk.closeDrawers()"); await sleep(350); };
@@ -2261,8 +2271,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(800);
       const marked = await run(`(async () => { await ponyWalk.checkInns(); const marks = [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); if (window.walkSeenWas === null) localStorage.removeItem('pony.seen.' + ${JSON.stringify(secondId)}); else localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, window.walkSeenWas); return marks; })()`);
       await shot(`${size.name}-inns-unread`);
+      const railShut = size.mobile && (await run("!document.getElementById('rooms').classList.contains('open') && (document.getElementById('roomsBtn').click(), true)"));
+      if (railShut) await sleep(350);
       const focusKept = await run(`(async () => { const before = ${badge(1)}; before.focus(); const held = document.activeElement === before; await ponyWalk.checkInns(); const after = ${badge(1)}; return { held, same: after === before, focused: document.activeElement === after }; })()`);
       check(size.name, "a badge holding the keyboard's focus keeps it while the rail asks the other inns for news and draws their dots again", focusKept.held && focusKept.same && focusKept.focused, JSON.stringify(focusKept));
+      if (railShut) { await run("ponyWalk.closeDrawers()"); await sleep(350); }
       check(size.name, "an inn whose own read places are at the newest line has no dot; a line said after them gives it one, and the inn open now never has one", quiet.length === 3 && !quiet[0] && !quiet[1] && marked.length === 3 && !marked[0] && marked[1], JSON.stringify({ quiet, marked }));
 
       await addInn("http://127.0.0.1:9", "not-a-key");

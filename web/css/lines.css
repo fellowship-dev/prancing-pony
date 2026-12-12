@@ -25,9 +25,10 @@ pre.code button { position: sticky; float: right; top: 0; right: 0; font: 12px v
 .chip.mine { border-color: var(--accent); background: var(--accent-soft); }
 .chip b { font-weight: var(--weight-semibold); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .chip.mine b { color: var(--text); }
-.addreact { position: absolute; top: 0; right: 12px; width: 28px; height: 24px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text-muted); display: flex; align-items: center; justify-content: center; opacity: 0; }
+.addreact { position: absolute; top: 0; right: 12px; width: var(--react-w); height: var(--react-h); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text-muted); display: flex; align-items: center; justify-content: center; opacity: 0; }
 .msg:hover .addreact, .addreact:focus-visible { opacity: 1; }
-@media (pointer: coarse) { .addreact { opacity: .45; } }
+main:not(.archived) .addreact ~ div:last-child::before { content: ""; float: right; width: calc(var(--react-w) + var(--space-1)); height: calc(var(--react-h) - var(--space-1)); }
+@media (pointer: coarse) { .addreact { opacity: var(--react-at-rest); } }
 #picker { position: absolute; z-index: 6; display: flex; gap: 2px; padding: 4px; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--elevation-2) var(--shadow-tint); }
 #picker button { width: 36px; height: 36px; border-radius: var(--radius-md); font-size: 18px; text-align: center; }
 #picker button:hover { background: var(--surface-hover); }
@@ -53,6 +54,7 @@ pre.code button { position: sticky; float: right; top: 0; right: 0; font: 12px v
 #peopleList .row { padding: 4px 8px; }
 #peopleList .name { white-space: normal; overflow-wrap: anywhere; }
 #peopleList .display { color: var(--text); font-weight: 500; }
+#peopleList .pill, #peopleList .handle { display: inline-block; }
 #peopleList .row.away { opacity: var(--away); }
 #peopleList .remove { flex: none; font-size: 12px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; }
 #peopleList .remove:hover { color: var(--negative); }
@@ -70,8 +72,8 @@ main.archived .chip { cursor: default; }
 .who { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .who.owner::after { content: "innkeeper"; display: inline-block; vertical-align: 1px; padding: 0 6px; margin-left: 6px; border: var(--line-hair) solid var(--border); border-radius: var(--radius-pill); color: var(--text-muted); font-size: var(--text-2xs); font-weight: var(--weight-bold); letter-spacing: var(--tracking-tag); line-height: 16px; text-transform: uppercase; }
 .msg .pill { display: inline-block; vertical-align: 1px; line-height: 16px; font-weight: var(--weight-bold); letter-spacing: var(--tracking-tag); text-transform: uppercase; }
-.msg .head-row { padding-right: 32px; }
-.time { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; margin-left: var(--space-2); }
+.time { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; margin-left: var(--space-2); white-space: nowrap; }
+.imported { color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .body { overflow-wrap: anywhere; max-width: 68ch; margin-top: 2px; }
 .body p { margin: 0 0 6px; white-space: pre-wrap; }
 .body p:last-child, .body ul:last-child, .body ol:last-child { margin-bottom: 0; }
@@ -101,7 +103,7 @@ main.archived .chip { cursor: default; }
 .tool svg { width: 18px; height: 18px; }
 .tool:hover { background: var(--surface-hover); }
 .tool:disabled { opacity: .5; }
-.tool.live { background: var(--negative); color: #fff; }
+.tool.live { background: var(--negative); color: var(--surface-page); }
 #mic .stop, #mic.live .speak { display: none; }
 #mic.live .stop { display: block; fill: currentColor; }
 #composer[data-hearing] #attach { display: none; }
