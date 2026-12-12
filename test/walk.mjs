@@ -2203,7 +2203,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const toFirstBefore = socketsTo(innBase);
       const roomsShown = "({ rows: [...document.querySelectorAll('#roomList .row .name')].map((n) => n.textContent), title: document.title })";
       await showInns(true);
-      const roomsBeforeSwitch = await run(roomsShown);
+      let roomsBeforeSwitch = await run(roomsShown);
+      for (let tries = 0; tries < 12; tries++) {
+        await sleep(700);
+        const again = await run(roomsShown);
+        if (JSON.stringify(again) === JSON.stringify(roomsBeforeSwitch)) break;
+        roomsBeforeSwitch = again;
+      }
       await run(`(() => { const real = window.fetch; window.walkRoomsSlowFetch = real; window.fetch = async (asked, how) => { if (/\\/api\\/rooms(\\?|$)/.test(String(asked))) await new Promise((later) => setTimeout(later, 1500)); return real(asked, how); }; })()`);
       await run(`${badge(0)}.click()`);
       await sleep(500);
