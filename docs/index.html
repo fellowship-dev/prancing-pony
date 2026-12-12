@@ -69,6 +69,7 @@
       <button class="icon" id="peopleBtn" aria-label="People"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg></button>
     </div>
     <button id="roomNote" hidden type="button" aria-label="The room's note"></button>
+    <section id="firstNight" hidden aria-label="Your first night"></section>
     <div id="log" aria-live="polite"></div>
     <div id="suggest" hidden role="listbox" aria-label="People to mention"></div>
     <div id="picker" hidden role="menu" aria-label="React"></div>
@@ -90,7 +91,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, copyOut, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, heard, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint, welcomeKeeper } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -138,16 +139,16 @@ const notices = new Notices({
 });
 const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
-async function enterWith(value, keep, byKey = null) {
+async function enterWith(value, keep, byKey = null, asKeeper = false) {
   value = String(value || "").trim();
   busy(true);
-  let met = null, landIn = [], openedAs = false;
+  let met = null, landIn = [], openedAs = false, keeperIn = false;
   try {
     if (value.includes("/join/")) {
       const at = innAt(value);
       base = at.base; key = ""; wayBack = keep;
       let taken = null;
-      try { taken = await invitedIn(at.code, keep, keep ? (me ? me.nick.replace("@", "") : "") : null); }
+      try { taken = await invitedIn(at.code, keep, keep ? (me ? me.nick.replace("@", "") : "") : null, asKeeper); }
       catch (error) {
         if (!keep) throw error;
         base = keep.base; key = keep.key;
@@ -155,7 +156,7 @@ async function enterWith(value, keep, byKey = null) {
       const invitationRooms = taken && taken.look ? taken.look.rooms.map((one) => one.name) : [];
       if (taken && taken.held) { base = taken.held.base; key = taken.held.key; landIn = invitationRooms; openedAs = true; }
       else if (taken) {
-        met = taken.invited;
+        met = taken.invited; keeperIn = asKeeper;
         keepRedeemed({ base, key });
         landIn = [taken.redeemed.only, ...(taken.redeemed.rooms || []), ...invitationRooms, met.main_room].filter(Boolean);
       }
@@ -167,6 +168,7 @@ async function enterWith(value, keep, byKey = null) {
       throw new Error("That does not look like an invitation link. It contains /join/.");
     }
     await open(met, landIn);
+    if (keeperIn) welcomeTheKeeper();
     if (openedAs) note("Opened " + inn.name + " as " + bareName(me.nick) + ". The invitation is still unused.");
   } catch (error) {
     if (openedAs) dropRefused({ base, key }, error);
@@ -195,8 +197,9 @@ function heldFor(id, back) {
   return kept.find((one) => back && isHere(one, back)) || kept[0] || null;
 }
 
-async function invitedIn(code, back, stayAs) {
+async function invitedIn(code, back, stayAs, asKeeper) {
   if (!INVITATION_CODE.test(code)) throw new Error("That invitation link is not complete. Ask for it again.");
+  if (asKeeper) { const invited = await meetInn(); return { invited, redeemed: await redeem(code, ""), look: null }; }
   const { met: invited, look } = await showInvitation(base, code, meetInn());
   $("boot").hidden = true;
   const held = heldFor(invited.inn, back);
@@ -538,6 +541,7 @@ function arrive(message) {
   if (mine) mine.forget();
   if (message.nick === me.nick && unsent.has(message.body)) takeBack(message.body);
   draw([message]);
+  heard(message.nick);
   if (WORK_STEPS.includes(message.kind) && sheetShows("work")) openWork(workAim, true);
   if (message.kind === "note") loadNote(current.value);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
@@ -1152,7 +1156,7 @@ $("keyBtn").onclick = () => {
     { type: "text", name: "address", label: "Inn address", value: address, readOnly: true },
     { type: "text", name: "secret", label: "Key", value: key, readOnly: true },
   ], "Copy key", async ({ secret }, button) => {
-    try { await navigator.clipboard.writeText(secret); button.textContent = "Copied"; } catch (error) { shown.secret.select(); }
+    if (await copyOut(secret, shown.secret)) button.textContent = "Copied";
     return false;
   });
   $("sheet").querySelector(".acts button").textContent = "Done";
@@ -1168,14 +1172,27 @@ $("newRoom").onclick = () => {
   }, "Opening…");
 };
 
+const makeInvitation = (asked) => api("POST", "/api/invites", asked);
+const linkForPeople = (link) => (base ? location.origin + location.pathname + "#" + link : link);
+
+function welcomeTheKeeper() {
+  welcomeKeeper({
+    invite: async (asked) => (await makeInvitation(asked)).link,
+    forPeople: linkForPeople,
+    known: () => [me.nick, ...roomPeople().map((person) => person.nick)],
+    nameRoom: () => $("newRoom").onclick(),
+    startLine: (text) => startLine(text),
+  });
+}
+
 $("inviteBtn").onclick = () => {
   const room = rooms.value.find((r) => r.name === current.value);
   const grants = room && room.visibility === "private" ? [current.value] : [];
   sheet("Invite someone", [{ type: "note", label: grants.length ? "They will get their own key for #" + current.value + " and every public room." : "They will get their own key for every public room." }, { type: "text", name: "label", label: "Who is it for? (optional)" }], "Create link", async ({ label }) => {
-    const made = await api("POST", "/api/invites", { rooms: grants, label: label || "guest", minutes: 24 * 60, uses: 1 });
-    const link = base ? location.origin + location.pathname + "#" + made.link : made.link;
+    const made = await makeInvitation({ rooms: grants, label: label || "guest", minutes: 24 * 60, uses: 1 });
+    const link = linkForPeople(made.link);
     const shown = sheet("Invitation link", [{ type: "note", label: "Works once, for a day." }, { type: "text", name: "link", label: "", value: link, readOnly: true }], "Copy", async ({ link: value }, button) => {
-      try { await navigator.clipboard.writeText(value); button.textContent = "Copied"; } catch (error) { shown.link.select(); }
+      if (await copyOut(value, shown.link)) button.textContent = "Copied";
       return false;
     });
     shown.link.select();
@@ -1309,10 +1326,20 @@ window.ponyWalk = {
   get sockets() { return wire.sockets; }, set sockets(value) { wire.sockets = value; },
 };
 
+const KEEPER_ASKED = /^#keeper=(.*)$/;
+
 (async function start() {
+  const keeperAsked = KEEPER_ASKED.exec(location.hash);
+  if (keeperAsked) history.replaceState(null, "", location.pathname + location.search);
   upgradeToInns(); innFromPush(new URLSearchParams(location.search).get("from")); forgetAsked("from"); innToOpen();
   const hash = readHash();
   const keep = keptDoor();
+  if (keeperAsked) {
+    hideDoor(); $("boot").hidden = false;
+    await enterWith(location.origin + "/join/" + keeperAsked[1], keep, null, true);
+    $("boot").hidden = true;
+    return;
+  }
   if (location.pathname.includes("/join/") || hash.includes("/join/")) {
     const link = hash.includes("/join/") ? hash : location.href.split("#")[0];
     history.replaceState(null, "", hash.includes("/join/") ? location.pathname : "/");

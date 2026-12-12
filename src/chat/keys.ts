@@ -2,7 +2,7 @@ import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER, NAME_IS_TAKEN } from "../directory.ts";
 import type { InvitationSeen } from "../directory.ts";
 import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName, readsAsTheInnkeeper } from "../display-names.ts";
-import { ROOM_NAME, BREWER, HUMAN, MODERATOR, MOST_AN_ABOUT_SAYS, aboutAsOneLine, hex, asToken, directory, roomStub, holderIn, findRoom, mustNotBeArchived, mustNotHaveComeWithARoom, orRefuse, ownerOnly, unlessTheRoomRunsOlderCode, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
+import { ROOM_NAME, BREWER, HUMAN, MODERATOR, MOST_AN_ABOUT_SAYS, aboutAsOneLine, hex, asToken, directory, roomStub, holderIn, findRoom, mustHold, mustNotBeArchived, mustNotHaveComeWithARoom, orRefuse, ownerOnly, unlessTheRoomRunsOlderCode, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
@@ -213,15 +213,24 @@ function whatItsTagsMean(tags: string[]): string {
   return keepsTheInn(tags) ? `you keep this inn: ${held}` : held;
 }
 
+const ONLY_THE_INNKEEPER_GRANTS_ROOMS = "a keeper invites to the inn and its public rooms; only the innkeeper grants a private room";
+
+async function mayInviteToTheInn(env: Env, auth: Auth, granted: string[]): Promise<void> {
+  if (auth.owner) return;
+  mustNotHaveComeWithARoom(auth, "invites nobody to the inn");
+  await mustHold(env, auth, [MODERATOR], "making an invitation to the inn");
+  if (granted.length) throw new HttpError(403, ONLY_THE_INNKEEPER_GRANTS_ROOMS);
+}
+
 export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem, name, tags, about }: InviteBody = {}, origin: string = "") {
   const carried: string[] = tagsAnInvitationCarries(auth, tags, room != null || only != null);
   const said: string = aboutAnInvitation(about);
   if (room != null && only != null) throw new HttpError(400, "name one room: `room` for a bounded room you opened, or `only` for a pass to a private room");
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
   const passTo = only == null ? null : await privateRoomToGiveAPassTo(env, auth, only);
-  if (!cameWith) ownerOnly(auth);
   const alone = cameWith || passTo;
   const granted: string[] = alone ? [alone.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
+  if (!cameWith) await mayInviteToTheInn(env, auth, granted);
   const nameStem: string = stemAsAsked(stem);
   const handed: string = await nameToHandOver(env, auth, name, nameStem);
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));

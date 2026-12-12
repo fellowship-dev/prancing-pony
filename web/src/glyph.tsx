@@ -16,6 +16,7 @@ const SHAPES = {
   mic: [{ x: 9, y: 3, width: 6, height: 11, rx: 3 }, "M5 11a7 7 0 0 0 14 0M12 18v3"],
   stop: [{ x: 7, y: 7, width: 10, height: 10, rx: 2 }],
   send: ["M12 19V5M6 11l6-6 6 6"],
+  check: ["M5 12l5 5 9-10"],
 } satisfies Record<string, (string | Rect)[]>;
 
 export type Shape = keyof typeof SHAPES;

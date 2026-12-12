@@ -18,3 +18,8 @@ export function wearTint(tint: string): void {
 }
 
 export const pointsByTouch = () => matchMedia("(pointer: coarse)").matches;
+
+export async function copyOut(text: string, field?: HTMLInputElement | null): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch { if (field) field.select(); return false; }
+}
