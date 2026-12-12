@@ -34,7 +34,7 @@ function Rail({ shown, drawnFaces }: { shown: Badge[]; drawnFaces: Record<string
     <>
       {shown.map((badge) => <InnBadge key={badge.one.id} badge={badge} face={drawnFaces[badge.one.id]} />)}
       <button type="button" class="inn add" title="Add an inn" aria-label="Add an inn" onClick={() => answer.add()}>
-        <Glyph shape="addInn" />
+        <Glyph shape="plusStrokes" />
       </button>
     </>
   );
