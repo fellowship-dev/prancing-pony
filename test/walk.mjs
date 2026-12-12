@@ -1814,6 +1814,33 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await until(`document.getElementById('text').value === ${JSON.stringify(inBox + " dictated in the walk")}`, "the dictated words land in the box after what was typed");
     const spoken = await run("({ live: document.getElementById('mic').classList.contains('live'), loader: !document.getElementById('heard').hidden, sent: [...document.querySelectorAll('#log .body')].some((b) => b.textContent.includes('dictated in the walk')) })");
     check(size.name, "dictating adds the words after the line already begun, to edit, the loader goes, and nothing is sent", !spoken.live && !spoken.loader && !spoken.sent, JSON.stringify(spoken));
+    const typedBefore = await run("document.getElementById('text').value");
+    const cancelSeen = "(() => { const cancel = document.querySelector('#composer [aria-label=\"Cancel recording\"]'), shown = (one) => !!one && !!one.offsetParent, at = (one) => one.getBoundingClientRect(), mic = document.getElementById('mic'); return { cancel: shown(cancel), left: shown(cancel) && at(cancel).right <= at(mic).left && Math.abs(at(cancel).top - at(mic).top) < 2 && [...document.querySelectorAll('#composer button')].filter(shown).indexOf(cancel) === 0, plus: shown(document.getElementById('attach')) }; })()";
+    const recordingNow = `({ recorder: window.walkRecorder ? window.walkRecorder.state : '', tracksLive: (window.walkTracks || []).some((t) => t.live), transcribes: window.walkTranscribes || 0, live: document.getElementById('mic').classList.contains('live'), micDisabled: document.getElementById('mic').disabled, heard: !document.getElementById('heard').hidden, box: document.getElementById('text').value, cancel: !!(document.querySelector('#composer [aria-label="Cancel recording"]') || {}).offsetParent, plus: !!document.getElementById('attach').offsetParent })`;
+    const tapCancel = "(() => { const cancel = document.querySelector('#composer [aria-label=\"Cancel recording\"]'); if (cancel) cancel.click(); return !!cancel; })()";
+    const askedBeforeCancel = await run("window.walkTranscribes || 0");
+    await run("window.walkHeard = null; document.getElementById('mic').click()");
+    await until("document.getElementById('mic').classList.contains('live')", "the microphone records, to be cancelled");
+    const recordingShows = await run(cancelSeen);
+    const tappedWhileRecording = await run(tapCancel);
+    await sleep(300);
+    const cancelledRecording = await run(recordingNow);
+    if (!tappedWhileRecording) await run("document.getElementById('mic').click()");
+    await until("!document.getElementById('mic').classList.contains('live')", "the recording is over");
+    if (!tappedWhileRecording) { await until("typeof window.walkHeard === 'function'", "the walk's recording is out to be written down"); await run("window.walkHeard()"); await sleep(300); await run(`(() => { const box = document.getElementById('text'); box.value = ${JSON.stringify(typedBefore)}; box.dispatchEvent(new Event('input')); })()`); }
+    const askedBeforeWriting = await run("window.walkTranscribes || 0");
+    await run("window.walkHeard = null; document.getElementById('mic').click()");
+    await until("document.getElementById('mic').classList.contains('live')", "the microphone records again, to be cancelled while written down");
+    await run("document.getElementById('mic').click()");
+    await until("!!document.querySelector('#heard .spin') && typeof window.walkHeard === 'function'", "the recording is out to be written down");
+    const writingShows = await run(cancelSeen);
+    const tappedWhileWriting = await run(tapCancel);
+    await run("window.walkHeard()");
+    await sleep(500);
+    const cancelledWriting = await run(recordingNow);
+    const cancelled = { recordingShows, cancelledRecording, writingShows, cancelledWriting, typedBefore, askedBeforeCancel, askedBeforeWriting };
+    const backAsBefore = (after) => !after.live && !after.micDisabled && !after.heard && !after.cancel && after.box === typedBefore && after.plus === keepsFiles;
+    check(size.name, "while the mic records, and while the words are being written down, Cancel stands at the left of the button row in place of the plus; tapping it throws the recording away: nothing is sent to be written down, the recorder stops, the microphone is let go, words that come late are not put in, the typed text is as it was, and the composer is back as before with Cancel gone", recordingShows.cancel && recordingShows.left && !recordingShows.plus && tappedWhileRecording && cancelledRecording.recorder === "inactive" && !cancelledRecording.tracksLive && cancelledRecording.transcribes === askedBeforeCancel && backAsBefore(cancelledRecording) && writingShows.cancel && writingShows.left && tappedWhileWriting && cancelledWriting.transcribes === askedBeforeWriting + 1 && backAsBefore(cancelledWriting), JSON.stringify(cancelled));
     if (args["owner-file"]) {
       const asOwner = { ...asWalk, authorization: "Bearer " + ownerKey };
       const elsewhere = `${room}-dictate-${size.name}-${Date.now() % 1000000}`;
