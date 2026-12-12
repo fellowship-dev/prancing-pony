@@ -99,6 +99,9 @@ main.archived .chip { cursor: default; }
 .tool.live { background: var(--negative); color: #fff; }
 #mic .stop, #mic.live .speak { display: none; }
 #mic.live .stop { display: block; fill: currentColor; }
+#composer[data-hearing] #attach { display: none; }
+#unheard { flex: none; height: 36px; padding: 0 var(--space-4); border-radius: var(--radius-pill); background: var(--surface-sunken); font-size: var(--text-sm); }
+#unheard:hover { background: var(--surface-hover); }
 #heard { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 #heard .rec { width: 8px; height: 8px; flex: none; border-radius: var(--radius-round); background: var(--negative); }
 #heard .spin { width: 16px; height: 16px; flex: none; border: 2px solid var(--border); border-top-color: var(--text); border-radius: var(--radius-round); animation: turn 1s linear infinite; }
