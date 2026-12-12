@@ -8,12 +8,12 @@ export const POOL_USAGE = [
   "  status",
   "  fill <n> [--dry-run]",
   "  sweep [--dry-run]",
-  "The claim Worker is at PONY_START_ADDRESS, or https://app.prancingpony.chat.",
+  "The claim Worker is asked at PONY_START_ADDRESS, or https://prancingpony.chat/api/start, where the site hands /api/start/* on to it.",
   "fill makes a files bucket for each table, opens it with bin/workspace.mjs, and hands its owner token to the claim Worker.",
   "sweep pauses trials on day 14, deletes them on day 30 (Worker, files bucket, keys, address) and frees their address on day 60.",
 ].join("\n");
 
-export const START_ADDRESS = "https://app.prancingpony.chat";
+export const START_ADDRESS = "https://prancingpony.chat/api/start";
 export const POOL_PLAN = "pool";
 export const NEUTRAL_NAME = "The Prancing Pony";
 export const MOST_AT_ONCE = 20;
@@ -158,12 +158,16 @@ function sayDeletion(world, voice, start, dir, due, slug, bucket) {
 async function deleteTable(world, voice, start, dir, due, dryRun) {
   const slug = due.worker.replace(/^pony-/, "");
   let entry = existsSync(dir) ? readRegister(dir).find((held) => held.slug === slug) : undefined;
-  const bucket = due.files || (entry && entry.files) || "";
+  if (!entry || !isPoolEntry(entry)) {
+    voice.complain(`${due.worker} is not a pool workspace in ${registerPathOf(dir)}: only trials are swept. Nothing of it was deleted.`);
+    return 1;
+  }
+  const bucket = due.files || entry.files || "";
   if (dryRun) {
     sayDeletion(world, voice, start, dir, due, slug, bucket);
     return 0;
   }
-  const reached = entry && entry.state.startsWith(DELETING) ? DELETE_STEPS.indexOf(entry.state.slice(DELETING.length)) + 1 : 0;
+  const reached = entry.state.startsWith(DELETING) ? DELETE_STEPS.indexOf(entry.state.slice(DELETING.length)) + 1 : 0;
   const steps = {
     worker: () => wrangler(world, ["wrangler", "delete", "--name", due.worker]),
     bucket: () => (bucket ? emptyAndDelete(world, bucket) : undefined),
@@ -176,14 +180,14 @@ async function deleteTable(world, voice, start, dir, due, dryRun) {
       voice.complain(`${due.slug || slug} stopped at deleting its ${step}: ${trouble.message}\nRun pool sweep again to go on from there.`);
       return 1;
     }
-    if (entry) record(dir, (entry = { ...entry, state: DELETING + step }));
+    record(dir, (entry = { ...entry, state: DELETING + step }));
   }
   const { status: answered, data } = await askThePool(world, start, "POST", "/pool/deleted", { worker: due.worker });
   if (answered !== 200) {
     voice.complain(`${due.slug || slug} is gone from Cloudflare but the pool answered ${answered}: ${data.error || "no reason given"}. Run pool sweep again.`);
     return 1;
   }
-  if (entry) record(dir, { ...entry, state: "deleted" });
+  record(dir, { ...entry, state: "deleted" });
   voice.say(`deleted ${due.slug || slug} (${due.worker}): its Worker, ${bucket ? "its files bucket " + bucket + ", " : ""}its keys and its address`);
   return 0;
 }

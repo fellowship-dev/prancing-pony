@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ACME, POOL_TOKEN, ROUTES, ROUTES_TOKEN, startWorld, tableAddress, tableOwnerToken } from "./start-world.mjs";
 import { OWNER, makeEnv, serverOn } from "./inn.mjs";
 
-const claimAcme = async (world, email = "max@lexgo.cl", asked = ACME) => world.call("POST", "/api/claim", { email, code: await world.codeFor(email), ...asked });
+const claimAcme = async (world, email = "max@lexgo.cl", asked = ACME) => world.call("POST", "/api/start/claim", { email, code: await world.codeFor(email), ...asked });
 
 test("a right code claims the oldest ready table: the inn is named and tinted with its owner token, the keeper's invitation made, the address routed", async () => {
   const world = startWorld();
@@ -35,6 +35,7 @@ test("a right code claims the oldest ready table: the inn is named and tinted wi
   const letter = world.letters.at(-1);
   assert.equal(letter.subject, "Acme Inn is open");
   assert.ok(letter.text.includes("https://acme.prancingpony.chat"));
+  assert.ok(letter.text.includes("Check your email again at https://prancingpony.chat/start\n"), letter.text);
   assert.ok(!letter.text.includes(code), "the open letter carries the invitation");
 });
 
@@ -58,13 +59,13 @@ test("a taken or reserved address is refused with a suggestion, and the code sta
   assert.equal((await claimAcme(world)).status, 201);
   const code = await world.codeFor("bo@example.com");
   for (const slug of ["acme", "app", "www"]) {
-    const taken = await world.call("POST", "/api/claim", { email: "bo@example.com", code, ...ACME, slug });
+    const taken = await world.call("POST", "/api/start/claim", { email: "bo@example.com", code, ...ACME, slug });
     assert.equal(taken.status, 409, slug);
     assert.equal(taken.data.suggestion, slug + "-inn");
   }
-  assert.equal((await world.call("POST", "/api/claim", { email: "bo@example.com", code, ...ACME, slug: "acme-inn" })).status, 201);
-  assert.deepEqual((await world.call("GET", "/api/address/acme-inn")).data, { slug: "acme-inn", free: false, suggestion: "acme-inn-inn" });
-  assert.deepEqual((await world.call("GET", "/api/address/brand-new")).data, { slug: "brand-new", free: true });
+  assert.equal((await world.call("POST", "/api/start/claim", { email: "bo@example.com", code, ...ACME, slug: "acme-inn" })).status, 201);
+  assert.deepEqual((await world.call("GET", "/api/start/address/acme-inn")).data, { slug: "acme-inn", free: false, suggestion: "acme-inn-inn" });
+  assert.deepEqual((await world.call("GET", "/api/start/address/brand-new")).data, { slug: "brand-new", free: true });
 });
 
 test("an address, tint or keeper's name that is malformed is refused before the code is checked", async () => {
@@ -72,9 +73,9 @@ test("an address, tint or keeper's name that is malformed is refused before the 
   await world.fill(1);
   const code = await world.codeFor("max@lexgo.cl");
   for (const asked of [{ slug: "ab" }, { slug: "Acme" }, { slug: "a--b" }, { slug: "-acme" }, { tint: "red" }, { keeper: "" }, { name: "" }]) {
-    assert.equal((await world.call("POST", "/api/claim", { email: "max@lexgo.cl", code, ...ACME, ...asked })).status, 400, JSON.stringify(asked));
+    assert.equal((await world.call("POST", "/api/start/claim", { email: "max@lexgo.cl", code, ...ACME, ...asked })).status, 400, JSON.stringify(asked));
   }
-  assert.equal((await world.call("POST", "/api/claim", { email: "max@lexgo.cl", code, ...ACME })).status, 201);
+  assert.equal((await world.call("POST", "/api/start/claim", { email: "max@lexgo.cl", code, ...ACME })).status, 201);
 });
 
 test("with no ready table the request is kept, and the next table handed to the pool opens it and emails the keeper's invitation", async () => {
@@ -82,7 +83,7 @@ test("with no ready table the request is kept, and the next table handed to the 
   const answered = await claimAcme(world);
   assert.equal(answered.status, 202);
   assert.equal(answered.data.queued, true);
-  assert.equal((await world.call("GET", "/api/address/acme")).data.free, false);
+  assert.equal((await world.call("GET", "/api/start/address/acme")).data.free, false);
   await world.fill(1);
   const [table] = world.rows("SELECT * FROM tables");
   assert.equal(table.state, "claimed");
@@ -106,7 +107,7 @@ test("a table whose inn refuses its owner token is set aside as failed, with the
   assert.equal(first.email, null);
   assert.match(first.fault, /answered 404 to POST \/api\/inn/);
   assert.equal(second.state, "claimed");
-  const status = await world.call("GET", "/pool", null, { token: POOL_TOKEN });
+  const status = await world.call("GET", "/api/start/pool", null, { token: POOL_TOKEN });
   assert.equal(status.data.tables[0].fault, first.fault);
 });
 

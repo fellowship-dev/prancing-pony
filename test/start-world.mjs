@@ -44,8 +44,7 @@ export function startWorld({ inn = () => null, mailFails = null, routeFails = fa
           return { messageId: "m" + world.letters.length };
         },
       },
-      SITE_ORIGIN: "https://prancingpony.chat",
-      START_PAGE: "https://app.prancingpony.chat",
+      START_PAGE: "https://prancingpony.chat/start",
       ZONE: "prancingpony.chat",
       ZONE_ID,
       MAIL_FROM: "noreply@app.prancingpony.chat",
@@ -71,7 +70,7 @@ export function startWorld({ inn = () => null, mailFails = null, routeFails = fa
     const saved = globalThis.fetch;
     globalThis.fetch = world.fetch;
     try {
-      const response = await handle(new Request("https://app.prancingpony.chat" + path, {
+      const response = await handle(new Request("https://prancingpony.chat" + path, {
         method,
         headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...(token ? { authorization: "Bearer " + token } : {}) },
         body: body ? JSON.stringify(body) : undefined,
@@ -83,11 +82,11 @@ export function startWorld({ inn = () => null, mailFails = null, routeFails = fa
   };
   world.fill = async (count, now = NOON) => {
     for (let at = 1; at <= count; at++) {
-      await world.call("POST", "/pool/tables", { worker: `pony-table-${at}`, address: tableAddress(at), inn: `inn_${at}`, owner_token: tableOwnerToken(at), files: `pony-table-${at}-files` }, { token: POOL_TOKEN, now: new Date(now.getTime() + at) });
+      await world.call("POST", "/api/start/pool/tables", { worker: `pony-table-${at}`, address: tableAddress(at), inn: `inn_${at}`, owner_token: tableOwnerToken(at), files: `pony-table-${at}-files` }, { token: POOL_TOKEN, now: new Date(now.getTime() + at) });
     }
   };
   world.codeFor = async (email, now = NOON) => {
-    const answered = await world.call("POST", "/api/code", { email }, { now });
+    const answered = await world.call("POST", "/api/start/code", { email }, { now });
     if (answered.status !== 202) throw new Error("no code: " + JSON.stringify(answered.data));
     return world.letters.at(-1).subject.replace("Your code: ", "");
   };

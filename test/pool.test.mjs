@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WRANGLER_VERSION_WITHOUT_A_LOCKFILE, bucketAddress, namespacesAddress } from "../bin/workspace.mjs";
@@ -10,7 +10,7 @@ const HEAD = "1111111111111111111111111111111111111111";
 const ACCOUNT = "made-up-account";
 const CLOUDFLARE_TOKEN = "made-up-cloudflare-token";
 const POOL_TOKEN = "made-up-pool-token";
-const START = "https://app.prancingpony.chat";
+const START = "https://prancingpony.chat/api/start";
 const WRANGLER = "wrangler@" + WRANGLER_VERSION_WITHOUT_A_LOCKFILE;
 const SLUG = "table-01010101";
 const WORKER = "pony-" + SLUG;
@@ -156,6 +156,23 @@ test("sweep --dry-run asks the pool what is due and deletes nothing", async () =
   assert.ok(existsSync(join(dir, SLUG + ".keys.json")));
   assert.equal(registerIn(dir)[0].state, "ready");
   assert.ok(world.printed.join("\n").includes(`npx ${WRANGLER} delete --name ${WORKER}`));
+});
+
+test("sweep deletes nothing of a workspace opened by hand, or of one the register does not hold, even when the pool names it", async () => {
+  const dir = aFolder();
+  assert.equal(await main(["fill", "1"], poolWorld(dir)), 0);
+  writeFileSync(join(dir, "register.json"), JSON.stringify(registerIn(dir).map((entry) => ({ ...entry, plan: "team" }))));
+  for (const named of [WORKER, "pony-lexgo"]) {
+    for (const argv of [["sweep"], ["sweep", "--dry-run"]]) {
+      const world = poolWorld(dir, { pool: sweepAnswer([{ worker: named, slug: "acme", files: BUCKET }]) });
+      assert.equal(await main(argv, world), 1, named + " " + argv.join(" "));
+      assert.deepEqual(world.ran.filter(({ command }) => command === "npx"), []);
+      assert.deepEqual(world.asked.map(({ address }) => address), [START + "/pool/sweep"]);
+      assert.match(world.printed.join("\n"), new RegExp(named + " is not a pool workspace"));
+    }
+  }
+  assert.ok(existsSync(join(dir, SLUG + ".keys.json")));
+  assert.deepEqual(registerIn(dir).map(({ plan, state }) => [plan, state]), [["team", "ready"]]);
 });
 
 test("a deletion that stops part way goes on from where it stopped on the next sweep", async () => {

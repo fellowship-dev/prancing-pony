@@ -31,7 +31,6 @@ export interface Mailer {
 export interface Env {
   DB: D1;
   EMAIL: Mailer;
-  SITE_ORIGIN: string;
   START_PAGE: string;
   ZONE: string;
   ZONE_ID: string;

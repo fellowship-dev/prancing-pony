@@ -5,11 +5,9 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": false,
-  "routes": [{ "pattern": "app.prancingpony.chat", "custom_domain": true }],
   "observability": { "enabled": true },
   "vars": {
-    "SITE_ORIGIN": "https://prancingpony.chat",
-    "START_PAGE": "https://app.prancingpony.chat",
+    "START_PAGE": "https://prancingpony.chat/start",
     "ZONE": "prancingpony.chat",
     "ZONE_ID": "",
     "MAIL_FROM": "noreply@app.prancingpony.chat",
