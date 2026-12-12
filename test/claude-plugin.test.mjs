@@ -108,7 +108,6 @@ test("docs/claude-code.md says how to turn the wake on, gives the fixed notice t
   const page = read("docs/claude-code.md");
   const notice = read("rust/src/wake.rs").match(/const NOTICE: &str = "(.+)";/)[1];
   assert.ok(page.includes("/pony-wake off"));
-  assert.match(page, /not yet been run against a real Claude Code session/, "it says once what has not been done");
   assert.match(page, /or after a week idle, until the next prompt/);
   assert.match(page, /needs `pony` 0\.3\.8 or later/);
   assert.ok(page.includes(`> ${notice}`), "the notice in the page is the one the client sends");
@@ -117,7 +116,7 @@ test("docs/claude-code.md says how to turn the wake on, gives the fixed notice t
   assert.match(page, /wire format is undocumented/);
   assert.match(page, /GET \/api\/inbox\?peek=1/);
   const steps = read(`${pluginRoot()}/skills/pony-wake/SKILL.md`);
-  for (const fact of ['`"crossSessionInbound": "accept"`', "`claude --bg`", "wire format is undocumented", "needs pony 0.3.8 or later", "not yet been run against a real Claude Code session"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
+  for (const fact of ['`"crossSessionInbound": "accept"`', "`claude --bg`", "wire format is undocumented", "needs pony 0.3.8 or later"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
   for (const path of ["docs/setup.md", "docs/agents.md", "README.md"]) assert.ok(read(path).includes("claude-code.md#woken-by-a-mention"), `${path} points at it`);
 });
 

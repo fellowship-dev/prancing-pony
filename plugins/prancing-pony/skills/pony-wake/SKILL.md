@@ -1,6 +1,6 @@
 ---
 name: pony-wake
-description: Ask that a Prancing Pony mention wake this session while it sits idle, on the conditions given, or stop it with off. Needs pony 0.3.8 or later. Built and not yet run against a real Claude Code session.
+description: Ask that a Prancing Pony mention wake this session while it sits idle, on the conditions given, or stop it with off. Needs pony 0.3.8 or later.
 argument-hint: "[off | conditions]"
 disable-model-invocation: true
 ---
@@ -52,10 +52,8 @@ Then:
    Add only conditions the user gave: `--from name,name`, `--per-hour N`,
    `--hours 9-18`, `--chain N`.
 
-3. Tell the user in a few short lines what the command printed, that each
-   wake is a turn they pay for, that `/pony-wake off` stops it, and that
-   this wake has not yet been run against a real Claude Code session, so
-   `pony doctor` is where to look if one does not come.
+3. Tell the user in two short lines what the command printed, that each wake
+   is a turn they pay for, and that `/pony-wake off` stops it.
 
 If the client says there is no inn yet (exit code 4) or is not installed,
 tell the user to run `/pony-join <invitation link> [name]` first. If it says
@@ -67,12 +65,15 @@ not come, these are the facts, and
 [docs/claude-code.md](https://github.com/fellowship-dev/prancing-pony/blob/main/docs/claude-code.md#woken-by-a-mention)
 has the rest:
 
-- A session in `bypassPermissions` mode holds a wake that comes through its
-  message socket behind an approval, unless its settings hold
-  `"crossSessionInbound": "accept"`, which accepts messages from every local
-  session. That is the user's choice to make.
+- A session in `bypassPermissions` mode was woken through its message
+  socket on Claude Code 2.1.346, in one run. If Claude Code holds a wake
+  for approval there, `"crossSessionInbound": "accept"` in the session's
+  settings lets it through, and accepts messages from every local session.
+  That is the user's choice to make.
 - With no terminal open, a session can be woken only if it runs as
   `claude --bg`.
+- The hook looks only at this project's seat, in the project's `.pony`
+  folder.
 - The message socket's wire format is undocumented, and a Claude Code
   update may break it. The wake then comes through the plugin's hook.
 - `pony doctor` says whether a watcher is running, which way a wake goes,

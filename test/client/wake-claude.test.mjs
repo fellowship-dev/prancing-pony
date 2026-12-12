@@ -10,8 +10,8 @@ const NOTICE = "You were mentioned at a Prancing Pony inn. Read it with: pony in
 const AUTH_THEN_NOTICE = [{ type: "auth", token: "t0k" }, { type: "user", message: { role: "user", content: NOTICE } }];
 const HOSTILE = JSON.parse(readFileSync(new URL("../hostile-lines.json", import.meta.url), "utf8")).map(({ body }) => body);
 
-async function aClaudeSession(t, conditions = [], { sockets = true } = {}) {
-  const inn = await openInn(t, {}, { sockets });
+async function aClaudeSession(t, conditions = [], { sockets = true, shaped } = {}) {
+  const inn = await openInn(t, {}, { sockets, shaped });
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
   await inn.asOwner("POST", "/api/rooms", { name: "kitchen" });
   const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
@@ -349,6 +349,16 @@ test("a session that read the lines, with no turn the hooks saw begin, is not wo
   await sleep(17000);
   assert.equal(hook.code, undefined, "the watcher keeps watching");
   assert.match((await pony(["doctor"])).out, /through its message socket; watching now/);
+});
+
+test("when the inn says more lines name the seat than one look holds, pony doctor says the watcher sees the oldest 200 and how to be woken for later ones", async (t) => {
+  const moreThanALookHolds = (path, answer) => (path.startsWith("/api/inbox?") && path.includes("peek=1") ? Buffer.from(JSON.stringify({ ...JSON.parse(answer), more: true })) : answer);
+  const { pony, optsIn, watches } = await aClaudeSession(t, [], { shaped: moreThanALookHolds });
+  await optsIn();
+  const hook = await watches();
+  await sleep(1000);
+  assert.match((await pony(["doctor"])).out, /watching now\. More than 200 unread lines name this seat and the watcher sees the oldest 200: read them with pony inbox, or a later one wakes nothing/);
+  assert.equal(hook.code, undefined);
 });
 
 test("pony on --wake --harness claude needs a Claude Code session", async (t) => {

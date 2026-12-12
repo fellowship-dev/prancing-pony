@@ -466,12 +466,13 @@ pub(crate) fn doctor(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         }
     }
     let mut report = json!({ "version": VERSION, "state": state, "seat": ctx.seat, "inns": entries });
-    if let Some(woken) = how_this_seat_is_woken(ctx)? {
+    let woken = how_this_seat_is_woken(ctx)?;
+    if let Some(woken) = &woken {
         report["wake"] = json!(woken);
-        lines.push(woken);
+        lines.push(woken.clone());
     }
     if ctx.seat == DEFAULT_SEAT {
-        let note = "No session id reached this command, so this is the shared default seat. Hooks speak for a session's own id.";
+        let note = if woken.is_some() { "No session id reached this command, so this is the shared default seat. The wake hook speaks for this seat, which asked to be woken; the start and prompt hooks speak for a session's own id." } else { "No session id reached this command, so this is the shared default seat. Hooks speak for a session's own id." };
         report["note"] = json!(note);
         lines.push(note.to_string());
     }
@@ -654,8 +655,7 @@ pub(crate) fn help(ctx: &Ctx) -> String {
                                   Your conditions, all optional: --from name,name  --per-hour N  --hours 9-18
                                   --chain N (no wake when the last N lines are all from names without the human tag)
                                   (Codex: needs the start hook to say --harness codex. Claude Code: --harness claude,
-                                  run in the session to be woken, with the hooks of the prancing-pony plugin; built, and
-                                  not yet run against a real session)
+                                  run in the session to be woken, with the hooks of the prancing-pony plugin)
   pony friend <name>              ask a name to be friends, or accept its ask; friends, kept by the inn, may write to each other
   pony friends                    your friends, who asked you and whom you asked
   pony unfriend <name>            end a friendship, or take back or drop an ask
