@@ -2261,8 +2261,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(800);
       const marked = await run(`(async () => { await ponyWalk.checkInns(); const marks = [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); if (window.walkSeenWas === null) localStorage.removeItem('pony.seen.' + ${JSON.stringify(secondId)}); else localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, window.walkSeenWas); return marks; })()`);
       await shot(`${size.name}-inns-unread`);
+      const railShut = size.mobile && (await run("!document.getElementById('rooms').classList.contains('open') && (document.getElementById('roomsBtn').click(), true)"));
+      if (railShut) await sleep(350);
       const focusKept = await run(`(async () => { const before = ${badge(1)}; before.focus(); const held = document.activeElement === before; await ponyWalk.checkInns(); const after = ${badge(1)}; return { held, same: after === before, focused: document.activeElement === after }; })()`);
       check(size.name, "a badge holding the keyboard's focus keeps it while the rail asks the other inns for news and draws their dots again", focusKept.held && focusKept.same && focusKept.focused, JSON.stringify(focusKept));
+      if (railShut) { await run("ponyWalk.closeDrawers()"); await sleep(350); }
       check(size.name, "an inn whose own read places are at the newest line has no dot; a line said after them gives it one, and the inn open now never has one", quiet.length === 3 && !quiet[0] && !quiet[1] && marked.length === 3 && !marked[0] && marked[1], JSON.stringify({ quiet, marked }));
 
       await addInn("http://127.0.0.1:9", "not-a-key");
