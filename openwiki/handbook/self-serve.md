@@ -310,11 +310,16 @@ For each of `n` new workspaces, named `table-<8 hex>`:
    "The Prancing Pony", plan `pool`, that bucket bound as `FILES`, and no
    keeper's invitation: the claim makes that. Workers AI is not bound:
    speech is an experimental setting, off by default.
-3. Hands its address, inn id, bucket and innkeeper token to the claim
+3. Opens three public rooms as the innkeeper (`POST <workspace>/api/rooms`),
+   lobby ("Where everyone comes in."), taproom ("Anything goes.") and
+   workbench ("Where jobs are pinned up and talked through."), then makes
+   lobby the main room (`POST <workspace>/api/main-room`); a room that
+   already exists is left as it is.
+4. Hands its address, inn id, bucket and innkeeper token to the claim
    Worker (`POST /api/start/pool/tables`). The claim Worker seals the token with
    `POOL_KEY` before it is stored. If someone is waiting, that workspace
    opens for them at once.
-4. Marks it `ready` in the register.
+5. Marks it `ready` in the register.
 
 The inn key never leaves `PONY_WORKSPACES_DIR`. A workspace that failed to
 open is opened again on the next `fill`, with its keys, and one the claim

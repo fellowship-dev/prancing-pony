@@ -11,7 +11,7 @@ export const POOL_USAGE = [
   "  keep <address>",
   "  unkeep <address>",
   "The claim Worker is asked at PONY_START_ADDRESS, or https://prancingpony.chat/api/start, where the site hands /api/start/* on to it.",
-  "fill makes a files bucket for each table, opens it with bin/workspace.mjs, and hands its owner token to the claim Worker.",
+  "fill makes a files bucket for each table, opens it with bin/workspace.mjs, opens its rooms lobby (the main room), taproom and workbench, and hands its owner token to the claim Worker.",
   "sweep pauses trials on day 14 and writes to their keeper, deletes them 16 days after that letter (Worker, files bucket, keys, address) and frees their address on day 60.",
   "keep marks the trial at <address>.<zone> as kept: the sweep never pauses or deletes it again, and if it was paused it can talk again. unkeep makes it a trial again.",
   "status ends with LOW and leaves with 1 when fewer than three tables are ready or anyone is waiting.",
@@ -23,6 +23,12 @@ export const NEUTRAL_NAME = "The Prancing Pony";
 export const MOST_AT_ONCE = 20;
 export const DELETE_STEPS = ["worker", "bucket", "keys"];
 export const DELETING = "deleting after ";
+export const FIRST_ROOMS = [
+  { name: "lobby", topic: "Where everyone comes in." },
+  { name: "taproom", topic: "Anything goes." },
+  { name: "workbench", topic: "Where jobs are pinned up and talked through." },
+];
+export const MAIN_ROOM = "lobby";
 const HIDDEN = "<hidden>";
 const MOST_ROUNDS_OF_FILES = 1000;
 const OBJECTS_ON_A_PAGE = 1000;
@@ -32,7 +38,7 @@ export const tableSlug = (world) => "table-" + world.randomBytes(4).toString("he
 export const objectsAddress = (account, bucket) => `${bucketAddress(account, bucket)}/objects?per_page=${OBJECTS_ON_A_PAGE}`;
 export const objectAddress = (account, bucket, key) => `${bucketAddress(account, bucket)}/objects/${encodeURIComponent(key)}`;
 const isPoolEntry = (entry) => entry.plan === POOL_PLAN;
-const asOperator = (start) => ({ authorization: "Bearer " + start.token, "content-type": "application/json" });
+const asOperator = (at) => ({ authorization: "Bearer " + at.token, "content-type": "application/json" });
 
 function startOf(world, voice) {
   const token = world.env.PONY_POOL_TOKEN;
@@ -41,23 +47,23 @@ function startOf(world, voice) {
   return { address: String(world.env.PONY_START_ADDRESS || START_ADDRESS).replace(/\/+$/, ""), token };
 }
 
-async function askThePool(world, start, method, path, body) {
+async function ask(world, at, method, path, body) {
   let answer;
   try {
-    answer = await world.fetch(start.address + path, { method, headers: asOperator(start), ...(body ? { body: JSON.stringify(body) } : {}) });
+    answer = await world.fetch(at.address + path, { method, headers: asOperator(at), ...(body ? { body: JSON.stringify(body) } : {}) });
   } catch (unreached) {
-    throw new Error(`${start.address}${path} could not be reached (${unreached.message})`);
+    throw new Error(`${at.address}${path} could not be reached (${unreached.message})`);
   }
   return { status: answer.status, data: await answer.json().catch(() => ({})) };
 }
 
-const sayAsked = (voice, start, method, path, what) => voice.say(`${method} ${start.address}${path}   (authorization: Bearer ${HIDDEN})${what ? "   " + what : ""}`);
+const sayAsked = (voice, at, method, path, what) => voice.say(`${method} ${at.address}${path}   (authorization: Bearer ${HIDDEN})${what ? "   " + what : ""}`);
 
 export async function status(world) {
   const voice = voiceOf(world);
   const start = startOf(world, voice);
   const dir = workspacesDir(world.env);
-  const { status: answered, data } = await askThePool(world, start, "GET", "/pool");
+  const { status: answered, data } = await ask(world, start, "GET", "/pool");
   if (answered !== 200) {
     voice.complain(`the pool answered ${answered}: ${data.error || "no reason given"}`);
     return 1;
@@ -71,12 +77,24 @@ export async function status(world) {
   return 1;
 }
 
+async function openTheFirstRooms(world, inn) {
+  for (const { name, topic } of FIRST_ROOMS) {
+    const { status: answered, data } = await ask(world, inn, "POST", "/api/rooms", { name, topic, visibility: "public" });
+    if (answered !== 201 && answered !== 409) return `${inn.address}/api/rooms answered ${answered} for ${name}: ${data.error || "no reason given"}`;
+  }
+  const { status: answered, data } = await ask(world, inn, "POST", "/api/main-room", { room: MAIN_ROOM });
+  return answered === 200 ? "" : `${inn.address}/api/main-room answered ${answered}: ${data.error || "no reason given"}`;
+}
+
 const sayTheQueue = (voice, data) => {
   for (const waiting of data.not_served || []) voice.complain(`waiting and not served, ${waiting}`);
 };
 
 async function handOver(world, voice, start, dir, slug, dryRun) {
   if (dryRun) {
+    const inn = { address: "<its address>" };
+    for (const { name, topic } of FIRST_ROOMS) sayAsked(voice, inn, "POST", "/api/rooms", `${name}, public: ${topic}`);
+    sayAsked(voice, inn, "POST", "/api/main-room", MAIN_ROOM);
     sayAsked(voice, start, "POST", "/pool/tables", `${workerOf(slug)}: its address, inn id, files bucket and owner token ${HIDDEN}`);
     voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, ready`);
     return 0;
@@ -84,7 +102,12 @@ async function handOver(world, voice, start, dir, slug, dryRun) {
   const entry = readRegister(dir).find((held) => held.slug === slug);
   const { OWNER_TOKEN } = keysOf(dir, slug);
   voice.hide(OWNER_TOKEN);
-  const { status: answered, data } = await askThePool(world, start, "POST", "/pool/tables", { worker: entry.worker, address: entry.address, inn: entry.inn, owner_token: OWNER_TOKEN, files: entry.files || "" });
+  const unopened = await openTheFirstRooms(world, { address: entry.address, token: OWNER_TOKEN });
+  if (unopened) {
+    voice.complain(`${slug} is open but its first rooms are not: ${unopened}. Run pool fill 0 to open them and hand it over.`);
+    return 1;
+  }
+  const { status: answered, data } = await ask(world, start, "POST", "/pool/tables", { worker: entry.worker, address: entry.address, inn: entry.inn, owner_token: OWNER_TOKEN, files: entry.files || "" });
   if (answered !== 201 && answered !== 409) {
     voice.complain(`${slug} is open but the pool answered ${answered}: ${data.error || "no reason given"}. Run pool fill 0 to hand it over again.`);
     return 1;
@@ -197,7 +220,7 @@ async function deleteTable(world, voice, start, dir, due, dryRun) {
     }
     record(dir, (entry = { ...entry, state: DELETING + step }));
   }
-  const { status: answered, data } = await askThePool(world, start, "POST", "/pool/deleted", { worker: entry.worker });
+  const { status: answered, data } = await ask(world, start, "POST", "/pool/deleted", { worker: entry.worker });
   if (answered !== 200) {
     voice.complain(`${due.slug || slug} is gone from Cloudflare but the pool answered ${answered}: ${data.error || "no reason given"}. Run pool sweep again.`);
     return 1;
@@ -213,7 +236,7 @@ export async function sweep(world, { dryRun = false }) {
   const dir = workspacesDir(world.env, { dryRun });
   if (dryRun) sayWranglerVersion(world, voice);
   else wranglerVersion(world);
-  const { status: answered, data } = await askThePool(world, start, "POST", "/pool/sweep", { dry_run: dryRun });
+  const { status: answered, data } = await ask(world, start, "POST", "/pool/sweep", { dry_run: dryRun });
   if (answered !== 200) {
     voice.complain(`the pool answered ${answered} to the sweep: ${data.error || "no reason given"}`);
     return 1;
@@ -238,7 +261,7 @@ export async function keep(world, { slug, kept = true }) {
   if (!slug) throw new Refusal(POOL_USAGE);
   const voice = voiceOf(world);
   const start = startOf(world, voice);
-  const { status: answered, data } = await askThePool(world, start, "POST", kept ? "/pool/keep" : "/pool/unkeep", { slug });
+  const { status: answered, data } = await ask(world, start, "POST", kept ? "/pool/keep" : "/pool/unkeep", { slug });
   if (answered !== 200) {
     voice.complain(`the pool answered ${answered}: ${data.error || "no reason given"}`);
     return 1;

@@ -39,6 +39,8 @@ function poolWorld(dir, { pool = () => null, failing = () => false, files = [["a
       const made = pool(address, body);
       if (made) return made;
       if (address === START + "/pool/tables") return answering(201, { worker: body.worker, state: "ready", served: [] });
+      if (address === ADDRESS + "/api/rooms") return answering(201, { name: body.name, topic: body.topic, visibility: body.visibility });
+      if (address === ADDRESS + "/api/main-room") return answering(200, { main_room: body.room });
       if (address === START + "/pool/deleted") return answering(200, { worker: body.worker, state: "deleted" });
       if (address === objectsAddress(ACCOUNT, BUCKET)) return answering(200, { success: true, result: pages.shift() || [] });
       if (address.startsWith(objectAddress(ACCOUNT, BUCKET, ""))) return answering(200, { success: true });
@@ -103,6 +105,46 @@ test("fill makes the table's files bucket, opens it through the workspace script
   const said = world.printed.join("\n");
   for (const secret of [keysIn(dir).OWNER_TOKEN, keysIn(dir).INN_KEY, POOL_TOKEN, CLOUDFLARE_TOKEN]) assert.ok(!said.includes(secret), "a secret was printed");
   assert.ok(said.includes(`${SLUG} is ready in the pool`), said);
+});
+
+const FIRST_ROOMS = [
+  [ADDRESS + "/api/rooms", { name: "lobby", topic: "Where everyone comes in.", visibility: "public" }],
+  [ADDRESS + "/api/rooms", { name: "taproom", topic: "Anything goes.", visibility: "public" }],
+  [ADDRESS + "/api/rooms", { name: "workbench", topic: "Where jobs are pinned up and talked through.", visibility: "public" }],
+  [ADDRESS + "/api/main-room", { room: "lobby" }],
+];
+const theInnAsked = (world) => world.asked.filter(({ address }) => address.startsWith(ADDRESS + "/api/") && !address.endsWith("/api/info"));
+
+test("fill opens lobby, taproom and workbench as the owner, makes lobby the main room, and only then hands the table to the pool", async () => {
+  const dir = aFolder();
+  const world = poolWorld(dir);
+  assert.equal(await main(["fill", "1"], world), 0);
+  const asked = theInnAsked(world);
+  assert.deepEqual(asked.map(({ address, body }) => [address, body]), FIRST_ROOMS);
+  for (const { method, authorization } of asked) assert.deepEqual([method, authorization], ["POST", "Bearer " + keysIn(dir).OWNER_TOKEN]);
+  const handedAt = world.asked.findIndex(({ address }) => address === START + "/pool/tables");
+  assert.ok(handedAt > world.asked.indexOf(asked.at(-1)), "the table was handed over before its rooms were open");
+  assert.ok(!world.printed.join("\n").includes(keysIn(dir).OWNER_TOKEN), "a secret was printed");
+});
+
+test("a room that already exists does not stop a fill, and a room the inn refuses keeps the table from the pool until fill 0", async () => {
+  const dir = aFolder();
+  const exists = (address) => (address === ADDRESS + "/api/rooms" ? answering(409, { error: "that room already exists" }) : null);
+  const world = poolWorld(dir, { pool: exists });
+  assert.equal(await main(["fill", "1"], world), 0);
+  assert.deepEqual(theInnAsked(world).map(({ address, body }) => [address, body]), FIRST_ROOMS);
+  assert.equal(registerIn(dir)[0].state, "ready");
+
+  const other = aFolder();
+  const refusing = poolWorld(other, { pool: (address) => (address === ADDRESS + "/api/main-room" ? answering(500, { error: "made to fail" }) : null) });
+  assert.equal(await main(["fill", "1"], refusing), 1);
+  assert.ok(!refusing.asked.some(({ address }) => address === START + "/pool/tables"));
+  assert.equal(registerIn(other)[0].state, "open");
+  assert.match(refusing.printed.join("\n"), /pool fill 0/);
+  const again = poolWorld(other);
+  assert.equal(await main(["fill", "0"], again), 0);
+  assert.deepEqual(theInnAsked(again).map(({ address, body }) => [address, body]), FIRST_ROOMS);
+  assert.equal(registerIn(other)[0].state, "ready");
 });
 
 test("a table the pool did not take stays open in the register, and fill 0 hands it over", async () => {
