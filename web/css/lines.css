@@ -52,6 +52,7 @@ pre.code button { position: sticky; float: right; top: 0; right: 0; font: 12px v
 #peopleList .row { padding: 4px 8px; }
 #peopleList .name { white-space: normal; overflow-wrap: anywhere; }
 #peopleList .display { color: var(--text); font-weight: 500; }
+#peopleList .pill, #peopleList .handle { display: inline-block; }
 #peopleList .row.away { opacity: var(--away); }
 #peopleList .remove { flex: none; font-size: 12px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; }
 #peopleList .remove:hover { color: var(--negative); }
