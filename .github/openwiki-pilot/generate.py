@@ -75,7 +75,7 @@ with subprocess.Popen(
             expected = page["plan"]["path"].lstrip("/")
             results = tool("search", root=str(root), query=page["query"], limit=5)
             ref = f"{expected}#{page['section']}"
-            rank = next((i for i, hit in enumerate(results["results"], 1) if ref in hit["refs"]), None)
+            rank = next((i for i, hit in enumerate(results["results"], 1) if ref == hit["ref"]), None)
             assert rank, results
             print(f"query rank: {rank} ({ref})", flush=True)
             read = tool("read", root=str(root), page=expected, sections=[page["section"]], includeProvenance=True)
