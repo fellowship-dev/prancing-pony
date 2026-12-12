@@ -58,7 +58,13 @@ button, is drawn by `web/src/switcher/rail.tsx` from the signals in
 Archived list and the direct messages list are drawn by
 `web/src/rooms/list.tsx`, the room's title and topic by
 `web/src/rooms/header.tsx` and its note by `web/src/rooms/note.tsx`, in the
-empty elements `docs/index.html` keeps for them. Preact and its signals are
+empty elements `docs/index.html` keeps for them. The room's log, its lines,
+its notices and Load earlier lines, is drawn by `web/src/lines/log.tsx` in the
+empty `#log`; a line, with its name row, its reply quote, its body as
+`web/src/richtext.ts` draws it, Show more and its choices, by
+`web/src/lines/line.tsx`, and its reactions and the + that reacts by
+`web/src/lines/reactions.tsx`. The display names and role tags the lines
+show are signals in `web/src/session.ts`. Preact and its signals are
 vendored in `web/vendor/`, copied unedited from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
 to `site/app/vendor/`, and one import map in `docs/index.html` names them, so

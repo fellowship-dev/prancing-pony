@@ -99,7 +99,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, checkInns, current, drawInns, dropDoor, el, forgetEveryInn, forgetKept, headRoom, hideDoor, holdRooms, hostOf, identicon, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, drawInns, dropDoor, el, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, people, pointsByTouch, preview, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, store, tabTitle, tell, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -114,9 +114,9 @@ function icon(name) {
 }
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
-let lastSeq = 0, lastShown = null, missed = 0;
+let lastSeq = 0, missed = 0;
 let seen = {}, timers = [], shown = [], present = [], listed = new Set();
-let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
+let palette = [], currency = null, moderatorsJudge = false, replyingTo = null, pickerFor = 0;
 let keptOfMe = { display: "", status: "" };
 let attaching = [], hearing = "", hearingSince = 0, hearingTick = null, hearingTurn = 0;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
@@ -305,7 +305,7 @@ function leaveInnHere() {
   if (current.value && me) stepOut();
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
-  listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
+  listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" };
   forgetKeptFiles(); dropAttached(); dropDictation(); present = [];
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
@@ -424,8 +424,7 @@ async function openFirstRoom() { const first = rooms.value.find((room) => !room.
 
 function showEmpty() {
   headRoom(null);
-  $("log").replaceChildren(el("div", null, guest ? "No rooms are open yet." : "No rooms yet. Open one from the left."));
-  $("log").firstChild.id = "empty";
+  clearLog(guest ? "No rooms are open yet." : "No rooms yet. Open one from the left.");
   archivedHere.value = false; dmShut = ""; $("leaveDmBtn").hidden = true; showWhetherArchived();
   $("composer").hidden = true; $("status").hidden = true;
 }
@@ -442,7 +441,7 @@ function showWhetherArchived() {
 
 async function openRoom(name) {
   const turn = innTurn;
-  current.value = name; lastSeq = 0; wire.heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; wire.catching = null;
+  current.value = name; lastSeq = 0; wire.heardTo = 0; missed = 0; shown = []; present = []; closePicker(); sending.length = 0; wire.catching = null;
   const room = rooms.value.find((r) => r.name === name) || archived.value.find((r) => r.name === name) || { name, topic: "" };
   archivedHere.value = !!room.archived; dmShut = whyDmTakesNothing(room);
   headRoom(room);
@@ -450,16 +449,15 @@ async function openRoom(name) {
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
   noteAnswer.value = null; replyTo(null); showWhetherArchived(); loadNote(name);
   if (!$("find").hidden) closeFind();
-  $("log").replaceChildren(); forgetKeptFiles(); dropAttached(); dropDictation();
+  clearLog(); forgetKeptFiles(); dropAttached(); dropDictation();
   closeDrawers();
   unmark(name); showRooms();
   keepRoom(slot, name);
   try {
     const data = await read("/api/rooms/" + encodeURIComponent(name) + "/messages?limit=200");
     if (current.value !== name || turn !== innTurn) return;
-    if (!data.messages.length) $("log").append(el("div", "note", "Nothing has been said here yet."));
-    data.messages.forEach(draw);
-    if (data.messages.length >= 200) offerEarlier();
+    if (!data.messages.length) tell("Nothing has been said here yet.");
+    draw(data.messages, data.messages.length >= 200);
     markSeen(data.last);
     toBottom();
   } catch (error) { note(error.message); }
@@ -520,29 +518,15 @@ async function goToRoom(name) {
   else note("There is no room called " + name + " that you can see.");
 }
 
-function drawChips(seq) {
-  const entry = chipRows.get(seq);
-  if (!entry) return;
-  const reactions = entry.message.reactions || {};
-  entry.chips.replaceChildren(...Object.keys(reactions).filter((emoji) => reactions[emoji].length).map((emoji) => {
-    const names = reactions[emoji];
-    const chip = el("button", "chip" + (names.includes(me.nick) ? " mine" : "")); chip.type = "button";
-    chip.append(document.createTextNode(emoji), el("b", null, String(names.length)));
-    chip.title = names.map((name) => name.replace("@", "")).join(", ");
-    chip.onclick = () => react(seq, emoji, !names.includes(me.nick));
-    return chip;
-  }));
-}
-
 function applyReaction({ to, emoji, nick, on }) {
-  const entry = chipRows.get(to);
-  if (!entry || !emoji || !nick) return;
+  if (!emoji || !nick || !lineAt(to)) return;
   const stick = pinned();
-  const reactions = entry.message.reactions || (entry.message.reactions = {});
-  const names = (reactions[emoji] || []).filter((name) => name !== nick);
-  if (on) names.push(nick);
-  reactions[emoji] = names;
-  drawChips(to);
+  changeLine(to, (line) => {
+    const reactions = line.reactions || (line.reactions = {});
+    const names = (reactions[emoji] || []).filter((name) => name !== nick);
+    if (on) names.push(nick);
+    reactions[emoji] = names;
+  });
   if (stick) toBottom();
 }
 
@@ -554,15 +538,15 @@ async function react(seq, emoji, on) {
 }
 
 function openPicker(seq, anchor) {
+  if (!$("picker").hidden && pickerFor === seq) { closePicker(); return; }
   if (archivedHere.value) return;
   const picker = $("picker"), frame = document.querySelector("main").getBoundingClientRect(), at = anchor.getBoundingClientRect();
-  const mine = (chipRows.get(seq).message.reactions) || {};
+  const line = lineAt(seq).line, mine = line.reactions || {}, moderate = moderates();
   picker.replaceChildren(...palette.map((emoji) => {
     const button = el("button", null, emoji); button.type = "button"; button.setAttribute("aria-label", "React with " + emoji);
     button.onclick = () => react(seq, emoji, !(mine[emoji] || []).includes(me.nick));
     return button;
   }));
-  const line = chipRows.get(seq).message, moderate = moderates();
   if (!guest && (!line.kind || line.kind === "ask") && (line.hidden ? moderate || line.hidden.by === me.nick : moderate || line.nick === me.nick)) {
     const fold = el("button", null, line.hidden ? "👁" : "🙈"); fold.type = "button"; fold.setAttribute("aria-label", line.hidden ? "Show this line again" : "Hide this line");
     fold.onclick = () => hideOrShow(seq, line.hidden ? "show" : "hide");
@@ -573,7 +557,7 @@ function openPicker(seq, anchor) {
     reply.onclick = () => { closePicker(); replyTo(seq); };
     picker.append(reply);
   }
-  picker.hidden = false;
+  picker.hidden = false; pickerFor = seq;
   const width = picker.getBoundingClientRect().width;
   picker.style.left = Math.max(8, Math.min(at.right - frame.left - width, frame.width - width - 8)) + "px";
   picker.style.top = Math.max(60, at.top - frame.top - 48) + "px";
@@ -581,7 +565,7 @@ function openPicker(seq, anchor) {
 function closePicker() { $("picker").hidden = true; }
 document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("picker").contains(event.target)) closePicker(); });
 
-function moderates() { return owner || (tagsOf[me.nick] || []).includes("moderator"); }
+function moderates() { return owner || (people.value.tags[me.nick] || []).includes("moderator"); }
 function innLets(answer, otherwise) { return !guest && !archivedHere.value && (answer && typeof answer.may_change === "boolean" ? answer.may_change : otherwise); }
 function mayWriteNote() { return innLets(noteAnswer.value, moderates()); }
 function offerNote() { $("noteBtn").hidden = !mayWriteNote(); }
@@ -590,136 +574,40 @@ function offerArchive() {
   $("archiveBtn").hidden = !may; $("bringBack").hidden = !may;
   $("archiveBtn").querySelector(".name").textContent = archivedHere.value ? "Bring this room back" : "Archive this room";
 }
-function pillsFor(nick) {
-  const holder = el("span", "pills");
-  holder.dataset.nick = nick;
-  fillPills(holder);
-  return holder;
-}
-function fillPills(holder) {
-  const tags = (tagsOf[holder.dataset.nick] || []).filter((tag) => tag !== "innkeeper");
-  holder.replaceChildren(...tags.map((tag) => el("span", "pill", String(tag).slice(0, 16))));
+function draw(messages, earlier) {
+  const fresh = [];
+  let archiving = null;
+  for (const message of messages) {
+    if (message.seq && message.seq <= lastSeq) continue;
+    fresh.push(message);
+    if (message.kind === "archive" || message.kind === "unarchive") archiving = message.kind;
+    if (message.seq) lastSeq = message.seq;
+  }
+  shown.push(...fresh);
+  showLines(fresh, earlier === undefined ? {} : { earlier });
+  if (archiving) { archivedHere.value = archiving === "archive"; showWhetherArchived(); }
+  if (fresh.some((message) => !listed.has(message.nick.replace("@", "")))) drawPeople();
 }
 
-function fillWho(node) {
-  const nick = node.dataset.nick, display = displayOf[nick];
-  node.textContent = node.classList.contains("handle") ? (display ? "@" + nick.replace("@", "") : "") : display || nick.replace("@", "");
-}
-function whoFor(nick, className) { const node = el("span", className); node.dataset.nick = nick; fillWho(node); return node; }
-
-function draw(message) {
-  if (message.seq && message.seq <= lastSeq) return;
-  shown.push(message);
-  paint(message);
-  if (message.kind === "archive" || message.kind === "unarchive") { archivedHere.value = message.kind === "archive"; showWhetherArchived(); }
-  if (!listed.has(message.nick.replace("@", ""))) drawPeople();
-  if (message.seq) lastSeq = message.seq;
+async function loadEarlier() {
+  const first = shown[0].seq, room = current.value;
+  const data = await read("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
+  const older = data.messages.filter((m) => m.seq < first);
+  if (room !== current.value) return;
+  const log = $("log"), from = log.scrollHeight - log.scrollTop;
+  shown = older.concat(shown);
+  showLines(older, { before: true, earlier: older.length === 100 });
+  drawPeople();
+  log.scrollTop = log.scrollHeight - from;
 }
 
-function paint(message) {
-  const log = $("log");
-  if (log.firstChild && log.firstChild.className === "note" && !lastShown) log.replaceChildren();
-  const when = new Date(message.ts);
-  const day = when.toDateString();
-  if (!lastShown || lastShown.day !== day) { const sep = el("div", "day"); sep.append(el("span", null, when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))); log.append(sep); }
-  const step = WORK_STEPS.includes(message.kind);
-  const first = !lastShown || lastShown.day !== day || lastShown.nick !== message.nick || message.ts - lastShown.ts > 5 * 60000;
-  const row = el("div", "msg" + (first ? " first" : "") + (message.nick !== me.nick && mentionsMe(message.body) ? " mention" : "") + (step ? " step" : ["note", "hide", "show", "remove", "archive", "unarchive"].includes(message.kind) ? " aside" : ""));
-  if (step) row.onclick = (event) => { if (!event.target.closest("button, a")) openWork(); };
-  const left = el("div");
-  const right = el("div");
-  if (first) {
-    left.append(identicon(message.nick));
-    const top = el("div", "head-row");
-    top.append(whoFor(message.nick, "who" + (message.nick.startsWith("@") ? " owner" : "")), whoFor(message.nick, "handle"), pillsFor(message.nick), el("span", "time", when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })));
-    if (message.imported) top.append(" ", el("span", "imported", "· imported from " + String(message.imported).slice(0, 20).replace(/^./, (letter) => letter.toUpperCase())));
-    right.append(top);
-  }
-  if (message.re) {
-    const parent = shown.find((line) => line.seq === message.re);
-    const quote = el("button", "quote", parent ? "↩ " + parent.nick.replace("@", "") + ": " + String(parent.body).replace(/\s+/g, " ").slice(0, 120) : "↩ an earlier line"); quote.type = "button";
-    quote.onclick = (event) => { event.stopPropagation(); const there = chipRows.get(message.re); if (there) there.chips.closest(".msg").scrollIntoView({ block: "center" }); };
-    right.append(quote);
-  }
-  const body = el("div", "body");
-  fillBody(body, message);
-  let more = null;
-  if (String(message.body).length > 600 || String(message.body).split("\n").length > 9) {
-    body.classList.add("clip");
-    more = el("button", "more", "Show more"); more.type = "button";
-    more.onclick = () => { const folded = body.classList.toggle("clip"); more.textContent = folded ? "Show more" : "Show less"; };
-  }
-  right.append(body);
-  if (more) right.append(more);
-  if (message.seq && !message.hidden && Array.isArray(message.choices) && message.choices.length && message.nick !== me.nick && !guest) {
-    const offered = el("div", "choices");
-    for (const choice of message.choices.slice(0, 4).map((one) => String(one).slice(0, 60))) {
-      const pick = el("button", null, choice); pick.type = "button";
-      pick.onclick = async (event) => {
-        event.stopPropagation();
-        offered.querySelectorAll("button").forEach((button) => (button.disabled = true));
-        const answer = "@" + message.nick.replace("@", "") + " " + choice;
-        if ((await say(answer)) && current.value) await catchUp(current.value); else offered.querySelectorAll("button").forEach((button) => (button.disabled = false));
-      };
-      offered.append(pick);
-    }
-    right.append(offered);
-  }
-  if (message.seq) {
-    const chips = el("div", "reacts");
-    right.append(chips);
-    chipRows.set(message.seq, { chips, message });
-    drawChips(message.seq);
-    const add = el("button", "addreact", "+"); add.type = "button"; add.setAttribute("aria-label", "React to this line");
-    add.onclick = (event) => { event.stopPropagation(); openPicker(message.seq, add); };
-    row.append(add);
-    if (!step) row.onclick = (event) => {
-      if (event.target.closest("button, a") || String(getSelection())) return;
-      event.stopPropagation();
-      if ($("picker").hidden) openPicker(message.seq, add); else closePicker();
-    };
-  }
-  row.append(left, right);
-  row.title = when.toLocaleString();
-  log.append(row);
-  lastShown = { day, nick: message.nick, ts: message.ts };
-  if (!$("find").hidden && $("find").value) find($("find").value);
-}
-
-function offerEarlier() {
-  if ($("earlier") || !shown.length) return;
-  const button = el("button", null, "Load earlier lines"); button.id = "earlier"; button.type = "button";
-  button.onclick = async () => {
-    const first = shown[0].seq, room = current.value;
-    button.disabled = true;
-    try {
-      const data = await read("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
-      const older = data.messages.filter((m) => m.seq < first);
-      if (room !== current.value) return;
-      const log = $("log"), from = log.scrollHeight - log.scrollTop;
-      shown = older.concat(shown);
-      log.replaceChildren(); lastShown = null;
-      if (older.length === 100) offerEarlier();
-      shown.forEach(paint);
-      drawPeople();
-      log.scrollTop = log.scrollHeight - from;
-    } catch (error) { button.disabled = false; }
-  };
-  $("log").prepend(button);
-}
-
-function note(text, kind) { $("log").append(el("div", kind ? "note " + kind : "note", text)); if (pinned()) toBottom(); }
+function note(text, kind) { tell(text, kind || ""); if (pinned()) toBottom(); }
 
 const sending = [];
 function showAsSending(text) {
-  const log = $("log"), before = log.lastChild, kept = lastShown;
-  paint({ nick: me.nick, body: text, ts: Date.now() });
-  lastShown = kept;
-  const added = [];
-  for (let node = before && before.isConnected ? before.nextSibling : log.firstChild; node; node = node.nextSibling) added.push(node);
-  added.forEach((node) => node.classList.add("pending"));
+  const drawn = showLines([{ nick: me.nick, body: text, ts: Date.now() }], { pending: true });
   toBottom();
-  const entry = { text, forget: () => { const at = sending.indexOf(entry); if (at >= 0) sending.splice(at, 1); added.forEach((node) => node.remove()); } };
+  const entry = { text, forget: () => { const at = sending.indexOf(entry); if (at >= 0) sending.splice(at, 1); drawn(); } };
   sending.push(entry);
   return entry;
 }
@@ -730,7 +618,7 @@ function arrive(message) {
   const mine = message.nick === me.nick && sending.find((entry) => entry.text === message.body);
   if (mine) mine.forget();
   if (message.nick === me.nick && unsent.has(message.body) && $("text").value === message.body) { $("text").value = ""; grow(); }
-  draw(message);
+  draw([message]);
   if (WORK_STEPS.includes(message.kind) && sheetShows("work")) openWork(workAim, true);
   if (message.kind === "note") loadNote(current.value);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
@@ -746,7 +634,7 @@ const unsent = new Map();
 async function say(text) {
   const failed = unsent.get(text);
   const once = failed && Date.now() - failed.at < UNSENT_KEPT_MS ? failed.once : newMark();
-  try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); $("log").querySelectorAll(".note.unsent").forEach((notice) => notice.remove()); return true; }
+  try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/messages", { as: me.as, body: text, once, ...(replyingTo ? { re: replyingTo } : {}) }); unsent.delete(text); replyTo(null); forgetNotes((notice) => notice.tone === "unsent"); return true; }
   catch (error) {
     unsent.set(text, { once, at: Date.now() });
     const noAnswerAtAll = !("status" in error) || navigator.onLine === false;
@@ -756,26 +644,11 @@ async function say(text) {
   }
 }
 
-function fillBody(body, message) {
-  if (!message.hidden) return body.replaceChildren(rich(message.body));
-  const fold = el("button", "fold", "hidden by " + String(message.hidden.by).replace("@", "") + " · tap to read"); fold.type = "button";
-  fold.onclick = (event) => {
-    event.stopPropagation();
-    const words = el("div", "folded"); words.append(rich(message.body));
-    const again = el("button", "fold", "fold it again"); again.type = "button";
-    again.onclick = (click) => { click.stopPropagation(); fillBody(body, message); };
-    body.replaceChildren(words, again);
-  };
-  body.replaceChildren(fold);
-}
-
 function foldOrUnfold(step) {
-  const line = shown.find((one) => one.id === step.ref), there = line && chipRows.get(line.seq);
-  if (!there) return;
-  line.hidden = step.kind === "hide" ? { by: step.nick, at: step.ts } : null;
-  const row = there.chips.closest(".msg"), stick = pinned();
-  fillBody(row.querySelector(".body"), line);
-  row.querySelectorAll(".choices").forEach((offered) => (offered.hidden = !!line.hidden));
+  const line = shown.find((one) => one.id === step.ref);
+  if (!line || !lineAt(line.seq)) return;
+  const stick = pinned();
+  changeLine(line.seq, (drawn) => { drawn.hidden = step.kind === "hide" ? { by: step.nick, at: step.ts } : null; });
   if (stick) toBottom();
 }
 
@@ -786,11 +659,11 @@ async function hideOrShow(seq, what) {
 }
 
 function replyTo(seq, label) {
-  const line = seq && chipRows.get(seq);
-  replyingTo = line || label ? seq : null;
+  const there = seq && lineAt(seq);
+  replyingTo = there || label ? seq : null;
   $("replying").hidden = !replyingTo;
   if (!replyingTo) return;
-  $("replying").firstChild.textContent = "↩ " + (label || line.message.nick.replace("@", "") + ": " + String(line.message.body).replace(/\s+/g, " ")).slice(0, 120);
+  $("replying").firstChild.textContent = label ? "↩ " + label.slice(0, 120) : quoteOf(there.line);
   $("text").focus();
 }
 $("replyOff").append(icon("cross"));
@@ -825,10 +698,10 @@ async function loadPeople() {
     present = data.here;
     const meHere = data.here.find((person) => person.nick === me.nick);
     if (meHere) keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) };
-    for (const person of data.here) if (Array.isArray(person.tags)) tagsOf[person.nick] = person.tags.map(String);
-    for (const person of data.here) { if (person.display) displayOf[person.nick] = String(person.display).slice(0, 40); else delete displayOf[person.nick]; }
-    document.querySelectorAll("#log .pills").forEach(fillPills);
-    document.querySelectorAll("#log .who, #log .handle").forEach(fillWho);
+    const tags = { ...people.value.tags }, shownAs = { ...people.value.display };
+    for (const person of data.here) if (Array.isArray(person.tags)) tags[person.nick] = person.tags.map(String);
+    for (const person of data.here) { if (person.display) shownAs[person.nick] = String(person.display).slice(0, 40); else delete shownAs[person.nick]; }
+    if (JSON.stringify({ display: shownAs, tags }) !== JSON.stringify(people.value)) people.value = { display: shownAs, tags };
     offerNote(); offerArchive();
     drawPeople();
   } catch (error) {}
@@ -905,14 +778,15 @@ $("archiveBtn").onclick = askToArchive;
 $("bringBack").onclick = askToArchive;
 
 function drawPeople() {
-  const people = roomPeople(), removed = removedNames(), mayRemove = !guest && moderates();
-  listed = new Set(people.map((person) => bareName(person.nick)));
-  const rows = people.map((person) => {
+  const everyone = roomPeople(), removed = removedNames(), mayRemove = !guest && moderates();
+  listed = new Set(everyone.map((person) => bareName(person.nick)));
+  const rows = everyone.map((person) => {
     const row = el("div", "row" + (person.away ? " away" : ""));
     const mine = person.nick === me.nick, plain = bareName(person.nick), gone = !!person.away && removed.has(plain);
-    const tags = person.tags || tagsOf[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
-    const name = el("span", "name", displayOf[person.nick] ? null : plain + (mine ? " (you)" : ""));
-    if (displayOf[person.nick]) name.append(el("span", "display", displayOf[person.nick]), el("span", "handle", "@" + plain), mine ? " (you)" : "");
+    const tags = person.tags || people.value.tags[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
+    const shownAs = people.value.display[person.nick];
+    const name = el("span", "name", shownAs ? null : plain + (mine ? " (you)" : ""));
+    if (shownAs) name.append(el("span", "display", shownAs), el("span", "handle", "@" + plain), mine ? " (you)" : "");
     for (const tag of tags) name.append(el("span", "pill", String(tag).slice(0, 16)));
     if (gone) name.append(el("span", "pill", "removed"));
     if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
@@ -926,10 +800,10 @@ function drawPeople() {
     }
     return row;
   });
-  const firstAway = people.findIndex((person) => person.away);
+  const firstAway = everyone.findIndex((person) => person.away);
   if (firstAway >= 0) rows.splice(firstAway, 0, el("div", "label", "Not here now"));
   $("peopleList").replaceChildren(...rows);
-  if (!people.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
+  if (!everyone.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
 }
 
 const isMe = (name) => !!me && bareName(name) === bareName(me.nick);
@@ -1293,21 +1167,12 @@ answerAtTheDoor({
   guest: async () => { base = ""; key = ""; try { await open(); } catch (error) { $("app").hidden = true; showDoor(error.message); } },
 });
 
-function find(query) {
-  query = query.trim().toLowerCase();
-  let hits = 0;
-  for (const row of $("log").children) {
-    if (row.classList.contains("msg")) { const miss = !!query && !row.textContent.toLowerCase().includes(query); row.classList.toggle("miss", miss); if (!miss) hits += 1; }
-    else if (row.classList.contains("day")) row.classList.toggle("miss", !!query);
-  }
-  return hits;
-}
-function closeFind() { $("find").value = ""; find(""); $("find").hidden = true; $("roomTopic").hidden = false; }
+function closeFind() { $("find").value = ""; findInLog(""); $("find").hidden = true; $("roomTopic").hidden = false; }
 $("findBtn").onclick = () => {
   if (!$("find").hidden) return closeFind();
   $("find").hidden = false; $("roomTopic").hidden = true; $("find").focus();
 };
-$("find").oninput = () => find($("find").value);
+$("find").oninput = () => findInLog($("find").value);
 $("find").onkeydown = (event) => {
   if (event.key === "Escape") { event.stopPropagation(); closeFind(); }
   if (event.key === "Enter" && !event.isComposing && $("find").value.trim()) { event.preventDefault(); searchRoom($("find").value.trim()); }
@@ -1322,7 +1187,7 @@ async function searchRoom(words) {
   for (const line of found) {
     const hit = el("button", "found"); hit.type = "button";
     hit.append(el("small", null, line.nick.replace("@", "") + " · " + new Date(line.ts).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })), document.createTextNode(String(line.body).replace(/\s+/g, " ").slice(0, 160)));
-    hit.onclick = () => { const there = chipRows.get(line.seq); closeSheet(); if (there) { closeFind(); there.chips.closest(".msg").scrollIntoView({ block: "center" }); } };
+    hit.onclick = () => { const there = lineAt(line.seq); closeSheet(); if (there && there.row) { closeFind(); there.row.scrollIntoView({ block: "center" }); } };
     box.insertBefore(hit, acts);
   }
 }
@@ -1479,7 +1344,7 @@ function suggest() {
   const typed = (hit[2] || "").toLowerCase(), oneWord = !/\s/.test(typed), written = oneWord ? "" : typed.split(/\s/)[0];
   const mine = me.nick.replace("@", "");
   const everyone = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"].filter((name) => name !== mine);
-  const shownAs = (name) => String(displayOf[name] || displayOf["@" + name] || "").toLowerCase();
+  const shownAs = (name) => String(people.value.display[name] || people.value.display["@" + name] || "").toLowerCase();
   const byDisplayName = (name) => !!typed && (shownAs(name).startsWith(typed) || shownAs(name).includes(" " + typed));
   const place = (name) => (name.toLowerCase() === typed ? 0 : name.toLowerCase() === written ? 3 : oneWord && name.toLowerCase().startsWith(typed) ? 1 : byDisplayName(name) ? 2 : 3);
   const names = EVERYBODY_HERE.includes(typed) ? [typed] : everyone.filter((name) => place(name) < 3).sort((one, other) => place(one) - place(other)).slice(0, 8);
@@ -1488,7 +1353,8 @@ function suggest() {
   list.replaceChildren(...names.map((name, index) => {
     const row = el("button", "row" + (index === choice ? " on" : "")); row.type = "button";
     row.append(el("span", "name", "@" + name));
-    if (displayOf[name] || displayOf["@" + name]) row.append(el("span", "hint", displayOf[name] || displayOf["@" + name]));
+    const hint = people.value.display[name] || people.value.display["@" + name];
+    if (hint) row.append(el("span", "hint", hint));
     row.onmousedown = (event) => { event.preventDefault(); pick(name); };
     return row;
   }));
@@ -1647,16 +1513,28 @@ keepComposerAndSheetAboveKeyboard();
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
 answerInTheRooms({ open: (name) => openRoom(name), label: roomLabel, openNote, loadArchived });
+const drawnInTheLog = answerInTheLog({
+  me: () => me,
+  guest: () => guest,
+  rich,
+  mentionsMe,
+  isWork: (line) => WORK_STEPS.includes(line.kind),
+  openWork: () => openWork(),
+  openPicker,
+  react,
+  choose: async (words) => { if (!(await say(words)) || !current.value) return false; await catchUp(current.value); return true; },
+  loadEarlier,
+});
 bridge(nameTheTab);
 
 window.ponyWalk = {
-  askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, fillBody, forgetInn, hideOrShow, innsKept, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
+  askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, forgetInn, forgetNotes, hideOrShow, innsKept, lineAt, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
   get base() { return base; },
   get catching() { return wire.catching; },
-  get chipRows() { return chipRows; },
   get currency() { return currency; },
   get current() { return current.value; },
-  get displayOf() { return displayOf; },
+  get displayOf() { return people.value.display; },
+  get drawn() { return drawnInTheLog(); },
   get friendsNow() { return friendsNow; },
   get inn() { return inn; },
   get key() { return key; },
@@ -1666,7 +1544,7 @@ window.ponyWalk = {
   get shown() { return shown; },
   get slot() { return slot; },
   get socket() { return wire.socket; },
-  get tagsOf() { return tagsOf; },
+  get tagsOf() { return people.value.tags; },
   get timers() { return timers; },
   get unread() { return unread.value; },
   get watch() { return wire.watch; },

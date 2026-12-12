@@ -10,6 +10,7 @@ const REACHED_BY_THE_VIEWS = [...DRAWN_IN, "archivedToggle"];
 const MOVED = ["roomRow", "drawRooms", "drawDms"];
 const MOST_CALLS = 5;
 const SESSION_BEFORE_THE_ROOMS = ["archived", "archivedWord", "bridge", "current", "holdRooms", "listRooms", "markRooms", "mentioned", "onTheList", "rooms", "showRooms", "unmark", "unread"];
+const COUNTED_WITH_THE_LINES = ["people"];
 const roomFiles = () => {
   try { return readdirSync(new URL("../web/src/rooms/", import.meta.url)).map((name) => read("web/src/rooms/" + name)); } catch { return []; }
 };
@@ -34,7 +35,7 @@ test(`the page reaches the rooms through ${MOST_CALLS} named calls or fewer`, ()
   const main = read("web/src/main.ts");
   const handed = (from) => [...main.matchAll(new RegExp(`export \\{([^}]*)\\} from "${from}";`, "g"))].flatMap((one) => one[1].split(",").map((name) => name.trim()).filter(Boolean));
   const views = handed("\\./rooms/[^\"]+");
-  const added = handed("\\./session\\.ts").filter((name) => !SESSION_BEFORE_THE_ROOMS.includes(name));
+  const added = handed("\\./session\\.ts").filter((name) => !SESSION_BEFORE_THE_ROOMS.includes(name) && !COUNTED_WITH_THE_LINES.includes(name));
   const calls = [...views, ...added];
   assert.ok(views.length > 0, "web/src/main.ts hands the page the rooms' calls from web/src/rooms");
   assert.ok(calls.length <= MOST_CALLS, `web/src/main.ts hands the page ${calls.length} calls for the rooms, from web/src/rooms and new in web/src/session.ts: ${calls.join(", ")}`);

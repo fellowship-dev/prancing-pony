@@ -288,6 +288,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "once the inn has it the line is shown once, at full strength", settled.shown === 1 && settled.pending === 0, JSON.stringify(settled));
     const picked = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.querySelector('.body').textContent === ${JSON.stringify(mine)}); row.querySelector('.body').click(); const open = !document.getElementById('picker').hidden; row.querySelector('.body').click(); return { open, closedAgain: document.getElementById('picker').hidden }; })()`);
     check(size.name, "tapping a line opens the reactions, and tapping it again puts them away", picked.open && picked.closedAgain, JSON.stringify(picked));
+    const moved = await run(`(() => { const rows = [...document.querySelectorAll('#log .msg')].filter((m) => m.querySelector('.addreact')), row = rows.find((m) => m.querySelector('.body').textContent === ${JSON.stringify(mine)}), other = rows[rows.indexOf(row) - 1]; if (!other) return { other: false }; row.querySelector('.addreact').click(); const first = !document.getElementById('picker').hidden; const add = other.querySelector('.addreact'); add.click(); const picker = document.getElementById('picker'), open = !picker.hidden, frame = document.querySelector('main').getBoundingClientRect(), at = add.getBoundingClientRect(), top = parseFloat(picker.style.top), wanted = Math.max(60, at.top - frame.top - 48); ponyWalk.closePicker(); return { other: true, first, open, top, wanted, there: Math.abs(top - wanted) < 1 }; })()`);
+    check(size.name, "with the reactions open on one line, tapping + on another line opens them at that other line in one tap", moved.other && moved.first && moved.open && moved.there, JSON.stringify(moved));
 
     const lost = `lost-answer ${size.name} ${Date.now()} (test line)`;
     const heardBy = async () => (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=200`, { headers: { authorization: "Bearer " + key, "user-agent": "prancing-pony-walk/0.1" } })).json()).messages.filter((m) => m.body === lost).length;
@@ -1682,7 +1684,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const toldTwice = await soon(`${lateNotes} === 2`, 4000);
     const afterReopen = { told: toldTwice, ...(await run(boxNow)), posts: await run("window.walkStatusPosts"), kept: await statusKept(meAs) };
     await shot(`${size.name}-save-refused-after-reopen`);
-    await run(`window.fetch = window.walkPromptFetch; ponyWalk.closeSheet(); [...document.querySelectorAll('#log .note')].filter((one) => one.textContent.includes(${JSON.stringify(lateRefusal)})).forEach((one) => one.remove())`);
+    await run(`window.fetch = window.walkPromptFetch; ponyWalk.closeSheet(); ponyWalk.forgetNotes((one) => one.text.includes(${JSON.stringify(lateRefusal)}))`);
     check(size.name, "a refusal that comes after Cancel is said in the room's lines as a notice, and is not written into the closed box nor into a box opened since, whose Save is on and reads Save", afterCancel.told && !afterCancel.open && !afterCancel.written && afterCancel.posts === 1 && afterReopen.told && afterReopen.open && !afterReopen.written && !afterReopen.off && afterReopen.reads === "Save" && afterReopen.posts === 1 && afterReopen.kept === twiceStatus, JSON.stringify({ afterCancel, afterReopen }));
     await saveInEditBox({ Status: "" });
     if (!(await run("ponyWalk.sockets"))) {
@@ -1763,11 +1765,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const pair = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=10`, { headers: asWalk })).json()).messages;
     const theirLine = pair.find((m) => m.body === `theirs ${secret} (test line)`).seq, myLine = pair.find((m) => m.body === `mine ${secret} (test line)`).seq;
     if ((await post(`/api/rooms/${room}/messages/${theirLine}/hide`, {})).ok) {
-      const bodyOf = (seq) => `ponyWalk.chipRows.get(${seq}).chips.closest('.msg').querySelector('.body')`;
+      const bodyOf = (seq) => `ponyWalk.lineAt(${seq}).row.querySelector('.body')`;
       await until(`${bodyOf(theirLine)}.textContent === "hidden by walk-outside · tap to read"`, "a hidden line folds at once");
       const folded = await run(`(() => { const body = ${bodyOf(theirLine)}; const before = document.getElementById('log').textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelector('.fold').click(); const open = body.textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelectorAll('.fold')[0].click(); return { before, open, again: body.textContent === "hidden by walk-outside · tap to read" }; })()`);
       check(size.name, "a hidden line folds to who hid it, one tap reads its words, another folds it again", !folded.before && folded.open && folded.again, JSON.stringify(folded));
-      const offers = await run(`(() => { const has = (seq, label) => { ponyWalk.openPicker(seq, ponyWalk.chipRows.get(seq).chips.closest('.msg').querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === label); ponyWalk.closePicker(); return there; }; return { mine: has(${myLine}, 'Hide this line'), theirs: has(${theirLine}, 'Show this line again'), moderator: ponyWalk.owner || (ponyWalk.tagsOf[ponyWalk.me.nick] || []).includes("moderator") }; })()`);
+      const offers = await run(`(() => { const has = (seq, label) => { ponyWalk.openPicker(seq, ponyWalk.lineAt(seq).row.querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === label); ponyWalk.closePicker(); return there; }; return { mine: has(${myLine}, 'Hide this line'), theirs: has(${theirLine}, 'Show this line again'), moderator: ponyWalk.owner || (ponyWalk.tagsOf[ponyWalk.me.nick] || []).includes("moderator") }; })()`);
       await run(`ponyWalk.hideOrShow(${myLine}, "hide")`);
       await until(`${bodyOf(myLine)}.querySelector('.fold') !== null`, "the page hides its own line");
       await post(`/api/rooms/${room}/messages/${theirLine}/show`, {});
@@ -1912,7 +1914,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const pictures = await run(`(() => { const b = ${lineWith(pictured)}; const shown = [...b.querySelectorAll('img')].filter((i) => i.naturalWidth > 0); return { shown: shown.length, width: shown[0] ? shown[0].naturalWidth : 0, from: shown[0] ? shown[0].src.split(':')[0] : '', links: b.querySelectorAll('a').length, words: b.textContent }; })()`);
       const askedFor = requested.filter((one) => one.address === keptPicture && one.method === "GET");
       check(size.name, "a picture kept by this inn is fetched with the key in a header, once, and drawn; one from elsewhere stays a link", pictures.shown === 1 && pictures.width === 96 && pictures.from === "blob" && pictures.links === 2 && askedFor.length === 1 && askedFor[0].withKey, JSON.stringify({ ...pictures, askedFor }));
-      await run(`ponyWalk.fillBody(${lineWith(pictured)}, ponyWalk.shown.find((line) => String(line.body).includes(${JSON.stringify(pictured + " ")})))`);
+      await run(`(() => { const line = ponyWalk.shown.find((one) => String(one.body).includes(${JSON.stringify(pictured + " ")})); ponyWalk.arrive({ ...line, id: undefined, reactions: {}, seq: ponyWalk.lastSeq + 1 }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop(); })()`);
       await soon(`[...${lineWith(pictured)}.querySelectorAll('img')].some((i) => i.naturalWidth > 0)`);
       const again = requested.filter((one) => one.address === keptPicture && one.method === "GET").length;
       check(size.name, "the same picture drawn a second time is not fetched a second time", again === 1 && (await run(`[...${lineWith(pictured)}.querySelectorAll('img')].filter((i) => i.naturalWidth > 0).length`)) === 1, `${again} requests`);
@@ -2039,7 +2041,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const refusedByBrowser = await run(notifyRow);
       await showRooms(false);
       await shot(`${size.name}-notify-refused`);
-      await run(`[...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify(NOTIFY_REFUSED)}).forEach((one) => one.remove())`);
+      await run(`ponyWalk.forgetNotes((one) => one.text === ${JSON.stringify(NOTIFY_REFUSED)})`);
       await showRooms(true);
       check(size.name, "when the browser refuses, the room says once that this browser is not allowing notifications for this page, and the row still says Notify me of mentions", refusedByBrowser.label === NOTIFY_OFF && refusedByBrowser.refusals === 1 && refusedByBrowser.kept === "off" && refusedByBrowser.seen, JSON.stringify(refusedByBrowser));
 
@@ -2101,8 +2103,41 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "the rail is drawn by the page's built module: the page's HTML holds it empty and the page's own script neither draws it nor asks the other inns for news", railInHtml !== undefined && railInHtml.trim() === "" && railKept.length === 0, JSON.stringify({ html: (railInHtml || "").trim().slice(0, 40), kept: railKept }));
     const roomsKept = ["function roomRow", "function drawRooms", "function drawDms", '$("roomList")', '$("archivedList")', '$("archivedToggle")', '$("dmList")', '$("roomTitle")', '$("roomNote")'].filter((part) => pageOwnScript.includes(part));
     check(size.name, "the room lists, the room's title and its note are drawn by the page's built module: the page's own script neither draws them nor reaches their elements", roomsKept.length === 0, JSON.stringify({ kept: roomsKept }));
+    const linesKept = ["function paint", "function drawChips", "function fillBody", "function offerEarlier", "function whoFor", "function find(", '$("log").append', '$("log").replaceChildren', "#log ", "chipRows"].filter((part) => pageOwnScript.includes(part));
+    check(size.name, "the room's lines are drawn by the page's built module: the page's own script neither draws a line, a reaction, a notice or Load earlier lines nor reaches into the log's elements", linesKept.length === 0, JSON.stringify({ kept: linesKept }));
     const rowFocus = await run(`(async () => { const row = () => [...document.querySelectorAll('#roomList .row')].find((one) => one.querySelector('.name').textContent === ${JSON.stringify(room)}); const before = row(); if (!before) return { there: false }; before.focus(); const held = document.activeElement === before; await ponyWalk.loadRooms(); const after = row(); return { there: true, held, same: after === before, focused: document.activeElement === after, on: !!after && after.classList.contains('on') }; })()`);
     check(size.name, "a room's row holding the keyboard's focus keeps it while the room list is read again, and still shows the room open now", rowFocus.there && rowFocus.held && rowFocus.same && rowFocus.focused && rowFocus.on, JSON.stringify(rowFocus));
+    const newestSaid = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: asWalk })).json()).messages[0].seq;
+    const newestLine = "[...document.querySelectorAll('#log .msg')].filter((m) => m.querySelector('.reacts')).pop()";
+    const chipOn = (emoji) => `[...((${newestLine}) || document.createElement('i')).querySelectorAll('.chip')].find((chip) => chip.textContent.startsWith(${JSON.stringify(emoji)}))`;
+    const reactFromOutside = (emoji, on) => send(`/api/rooms/${room}/reactions`, { as: outside.as, to: newestSaid, emoji, on });
+    await reactFromOutside("🎉", true);
+    await run("document.dispatchEvent(new Event('visibilitychange'))");
+    const partied = await soon(`!!${chipOn("🎉")}`, 10000);
+    await run(`(() => { const chip = ${chipOn("🎉")}; window.walkHeld = { chip: chip || null, row: chip ? chip.closest('.msg') : null, rows: [...document.querySelectorAll('#log .msg')] }; window.walkDrawnBefore = ponyWalk.drawn; if (chip) chip.focus(); })()`);
+    await reactFromOutside("👍", true);
+    await run("document.dispatchEvent(new Event('visibilitychange'))");
+    const thumbed = await soon("!!window.walkHeld.row && [...window.walkHeld.row.querySelectorAll('.chip')].some((chip) => chip.textContent.startsWith('👍'))", 10000);
+    const oneReaction = await run(`(() => { const was = window.walkDrawnBefore, now = ponyWalk.drawn, seq = ${newestSaid}, renders = (at) => (now.lines[at] || 0) - (was.lines[at] || 0); return { log: now.log - was.log, line: renders(seq), others: Object.keys(now.lines).filter((at) => Number(at) !== seq).reduce((sum, at) => sum + renders(at), 0) }; })()`);
+    check(size.name, "a reaction coming in draws the log a few times at most and draws again only the line it reacts to", thumbed && oneReaction.line >= 1 && oneReaction.others === 0 && oneReaction.log >= 1 && oneReaction.log <= 3, JSON.stringify(oneReaction));
+    const keptInPlace = `kept in place ${size.name} (test line)`;
+    await say(keptInPlace, outside.as);
+    await run("document.dispatchEvent(new Event('visibilitychange'))");
+    const added = await soon(`[...document.querySelectorAll('#log .body')].some((b) => b.textContent === ${JSON.stringify(keptInPlace)})`, 10000);
+    const chipFocus = await run("(() => { const was = window.walkHeld, now = was.row ? [...was.row.querySelectorAll('.chip')].find((chip) => chip.textContent.startsWith('🎉')) : null; return { held: !!was.chip, same: !!now && now === was.chip, focused: !!was.chip && document.activeElement === was.chip, rows: was.rows.length, kept: was.rows.filter((row) => row.isConnected).length }; })()");
+    await reactFromOutside("🎉", false);
+    await reactFromOutside("👍", false);
+    check(size.name, "a reaction holding the keyboard's focus keeps it while another reaction to its line is drawn and a new line comes in, and no line already shown is made again", partied && thumbed && added && chipFocus.held && chipFocus.same && chipFocus.focused && chipFocus.rows > 0 && chipFocus.kept === chipFocus.rows, JSON.stringify({ partied, thumbed, added, ...chipFocus }));
+    {
+      await run(`(() => { const real = window.fetch, room = ponyWalk.current, base = 1e9, said = (seq) => ({ seq, nick: "walk-many", ts: Date.now() - (base + 400 - seq) * 600000, body: "many " + seq + " (test line)" }); const span = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, at) => said(from + at)); const answer = (data) => new Response(JSON.stringify({ last: base + 399, ...data }), { status: 200, headers: { "content-type": "application/json" } }); window.walkManyFetch = real; window.fetch = async (asked, how = {}) => { const address = String(asked); if ((how.method || "GET") !== "GET" || !address.includes("/api/rooms/" + encodeURIComponent(room) + "/messages?")) return real(asked, how); const before = Number(new URL(address, location.href).searchParams.get("before")); if (before) return answer({ messages: span(Math.max(base, before - 100), before) }); if (address.includes("limit=200")) return answer({ messages: span(base + 200, base + 400) }); return answer({ messages: [] }); }; })()`);
+      const drawsWhile = (act, until) => run(`(async () => { const was = ponyWalk.drawn; await (${act}); for (let i = 0; i < 50 && !(${until}); i++) await new Promise((later) => setTimeout(later, 100)); await new Promise((later) => setTimeout(later, 800)); const now = ponyWalk.drawn, lines = Object.keys(now.lines).reduce((sum, at) => sum + now.lines[at] - (was.lines[at] || 0), 0); return { log: now.log - was.log, lines, shown: document.querySelectorAll('#log .msg').length, earlier: !!document.getElementById('earlier') }; })()`);
+      const opened = await drawsWhile("ponyWalk.openRoom(ponyWalk.current)", "document.querySelectorAll('#log .msg').length === 200");
+      const loaded = await drawsWhile("document.getElementById('earlier').click()", "document.querySelectorAll('#log .msg').length === 300");
+      const loadedAgain = await drawsWhile("document.getElementById('earlier').click()", "document.querySelectorAll('#log .msg').length === 400");
+      await run("(async () => { window.fetch = window.walkManyFetch; await ponyWalk.openRoom(ponyWalk.current); })()");
+      const drawsFew = (one, added) => one.log >= 1 && one.log <= 4 && one.lines <= added + 1;
+      check(size.name, "a room opened with 200 lines draws its log a few times, not once a line, and Load earlier lines draws the log a few times and only the lines it adds, each time it is tapped", opened.shown === 200 && opened.earlier && drawsFew(opened, 200) && loaded.shown === 300 && drawsFew(loaded, 100) && loadedAgain.shown === 400 && drawsFew(loadedAgain, 100), JSON.stringify({ opened, loaded, loadedAgain }));
+    }
     if (size.mobile) {
       await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
       await sleep(500);

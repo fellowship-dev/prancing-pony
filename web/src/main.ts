@@ -1,3 +1,4 @@
+import { mountLog } from "./lines/log.tsx";
 import { mountDoor } from "./splash/gate.tsx";
 import { mountRooms } from "./rooms/list.tsx";
 import { mountRail } from "./switcher/rail.tsx";
@@ -5,7 +6,6 @@ import { mountRail } from "./switcher/rail.tsx";
 export { apiAt, fromBase64url } from "./api.ts";
 export { Link } from "./socket.ts";
 export { el, pointsByTouch, wearTint } from "./dom.ts";
-export { identicon } from "./identicon.ts";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
 export { LOGO_TYPES, logoRefusal, logoUnfit, preview } from "./pictures.ts";
 export { Notices, tabTitle } from "./notify.ts";
@@ -15,7 +15,9 @@ export { answerOnTheRail, checkInns, drawInns, INNS_CHECKED_EVERY_MS } from "./s
 export { answerInTheRooms } from "./rooms/room.tsx";
 export { isArchiveOpen } from "./rooms/archive.tsx";
 export { headRoom } from "./rooms/header.tsx";
-export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, rooms, showRooms, unmark, unread } from "./session.ts";
+export { answerInTheLog, quoteOf } from "./lines/line.tsx";
+export { changeLine, clearLog, findInLog, forgetNotes, lineAt, showLines, tell } from "./lines/log.tsx";
+export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, people, rooms, showRooms, unmark, unread } from "./session.ts";
 export { carryOver, dropDoor, forgetEveryInn, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
 
 const root: HTMLElement = document.documentElement;
@@ -28,3 +30,6 @@ const rail = document.getElementById("inns");
 if (rail) mountRail(rail);
 
 mountRooms();
+
+const log = document.getElementById("log");
+if (log) mountLog(log);
