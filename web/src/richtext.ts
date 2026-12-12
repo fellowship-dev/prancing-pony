@@ -16,6 +16,7 @@ const NAME = /^@[a-z0-9_-]+/i;
 const A_JOB_CODE = "[0-9a-f]{8,64}", A_JOB_NUMBER = "\\d{1,7}";
 const JOB = new RegExp("(?<![\\w\\/.@#-])((?:job|contract) #?(?:" + A_JOB_CODE + "|" + A_JOB_NUMBER + "))\\b", "i");
 const ONLY_A_JOB_CODE = new RegExp("^" + A_JOB_CODE + "$"), ONLY_A_JOB_NUMBER = new RegExp("^" + A_JOB_NUMBER + "$");
+const LINE = /(?<![\w-])(lines? \d{1,7}(?:(?:, | and | or |, and |-|–| to )\d{1,7})*)(?![\w-])/i;
 const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
 const BULLET = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/;
 const FENCE = "```";
@@ -107,11 +108,28 @@ export class LineText {
     const frag = document.createDocumentFragment();
     text.split(JOB).forEach((part, index) => {
       const named = index % 2 ? jobNamedIn(part) : null;
-      if (!named) return frag.append(this.plainWords(part));
+      if (!named) return frag.append(this.lineWords(part));
       const link = el("a", "jump", part);
       link.href = jobAddress(this.reader.current(), named);
       link.onclick = (event) => { event.preventDefault(); this.reader.openWork(named); };
       frag.append(link);
+    });
+    return frag;
+  }
+
+  lineWords(text: string): DocumentFragment {
+    const frag = document.createDocumentFragment();
+    text.split(LINE).forEach((part, index) => {
+      if (!(index % 2)) return frag.append(this.plainWords(part));
+      const bits = part.split(/(\d+)/);
+      bits.forEach((bit, at) => {
+        if (!(at % 2)) { if (at) frag.append(bit); return; }
+        const link = el("a", "jump", at === 1 ? bits[0] + bit : bit);
+        link.href = roomAddress(String(this.reader.current()));
+        link.setAttribute("data-line", bit);
+        link.onclick = (event) => event.preventDefault();
+        frag.append(link);
+      });
     });
     return frag;
   }

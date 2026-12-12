@@ -1887,6 +1887,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify(`page child ${noted} (test line)`)})`, "the page's reply appears");
       const said = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=5`, { headers: asWalk })).json()).messages.find((m) => m.body === `page child ${noted} (test line)`);
       check(size.name, "a reply shows the line it answers, and a reply from the page is tied to its line", bar.shown && bar.text.includes("parent " + noted) && said && said.re === parent && (await run("document.getElementById('replying').hidden")), JSON.stringify({ bar, re: said && said.re, parent }));
+      await post(`/api/rooms/${room}/messages`, { body: `see line ${parent} (test line)` });
+      const naming = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: asWalk })).json()).messages[0].seq;
+      await until(`!!document.querySelector('#log a.jump[data-line="${parent}"]')`, "a line named by its number is a link");
+      const jumped = await run(`(() => { const log = document.getElementById('log'), row = [...log.querySelectorAll('.msg')].find((m) => m.querySelector('.body').textContent === ${JSON.stringify(`parent ${noted} (test line)`)}); const seen = () => { const r = row.getBoundingClientRect(), l = log.getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; }; const lit = (press) => { row.classList.remove('lit'); log.scrollTop = log.scrollHeight; press.click(); return row.classList.contains('lit') && seen(); }; return { byNumber: lit([...log.querySelectorAll('a.jump[data-line="${parent}"]')].pop()), byQuote: lit([...log.querySelectorAll('.quote')].filter((q) => q.textContent.includes(${JSON.stringify("parent " + noted)})).pop()), room: ponyWalk.current }; })()`);
+      check(size.name, "a line named by its number, like a reply's quote, scrolls to that line in the room and lights it", jumped.byNumber && jumped.byQuote && jumped.room === room, JSON.stringify(jumped));
+      await post(`/api/rooms/${room}/messages/${naming}/hide`, {});
       const longWord = ("walk" + String(Date.now()).replace(/\d/g, (digit) => "abcdefghij"[digit])).padEnd(60, "x");
       const searcher = await (await post("/api/hello", { name: "walk-search" })).json();
       const longLine = await post(`/api/rooms/${room}/messages`, { as: searcher.as, body: `${longWord} (test line)` });

@@ -95,6 +95,16 @@ test("a job link opens that job and a mention of someone else is not yours", () 
   state.me = { nick: "sam" };
 });
 
+test("a line named by its number is a link that shows that line, and nothing else that looks like one is", () => {
+  const LINE = (n, words) => `<a class="jump" data-line="${n}" href="?room=lobby" onclick>${words}</a>`;
+  assert.equal(inner(drawn("send the three from line 98")), `<p>send the three from ${LINE(98, "line 98")}</p>`);
+  assert.equal(inner(drawn("Lines 98 and 99, line 98's and (line 2027).")), `<p>${LINE(98, "Lines 98")} and ${LINE(99, "99")}, ${LINE(98, "line 98")}'s and (${LINE(2027, "line 2027")}).</p>`);
+  for (const body of ["headline 3", "`line 98`", "#98", "line #98", "lines98", "line 98x", "```\nline 98\n```"]) assert.equal(inner(drawn(body)).includes("data-line"), false, body);
+  let stayed = false;
+  find(drawn("see line 98"), "a").onclick({ preventDefault: () => (stayed = true) });
+  assert.equal(stayed, true, "the line's view shows the line; the link itself goes nowhere");
+});
+
 test("everyone keeps the same picture and colour", () => {
   const SVG = "http://www.w3.org/2000/svg", picture = identicon("sam");
   assert.deepEqual([picture, ...picture.childNodes].map((node) => node.namespaceURI), Array(picture.childNodes.length + 1).fill(SVG));
