@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { OWNER, serverOn } from "./inn.mjs";
 import { openInn, relayOnce } from "./client-helpers.mjs";
+import { DM_ROOM_PREFIX } from "../src/directory.ts";
 
 const NO_SUCH_ROOM = 404;
 
@@ -98,4 +100,34 @@ test("a relay told --rooms and no name says how it is used", async (t) => {
     assert.match(relayed.err, /^usage: .*\[--rooms <room>,<room>\]$/);
   }
   assert.equal(await atSecond.saidIn("lobby"), NO_SUCH_ROOM, "it did not fall back to carrying every room");
+});
+
+test("a relay told --rooms=lobby carries the lobby and no other room", async (t) => {
+  const { first, second, atFirst, atSecond } = await threeRoomsOnTheFirstAndOneOnTheSecond(t);
+
+  const relayed = await relayOnce(first, second, "--rooms=lobby");
+
+  assert.equal(relayed.code, 0, `the relay gave up: ${relayed.err}`);
+  assert.deepEqual(await atSecond.saidIn("lobby"), ["said in the lobby"], "the lobby was named and carried");
+  assert.equal(await atSecond.saidIn("cellar"), NO_SUCH_ROOM, "the cellar was not named and stayed on the first host");
+  assert.equal(await atFirst.saidIn("yard"), NO_SUCH_ROOM, "the yard was not named and stayed on the second host");
+});
+
+test("a relay told a flag it does not know says which and carries nothing", async (t) => {
+  const { first, second, atSecond } = await threeRoomsOnTheFirstAndOneOnTheSecond(t);
+
+  for (const more of [["--room", "lobby"], ["--room=lobby"], ["--rooms", "lobby", "--onse"]]) {
+    const relayed = await relayOnce(first, second, ...more);
+    const unknown = more.find((word) => word.startsWith("--") && word !== "--rooms");
+    assert.equal(relayed.code, 2, `${more.join(" ")}: ${relayed.out} ${relayed.err}`);
+    const [said, usage] = relayed.err.split("\n");
+    assert.equal(said, `${unknown}: not a flag the relay knows, so it does not start`);
+    assert.match(usage, /^usage: .*\[--rooms <room>,<room>\]$/);
+  }
+  assert.equal(await atSecond.saidIn("lobby"), NO_SUCH_ROOM, "it did not start, with every room or with one");
+});
+
+test("the relay, which runs on its own, knows direct messages by the prefix the inn gives them", () => {
+  const relay = readFileSync(new URL("../bin/relay.mjs", import.meta.url), "utf8");
+  assert.equal(relay.match(/^const DM_ROOM_PREFIX = "([^"]+)";$/m)?.[1], DM_ROOM_PREFIX);
 });

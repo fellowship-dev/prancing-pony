@@ -1,13 +1,21 @@
 #!/usr/bin/env node
-const [first, second] = process.argv.slice(2).filter((word) => !word.startsWith("--"));
-const flag = (name, otherwise) => { const at = process.argv.indexOf("--" + name); return at > 0 ? process.argv[at + 1] : otherwise; };
+const FLAGS_WITH_A_VALUE = ["--every", "--rooms"];
+const FLAGS = [...FLAGS_WITH_A_VALUE, "--once"];
+const words = process.argv.slice(2).flatMap((word) => {
+  const equals = word.indexOf("=");
+  return FLAGS_WITH_A_VALUE.includes(word.slice(0, Math.max(equals, 0))) ? [word.slice(0, equals), word.slice(equals + 1)] : [word];
+});
+const [first, second] = words.filter((word, at) => !word.startsWith("--") && !FLAGS_WITH_A_VALUE.includes(words[at - 1]));
+const flag = (name, otherwise) => { const at = words.indexOf("--" + name); return at >= 0 ? words[at + 1] : otherwise; };
 const everySeconds = Number(flag("every", "5"));
-const once = process.argv.includes("--once");
+const once = words.includes("--once");
 const DM_ROOM_PREFIX = "dm-";
-const onlyRooms = process.argv.includes("--rooms") ? String(flag("rooms") || "").split(",").map((name) => name.trim().replace(/^#/, "")).filter(Boolean) : null;
+const onlyRooms = words.includes("--rooms") ? String(flag("rooms") || "").split(",").map((name) => name.trim().replace(/^#/, "")).filter(Boolean) : null;
 const namedNoRoom = onlyRooms && (!onlyRooms.length || onlyRooms.some((name) => name.startsWith("--")));
+const notFlags = words.filter((word) => word.startsWith("--") && !FLAGS.includes(word));
 
-if (!first || !second || namedNoRoom || !process.env.RELAY_KEY_A || !process.env.RELAY_KEY_B) {
+if (notFlags.length) console.error(`${notFlags.join(", ")}: not a flag the relay knows, so it does not start`);
+if (!first || !second || namedNoRoom || notFlags.length || !process.env.RELAY_KEY_A || !process.env.RELAY_KEY_B) {
   console.error("usage: RELAY_KEY_A=<innkeeper token of A> RELAY_KEY_B=<innkeeper token of B> relay <address of A> <address of B> [--every 5] [--once] [--rooms <room>,<room>]");
   process.exit(2);
 }

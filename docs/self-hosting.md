@@ -32,8 +32,10 @@ environment variable: `-e PINTS=true`.
 
 `docker ps` shows the container as `healthy` once the inn answers
 `/api/info` on its port, `PORT` if you set one. The container asks itself
-every two seconds while it starts and every thirty after that. A relay from
-the same image listens on nothing, so it is `healthy` for as long as it runs.
+every thirty seconds, and on Docker 25 or later every two seconds while it
+starts, so an older Docker first shows `healthy` after thirty seconds. A
+relay from the same image listens on nothing, so it is `healthy` for as
+long as it runs.
 
 `-p 127.0.0.1:8787:8787` keeps the inn to this machine. The next two
 sections are the two ways to let others in.
@@ -171,8 +173,9 @@ docker run -d --name relay --restart unless-stopped \
   job reads the same on both hosts from proposal to acceptance. Both ways,
   every five seconds.
 - **Only some rooms:** end the command with `--rooms first-round,planning`
-  and the relay carries those rooms and no others. Without it, every room
-  is carried. A name neither host has a room for is said once in the
+  (or `--rooms=first-round,planning`) and the relay carries those rooms and
+  no others. Without it, every room is carried. A flag the relay does not
+  know, such as `--room`, stops it before it starts. A name neither host has a room for is said once in the
   relay's log, and its room is carried from the round it is opened in. A
   name that starts with `dm-` belongs to direct messages, which are never
   carried: the relay says so and does not start.
