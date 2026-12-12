@@ -10,7 +10,7 @@ const REACHED_BY_THE_VIEWS = [...DRAWN_IN, "archivedToggle"];
 const MOVED = ["roomRow", "drawRooms", "drawDms"];
 const MOST_CALLS = 5;
 const SESSION_BEFORE_THE_ROOMS = ["archived", "archivedWord", "bridge", "current", "holdRooms", "listRooms", "markRooms", "mentioned", "onTheList", "rooms", "showRooms", "unmark", "unread"];
-const COUNTED_WITH_THE_LINES = ["displayOf", "tagsOf"];
+const COUNTED_WITH_THE_LINES = ["people"];
 const roomFiles = () => {
   try { return readdirSync(new URL("../web/src/rooms/", import.meta.url)).map((name) => read("web/src/rooms/" + name)); } catch { return []; }
 };

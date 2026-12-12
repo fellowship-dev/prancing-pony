@@ -5,9 +5,10 @@ import { readFileSync, readdirSync } from "node:fs";
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const page = read("docs/index.html");
 const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
-const MOVED = ["paint", "drawChips", "fillBody", "offerEarlier", "pillsFor", "fillPills", "fillWho", "whoFor", "find"];
-const REACHED_BY_THE_VIEWS = /\$\("log"\)\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector)|#log |\$\("earlier"\)|\bchipRows\b|\.closest\("\.msg"\)/;
-const MOST_CALLS = 12;
+const MOVED = ["paint", "drawChips", "fillBody", "offerEarlier", "showLine", "pillsFor", "fillPills", "fillWho", "whoFor", "find"];
+const REACHED_BY_THE_VIEWS = /\$\("log"\)\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector)|#log |\$\("earlier"\)|\bchipRows\b|\.closest\("\.msg"\)|\blog\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector)/;
+const MOST_CALLS = 10;
+const MOST_ANSWERS = 10;
 const SESSION_BEFORE_THE_LINES = ["archived", "archivedHere", "archivedWord", "bridge", "current", "holdRooms", "listRooms", "markRooms", "mentioned", "noteAnswer", "onTheList", "rooms", "showRooms", "unmark", "unread"];
 const lineFiles = () => {
   try { return readdirSync(new URL("../web/src/lines/", import.meta.url)).map((name) => read("web/src/lines/" + name)); } catch { return []; }
@@ -36,4 +37,11 @@ test(`the page reaches the lines through ${MOST_CALLS} named calls or fewer`, ()
   const calls = [...views, ...added];
   assert.ok(views.length > 0, "web/src/main.ts hands the page the lines' calls from web/src/lines");
   assert.ok(calls.length <= MOST_CALLS, `web/src/main.ts hands the page ${calls.length} calls for the lines, from web/src/lines and new in web/src/session.ts: ${calls.join(", ")}`);
+});
+
+test(`the lines ask the page through ${MOST_ANSWERS} answers or fewer`, () => {
+  const asked = (lineFiles().join("\n").match(/export interface OnTheLog \{([^}]*)\}/) || [])[1];
+  assert.ok(asked !== undefined, "web/src/lines names what it asks the page in the interface OnTheLog");
+  const answers = asked.split("\n").map((one) => one.trim()).filter(Boolean);
+  assert.ok(answers.length <= MOST_ANSWERS, `OnTheLog asks the page ${answers.length} things: ${answers.join(" ")}`);
 });

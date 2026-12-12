@@ -1,7 +1,7 @@
-import { effect, signal } from "@preact/signals";
+import { batch, effect, signal } from "@preact/signals";
 import { render, type VNode } from "preact";
-import { displayOf, tagsOf } from "../session.ts";
-import { answer, rowAt, SaidLine, type Line, type LineProps, type Said } from "./line.tsx";
+import { people, type People } from "../session.ts";
+import { answer, drawn, KeptLine, rowAt, type Line, type LineProps, type Said } from "./line.tsx";
 
 interface Told {
   is: "note";
@@ -13,19 +13,23 @@ interface Told {
 type Entry = Said | Told;
 type Earlier = "" | "offered" | "asking";
 
+export interface Showing {
+  pending?: boolean;
+  before?: boolean;
+  earlier?: boolean;
+}
+
 const entries = signal<Entry[]>([]);
 const earlier = signal<Earlier>("");
 const emptyWords = signal("");
 const opened = signal<ReadonlySet<number>>(new Set());
 const choosing = signal<ReadonlySet<number>>(new Set());
 const sought = signal("");
-const drawn = new Map<number, { props: LineProps; vnode: VNode }>();
 let made = 0, cleared = 0, held: HTMLElement | null = null;
 
 const flip = (marks: ReadonlySet<number>, key: number, on: boolean) => { const next = new Set(marks); if (on) next.add(key); else next.delete(key); return next; };
 const unfold = (key: number) => { opened.value = flip(opened.value, key, !opened.value.has(key)); };
 const isLine = (one: Entry | undefined): one is Said => !!one && one.is === "line";
-const sameProps = (a: LineProps, b: LineProps) => (Object.keys(a) as (keyof LineProps)[]).every((name) => a[name] === b[name]);
 
 async function choose(said: Said, choice: string) {
   choosing.value = flip(choosing.value, said.key, true);
@@ -43,15 +47,16 @@ interface Drawing {
   list: Entry[];
   earlierAs: Earlier;
   empty: string;
-  display: Record<string, string>;
-  tags: Record<string, string[]>;
+  people: People;
+  me: string;
   unfolded: ReadonlySet<number>;
   asked: ReadonlySet<number>;
 }
 
 function lineProps(said: Said, first: boolean, quoted: string, now: Drawing): LineProps {
-  const nick = said.line.nick, tags = (now.tags[nick] || []).filter((tag) => tag !== "innkeeper");
-  return { said, first, quoted, display: now.display[nick] || "", tags: tags.map(String).join("\n"), opened: now.unfolded.has(said.key), choosing: now.asked.has(said.key), unfold, choose };
+  const line = said.line, nick = line.nick, tags = (now.people.tags[nick] || []).filter((tag) => tag !== "innkeeper").map(String);
+  const mention = !!now.me && nick !== now.me && answer.mentionsMe(line.body);
+  return { said, first, quoted, display: now.people.display[nick] || "", tags, me: now.me, mention, work: answer.isWork(line), opened: now.unfolded.has(said.key), choosing: now.asked.has(said.key), unfold, choose };
 }
 
 function quote(parent: Line | undefined) {
@@ -66,10 +71,7 @@ function Log(now: Drawing) {
     const line = one.line, newDay = !last || last.day !== one.day;
     const first = !last || newDay || last.line.nick !== line.nick || line.ts - last.line.ts > 5 * 60000;
     if (newDay) parts.push(<div key={"d" + one.key} class={one.pending ? "day pending" : "day"}><span>{one.dayWords}</span></div>);
-    const props = lineProps(one, first, line.re ? quote(bySeq.get(line.re)) : "", now), kept = drawn.get(one.key);
-    const vnode = kept && sameProps(kept.props, props) ? kept.vnode : <SaidLine key={one.key} {...props} />;
-    drawn.set(one.key, { props, vnode });
-    parts.push(vnode);
+    parts.push(<KeptLine key={one.key} {...lineProps(one, first, line.re ? quote(bySeq.get(line.re)) : "", now)} />);
     if (one.pending) continue;
     last = one;
     if (line.seq && !bySeq.has(line.seq)) bySeq.set(line.seq, line);
@@ -98,13 +100,21 @@ export function findInLog(query: string): number {
   return held ? seek(held) : 0;
 }
 
-export function showLine(line: Line, pending = false): () => void {
-  const now = entries.value, head = now[0], me = answer.me(), when = new Date(line.ts);
-  const fresh = !now.some((one) => isLine(one) && !one.pending) && !emptyWords.value && !!head && head.is === "note" && !head.tone;
+function saidOf(line: Line, pending: boolean): Said {
+  const me = answer.me(), when = new Date(line.ts);
   const offers = !!line.seq && !line.hidden && Array.isArray(line.choices) && line.choices.length > 0 && !!me && line.nick !== me.nick && !answer.guest();
-  const said: Said = { is: "line", key: ++made, line, pending, offers, day: when.toDateString(), dayWords: when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) };
-  entries.value = [...(fresh ? [] : now), said];
-  return () => { drawn.delete(said.key); entries.value = entries.value.filter((one) => one !== said); };
+  return { is: "line", key: ++made, line, pending, offers, day: when.toDateString(), dayWords: when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) };
+}
+
+export function showLines(lines: readonly Line[], how: Showing = {}): () => void {
+  const now = entries.value, head = now[0], said = lines.map((line) => saidOf(line, !!how.pending));
+  const fresh = !how.before && !now.some((one) => isLine(one) && !one.pending) && !emptyWords.value && !!head && head.is === "note" && !head.tone;
+  batch(() => {
+    if (said.length) entries.value = how.before ? [...said, ...now] : [...(fresh ? [] : now), ...said];
+    if (how.earlier !== undefined) earlier.value = how.earlier ? "offered" : "";
+  });
+  const gone = new Set<Entry>(said);
+  return () => { entries.value = entries.value.filter((one) => !gone.has(one)); };
 }
 
 export function tell(text: string, tone = "") {
@@ -118,12 +128,7 @@ export function forgetNotes(test: (note: { text: string; tone: string }) => bool
 
 export function clearLog(empty = "") {
   cleared++;
-  drawn.clear();
-  entries.value = []; emptyWords.value = empty; earlier.value = ""; opened.value = new Set(); choosing.value = new Set();
-}
-
-export function offerEarlier() {
-  earlier.value = "offered";
+  batch(() => { entries.value = []; emptyWords.value = empty; earlier.value = ""; opened.value = new Set(); choosing.value = new Set(); });
 }
 
 function lastAt(seq: number): number {
@@ -149,7 +154,8 @@ export function mountLog(at: HTMLElement) {
   held = at;
   at.replaceChildren();
   effect(() => {
-    const now: Drawing = { list: entries.value, earlierAs: earlier.value, empty: emptyWords.value, display: displayOf.value, tags: tagsOf.value, unfolded: opened.value, asked: choosing.value };
+    const me = answer.me(), now: Drawing = { list: entries.value, earlierAs: earlier.value, empty: emptyWords.value, people: people.value, me: me ? me.nick : "", unfolded: opened.value, asked: choosing.value };
+    drawn.log += 1;
     render(<Log {...now} />, at);
     if (sought.peek()) seek(at);
   });

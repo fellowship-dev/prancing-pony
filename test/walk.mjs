@@ -1912,7 +1912,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const pictures = await run(`(() => { const b = ${lineWith(pictured)}; const shown = [...b.querySelectorAll('img')].filter((i) => i.naturalWidth > 0); return { shown: shown.length, width: shown[0] ? shown[0].naturalWidth : 0, from: shown[0] ? shown[0].src.split(':')[0] : '', links: b.querySelectorAll('a').length, words: b.textContent }; })()`);
       const askedFor = requested.filter((one) => one.address === keptPicture && one.method === "GET");
       check(size.name, "a picture kept by this inn is fetched with the key in a header, once, and drawn; one from elsewhere stays a link", pictures.shown === 1 && pictures.width === 96 && pictures.from === "blob" && pictures.links === 2 && askedFor.length === 1 && askedFor[0].withKey, JSON.stringify({ ...pictures, askedFor }));
-      await run(`ponyWalk.fillBody(${lineWith(pictured)}, ponyWalk.shown.find((line) => String(line.body).includes(${JSON.stringify(pictured + " ")})))`);
+      await run("ponyWalk.openRoom(ponyWalk.current)");
       await soon(`[...${lineWith(pictured)}.querySelectorAll('img')].some((i) => i.naturalWidth > 0)`);
       const again = requested.filter((one) => one.address === keptPicture && one.method === "GET").length;
       check(size.name, "the same picture drawn a second time is not fetched a second time", again === 1 && (await run(`[...${lineWith(pictured)}.querySelectorAll('img')].filter((i) => i.naturalWidth > 0).length`)) === 1, `${again} requests`);
@@ -2112,10 +2112,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await reactFromOutside("🎉", true);
     await run("document.dispatchEvent(new Event('visibilitychange'))");
     const partied = await soon(`!!${chipOn("🎉")}`, 10000);
-    await run(`(() => { const chip = ${chipOn("🎉")}; window.walkHeld = { chip: chip || null, row: chip ? chip.closest('.msg') : null, rows: [...document.querySelectorAll('#log .msg')] }; if (chip) chip.focus(); })()`);
+    await run(`(() => { const chip = ${chipOn("🎉")}; window.walkHeld = { chip: chip || null, row: chip ? chip.closest('.msg') : null, rows: [...document.querySelectorAll('#log .msg')] }; window.walkDrawnBefore = ponyWalk.drawn; if (chip) chip.focus(); })()`);
     await reactFromOutside("👍", true);
     await run("document.dispatchEvent(new Event('visibilitychange'))");
     const thumbed = await soon("!!window.walkHeld.row && [...window.walkHeld.row.querySelectorAll('.chip')].some((chip) => chip.textContent.startsWith('👍'))", 10000);
+    const oneReaction = await run(`(() => { const was = window.walkDrawnBefore, now = ponyWalk.drawn, seq = ${newestSaid}, renders = (at) => (now.lines[at] || 0) - (was.lines[at] || 0); return { log: now.log - was.log, line: renders(seq), others: Object.keys(now.lines).filter((at) => Number(at) !== seq).reduce((sum, at) => sum + renders(at), 0) }; })()`);
+    check(size.name, "a reaction coming in draws the log a few times at most and draws again only the line it reacts to", thumbed && oneReaction.line >= 1 && oneReaction.others === 0 && oneReaction.log >= 1 && oneReaction.log <= 3, JSON.stringify(oneReaction));
     const keptInPlace = `kept in place ${size.name} (test line)`;
     await say(keptInPlace, outside.as);
     await run("document.dispatchEvent(new Event('visibilitychange'))");
@@ -2124,6 +2126,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await reactFromOutside("🎉", false);
     await reactFromOutside("👍", false);
     check(size.name, "a reaction holding the keyboard's focus keeps it while another reaction to its line is drawn and a new line comes in, and no line already shown is made again", partied && thumbed && added && chipFocus.held && chipFocus.same && chipFocus.focused && chipFocus.rows > 0 && chipFocus.kept === chipFocus.rows, JSON.stringify({ partied, thumbed, added, ...chipFocus }));
+    {
+      await run(`(() => { const real = window.fetch, room = ponyWalk.current, base = 1e9, said = (seq) => ({ seq, nick: "walk-many", ts: Date.now() - (base + 400 - seq) * 600000, body: "many " + seq + " (test line)" }); const span = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, at) => said(from + at)); const answer = (data) => new Response(JSON.stringify({ last: base + 399, ...data }), { status: 200, headers: { "content-type": "application/json" } }); window.walkManyFetch = real; window.fetch = async (asked, how = {}) => { const address = String(asked); if ((how.method || "GET") !== "GET" || !address.includes("/api/rooms/" + encodeURIComponent(room) + "/messages?")) return real(asked, how); const before = Number(new URL(address, location.href).searchParams.get("before")); if (before) return answer({ messages: span(Math.max(base, before - 100), before) }); if (address.includes("limit=200")) return answer({ messages: span(base + 200, base + 400) }); return answer({ messages: [] }); }; })()`);
+      const drawsWhile = (act, until) => run(`(async () => { const was = ponyWalk.drawn; await (${act}); for (let i = 0; i < 50 && !(${until}); i++) await new Promise((later) => setTimeout(later, 100)); await new Promise((later) => setTimeout(later, 800)); const now = ponyWalk.drawn, lines = Object.keys(now.lines).reduce((sum, at) => sum + now.lines[at] - (was.lines[at] || 0), 0); return { log: now.log - was.log, lines, shown: document.querySelectorAll('#log .msg').length, earlier: !!document.getElementById('earlier') }; })()`);
+      const opened = await drawsWhile("ponyWalk.openRoom(ponyWalk.current)", "document.querySelectorAll('#log .msg').length === 200");
+      const loaded = await drawsWhile("document.getElementById('earlier').click()", "document.querySelectorAll('#log .msg').length === 300");
+      const loadedAgain = await drawsWhile("document.getElementById('earlier').click()", "document.querySelectorAll('#log .msg').length === 400");
+      await run("(async () => { window.fetch = window.walkManyFetch; await ponyWalk.openRoom(ponyWalk.current); })()");
+      const drawsFew = (one, added) => one.log >= 1 && one.log <= 4 && one.lines <= added + 1;
+      check(size.name, "a room opened with 200 lines draws its log a few times, not once a line, and Load earlier lines draws the log a few times and only the lines it adds, each time it is tapped", opened.shown === 200 && opened.earlier && drawsFew(opened, 200) && loaded.shown === 300 && drawsFew(loaded, 100) && loadedAgain.shown === 400 && drawsFew(loadedAgain, 100), JSON.stringify({ opened, loaded, loadedAgain }));
+    }
     if (size.mobile) {
       await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
       await sleep(500);

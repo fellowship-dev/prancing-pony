@@ -1,3 +1,4 @@
+import { Component } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { el } from "../dom.ts";
 import { identicon } from "../identicon.ts";
@@ -36,7 +37,6 @@ export interface OnTheLog {
   isWork(line: Line): boolean;
   openWork(): void;
   openPicker(seq: number, anchor: HTMLElement): void;
-  tapLine(seq: number, anchor: HTMLElement): void;
   react(seq: number, emoji: string, on: boolean): void;
   choose(words: string): Promise<boolean>;
   loadEarlier(): Promise<void>;
@@ -47,7 +47,10 @@ export interface LineProps {
   first: boolean;
   quoted: string;
   display: string;
-  tags: string;
+  tags: readonly string[];
+  me: string;
+  mention: boolean;
+  work: boolean;
   opened: boolean;
   choosing: boolean;
   unfold: (key: number) => void;
@@ -56,8 +59,17 @@ export interface LineProps {
 
 const nothing = () => {};
 const asWords = (text: string) => { const words = document.createDocumentFragment(); words.append(text); return words; };
-export let answer: OnTheLog = { me: () => null, guest: () => false, rich: asWords, mentionsMe: () => false, isWork: () => false, openWork: nothing, openPicker: nothing, tapLine: nothing, react: nothing, choose: async () => false, loadEarlier: async () => {} };
-export const answerInTheLog = (given: OnTheLog) => { answer = given; };
+export let answer: OnTheLog = { me: () => null, guest: () => false, rich: asWords, mentionsMe: () => false, isWork: () => false, openWork: nothing, openPicker: nothing, react: nothing, choose: async () => false, loadEarlier: async () => {} };
+export interface Drawn {
+  log: number;
+  lines: Record<number, number>;
+}
+
+export const drawn: Drawn = { log: 0, lines: {} };
+export const answerInTheLog = (given: OnTheLog): (() => Drawn) => {
+  answer = given;
+  return () => ({ log: drawn.log, lines: { ...drawn.lines } });
+};
 
 const ASIDE = ["note", "hide", "show", "remove", "archive", "unarchive"];
 const rows = new Map<number, HTMLElement>();
@@ -65,7 +77,7 @@ export const rowAt = (seq: number) => rows.get(seq) || null;
 const inAControl = (event: Event) => event.target instanceof Element && !!event.target.closest("button, a");
 const isLong = (line: Line) => String(line.body).length > 600 || String(line.body).split("\n").length > 9;
 
-export function fillBody(body: HTMLElement, line: Line): void {
+function fillBody(body: HTMLElement, line: Line): void {
   if (!line.hidden) { body.replaceChildren(answer.rich(line.body)); return; }
   const fold = el("button", "fold", "hidden by " + String(line.hidden.by).replace("@", "") + " · tap to read"); fold.type = "button";
   fold.onclick = (event) => {
@@ -78,13 +90,13 @@ export function fillBody(body: HTMLElement, line: Line): void {
   body.replaceChildren(fold);
 }
 
-function Head({ line, display, tags, when }: { line: Line; display: string; tags: string; when: Date }) {
+function Head({ line, display, tags, when }: { line: Line; display: string; tags: readonly string[]; when: Date }) {
   const bare = line.nick.replace("@", "");
   return (
     <div class="head-row">
       <span class={"who" + (line.nick.startsWith("@") ? " owner" : "")} data-nick={line.nick}>{display || bare}</span>
       <span class="handle" data-nick={line.nick}>{display ? "@" + bare : ""}</span>
-      <span class="pills" data-nick={line.nick}>{tags.split("\n").filter(Boolean).map((tag) => <span class="pill">{tag.slice(0, 16)}</span>)}</span>
+      <span class="pills" data-nick={line.nick}>{tags.map((tag) => <span class="pill">{tag.slice(0, 16)}</span>)}</span>
       <span class="time">{when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>
       {line.imported ? <>{" "}<span class="imported">{"· imported from " + String(line.imported).slice(0, 20).replace(/^./, (letter) => letter.toUpperCase())}</span></> : null}
     </div>
@@ -100,8 +112,8 @@ function Choices({ said, choosing, choose }: { said: Said; choosing: boolean; ch
   );
 }
 
-export function SaidLine({ said, first, quoted, display, tags, opened, choosing, unfold, choose }: LineProps) {
-  const { line, pending } = said, seq = line.seq || 0, me = answer.me(), work = answer.isWork(line);
+function SaidLine({ said, first, quoted, display, tags, me, mention, work, opened, choosing, unfold, choose }: LineProps) {
+  const { line, pending } = said, seq = line.seq || 0;
   const row = useRef<HTMLDivElement>(null), left = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), add = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const drawn = row.current;
@@ -110,16 +122,15 @@ export function SaidLine({ said, first, quoted, display, tags, opened, choosing,
     return () => { if (rows.get(seq) === drawn) rows.delete(seq); };
   }, [seq, pending]);
   useLayoutEffect(() => { if (left.current) left.current.replaceChildren(...(first ? [identicon(line.nick)] : [])); }, [first, line.nick]);
-  useLayoutEffect(() => { if (body.current) fillBody(body.current, line); }, [line.body, line.hidden]);
+  useLayoutEffect(() => { if (body.current) fillBody(body.current, line); }, [line.body, line.hidden, me]);
   const when = new Date(line.ts), long = isLong(line);
-  const mention = !!me && line.nick !== me.nick && answer.mentionsMe(line.body);
   const tap = work
     ? (event: MouseEvent) => { if (!inAControl(event)) answer.openWork(); }
     : seq
       ? (event: MouseEvent) => {
           if (inAControl(event) || String(getSelection())) return;
           event.stopPropagation();
-          if (add.current) answer.tapLine(seq, add.current);
+          if (add.current) answer.openPicker(seq, add.current);
         }
       : undefined;
   const look = "msg" + (first ? " first" : "") + (mention ? " mention" : "") + (work ? " step" : ASIDE.includes(line.kind || "") ? " aside" : "") + (pending ? " pending" : "");
@@ -133,8 +144,23 @@ export function SaidLine({ said, first, quoted, display, tags, opened, choosing,
         <div ref={body} class={long && !opened ? "body clip" : "body"} />
         {long ? <button class="more" type="button" onClick={() => unfold(said.key)}>{opened ? "Show less" : "Show more"}</button> : null}
         {said.offers ? <Choices said={said} choosing={choosing} choose={choose} /> : null}
-        {seq ? <Reactions reacted={line.reactions || {}} me={me ? me.nick : ""} react={(emoji, on) => answer.react(seq, emoji, on)} /> : null}
+        {seq ? <Reactions reacted={line.reactions || {}} me={me} react={(emoji, on) => answer.react(seq, emoji, on)} /> : null}
       </div>
     </div>
   );
+}
+
+const sameTags = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((tag, at) => tag === b[at]);
+const sameLine = (a: LineProps, b: LineProps) => (Object.keys(b) as (keyof LineProps)[]).every((name) => (name === "tags" ? sameTags(a.tags, b.tags) : a[name] === b[name]));
+
+export class KeptLine extends Component<LineProps> {
+  override shouldComponentUpdate(next: LineProps): boolean {
+    return !sameLine(this.props, next);
+  }
+
+  override render() {
+    const seq = this.props.said.line.seq || 0;
+    drawn.lines[seq] = (drawn.lines[seq] || 0) + 1;
+    return <SaidLine {...this.props} />;
+  }
 }

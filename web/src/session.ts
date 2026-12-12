@@ -24,8 +24,12 @@ export const unread: Marks = signal<ReadonlySet<string>>(new Set());
 export const mentioned: Marks = signal<ReadonlySet<string>>(new Set());
 export const archivedHere = signal(false);
 export const noteAnswer = signal<NoteAnswer | null>(null);
-export const tagsOf = signal<Record<string, string[]>>({});
-export const displayOf = signal<Record<string, string>>({});
+export interface People {
+  display: Record<string, string>;
+  tags: Record<string, string[]>;
+}
+
+export const people = signal<People>({ display: {}, tags: {} });
 
 export const onTheList = (name: string) => rooms.value.some((room) => room.name === name);
 

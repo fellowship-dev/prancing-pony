@@ -99,7 +99,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, displayOf, drawInns, dropDoor, el, fillBody, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerEarlier, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLine, showRooms, splashed, store, tabTitle, tagsOf, tell, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, drawInns, dropDoor, el, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, people, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, store, tabTitle, tell, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -305,7 +305,7 @@ function leaveInnHere() {
   if (current.value && me) stepOut();
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
-  listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; tagsOf.value = {}; displayOf.value = {}; keptOfMe = { display: "", status: "" };
+  listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" };
   forgetKeptFiles(); dropAttached(); dropDictation(); present = [];
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
@@ -457,8 +457,7 @@ async function openRoom(name) {
     const data = await read("/api/rooms/" + encodeURIComponent(name) + "/messages?limit=200");
     if (current.value !== name || turn !== innTurn) return;
     if (!data.messages.length) tell("Nothing has been said here yet.");
-    data.messages.forEach(draw);
-    if (data.messages.length >= 200) offerEarlier();
+    draw(data.messages, data.messages.length >= 200);
     markSeen(data.last);
     toBottom();
   } catch (error) { note(error.message); }
@@ -539,6 +538,7 @@ async function react(seq, emoji, on) {
 }
 
 function openPicker(seq, anchor) {
+  if (!$("picker").hidden) { closePicker(); return; }
   if (archivedHere.value) return;
   const picker = $("picker"), frame = document.querySelector("main").getBoundingClientRect(), at = anchor.getBoundingClientRect();
   const line = lineAt(seq).line, mine = line.reactions || {}, moderate = moderates();
@@ -565,7 +565,7 @@ function openPicker(seq, anchor) {
 function closePicker() { $("picker").hidden = true; }
 document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("picker").contains(event.target)) closePicker(); });
 
-function moderates() { return owner || (tagsOf.value[me.nick] || []).includes("moderator"); }
+function moderates() { return owner || (people.value.tags[me.nick] || []).includes("moderator"); }
 function innLets(answer, otherwise) { return !guest && !archivedHere.value && (answer && typeof answer.may_change === "boolean" ? answer.may_change : otherwise); }
 function mayWriteNote() { return innLets(noteAnswer.value, moderates()); }
 function offerNote() { $("noteBtn").hidden = !mayWriteNote(); }
@@ -574,13 +574,19 @@ function offerArchive() {
   $("archiveBtn").hidden = !may; $("bringBack").hidden = !may;
   $("archiveBtn").querySelector(".name").textContent = archivedHere.value ? "Bring this room back" : "Archive this room";
 }
-function draw(message) {
-  if (message.seq && message.seq <= lastSeq) return;
-  shown.push(message);
-  showLine(message);
-  if (message.kind === "archive" || message.kind === "unarchive") { archivedHere.value = message.kind === "archive"; showWhetherArchived(); }
-  if (!listed.has(message.nick.replace("@", ""))) drawPeople();
-  if (message.seq) lastSeq = message.seq;
+function draw(messages, earlier) {
+  const fresh = [];
+  let archiving = null;
+  for (const message of messages) {
+    if (message.seq && message.seq <= lastSeq) continue;
+    fresh.push(message);
+    if (message.kind === "archive" || message.kind === "unarchive") archiving = message.kind;
+    if (message.seq) lastSeq = message.seq;
+  }
+  shown.push(...fresh);
+  showLines(fresh, earlier === undefined ? {} : { earlier });
+  if (archiving) { archivedHere.value = archiving === "archive"; showWhetherArchived(); }
+  if (fresh.some((message) => !listed.has(message.nick.replace("@", "")))) drawPeople();
 }
 
 async function loadEarlier() {
@@ -590,9 +596,7 @@ async function loadEarlier() {
   if (room !== current.value) return;
   const log = $("log"), from = log.scrollHeight - log.scrollTop;
   shown = older.concat(shown);
-  clearLog();
-  shown.forEach((line) => showLine(line));
-  if (older.length === 100) offerEarlier();
+  showLines(older, { before: true, earlier: older.length === 100 });
   drawPeople();
   log.scrollTop = log.scrollHeight - from;
 }
@@ -601,7 +605,7 @@ function note(text, kind) { tell(text, kind || ""); if (pinned()) toBottom(); }
 
 const sending = [];
 function showAsSending(text) {
-  const drawn = showLine({ nick: me.nick, body: text, ts: Date.now() }, true);
+  const drawn = showLines([{ nick: me.nick, body: text, ts: Date.now() }], { pending: true });
   toBottom();
   const entry = { text, forget: () => { const at = sending.indexOf(entry); if (at >= 0) sending.splice(at, 1); drawn(); } };
   sending.push(entry);
@@ -614,7 +618,7 @@ function arrive(message) {
   const mine = message.nick === me.nick && sending.find((entry) => entry.text === message.body);
   if (mine) mine.forget();
   if (message.nick === me.nick && unsent.has(message.body) && $("text").value === message.body) { $("text").value = ""; grow(); }
-  draw(message);
+  draw([message]);
   if (WORK_STEPS.includes(message.kind) && sheetShows("work")) openWork(workAim, true);
   if (message.kind === "note") loadNote(current.value);
   if (message.kind === "hide" || message.kind === "show") foldOrUnfold(message);
@@ -694,10 +698,10 @@ async function loadPeople() {
     present = data.here;
     const meHere = data.here.find((person) => person.nick === me.nick);
     if (meHere) keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) };
-    const tags = { ...tagsOf.value }, shownAs = { ...displayOf.value };
+    const tags = { ...people.value.tags }, shownAs = { ...people.value.display };
     for (const person of data.here) if (Array.isArray(person.tags)) tags[person.nick] = person.tags.map(String);
     for (const person of data.here) { if (person.display) shownAs[person.nick] = String(person.display).slice(0, 40); else delete shownAs[person.nick]; }
-    tagsOf.value = tags; displayOf.value = shownAs;
+    people.value = { display: shownAs, tags };
     offerNote(); offerArchive();
     drawPeople();
   } catch (error) {}
@@ -779,8 +783,8 @@ function drawPeople() {
   const rows = people.map((person) => {
     const row = el("div", "row" + (person.away ? " away" : ""));
     const mine = person.nick === me.nick, plain = bareName(person.nick), gone = !!person.away && removed.has(plain);
-    const tags = person.tags || tagsOf.value[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
-    const shownAs = displayOf.value[person.nick];
+    const tags = person.tags || people.value.tags[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
+    const shownAs = people.value.display[person.nick];
     const name = el("span", "name", shownAs ? null : plain + (mine ? " (you)" : ""));
     if (shownAs) name.append(el("span", "display", shownAs), el("span", "handle", "@" + plain), mine ? " (you)" : "");
     for (const tag of tags) name.append(el("span", "pill", String(tag).slice(0, 16)));
@@ -1340,7 +1344,7 @@ function suggest() {
   const typed = (hit[2] || "").toLowerCase(), oneWord = !/\s/.test(typed), written = oneWord ? "" : typed.split(/\s/)[0];
   const mine = me.nick.replace("@", "");
   const everyone = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"].filter((name) => name !== mine);
-  const shownAs = (name) => String(displayOf.value[name] || displayOf.value["@" + name] || "").toLowerCase();
+  const shownAs = (name) => String(people.value.display[name] || people.value.display["@" + name] || "").toLowerCase();
   const byDisplayName = (name) => !!typed && (shownAs(name).startsWith(typed) || shownAs(name).includes(" " + typed));
   const place = (name) => (name.toLowerCase() === typed ? 0 : name.toLowerCase() === written ? 3 : oneWord && name.toLowerCase().startsWith(typed) ? 1 : byDisplayName(name) ? 2 : 3);
   const names = EVERYBODY_HERE.includes(typed) ? [typed] : everyone.filter((name) => place(name) < 3).sort((one, other) => place(one) - place(other)).slice(0, 8);
@@ -1349,7 +1353,7 @@ function suggest() {
   list.replaceChildren(...names.map((name, index) => {
     const row = el("button", "row" + (index === choice ? " on" : "")); row.type = "button";
     row.append(el("span", "name", "@" + name));
-    const hint = displayOf.value[name] || displayOf.value["@" + name];
+    const hint = people.value.display[name] || people.value.display["@" + name];
     if (hint) row.append(el("span", "hint", hint));
     row.onmousedown = (event) => { event.preventDefault(); pick(name); };
     return row;
@@ -1509,7 +1513,7 @@ keepComposerAndSheetAboveKeyboard();
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
 answerInTheRooms({ open: (name) => openRoom(name), label: roomLabel, openNote, loadArchived });
-answerInTheLog({
+const drawnInTheLog = answerInTheLog({
   me: () => me,
   guest: () => guest,
   rich,
@@ -1517,7 +1521,6 @@ answerInTheLog({
   isWork: (line) => WORK_STEPS.includes(line.kind),
   openWork: () => openWork(),
   openPicker,
-  tapLine: (seq, anchor) => { if ($("picker").hidden) openPicker(seq, anchor); else closePicker(); },
   react,
   choose: async (words) => { if (!(await say(words)) || !current.value) return false; await catchUp(current.value); return true; },
   loadEarlier,
@@ -1525,12 +1528,13 @@ answerInTheLog({
 bridge(nameTheTab);
 
 window.ponyWalk = {
-  askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, fillBody, forgetInn, forgetNotes, hideOrShow, innsKept, lineAt, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
+  askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, forgetInn, forgetNotes, hideOrShow, innsKept, lineAt, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
   get base() { return base; },
   get catching() { return wire.catching; },
   get currency() { return currency; },
   get current() { return current.value; },
-  get displayOf() { return displayOf.value; },
+  get displayOf() { return people.value.display; },
+  get drawn() { return drawnInTheLog(); },
   get friendsNow() { return friendsNow; },
   get inn() { return inn; },
   get key() { return key; },
@@ -1540,7 +1544,7 @@ window.ponyWalk = {
   get shown() { return shown; },
   get slot() { return slot; },
   get socket() { return wire.socket; },
-  get tagsOf() { return tagsOf.value; },
+  get tagsOf() { return people.value.tags; },
   get timers() { return timers; },
   get unread() { return unread.value; },
   get watch() { return wire.watch; },
