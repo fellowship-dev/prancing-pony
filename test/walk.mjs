@@ -1713,9 +1713,19 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run("ponyWalk.loadRooms()");
     const question = `choice-${size.name}-${Date.now()}`;
     await run(`ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-outside", ts: Date.now(), body: ${JSON.stringify(question + " ship it? (test line)")}, choices: ["yes", ${JSON.stringify("not yet " + question)}] }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop();`);
+    const chosen = JSON.stringify("@walk-outside not yet " + question);
+    const choiceButtons = `[...[...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(question)})).querySelectorAll('.choices button')]`;
+    await run(`(() => { document.getElementById('text').value = "half a line"; window.walkOnlineFetch = window.fetch; window.fetch = async (...asked) => { if (asked[1] && asked[1].method === "POST" && String(asked[0]).endsWith("/messages")) throw new TypeError("Failed to fetch"); return window.walkOnlineFetch(...asked); }; ${choiceButtons}[1].click(); })()`);
+    await until(`!!document.querySelector('#log .note.unsent') && ${choiceButtons}.every((b) => !b.disabled)`, "a choice said with no network is answered with a notice and offered again");
+    const unsentChoice = await run(`({ notice: document.querySelector('#log .note.unsent').textContent, box: document.getElementById('text').value, bar: document.getElementById('replying').hidden, pending: [...document.querySelectorAll('#log .msg.pending .body')].map((b) => b.textContent), said: [...document.querySelectorAll('#log .body')].filter((b) => b.textContent === ${chosen}).length })`);
+    await run("window.fetch = window.walkOnlineFetch");
+    check(size.name, "a choice said with no network says you seem to be offline, offers the choices again, draws no line being sent and leaves the box and the reply bar as they were", /offline/i.test(unsentChoice.notice) && unsentChoice.box === "half a line" && unsentChoice.bar && unsentChoice.pending.length === 0 && unsentChoice.said === 0, JSON.stringify(unsentChoice));
     const offeredChoices = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(question)})); const buttons = [...row.querySelectorAll('.choices button')]; buttons[1].click(); return { labels: buttons.map((b) => b.textContent), off: buttons.every((b) => b.disabled) }; })()`);
-    await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)})`, "the tapped choice is said as a line");
-    check(size.name, "a question with choices shows buttons, and a tap says the choice as one ordinary line", offeredChoices.labels.join() === "yes,not yet " + question && offeredChoices.off && (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent === ${JSON.stringify("@walk-outside not yet " + question)}).length`)) === 1, JSON.stringify(offeredChoices));
+    await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${chosen})`, "the tapped choice is said as a line");
+    check(size.name, "a question with choices shows buttons, and a tap says the choice as one ordinary line", offeredChoices.labels.join() === "yes,not yet " + question && offeredChoices.off && (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent === ${chosen}).length`)) === 1, JSON.stringify(offeredChoices));
+    const afterChoice = await run(`({ off: ${choiceButtons}.every((b) => b.disabled), unsent: document.querySelectorAll('#log .note.unsent').length, box: document.getElementById('text').value })`);
+    await run("document.getElementById('text').value = ''");
+    check(size.name, "a choice once said keeps its buttons off, takes the offline notice away and leaves the line being written in the box", afterChoice.off && afterChoice.unsent === 0 && afterChoice.box === "half a line", JSON.stringify(afterChoice));
     const post = (path, body) => send(path, { as: outside.as, ...body });
     if ((await fetch(`${innBase}/api/rooms/${room}/note`, { headers: asWalk })).status === 200) {
       const noted = `note-${size.name}-${Date.now()}`;
