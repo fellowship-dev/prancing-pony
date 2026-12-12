@@ -1,16 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, settle } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle, seatsAt } from "./inn.mjs";
 import { mentions } from "../src/push.ts";
 
 const ENDPOINT = "https://web.push.apple.com/watcher-phone";
 
 async function innWithAWatcher(settings) {
   const call = serverOn(makeEnv(settings));
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, as: (await call("POST", "/api/hello", key, { name })).data.as };
-  };
+  const seat = seatsAt(call);
   const [watcher, plain, mod] = [await seat("w", "watcher"), await seat("p", "plain"), await seat("m", "modo")];
   assert.equal((await call("POST", "/api/tags", OWNER, { name: "modo", tag: "moderator" })).status, 201);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });

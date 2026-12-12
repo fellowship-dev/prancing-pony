@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeServer } from "./inn.mjs";
+import { OWNER, makeServer, seatsAt } from "./inn.mjs";
 
 const MINUTE = 60_000;
 
@@ -10,10 +10,7 @@ async function innWithWork({ minutes, oneTaker = true, ...extra } = {}) {
   const set = await call("POST", "/api/rooms/works/taking", OWNER, { one_taker: oneTaker, ...(minutes === undefined ? {} : { claim_minutes: minutes }) });
   assert.equal(set.status, 200, "the innkeeper says how work is taken in the room");
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, dice, makeEnv, serverOn, readThroughTheFence } from "./inn.mjs";
+import { OWNER, dice, makeEnv, serverOn, readThroughTheFence, seatsAt } from "./inn.mjs";
 
 const SEEDS = [1, 2, 3, 5, 8, 13];
 const STEPS_A_SEED = 300;
@@ -25,12 +25,7 @@ const throughMcp = (call) => async (who, step, said = {}) => {
 async function innOfRegulars(doorOver) {
   const call = serverOn(makeEnv({ PINTS: "true" }));
   await call("POST", "/api/rooms", OWNER, { name: "works" });
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = seatsAt(call);
   const regulars = [
     { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data },
     await seat("barliman", "butterbur", ["human", "brewer"]),

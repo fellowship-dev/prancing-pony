@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeServer } from "./inn.mjs";
+import { OWNER, makeServer, seatsAt } from "./inn.mjs";
 
 const MINUTE = 60_000;
 const HUNT = { goal: "Feed the camp before nightfall", minutes: 600, reward: "meat" };
@@ -8,12 +8,7 @@ const SHARED = { one_taker: false, claim_minutes: 0 };
 
 async function innWithTwoRooms(extra = {}) {
   const call = makeServer(extra);
-  const seat = async (label, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name: label })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name: label, tag });
-    return { key, as: me.as };
-  };
+  const seat = (label, tags) => seatsAt(call)(label, label, tags);
   const sam = await seat("sam");
   const pip = await seat("pip");
   const nob = await seat("nob", ["moderator"]);

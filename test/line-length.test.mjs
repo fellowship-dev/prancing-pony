@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, socketInto, settle } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, socketInto, settle, seatsAt } from "./inn.mjs";
 import { sha256 } from "../src/chat.ts";
 
 const tooLong = (most) => `keep a line within ${most} characters: say the point, and put the rest in a file and say where`;
@@ -11,10 +11,7 @@ async function innWithALobby(extra = {}) {
   const env = makeEnv(extra);
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const sam = await seat("sam", "samwise");
   const says = async (who, body, more = {}) => {

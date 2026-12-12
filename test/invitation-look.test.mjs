@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Directory, Room } from "../src/index.ts";
-import { OWNER, makeEnv, worker } from "./inn.mjs";
+import { OWNER, makeEnv, worker, seatsAt } from "./inn.mjs";
 
 const HUNT = { name: "hunt", goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" };
 const NO_SUCH_INVITATION = "no such invitation: it is wrong, used up or over";
@@ -16,10 +16,7 @@ function innOn(env) {
     }), env);
     return { status: response.status, cache: response.headers.get("cache-control"), retry: response.headers.get("retry-after"), data: await response.json().catch(() => null) };
   };
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const look = (code, ip) => call("GET", `/api/invites/${code}`, null, undefined, ip);
   return { env, call, seat, look };
 }

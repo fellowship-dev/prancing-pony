@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, settle } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle, seatsAt } from "./inn.mjs";
 
 const SAYS_WHO_REMOVED = (by, name) => `${by}: 🚪 removes ${name} from the inn`;
 
@@ -8,12 +8,7 @@ async function anInn() {
   const env = makeEnv();
   const call = serverOn(env);
   for (const name of ["lobby", "yard", "attic"]) await call("POST", "/api/rooms", OWNER, { name });
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, ...me };
-  };
+  const seat = seatsAt(call);
   const says = (who, room, body) => call("POST", `/api/rooms/${room}/messages`, who.key, { as: who.as, body });
   const reads = (who, room) => call("GET", `/api/rooms/${room}/messages?as=${encodeURIComponent(who.as)}`, who.key);
   const leaves = (who, room) => call("POST", `/api/rooms/${room}/leave`, who.key, { as: who.as });

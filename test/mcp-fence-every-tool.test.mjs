@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 const HOSTILE = JSON.parse(readFileSync(new URL("./hostile-lines.json", import.meta.url), "utf8"));
 const written = (line) => `«${line.body.repeat(line.times || 1)}»`;
@@ -49,12 +49,7 @@ function factsWithWordsInsideTheFence(answer, what, atLeast) {
 async function innWithTheDoor() {
   const env = makeEnv({ LINE_LENGTH: "4000" });
   const call = serverOn(env);
-  const seat = async (label, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name: label })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name: label, tag });
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = (label, tags) => seatsAt(call)(label, label, tags);
   const tool = async (who, name, args = {}) => {
     const { result } = (await call("POST", "/mcp", who.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).data;
     assert.notEqual(result.isError, true, `${name} was refused: ${result.content[0].text}`);

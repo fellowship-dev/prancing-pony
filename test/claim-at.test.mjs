@@ -1,15 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 async function innAtWork() {
   const call = serverOn(makeEnv());
   await call("POST", "/api/rooms", OWNER, { name: "works" });
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = seatsAt(call);
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const at = (who, path, body = {}) => call("POST", "/api/rooms/works/contracts" + path, who.key, { as: who.as, ...body });
   const listed = async (n) => (await call("GET", "/api/rooms/works/contracts", OWNER)).data.contracts.find((c) => c.contract === n);

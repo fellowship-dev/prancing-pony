@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 import { sobrietyOf } from "../src/directory.ts";
 
 const HOUR = 60 * 60 * 1000;
@@ -10,10 +10,7 @@ test("a key that ran dry while the pack was off gets the full grace time once it
   const call = serverOn(env);
   const directory = env.DIRECTORY.get("directory");
   await call("POST", "/api/rooms", OWNER, { name: "works" });
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, as: (await call("POST", "/api/hello", key, { name })).data.as };
-  };
+  const seat = seatsAt(call);
   const max = { key: OWNER, as: (await call("POST", "/api/hello", OWNER, { name: "max" })).data.as };
   const sam = await seat("sam", "samwise");
   await seat("pip", "pippin");

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, settle } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle, seatsAt } from "./inn.mjs";
 import { sha256 } from "../src/chat.ts";
 
 const ARCHIVED = "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read";
@@ -14,12 +14,7 @@ async function anInn(extra = {}) {
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "lobby", topic: "by the fire" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name, tags = [], rooms = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label, rooms })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, label, ...me };
-  };
+  const seat = (label, name, tags, rooms = []) => seatsAt(call)(label, name, tags, rooms);
   const at = (who, room, path, body = {}) => call("POST", `/api/rooms/${room}${path}`, who.key, { as: who.as, ...body });
   const says = (who, room, body) => at(who, room, "/messages", { body });
   const archive = (who, room) => at(who, room, "/archive");

@@ -1,16 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 const HUNT = { name: "hunt", goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" };
 const HALF_AN_HOUR_MS = 30 * 60 * 1000;
 
 async function innWithAHunt(settings = { ROOM_INVITES: "true" }) {
   const call = serverOn(makeEnv(settings));
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, as: (await call("POST", "/api/hello", key, { name })).data.as };
-  };
+  const seat = seatsAt(call);
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });

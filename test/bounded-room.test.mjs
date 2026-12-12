@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, readThroughTheFence } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, readThroughTheFence, seatsAt } from "./inn.mjs";
 
 const HALF_AN_HOUR_MS = 30 * 60 * 1000;
 const CLOSED = "this room has closed: its work is finished or its time is up; it can still be read";
@@ -9,12 +9,7 @@ const HUNT = { name: "hunt", goal: "Feed the camp before nightfall", minutes: 30
 async function innWithAHunt(extra = { PINTS: "true" }) {
   const env = makeEnv(extra);
   const call = serverOn(env);
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = seatsAt(call);
   const butterbur = await seat("barliman", "butterbur", ["human"]);
   const nob = await seat("nob", "nob", ["moderator"]);
   const sam = await seat("sam", "samwise");

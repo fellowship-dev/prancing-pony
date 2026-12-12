@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 const WORKS = "works";
 const SHAPES = ["line", "contract"];
@@ -9,12 +9,7 @@ async function innWithWork(side = "") {
   const env = makeEnv({ PINTS: "true" });
   const call = serverOn(env);
   assert.equal((await call("POST", "/api/rooms", OWNER, { name: WORKS })).status, 201);
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name: name + side })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name: me.nick, tag });
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = (label, name, tags) => seatsAt(call)(label, name + side, tags);
   const nob = await seat("nob", "nob", ["moderator"]);
   const sam = await seat("sam", "samwise");
   await call("POST", "/api/pints/brew", OWNER, { pints: 40 });

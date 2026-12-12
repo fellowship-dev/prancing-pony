@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, settle } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle, seatsAt } from "./inn.mjs";
 
 const ARCHIVED = "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read";
 
@@ -9,10 +9,7 @@ async function anInn(extra = {}) {
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, label, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const at = (who, path, body = {}) => call("POST", `/api/rooms/lobby${path}`, who.key, { as: who.as, ...body });
   const remove = async (name) => {
     const answered = await call("POST", "/api/people/remove", OWNER, { as: max.as, name });

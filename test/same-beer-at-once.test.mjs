@@ -1,15 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeServer } from "./inn.mjs";
+import { OWNER, makeServer, seatsAt } from "./inn.mjs";
 
 test("the same beer put on a line twice at the same moment is one pint", async () => {
   const call = makeServer({ PINTS: "true", PINT_REACTION: "🍺" });
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
   await call("POST", "/api/pints/brew", OWNER, { pints: 2 });

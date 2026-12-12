@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, worker, seatsAt } from "./inn.mjs";
 
 const HALF_AN_HOUR_MS = 30 * 60 * 1000;
 const BOUNDED = { goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" };
@@ -9,10 +9,7 @@ const OTHER_ROOMS = ["hunt", "raid", "lobby", "vault", "nowhere"];
 async function innWithAHuntAndAPintInTheOrcsPocket() {
   const env = makeEnv({ ROOM_INVITES: "true", PINTS: "true", PINT_REACTION: "🍺" });
   const call = serverOn(env);
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const sam = await seat("sam", "samwise");
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });

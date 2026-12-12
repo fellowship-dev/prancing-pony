@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, settle, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle, worker, seatsAt } from "./inn.mjs";
 
 const PlainResponse = globalThis.Response;
 const BOUNDED = { goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" };
@@ -42,10 +42,7 @@ async function anInn() {
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   await call("POST", "/api/rooms", OWNER, { name: "kitchen" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
   const knock = (key, as, protocols = `pony.v1, pony.key.${key}`, name = null) => worker.fetch(new Request(`https://pony.test/api/watch${as ? "?as=" + encodeURIComponent(as) : name ? "?name=" + encodeURIComponent(name) : ""}`, { headers: { upgrade: "websocket", ...(key ? { "sec-websocket-protocol": protocols } : {}) } }), env);

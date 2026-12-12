@@ -1,15 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 async function innWithTheDoor() {
   const env = makeEnv();
   const call = serverOn(env);
-  const seat = async (label) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name: label })).data;
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = seatsAt(call);
   const door = async (who, name, args = {}) => {
     const { result } = (await call("POST", "/mcp", who, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).data;
     return result.isError ? { refused: result.content[0].text } : { answer: result.content[0].text };

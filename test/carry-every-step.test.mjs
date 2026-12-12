@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 const WORKS = { name: "works" };
 const HUNT = { name: "hunt", goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" };
@@ -8,12 +8,7 @@ const HUNT = { name: "hunt", goal: "Feed the camp before nightfall", minutes: 30
 async function innWithRegulars(of, room) {
   const call = serverOn(makeEnv({ PINTS: "true" }));
   assert.equal((await call("POST", "/api/rooms", OWNER, room)).status, 201);
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name: name + of })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name: me.nick, tag });
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = (label, name, tags) => seatsAt(call)(label, name + of, tags);
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" + of })).data };
   const butterbur = await seat("barliman", "butterbur", ["human"]);
   const sam = await seat("sam", "samwise");

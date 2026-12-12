@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 import { sobrietyOf } from "../src/directory.ts";
 
 const HOUR = 60 * 60 * 1000;
@@ -9,11 +9,7 @@ async function innAtWork() {
   const env = makeEnv({ PINTS: "true", SOBER_EVERY_HOURS: "6" });
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "works" });
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = seatsAt(call);
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");

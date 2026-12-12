@@ -1,13 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 async function aDm() {
   const call = serverOn(makeEnv({ DM_DEFAULT: "open" }));
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const [sam, pip] = [await seat("sam", "samwise"), await seat("pip", "pippin")];
   const room = (await call("POST", "/api/dm", sam.key, { as: sam.as, to: "pippin" })).data.room;
   assert.equal((await call("POST", `/api/rooms/${room}/messages`, sam.key, { as: sam.as, body: "second breakfast?" })).status, 201);

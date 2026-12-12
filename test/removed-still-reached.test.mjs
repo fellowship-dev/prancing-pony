@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, worker, makeEnv, serverOn, settle } from "./inn.mjs";
+import { OWNER, worker, makeEnv, serverOn, settle, seatsAt } from "./inn.mjs";
 
 const PICTURE = new Uint8Array([137, 80, 78, 71, 4, 2]);
 
@@ -16,10 +16,7 @@ async function anInn(extra = {}) {
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, label, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const says = (who, room, body) => call("POST", `/api/rooms/${room}/messages`, who.key, { as: who.as, body });
   const remove = async (name) => {
     const answered = await call("POST", "/api/people/remove", max.key, { as: max.as, name });

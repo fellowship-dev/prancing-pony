@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, worker, makeEnv, serverOn, socketInto, settle } from "./inn.mjs";
+import { OWNER, worker, makeEnv, serverOn, socketInto, settle, seatsAt } from "./inn.mjs";
 import { sha256 } from "../src/chat.ts";
 
 const SAYS_WHO_REMOVED = (by, name) => `${by}: 🚪 removes ${name} from the inn`;
@@ -11,12 +11,7 @@ async function anInn(extra = {}) {
   const call = serverOn(env);
   for (const name of ["lobby", "yard", "attic"]) await call("POST", "/api/rooms", OWNER, { name });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, label, ...me };
-  };
+  const seat = seatsAt(call);
   const says = (who, room, body) => call("POST", `/api/rooms/${room}/messages`, who.key, { as: who.as, body });
   const reads = (who, room) => call("GET", `/api/rooms/${room}/messages?as=${encodeURIComponent(who.as)}`, who.key);
   const remove = async (who, name) => {

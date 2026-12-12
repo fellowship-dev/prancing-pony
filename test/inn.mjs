@@ -113,6 +113,15 @@ export function serverOn(env, doors = worker) {
   };
 }
 
+export function seatsAt(call) {
+  return async (label, name = label, tags = [], rooms) => {
+    const key = (await call("POST", "/api/keys", OWNER, { label, rooms })).data.key;
+    const me = (await call("POST", "/api/hello", key, { name })).data;
+    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name: me.nick ?? name, tag });
+    return { key, label, ...me };
+  };
+}
+
 export function dice(seed) {
   let state = seed >>> 0;
   const next = () => {

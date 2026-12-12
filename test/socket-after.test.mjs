@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, settle, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, settle, worker, seatsAt } from "./inn.mjs";
 import { Room } from "../src/index.ts";
 
 const PlainResponse = globalThis.Response;
@@ -49,10 +49,7 @@ async function innWithALobby(classes) {
   const env = makeEnv({}, classes);
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
   const room = env.ROOMS.get(env.ROOMS.idFromName("lobby"));

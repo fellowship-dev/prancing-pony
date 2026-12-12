@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { OWNER, makeEnv, serverOn, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, worker, seatsAt } from "./inn.mjs";
 import { mentions } from "../src/push.ts";
 
 const REPO = { full_name: "fellowship-dev/prancing-pony" };
@@ -13,12 +13,7 @@ async function anInn(settings = { HOOKS: "true" }) {
   await call("POST", "/api/rooms", OWNER, { name: "builds" });
   await call("POST", "/api/rooms", OWNER, { name: "cellar", visibility: "private" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, label, ...me };
-  };
+  const seat = seatsAt(call);
   const ben = await seat("benkey", "ben");
   const cleo = await seat("cleo", "cleo", ["moderator"]);
   const make = (who, room, body) => call("POST", `/api/rooms/${room}/hooks`, who.key, body);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, dice, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, dice, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 const SEEDS = [1, 2, 3, 5, 8, 13];
 const STEPS_A_SEED = 300;
@@ -8,12 +8,7 @@ const STEPS_A_SEED = 300;
 async function innWithRegulars(of) {
   const call = serverOn(makeEnv({ PINTS: "true" }));
   await call("POST", "/api/rooms", OWNER, { name: "works" });
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name: name + of })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name: me.nick, tag });
-    return { key, as: me.as, nick: me.nick };
-  };
+  const seat = (label, name, tags) => seatsAt(call)(label, name + of, tags);
   const regulars = [
     { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" + of })).data },
     await seat("barliman", "butterbur", ["human", "brewer"]),

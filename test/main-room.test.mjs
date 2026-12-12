@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn, worker } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, worker, seatsAt } from "./inn.mjs";
 import { Directory } from "../src/index.ts";
 
 const NOT_A_MODERATOR = "setting the inn's main room takes the moderator tag; the innkeeper grants it";
@@ -22,12 +22,7 @@ async function anInn(settings = {}, classes = {}) {
   await call("POST", "/api/rooms", OWNER, { name: "general" });
   await call("POST", "/api/rooms", OWNER, { name: "vault", visibility: "private" });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, ...me };
-  };
+  const seat = seatsAt(call);
   const nob = await seat("nob", "nob", ["moderator"]);
   const sam = await seat("sam", "samwise");
   const main = async () => (await call("GET", "/api/info")).data.main_room;

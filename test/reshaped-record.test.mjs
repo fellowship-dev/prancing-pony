@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { OWNER, makeServer } from "./inn.mjs";
+import { OWNER, makeServer, seatsAt } from "./inn.mjs";
 
 const ROOM = "stable";
 
@@ -9,10 +9,7 @@ async function threeTrueRecordsOfTwoLines() {
   const call = makeServer();
   await call("POST", "/api/rooms", OWNER, { name: ROOM });
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const sam = await seat("sam", "samwise");
   const pip = await seat("pip", "pippin");
   const does = async (who, path, body) => {

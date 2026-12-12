@@ -1,17 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, makeEnv, serverOn } from "./inn.mjs";
+import { OWNER, makeEnv, serverOn, seatsAt } from "./inn.mjs";
 
 async function innWithWork() {
   const env = makeEnv({ PINTS: "true" });
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "works" });
-  const seat = async (label, name, tags = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    const me = (await call("POST", "/api/hello", key, { name })).data;
-    for (const tag of tags) await call("POST", "/api/tags", OWNER, { name, tag });
-    return { key, as: me.as };
-  };
+  const seat = seatsAt(call);
   const max = { key: OWNER, ...(await call("POST", "/api/hello", OWNER, { name: "max" })).data };
   const butterbur = await seat("barliman", "butterbur", ["human"]);
   const nob = await seat("nob", "nob", ["moderator"]);
