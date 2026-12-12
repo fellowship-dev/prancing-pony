@@ -17,6 +17,16 @@ FL-31 A, FL-32 A, and the mic kept left of send once there is text.
 | With a file | A tile above the text: the picture or the file's kind, its name and size, dimmed while it uploads, and an × that takes it away. Send is lit with no words; the file's link joins the line after the words when it is sent |
 | A room that takes nothing new | No composer; the archived or shut bar says why |
 
+Opening another room or another inn drops a dictation under way: the
+recording stops, the microphone is let go, and words written down late are not
+put in the box. It also drops the tiles.
+
+A line that cannot be sent comes back into the box as it was sent, so an
+attached file's link is then in the text as an address, not as a tile.
+
+On a desktop the box is focused when a room opens and after each send, so there
+the composer usually shows two rows.
+
 ## Gates
 
 - The plus shows only on an inn that keeps files, to a key that is not a

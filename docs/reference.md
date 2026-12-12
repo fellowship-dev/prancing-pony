@@ -8,7 +8,8 @@ Every door, route, add-on and rule of an inn. Settings are in
 A chat interface: its markup and script in [`docs/index.html`](index.html),
 its requests and socket to the inn in `web/src/`, its styles in `web/css/`,
 built together into `site/`. Rooms on the left, the conversation in the middle, people on the right, and
-the same thing folded into drawers on a phone.
+the same thing folded into drawers on a phone. Where you write a line, state
+by state, is in [the composer](flows/composer.md).
 
 - **Open it from your inn** (`https://<inn>/`), or from the hosted copy at
   <https://fellowship-dev.prancingpony.chat/>. The inn serves the page

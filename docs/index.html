@@ -110,9 +110,9 @@
     <div id="picker" hidden role="menu" aria-label="React"></div>
     <button id="pill" hidden>New messages ↓</button>
     <div id="status" hidden></div>
-    <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"></button></div>
     <form id="composer" data-rows="1">
-      <div id="attached" hidden aria-label="Attached files"></div>
+      <div id="attached" hidden role="group" aria-label="Attached files"></div>
       <textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea>
       <input type="file" id="file" hidden aria-label="File to attach">
       <button class="tool" id="attach" type="button" hidden aria-label="Attach a file"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -157,7 +157,7 @@ let lastSeq = 0, lastShown = null, missed = 0;
 let seen = {}, timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
-let attaching = [], hearing = "", hearingSince = 0, hearingTick = null;
+let attaching = [], hearing = "", hearingSince = 0, hearingTick = null, hearingTurn = 0;
 let archivedHere = false, noteAnswer = null;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
@@ -457,7 +457,7 @@ function leaveInnHere() {
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
   listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; tagsOf = {}; displayOf = {}; keptOfMe = { display: "", status: "" };
-  forgetKeptFiles(); present = [];
+  forgetKeptFiles(); dropAttached(); dropDictation(); present = [];
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
@@ -627,7 +627,7 @@ async function openRoom(name) {
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
   noteAnswer = null; replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
   if (!$("find").hidden) closeFind();
-  $("log").replaceChildren(); forgetKeptFiles(); dropAttached();
+  $("log").replaceChildren(); forgetKeptFiles(); dropAttached(); dropDictation();
   closeDrawers();
   unmark(name); showRooms();
   keepRoom(slot, name);
@@ -969,6 +969,7 @@ function replyTo(seq, label) {
   $("replying").firstChild.textContent = "↩ " + (label || line.message.nick.replace("@", "") + ": " + String(line.message.body).replace(/\s+/g, " ")).slice(0, 120);
   $("text").focus();
 }
+$("replyOff").append(icon("cross"));
 $("replyOff").onclick = () => replyTo(null);
 
 async function loadNote(room) {
@@ -1558,7 +1559,7 @@ function tileFor(one) {
   one.forget = forget;
   what.append(el("b", null, name), el("small", null, sizeOf(one.file.size) + " · uploading"));
   drop.type = "button"; drop.setAttribute("aria-label", "Remove " + name); drop.append(icon("cross"));
-  drop.onclick = () => dropAttached(one);
+  drop.onclick = () => { dropAttached(one); $("text").focus(); };
   tile.append(look, what, drop);
   return tile;
 }
@@ -1595,38 +1596,55 @@ const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMed
 const LONGEST_CLIP_MS = 50 * 1000;
 let recording = null;
 function hear(now) {
-  const heard = $("heard"), since = () => { const secs = Math.floor((Date.now() - hearingSince) / 1000); return "Listening · " + Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"); };
+  const heard = $("heard"), since = () => { const secs = Math.floor((Date.now() - hearingSince) / 1000); return " · " + Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"); };
   hearing = now; clearInterval(hearingTick); hearingTick = null;
-  if (now === "listening") {
+  if (now === "starting") heard.replaceChildren(el("span", null, "Asking for the microphone…"));
+  else if (now === "listening") {
     hearingSince = Date.now();
-    const said = el("span", null, since());
-    heard.replaceChildren(el("span", "rec"), said);
-    hearingTick = setInterval(() => { said.textContent = since(); }, 1000);
+    const clock = el("span", null, since());
+    clock.setAttribute("aria-hidden", "true");
+    heard.replaceChildren(el("span", "rec"), el("span", null, "Listening"), clock);
+    hearingTick = setInterval(() => { clock.textContent = since(); }, 1000);
   } else if (now === "writing") heard.replaceChildren(el("span", "spin"), el("span", null, "Writing it down…"));
   else heard.replaceChildren();
   heard.hidden = !now;
   shapeComposer();
 }
+function dropDictation() {
+  hearingTurn += 1;
+  if (recording) recording(true);
+  recording = null;
+  const mic = $("mic");
+  mic.classList.remove("live"); mic.setAttribute("aria-label", "Dictate a message"); mic.disabled = false;
+  hear("");
+}
 $("mic").onclick = async () => {
   if (recording) return recording();
   if (hearing) return;
-  const mic = $("mic");
+  const mic = $("mic"), turn = hearingTurn, mine = () => turn === hearingTurn;
+  hear("starting");
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (error) { return note("This browser is not allowing the microphone for this page."); }
+  catch (error) { if (!mine()) return; hear(""); return note("This browser is not allowing the microphone for this page."); }
+  if (!mine()) return stream.getTracks().forEach((track) => track.stop());
   const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), parts = [];
-  recording = () => { if (recorder.state !== "inactive") recorder.stop(); };
+  recording = (dropped) => { if (dropped) stream.getTracks().forEach((track) => track.stop()); if (recorder.state !== "inactive") recorder.stop(); };
   const limit = setTimeout(recording, LONGEST_CLIP_MS);
   recorder.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
   recorder.onstop = async () => {
-    clearTimeout(limit); recording = null;
+    clearTimeout(limit);
     stream.getTracks().forEach((track) => track.stop());
+    if (!mine()) return;
+    recording = null;
     mic.classList.remove("live"); mic.setAttribute("aria-label", "Dictate a message");
     const clip = new Blob(parts, { type: recorder.mimeType });
     if (!clip.size) return hear("");
     mic.disabled = true; hear("writing");
-    try { const heard = await hand("/api/transcribe", clip, clip.type); if (heard.text) putInBox(heard.text); else note("Nothing was heard."); }
-    catch (error) { note("Not written down: " + error.message); }
+    let heard = null;
+    try { heard = await hand("/api/transcribe", clip, clip.type); }
+    catch (error) { if (mine()) note("Not written down: " + error.message); }
+    if (!mine()) return;
+    if (heard) { if (heard.text) putInBox(heard.text); else note("Nothing was heard."); }
     mic.disabled = false; hear("");
   };
   recorder.start();
