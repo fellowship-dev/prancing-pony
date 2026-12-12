@@ -48,7 +48,11 @@ with a name's bare form in `web/src/names.ts`.
 The room list, the room open, the archived rooms and the unread and mentioned
 marks are signals in `web/src/session.ts`; one effect there, `bridge`, redraws
 the room list, the direct messages and the tab's title whenever one of them
-changes. Preact and its signals are vendored in `web/vendor/`, copied unedited
+changes. The door, that is the entry, an invitation's splash and the card
+for an inn this device is already in, is drawn by Preact views,
+`web/src/splash/gate.tsx` and `web/src/splash/splash.tsx`, from the signals in
+`web/src/splash/door.ts`; `docs/index.html` holds only the empty `#gate` they
+are drawn in. Preact and its signals are vendored in `web/vendor/`, copied unedited
 from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
 to `site/app/vendor/`, and one import map in `docs/index.html` names them, so
