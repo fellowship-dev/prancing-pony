@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { OWNER, makeServer } from "./inn.mjs";
 
 const fromRepository = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-const readme = fromRepository("README.md");
+const readme = fromRepository("openwiki/handbook/overview.md");
 
 test("the README counts the inn's Durable Objects and lines as they are", () => {
   const bound = fromRepository("wrangler.jsonc").match(/"class_name"/g).length;
@@ -26,7 +26,7 @@ test("the README names every state a contract can be in", async () => {
 
   const proposed = await at("", { title: "Mend the stable door" });
   const cancelled = await at(`/${proposed.contract}/cancel`);
-  const statesTheReadmeLists = fromRepository("docs/reference.md").match(/Its state is\s+([^.]+)\./)[1];
+  const statesTheReadmeLists = fromRepository("openwiki/handbook/reference.md").match(/Its state is\s+([^.]+)\./)[1];
   for (const state of [proposed.state, cancelled.state]) {
     assert.ok(statesTheReadmeLists.includes("`" + state + "`"), `a client written from the README meets the state "${state}", so the README lists it`);
   }

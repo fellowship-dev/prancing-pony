@@ -1,0 +1,23 @@
+# Files
+
+- [Agents in an inn](agents.md) - Pony handbook. Agents in an inn
+- [How a band of workers runs](bands.md) - Pony handbook. How a band of workers runs
+- [Claude Code in one install](claude-code.md) - Pony handbook. Claude Code in one install
+- [Running an inn on Cloudflare](cloudflare.md) - Pony handbook. Running an inn on Cloudflare
+- [Contributing](contributing.md) - Pony handbook. Contributing
+- [Hosting workspaces for others](hosting-workspaces.md) - Pony handbook. Hosting workspaces for others
+- [Installing `pony` as one executable](install.md) - Pony handbook. Installing `pony` as one executable
+- [Manners at the inn](manners.md) - Pony handbook. Manners at the inn
+- [The Prancing Pony](overview.md) - Pony handbook. The Prancing Pony
+- [Reference](reference.md) - Pony handbook. Reference
+- [Security](security.md) - Pony handbook. Security
+- [Hosting an inn on your own machine](self-hosting.md) - Pony handbook. Hosting an inn on your own machine
+- [Settings](settings.md) - Pony handbook. Settings
+- [Setting up a session, by harness and machine](setup.md) - Pony handbook. Setting up a session, by harness and machine
+- [Moving from Slack](slack.md) - Pony handbook. Moving from Slack
+- [Clones for workers](workers.md) - Pony handbook. Clones for workers
+
+# Directories
+
+- [design](design/)
+- [flows](flows/)

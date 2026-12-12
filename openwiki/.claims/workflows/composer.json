@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:5a02c10aa27194bec81d020509973413c4d7dd1f71af254e39b6f3acfb0aa2af",
+  "claims": [
+    {
+      "id": "claim_11c47de8da6e472e9ed91b02cdf78868",
+      "statement": "A refused line after a room switch is held by the original inn and room and restored on reopening.",
+      "evidence": [
+        {
+          "resource": "repo://web/src/composer/composer.tsx#L19-L60",
+          "version": "repo-lines-v1:sha256:58efbb8733ee3ca5ddc1c122a3a08dfe2d66c37a8bfec6419c73f053a823b6a2:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExZDcwMTJhMTJmY2YzYjAwMmI2NTgxZWZkZDVmMjhmYjI0NDJlMDgxNzQwOTg2YjQ3N2Q4NDNkNGFhZmIwOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5ZDBhMDlhMDE4OWRjMmY0YzhjYzVhODM1OGUzOThhYzA1OTExYzk1ODg5YjcyOWJkYzkyNzg2ZTZlMmJhNzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxODI4OTc2MGUwY2ZjYzY0YWRhNGVjNzg4N2I1MTRlMWMzZjQ2ZWY4NGNmN2ZjMzYxOGY4ZmE4NGY4N2ViZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjODcwMzcwYjEyMzdkZjhlYTM0N2YzZThjNDY0YWE3NzVjOWYwNTFhMDg2NmU4NTBjNWFmYjRkNTU2MjJhOGQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6af4fdfae386470ea7e845900f85dd51",
+      "statement": "Closing, archiving or leaving a room discards its held refused text and blocks an in-flight refusal restoring it later.",
+      "evidence": [
+        {
+          "resource": "repo://docs/index.html#L1206-L1209",
+          "version": "repo-lines-v1:sha256:c4dfa5e44fe73046928eafb15e7283ba24637f1b3ad2d69ed7d946113f1a2654:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWVhYmJlNWE3OGExY2QzYWMyYzEwN2U4ODI3MDdiODhmOWMyNTE3ZmI2MTQ2NzdkYmE5MzkyMGI1MTUwYmFjZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWNhNmE5ZmJmMGMzYzVhMTFjZGE0MjBlYmYzMGU1YWYwMmQ5NWIzMTFjZmUxZjM2NjUwNWRmODg0YjJlZWZlMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTM3YTc5NWFmOGJjMWNlNTE1ZGY2NjA5MmNkMTkzY2MwZWYzYjdhNmIyNzZkNDk1NGNiNDY2NmMyNDA2NzVhMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGVhMWYzOTMwNjQ4NTM0OGJhYjFkYTIwNmQ4OWEyYWY1ZWQ5M2YxNGRjNDNkY2Q5YzVjNjQ5ZTY5MjkxMzA1ZCJ9"
+        },
+        {
+          "resource": "repo://docs/index.html#L671-L678",
+          "version": "repo-lines-v1:sha256:1ffae8961550710aa2c31db0e2dd9a66234c90d0e96943620e1c56bb51db88d7:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzZhNzQ0N2Q5ODkwZmQ0MWM5ZWZmMGRlNGUzYmZmNGI1NmMxM2RjNmVhNTRkYjI2ZTZkMGE3NGE2MTQ3NTVjNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDI3OTBkZTk0YjA3YjI5NzM0M2IxOGIwZWQ2NmE5MmMxMDk5NDVjZGUwNWI5YmQ0YzljNGExNGMzYWZlY2NiZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzAxYmEwOGY4ZDcwOWU2YmNjZjhjMjRjMWNjZmE0YTAzZTQ5MjJhOWFkZWI3MWIyNTU2MzYwNWNiNzVmMjMxMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjMxNTM1OTBmMTdhN2I4YjRhYjg2ODU2Nzk3Y2Q1MzQyN2I2ZTg4YjYxYTgwMGY0ZThhMzc1NjFiYWNlYTE5MyJ9"
+        },
+        {
+          "resource": "repo://docs/index.html#L742-L751",
+          "version": "repo-lines-v1:sha256:2c5ab0a67d624cc1f2dccf0dc193288ec4f41e7c1aaad4d73d306034c4504628:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlYWFiNDRiOThmMmE3ZjQwYzU0YzljMDMxOWUwMmM2NjUyZGEzNGQ4MzJkYTY1YTFjYjljMWJkZWY0YWE4MzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxM2YzZDJhNjczNjliOGJlYzE5MjE5MDExZjM1ZWMxNmRjMjVhZmE1MzgyZmE0ZmNmN2I2MWVkYzAyYzk0NjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVlNjZkNTQzMjU4NjJkYzJjMTllYjUwMDI1MmMzNDhhMmNhZGU4NzJkMmVmNGFmNjUzY2IzNDhhMjIxMTI4MmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyYWIzMGYxNjZmYTAwODhjMzQ5YzllNmVhYTIxNDAzZTQ0ZDBiNTU1YjM2NDVjMzEyN2FhODZlNzFlNWRmZjQifQ"
+        },
+        {
+          "resource": "repo://web/src/composer/composer.tsx#L42-L60",
+          "version": "repo-lines-v1:sha256:e67144e6918bd22bd6ae34f5e0c81a25dc94a25bbac449fe207f000cc7032ed0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5MTI3OGYyYTFlZGQ3YmNlMTNhNTIwNjQxYzU4MWNlYWM4NWVjY2Q2NWMyMWQ5NTJiYTlkOTRlYzAwYTAwMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5ZDBhMDlhMDE4OWRjMmY0YzhjYzVhODM1OGUzOThhYzA1OTExYzk1ODg5YjcyOWJkYzkyNzg2ZTZlMmJhNzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk4ZThmNDQ0NjUxNWY3YmE5ZGJjMWNlNDA5NDVkNWEwNzBmOTM1YTk4N2U4NjVjZmJhZTZmNjYwZDY4ZDdkOWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjODcwMzcwYjEyMzdkZjhlYTM0N2YzZThjNDY0YWE3NzVjOWYwNTFhMDg2NmU4NTBjNWFmYjRkNTU2MjJhOGQifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T20:23:49.832Z"
+  }
+}

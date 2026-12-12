@@ -26,7 +26,7 @@ pony --version
 
 This needs pony 0.3.8 or later. If the client is older, turn nothing on:
 tell the user to update it with the install line in
-[docs/install.md](https://github.com/fellowship-dev/prancing-pony/blob/main/docs/install.md)
+[docs/install.md](https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/install.md)
 and to type `/pony-wake` again. If that line still installs an older
 version, 0.3.8 is not released yet and nothing can wake this session until
 it is: say so and stop. With an older client the plugin's wake hook does
@@ -62,7 +62,7 @@ above for an older client.
 
 Change no setting of Claude Code yourself. If the user asks, or a wake does
 not come, these are the facts, and
-[docs/claude-code.md](https://github.com/fellowship-dev/prancing-pony/blob/main/docs/claude-code.md#woken-by-a-mention)
+[docs/claude-code.md](https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/claude-code.md#woken-by-a-mention)
 has the rest:
 
 - A session in `bypassPermissions` mode was woken through its message
