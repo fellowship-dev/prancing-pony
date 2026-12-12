@@ -166,6 +166,8 @@ async function copiesOnceItIsRecorded(env: Env, file: files.FileNamed): Promise<
   return recorded ? copiesKept(env, file.id) : null;
 }
 
+const asGiven = (as: unknown): string | null => (as == null || as === "" ? null : String(as));
+
 export async function leave(env: Env, auth: Auth, request: Request, origin: string): Promise<files.Uploaded> {
   const { uploaded, id, bytes, leftIn }: files.KeptNow = await files.keep(env, auth, request, origin);
   if (!artifactAddress(env) || !isAnArtifact(uploaded.name)) return uploaded;
@@ -176,11 +178,12 @@ export async function leave(env: Env, auth: Auth, request: Request, origin: stri
 
 export async function remove(env: Env, auth: Auth, input: Asked): Promise<{ removed: string }> {
   const asked: files.FileNamed | null = files.fileAt(input.url);
-  if (asked && artifactAddress(env) && isAnArtifact(asked.name)) await copiesOnceItIsRecorded(env, asked);
+  const artifact: files.FileNamed | null = asked && artifactAddress(env) && isAnArtifact(asked.name) ? asked : null;
+  if (artifact && (await files.readable(env, auth, artifact.key, asGiven(input.as), false))) await copiesOnceItIsRecorded(env, artifact);
   const answer: { removed: string } = await files.remove(env, auth, { url: input.url == null ? undefined : String(input.url) });
-  if (!asked || !artifactAddress(env) || !isAnArtifact(asked.name)) return answer;
+  if (!artifact) return answer;
   const by: string = await nameItIsDoneAs(env, auth, input.as);
-  await orNoneWhenTheRecordFails((): Promise<void> => directory(env).artifactWasRemoved({ id: asked.id, by }), "/api/files/remove");
+  await orNoneWhenTheRecordFails((): Promise<void> => directory(env).artifactWasRemoved({ id: artifact.id, by }), "/api/files/remove");
   return answer;
 }
 
@@ -192,8 +195,6 @@ function artifactAsked(env: Env, { url }: Asked): { address: string; file: files
   if (!isAnArtifact(file.name)) throw new HttpError(400, NOT_AN_ARTIFACT);
   return { address, file };
 }
-
-const asGiven = (as: unknown): string | null => (as == null || as === "" ? null : String(as));
 
 export async function viewLink(env: Env, auth: Auth, input: Asked, origin: string, request: Request): Promise<{ view: string; expires_in: number }> {
   const { address, file } = artifactAsked(env, input);

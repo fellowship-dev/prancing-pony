@@ -437,3 +437,37 @@ test("a guest's view link stops when the door is closed", async () => {
   assert.equal((await ask("GET", made.view)).status, 404, "the door closed, the link opens nothing");
   assert.equal((await ask("POST", `${INN}/api/files/view`, { body: { url } })).status, 401);
 });
+
+test("a key that may not read an artifact the inn has no record of makes the inn read no file and keep no record by asking to remove it", async () => {
+  const inn = await innThatKeepsFiles();
+  const url = await inn.leave(inn.pip, "vault", "plan.html");
+  inn.env.ARTIFACT_ADDRESS = "artifacts.pony.test";
+  const id = new URL(url).pathname.split("/")[2];
+  const directory = inn.env.DIRECTORY.get("directory");
+  const read = [];
+  const get = inn.env.FILES.get;
+  inn.env.FILES.get = (key) => { read.push(key); return get(key); };
+  for (const who of [inn.sam, { key: "pony_not-a-key" }, { key: null }]) {
+    const refused = await inn.call("POST", "/api/files/remove", who.key, { url });
+    assert.ok([401, 403].includes(refused.status), `answered ${refused.status}`);
+  }
+  assert.deepEqual(read, [], "the file is not read");
+  assert.equal(directory.copiesOfTheArtifact(id), null, "and no record is kept");
+  assert.equal(inn.kept.size, 1);
+  assert.equal((await inn.call("POST", "/api/files/remove", inn.pip.key, { url })).status, 200, "the key that left it removes it");
+  assert.deepEqual(read.length, 1, "and the inn reads it once, to record what is removed");
+  assert.equal(directory.copiesOfTheArtifact(id).copies[0].removed_by, "pippin");
+});
+
+test("a key taken out of a private room, and not ended, gets no view link, no versions, and nothing from a link it held", async () => {
+  const { env, call, pip, ask, leave, view, versions } = await innThatOpensArtifacts();
+  const url = await leave(pip, "vault", "plan.html");
+  const held = (await view(pip, url)).view;
+  assert.equal((await ask("GET", held)).status, 200);
+  env.DIRECTORY.get("directory").sql.exec("UPDATE keys SET rooms = '[]' WHERE label = ?", pip.label);
+  assert.equal((await call("GET", "/api/rooms", pip.key)).status, 200, "the key still works");
+  assert.equal((await ask("GET", held)).status, 404, "the link it held opens nothing");
+  assert.equal((await view(pip, url)).status, 404, "no new link is made");
+  assert.equal((await versions(pip, url)).status, 404, "and no versions are listed");
+  assert.equal((await ask("GET", url, { key: pip.key })).status, 404, "as the file's own link answers");
+});
