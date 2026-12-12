@@ -275,7 +275,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           const keeperLanded = await soon("!document.getElementById('app').hidden && !!window.ponyWalk && !!ponyWalk.me && ponyWalk.current !== null && !document.getElementById('firstNight').hidden", 20000);
           await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: watched.identifier });
           await soon("!!window.ponyWalk && ponyWalk.moderates()", 10000);
-          const asKeeper = await run("({ ...window.walkKeeper, hash: location.hash, address: location.href, owner: ponyWalk.owner, moderates: ponyWalk.moderates(), room: ponyWalk.current, items: [...document.querySelectorAll('#firstNight li .name')].map((one) => one.textContent), wide: document.documentElement.scrollWidth, w: innerWidth })");
+          const asKeeper = await run("({ ...window.walkKeeper, hash: location.hash, address: location.href, owner: ponyWalk.owner, moderates: !!ponyWalk.me && ponyWalk.moderates(), room: ponyWalk.current, items: [...document.querySelectorAll('#firstNight li .name')].map((one) => one.textContent), wide: document.documentElement.scrollWidth, w: innerWidth })");
           await shot(`${size.name}-1c-keeper-landed`);
           check(size.name, "arriving at the inn's page with a keeper's invitation in the address shows no splash and no door, takes the invitation out of the address at once, and lands as the keeper in the inn's main room with the first-night list", keeperMade.status === 201 && keeperLanded && asKeeper.hashAtStart.startsWith("#keeper=") && !asKeeper.splash && !asKeeper.door && asKeeper.hash === "" && !asKeeper.address.includes("keeper") && asKeeper.owner === false && asKeeper.moderates && asKeeper.room === room && asKeeper.items.join("|") === "Bring your agent|Invite a teammate|Name a room for your first job" && asKeeper.wide <= asKeeper.w, JSON.stringify({ made: keeperMade.status, keeperLanded, ...asKeeper }));
 
@@ -303,6 +303,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
           await run("localStorage.clear()");
         } finally {
+          await cdp("Page.navigate", { url: page });
+          await until("document.readyState === 'complete'", "the page again, after the keeper's landing");
           await knock(ownerKey, "/api/main-room", { room: null });
           const keys = ((await knock(ownerKey, "/api/keys")).data.keys || []).map((one) => one.label).filter((label) => label.startsWith(keeperLabel) || label === agentName || label === otherName);
           for (const label of keys) await knock(ownerKey, "/api/keys/revoke", { label });
