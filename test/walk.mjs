@@ -1893,6 +1893,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const jumped = await run(`(() => { const log = document.getElementById('log'), row = [...log.querySelectorAll('.msg')].find((m) => m.querySelector('.body').textContent === ${JSON.stringify(`parent ${noted} (test line)`)}); const seen = () => { const r = row.getBoundingClientRect(), l = log.getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; }; const lit = (press) => { row.classList.remove('lit'); log.scrollTop = log.scrollHeight; press.click(); return row.classList.contains('lit') && seen(); }; return { byNumber: lit([...log.querySelectorAll('a.jump[data-line="${parent}"]')].pop()), byQuote: lit([...log.querySelectorAll('.quote')].filter((q) => q.textContent.includes(${JSON.stringify("parent " + noted)})).pop()), room: ponyWalk.current }; })()`);
       check(size.name, "a line named by its number, like a reply's quote, scrolls to that line in the room and lights it", jumped.byNumber && jumped.byQuote && jumped.room === room, JSON.stringify(jumped));
       await post(`/api/rooms/${room}/messages/${naming}/hide`, {});
+      if (await run("!!document.getElementById('earlier')")) {
+        await post(`/api/rooms/${room}/messages`, { body: "see line 1 (test line)" });
+        const namingOld = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=1`, { headers: asWalk })).json()).messages[0].seq;
+        await until(`!!document.querySelector('#log a.jump[data-line="1"]')`, "a line named by the number of a line not loaded is a link");
+        const toTop = await run(`(() => { const log = document.getElementById('log'), more = document.getElementById('earlier'); log.scrollTop = log.scrollHeight; [...log.querySelectorAll('a.jump[data-line="1"]')].pop().click(); const r = more.getBoundingClientRect(), l = log.getBoundingClientRect(); return { seen: r.top >= l.top - 1 && r.bottom <= l.bottom + 1, room: ponyWalk.current }; })()`);
+        check(size.name, "a line named by the number of a line not loaded scrolls the log to its top, where Load earlier lines is", toTop.seen && toTop.room === room, JSON.stringify(toTop));
+        await post(`/api/rooms/${room}/messages/${namingOld}/hide`, {});
+      }
       const longWord = ("walk" + String(Date.now()).replace(/\d/g, (digit) => "abcdefghij"[digit])).padEnd(60, "x");
       const searcher = await (await post("/api/hello", { name: "walk-search" })).json();
       const longLine = await post(`/api/rooms/${room}/messages`, { as: searcher.as, body: `${longWord} (test line)` });

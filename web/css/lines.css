@@ -125,5 +125,5 @@ main.archived .chip { cursor: default; }
 #attached .drop svg { width: 14px; height: 14px; }
 .unshown { display: block; color: var(--text-muted); font-size: 13px; margin: 4px 0; }
 .shot { display: block; height: 180px; max-width: 100%; object-fit: contain; object-position: left; border-radius: var(--radius-md); margin: 4px 0; }
-.msg.lit { animation: lit 1.6s var(--ease-default); }
+.msg.lit { animation: lit var(--dur-lit) var(--ease-default); }
 @keyframes lit { from, 40% { background: var(--accent-soft); } }

@@ -7,7 +7,7 @@ const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf
 const pageScript = (read("docs/index.html").split('<script type="module">')[1] || "").split("</script>")[0];
 
 const state = { me: { nick: "sam" }, rooms: [{ name: "lobby" }], base: "https://inn.test", key: "k1", current: "lobby", dm: false };
-const opened = [], notes = [], fetched = [], blobs = [], revoked = [];
+const opened = [], shown = [], notes = [], fetched = [], blobs = [], revoked = [];
 let answer = async () => ({ ok: true, status: 200, blob: async () => new Blob(["drawn"]), json: async () => ({}) });
 Object.defineProperty(globalThis, "fetch", { value: (...asked) => { fetched.push(asked); return answer(); }, configurable: true, writable: true });
 Object.defineProperty(URL, "createObjectURL", { value: (blob) => { blobs.push(blob); return "blob:" + blobs.length; }, configurable: true, writable: true });
@@ -25,6 +25,7 @@ const drawing = new LineText({
   withMe: (path) => path + "?as=sam",
   openWork: (named) => opened.push(named),
   goToRoom: () => {},
+  showLine: (seq) => shown.push(seq),
   note: (text) => notes.push(text),
 });
 
@@ -99,10 +100,15 @@ test("a line named by its number is a link that shows that line, and nothing els
   const LINE = (n, words) => `<a class="jump" data-line="${n}" href="?room=lobby" onclick>${words}</a>`;
   assert.equal(inner(drawn("send the three from line 98")), `<p>send the three from ${LINE(98, "line 98")}</p>`);
   assert.equal(inner(drawn("Lines 98 and 99, line 98's and (line 2027).")), `<p>${LINE(98, "Lines 98")} and ${LINE(99, "99")}, ${LINE(98, "line 98")}'s and (${LINE(2027, "line 2027")}).</p>`);
-  for (const body of ["headline 3", "`line 98`", "#98", "line #98", "lines98", "line 98x", "```\nline 98\n```"]) assert.equal(inner(drawn(body)).includes("data-line"), false, body);
+  assert.equal(inner(drawn("line 98, 3 people agreed")), `<p>${LINE(98, "line 98")}, 3 people agreed</p>`);
+  assert.equal(inner(drawn("line 98 and 99")), `<p>${LINE(98, "line 98")} and ${LINE(99, "99")}</p>`);
+  assert.equal(inner(drawn("line 5, 2026 was")), `<p>${LINE(5, "line 5")}, 2026 was</p>`);
+  for (const body of ["headline 3", "`line 98`", "#98", "line #98", "lines98", "line 98x", "```\nline 98\n```", "see line 1,234", "lines 2026-12-12", "https://x.com/line 5", "@line 5", "a.line 5"]) assert.equal(inner(drawn(body)).includes("data-line"), false, body);
   let stayed = false;
+  shown.length = 0;
   find(drawn("see line 98"), "a").onclick({ preventDefault: () => (stayed = true) });
-  assert.equal(stayed, true, "the line's view shows the line; the link itself goes nowhere");
+  assert.equal(stayed, true, "the link itself goes nowhere");
+  assert.deepEqual(shown, [98], "pressing it shows line 98 in the room");
 });
 
 test("everyone keeps the same picture and colour", () => {

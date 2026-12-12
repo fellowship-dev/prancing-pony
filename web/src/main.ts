@@ -20,7 +20,7 @@ export { answerOnTheRail, checkInns, drawInns, INNS_CHECKED_EVERY_MS } from "./s
 export { answerInTheRooms } from "./rooms/room.tsx";
 export { isArchiveOpen } from "./rooms/archive.tsx";
 export { headRoom } from "./rooms/header.tsx";
-export { answerInTheLog, quoteOf } from "./lines/line.tsx";
+export { answerInTheLog, quoteOf, showLine } from "./lines/line.tsx";
 export { applyReaction, changeLine, clearLog, findInLog, forgetNotes, keepPinned, lineAt, missOne, pinned, showLines, tell, toBottom } from "./lines/log.tsx";
 export { answerInTheComposer, clearComposer, focusBox, forgetRoom, offerTools, startLine, takeBack } from "./composer/composer.tsx";
 export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, people, rooms, showRooms, unmark, unread } from "./session.ts";

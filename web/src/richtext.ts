@@ -10,13 +10,14 @@ export interface Reader extends Shelf {
   hasRoom(name: string): boolean;
   openWork(named: JobNamed): void;
   goToRoom(name: string): void;
+  showLine(seq: number): void;
 }
 
 const NAME = /^@[a-z0-9_-]+/i;
-const A_JOB_CODE = "[0-9a-f]{8,64}", A_JOB_NUMBER = "\\d{1,7}";
-const JOB = new RegExp("(?<![\\w\\/.@#-])((?:job|contract) #?(?:" + A_JOB_CODE + "|" + A_JOB_NUMBER + "))\\b", "i");
+const A_JOB_CODE = "[0-9a-f]{8,64}", A_JOB_NUMBER = "\\d{1,7}", A_LINE_NUMBER = "\\d{1,7}", ON_ITS_OWN = "(?<![\\w\\/.@#-])";
+const JOB = new RegExp(ON_ITS_OWN + "((?:job|contract) #?(?:" + A_JOB_CODE + "|" + A_JOB_NUMBER + "))\\b", "i");
 const ONLY_A_JOB_CODE = new RegExp("^" + A_JOB_CODE + "$"), ONLY_A_JOB_NUMBER = new RegExp("^" + A_JOB_NUMBER + "$");
-const LINE = /(?<![\w-])(lines? \d{1,7}(?:(?:, | and | or |, and |-|–| to )\d{1,7})*)(?![\w-])/i;
+const LINE = new RegExp(ON_ITS_OWN + "(lines? " + A_LINE_NUMBER + "(?:(?:, " + A_LINE_NUMBER + ")*,? (?:and|or|to) " + A_LINE_NUMBER + "|[-–]" + A_LINE_NUMBER + ")?)(?![\\w-]|,\\d)", "i");
 const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
 const BULLET = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/;
 const FENCE = "```";
@@ -127,7 +128,7 @@ export class LineText {
         const link = el("a", "jump", at === 1 ? bits[0] + bit : bit);
         link.href = roomAddress(String(this.reader.current()));
         link.setAttribute("data-line", bit);
-        link.onclick = (event) => event.preventDefault();
+        link.onclick = (event) => { event.preventDefault(); this.reader.showLine(Number(bit)); };
         frag.append(link);
       });
     });
