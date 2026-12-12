@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+
+const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+const page = read("docs/index.html");
+const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
+const MOVED = ["paint", "drawChips", "fillBody", "offerEarlier", "pillsFor", "fillPills", "fillWho", "whoFor", "find"];
+const REACHED_BY_THE_VIEWS = /\$\("log"\)\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector)|#log |\$\("earlier"\)|\bchipRows\b|\.closest\("\.msg"\)/;
+const MOST_CALLS = 12;
+const SESSION_BEFORE_THE_LINES = ["archived", "archivedHere", "archivedWord", "bridge", "current", "holdRooms", "listRooms", "markRooms", "mentioned", "noteAnswer", "onTheList", "rooms", "showRooms", "unmark", "unread"];
+const lineFiles = () => {
+  try { return readdirSync(new URL("../web/src/lines/", import.meta.url)).map((name) => read("web/src/lines/" + name)); } catch { return []; }
+};
+
+test("the page's HTML holds the log empty: the lines, the notices and Load earlier lines are drawn by the Preact views in web/src/lines", () => {
+  assert.match(page, /<div id="log" aria-live="polite"><\/div>/, "docs/index.html keeps #log, empty, for the log to be drawn in");
+  const views = lineFiles().join("\n");
+  for (const words of ['"Load earlier lines"', '"Show more"', '"Show less"', '"↩ an earlier line"', '"React to this line"', '"· imported from "', '"hidden by "', '"fold it again"', 'class="reacts"', 'class="choices"', 'class="head-row"']) assert.ok(views.includes(words), `web/src/lines draws ${words}`);
+  assert.match(read("web/src/main.ts"), /mountLog\(/, "web/src/main.ts mounts the log");
+});
+
+test("the page's own script keeps none of the lines' drawing: it neither defines its parts nor reaches into the log's elements", () => {
+  const defined = MOVED.filter((name) => new RegExp(`(?:^|\\n)\\s*(?:async\\s+)?function\\s+${name}\\s*\\(|(?:^|\\n)\\s*(?:const|let)\\s+${name}\\s*=`).test(pageScript));
+  assert.deepEqual(defined, [], "these are in web/src/lines; the page uses them from there");
+  const reached = pageScript.match(REACHED_BY_THE_VIEWS);
+  assert.equal(reached, null, `the page's script reaches into the log's elements: ${reached && reached[0]}`);
+  assert.equal(/\bidenticon\(/.test(pageScript), false, "a line's picture is drawn by web/src/lines");
+});
+
+test(`the page reaches the lines through ${MOST_CALLS} named calls or fewer`, () => {
+  const main = read("web/src/main.ts");
+  const handed = (from) => [...main.matchAll(new RegExp(`export \\{([^}]*)\\} from "${from}";`, "g"))].flatMap((one) => one[1].split(",").map((name) => name.trim()).filter(Boolean));
+  const views = handed("\\./lines/[^\"]+");
+  const added = handed("\\./session\\.ts").filter((name) => !SESSION_BEFORE_THE_LINES.includes(name));
+  const calls = [...views, ...added];
+  assert.ok(views.length > 0, "web/src/main.ts hands the page the lines' calls from web/src/lines");
+  assert.ok(calls.length <= MOST_CALLS, `web/src/main.ts hands the page ${calls.length} calls for the lines, from web/src/lines and new in web/src/session.ts: ${calls.join(", ")}`);
+});
