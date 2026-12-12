@@ -5,6 +5,9 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; posit
 .head { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--border); }
 .head h2 { font-size: 14px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
 .head h2 svg { color: var(--text-muted); }
+main > .head { height: 56px; padding: 0 var(--space-3) 0 var(--space-4); border-bottom: 0; background: linear-gradient(var(--trim-start), var(--trim-end)) bottom / 100% var(--trim-size) no-repeat, var(--surface-page); }
+main > .head h2 { font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-display); letter-spacing: var(--tracking-display); }
+main > .head h2 svg { color: var(--accent); }
 #find { margin: 0; height: 34px; flex: 1; min-width: 0; }
 .msg.miss, .day.miss { display: none; }
 .head .sub { color: var(--text-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
