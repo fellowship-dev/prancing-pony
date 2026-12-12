@@ -2076,6 +2076,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "the room, the read places and the name the browser kept for that inn move to the first inn's own entry", !!firstId && olderState.room !== null && upgraded.roomOf[firstId] !== null && upgraded.nameOf[firstId] === olderState.name && upgraded.seenOf[firstId] !== null, JSON.stringify({ older: olderState, room: upgraded.roomOf[firstId], name: upgraded.nameOf[firstId], seen: !!upgraded.seenOf[firstId] }));
     check(size.name, size.mobile ? "the inns sit in a row at the top of the drawer, one badge for this inn and a button to add one" : "the inns sit in a rail at the left edge, one badge for this inn and a button to add one", upgraded.badges.length === 1 && upgraded.badges[0].on && upgraded.add && upgraded.addInside && upgraded.seen && (size.mobile ? upgraded.atTheTop : upgraded.beside) && !upgraded.wide, JSON.stringify(upgraded));
     check(size.name, "the rail shows no key", !upgraded.keyShown);
+    const pageNow = await (await fetch(page)).text();
+    const pageOwnScript = (pageNow.split('<script type="module">')[1] || "").split("</script>")[0];
+    const railInHtml = (pageNow.match(/<nav id="inns"[^>]*>([\s\S]*?)<\/nav>/) || [])[1];
+    const railKept = ["function drawInns", "function checkInns", "innNews", '$("inns")'].filter((part) => pageOwnScript.includes(part));
+    check(size.name, "the rail is drawn by the page's built module: the page's HTML holds it empty and the page's own script neither draws it nor asks the other inns for news", railInHtml !== undefined && railInHtml.trim() === "" && railKept.length === 0, JSON.stringify({ html: (railInHtml || "").trim().slice(0, 40), kept: railKept }));
     if (size.mobile) {
       await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
       await sleep(500);
@@ -2256,6 +2261,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(800);
       const marked = await run(`(async () => { await ponyWalk.checkInns(); const marks = [...document.querySelectorAll('#inns .inn:not(.add)')].map((b) => !!b.querySelector('.news')); if (window.walkSeenWas === null) localStorage.removeItem('pony.seen.' + ${JSON.stringify(secondId)}); else localStorage.setItem('pony.seen.' + ${JSON.stringify(secondId)}, window.walkSeenWas); return marks; })()`);
       await shot(`${size.name}-inns-unread`);
+      const focusKept = await run(`(async () => { const before = ${badge(1)}; before.focus(); const held = document.activeElement === before; await ponyWalk.checkInns(); const after = ${badge(1)}; return { held, same: after === before, focused: document.activeElement === after }; })()`);
+      check(size.name, "a badge holding the keyboard's focus keeps it while the rail asks the other inns for news and draws their dots again", focusKept.held && focusKept.same && focusKept.focused, JSON.stringify(focusKept));
       check(size.name, "an inn whose own read places are at the newest line has no dot; a line said after them gives it one, and the inn open now never has one", quiet.length === 3 && !quiet[0] && !quiet[1] && marked.length === 3 && !marked[0] && marked[1], JSON.stringify({ quiet, marked }));
 
       await addInn("http://127.0.0.1:9", "not-a-key");
