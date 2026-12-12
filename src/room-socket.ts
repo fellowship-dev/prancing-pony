@@ -6,9 +6,10 @@ export type SocketTheRoomKeeps = RateLimits & { room: string | null; nick: strin
 export const LINES_A_MINUTE_WHEN_THE_DOOR_SAYS_NONE = 30;
 
 const ROOM = "x-pony-room";
-const NICK = "x-pony-nick";
-const KEY_HASH = "x-pony-key-hash";
-const ANSWERS = "x-pony-answers-protocol";
+export const NICK = "x-pony-nick";
+export const HOLDER = "x-pony-holder";
+export const KEY_HASH = "x-pony-key-hash";
+export const ANSWERS = "x-pony-answers-protocol";
 const LIMITER = "x-pony-limiter";
 const RATE = "x-pony-rate";
 const KEY_LIMITER = "x-pony-key-limiter";

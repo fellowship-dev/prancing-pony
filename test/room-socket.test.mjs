@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { keptWithTheSocket, socketTheRoomIsTold, toldToTheRoom } from "../src/room-socket.ts";
+import { ANSWERS, HOLDER, KEY_HASH, NICK, keptWithTheSocket, socketTheRoomIsTold, toldToTheRoom } from "../src/room-socket.ts";
 
 const SAMWISE = { room: "ops", nick: "samwise", keyHash: "ab".repeat(32), answers: "pony.v1", limiter: "samwise", perMinute: 30, keyLimiter: "key:sam", keyPerMinute: 120, after: null };
 const knock = (more = {}) => new Headers({ upgrade: "websocket", "sec-websocket-protocol": "pony.v1, pony.key.pony_secret", ...more });
@@ -9,6 +9,20 @@ const asTheRoomHearsIt = (headers) => socketTheRoomIsTold(new Request("https://r
 test("what the door tells a room about a socket is what the room reads, field for field", () => {
   assert.deepEqual(asTheRoomHearsIt(toldToTheRoom(knock(), SAMWISE)), SAMWISE);
   assert.deepEqual(asTheRoomHearsIt(toldToTheRoom(knock(), { ...SAMWISE, after: "41" })), { ...SAMWISE, after: "41" }, "and the line to catch up from, when the socket asks for one");
+});
+
+test("every header between the door and a room or a watch keeps the name older code reads it by", () => {
+  const told = toldToTheRoom(knock(), { ...SAMWISE, after: "41" });
+  const byItsName = (name) => [name, told.get(name)];
+  assert.deepEqual(
+    ["x-pony-room", "x-pony-nick", "x-pony-key-hash", "x-pony-answers-protocol", "x-pony-limiter", "x-pony-rate", "x-pony-key-limiter", "x-pony-key-rate", "x-pony-after"].map(byItsName),
+    [["x-pony-room", "ops"], ["x-pony-nick", "samwise"], ["x-pony-key-hash", SAMWISE.keyHash], ["x-pony-answers-protocol", "pony.v1"], ["x-pony-limiter", "samwise"], ["x-pony-rate", "30"], ["x-pony-key-limiter", "key:sam"], ["x-pony-key-rate", "120"], ["x-pony-after", "41"]],
+    "a room of the code before this deploy reads these names, so a renamed one would leave it with no limit for a key or no name at all",
+  );
+  assert.deepEqual([...told.keys()].filter((name) => name.startsWith("x-pony-")).sort(), ["x-pony-after", "x-pony-answers-protocol", "x-pony-key-hash", "x-pony-key-limiter", "x-pony-key-rate", "x-pony-limiter", "x-pony-nick", "x-pony-rate", "x-pony-room"], "and the door sets no other");
+  assert.deepEqual([NICK, HOLDER, KEY_HASH, ANSWERS], ["x-pony-nick", "x-pony-holder", "x-pony-key-hash", "x-pony-answers-protocol"], "the watch is told its four under the same names as before");
+  const olderDoor = { upgrade: "websocket", "x-pony-room": "ops", "x-pony-nick": "samwise", "x-pony-key-hash": SAMWISE.keyHash, "x-pony-answers-protocol": "pony.v1", "x-pony-limiter": "samwise", "x-pony-rate": "30", "x-pony-key-limiter": "key:sam", "x-pony-key-rate": "120", "x-pony-after": "41" };
+  assert.deepEqual(asTheRoomHearsIt(olderDoor), { ...SAMWISE, after: "41" }, "and a room of this code reads what a door of the code before it wrote");
 });
 
 test("the room is never handed the key, and never what a caller wrote in the door's own headers", () => {

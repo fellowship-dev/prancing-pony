@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { HttpError, authenticateByHash, canSee, directory, holderFor, holderIn, unlessTheDirectoryRunsOlderCode } from "./chat/caller.ts";
 import type { Watcher } from "./directory.ts";
+import { ANSWERS, HOLDER, KEY_HASH, NICK } from "./room-socket.ts";
 
 const RETRY_AFTER_SECONDS = "30";
 const NOT_KEPT_YET = "the inn is between two versions and keeps no watch just now; open it again in a minute, and read your inbox meanwhile";
@@ -26,12 +27,12 @@ export const watchOf = (env: Pick<Env, "WATCHES">, { holder, nick }: Watcher) =>
 
 export class NameWatch extends DurableObject {
   async fetch(request: Request): Promise<Response> {
-    const nick: string | null = request.headers.get("x-pony-nick");
-    const holder: string | null = request.headers.get("x-pony-holder");
+    const nick: string | null = request.headers.get(NICK);
+    const holder: string | null = request.headers.get(HOLDER);
     if (request.headers.get("upgrade") !== "websocket" || !nick || !holder) return new Response("expected a websocket", { status: 426 });
     const [client, server] = Object.values(new WebSocketPair()) as WatchSocket[];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ keyHash: request.headers.get("x-pony-key-hash") || "", holder, nick });
+    server.serializeAttachment({ keyHash: request.headers.get(KEY_HASH) || "", holder, nick });
     try {
       await unlessTheDirectoryRunsOlderCode(() => directory(this.env).watchOpened({ nick, holder }), NOT_KEPT_YET);
     } catch (error) {
@@ -39,7 +40,7 @@ export class NameWatch extends DurableObject {
       if (!(error instanceof HttpError)) throw error;
       return Response.json({ error: error.message }, { status: error.status, headers: { "retry-after": RETRY_AFTER_SECONDS } });
     }
-    const answers: string | null = request.headers.get("x-pony-answers-protocol");
+    const answers: string | null = request.headers.get(ANSWERS);
     return new Response(null, { status: 101, webSocket: client, headers: answers ? { "sec-websocket-protocol": answers } : {} });
   }
 

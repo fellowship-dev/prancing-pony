@@ -4,7 +4,7 @@ import * as files from "./files.ts";
 import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
-import { toldToTheRoom } from "./room-socket.ts";
+import { ANSWERS, HOLDER, KEY_HASH, NICK, toldToTheRoom } from "./room-socket.ts";
 import { watchOf } from "./watch.ts";
 import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 
@@ -87,10 +87,10 @@ async function openWatch(request, env, ip, door, asked) {
   await doorIsShutWhilePaused(env, auth, door);
   const watcher = { nick: await chat.nameAKeyWatches(env, auth, asked), holder: chat.holderIn(auth) };
   const headers = new Headers({ upgrade: "websocket" });
-  headers.set("x-pony-nick", watcher.nick);
-  headers.set("x-pony-holder", watcher.holder);
-  headers.set("x-pony-key-hash", await chat.sha256(key));
-  headers.set("x-pony-answers-protocol", answers);
+  headers.set(NICK, watcher.nick);
+  headers.set(HOLDER, watcher.holder);
+  headers.set(KEY_HASH, await chat.sha256(key));
+  headers.set(ANSWERS, answers);
   return watchOf(env, watcher).fetch(new Request("https://watch/", { headers }));
 }
 

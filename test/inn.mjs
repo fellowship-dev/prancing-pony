@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { Directory, NameWatch, Room } from "../src/index.ts";
+import { LINES_A_MINUTE_WHEN_THE_DOOR_SAYS_NONE } from "../src/room-socket.ts";
 
 export { worker };
 export const OWNER = "owner-secret";
@@ -77,7 +78,7 @@ export function makeEnv(extra = {}, classes = {}) {
 
 export function socketInto(env, room, nick, send, keyHash) {
   const { sockets } = env.ROOMS.get(env.ROOMS.idFromName(room)).ctx;
-  const socket = { send, close() {}, deserializeAttachment: () => ({ room, nick, keyHash, limiter: nick, perMinute: 30 }) };
+  const socket = { send, close() {}, deserializeAttachment: () => ({ room, nick, keyHash, limiter: nick, perMinute: LINES_A_MINUTE_WHEN_THE_DOOR_SAYS_NONE }) };
   sockets.push(socket);
   return () => { const at = sockets.indexOf(socket); if (at >= 0) sockets.splice(at, 1); };
 }
