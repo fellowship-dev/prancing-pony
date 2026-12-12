@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { OWNER, makeEnv, serverOn, worker } from "./inn.mjs";
+import { OWNER, makeEnv, seatsAt, serverOn, worker } from "./inn.mjs";
 
 const INN = "https://pony.test";
 const ARTIFACTS = "https://artifacts.pony.test";
@@ -22,12 +22,9 @@ async function innThatKeepsFiles(extra) {
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: "lobby" });
   await call("POST", "/api/rooms", OWNER, { name: "vault", visibility: "private" });
-  const seat = async (label, name, rooms = []) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label, rooms })).data.key;
-    return { key, label, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const sam = await seat("sam-gardener", "samwise");
-  const pip = await seat("pip-took", "pippin", ["vault"]);
+  const pip = await seat("pip-took", "pippin", [], ["vault"]);
   const ask = (method, url, { key, body, type = "application/json", headers = {} } = {}) => worker.fetch(new Request(url, {
     method,
     body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
@@ -397,10 +394,7 @@ test("a key that came with one room gets no view link and no versions for a file
 test("an artifact in direct messages opens for a name in them, said with as where the key holds several, and stops for a name that leaves", async () => {
   const { call, sam, pip, ask } = await innThatOpensArtifacts({ DM_DEFAULT: "open" });
   const second = (await call("POST", "/api/hello", sam.key, { name: "gamgee" })).data;
-  const seat = async (label, name) => {
-    const key = (await call("POST", "/api/keys", OWNER, { label })).data.key;
-    return { key, ...(await call("POST", "/api/hello", key, { name })).data };
-  };
+  const seat = seatsAt(call);
   const merry = await seat("merry-key", "merry");
   const rosie = await seat("rosie-key", "rosie");
   const opened = await call("POST", "/api/dm", sam.key, { as: sam.as, names: ["pippin", "merry"] });
