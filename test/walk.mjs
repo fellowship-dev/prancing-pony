@@ -1806,9 +1806,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       typed: await shapeWhen("box.value = 'a line begun'; box.dispatchEvent(new Event('input'));"),
       leftWithText: await shapeWhen("box.blur();"),
       leftEmpty: await shapeWhen("box.value = ''; box.dispatchEvent(new Event('input')); box.focus(); box.blur();"),
+      filledThenFocused: await shapeWhen("box.value = 'filled in without typing'; box.focus();"),
+      filledThenLeft: await shapeWhen("box.value = ''; box.dispatchEvent(new Event('input')); box.focus(); box.value = 'filled in without typing'; box.blur();"),
     };
+    await run("(() => { const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); box.blur(); })()");
     check(size.name, "the composer is one row while not in use, the plus at the left and only the mic at the right; two rows, the text over the buttons, from the moment the box is focused with nothing typed; and one row again when it is left empty", shapes.unused.rows === "1" && shapes.unused.oneLine && shapes.unused.mic && !shapes.unused.send && shapes.focused.rows === "2" && shapes.focused.textAbove && !shapes.focused.send && shapes.leftEmpty.rows === "1" && shapes.leftEmpty.oneLine, JSON.stringify(shapes));
     check(size.name, "once there is text the mic stays and send joins it at the right, the mic left of send, on the second row, inside the screen, and leaving the box keeps both rows", shapes.typed.rows === "2" && shapes.typed.textAbove && shapes.typed.micLeftOfSend && shapes.typed.right <= shapes.typed.w && shapes.leftWithText.rows === "2" && shapes.leftWithText.micLeftOfSend, JSON.stringify(shapes));
+    check(size.name, "text put in the box without typing, as a browser's autofill does, shows send and both rows once the box is focused or left", shapes.filledThenFocused.rows === "2" && shapes.filledThenFocused.send && shapes.filledThenLeft.rows === "2" && shapes.filledThenLeft.send, JSON.stringify({ filledThenFocused: shapes.filledThenFocused, filledThenLeft: shapes.filledThenLeft }));
     if (keepsFiles) {
       const pickMap = () => run(`(() => { const picked = new DataTransfer(); picked.items.add(new File([Uint8Array.from(atob(${JSON.stringify(STRIPED_PNG.toString("base64"))}), (c) => c.charCodeAt(0))], 'map.png', { type: 'image/png' })); const input = document.getElementById('file'); input.files = picked.files; input.dispatchEvent(new Event('change')); })()`);
       const refused = "([...document.querySelectorAll('#log .note')].find((n) => n.textContent.startsWith('Not attached')) || {}).textContent || ''";
