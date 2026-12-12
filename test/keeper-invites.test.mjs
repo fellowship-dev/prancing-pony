@@ -17,7 +17,18 @@ test("a keeper, who holds the moderator tag, invites to the inn and its public r
   assert.equal(agent.nick, "helper", "whoever redeems it comes in");
   assert.deepEqual(agent.rooms, [], "with every public room and no private one");
 
-  assert.equal((await call("POST", "/api/invites", keeper.key, { label: "pair", uses: 2 })).data.uses, 2, "of more than one use");
+  const pair = await call("POST", "/api/invites", keeper.key, { label: "pair", uses: 2, minutes: 24 * 60 });
+  assert.equal(pair.data.uses, 2, "of two uses, for a day");
+  assert.equal((await call("POST", "/api/invites", keeper.key, { label: "pair", uses: 2, minutes: 24 * 60 })).status, 201, "and another when one runs out, with no count of how many");
+  assert.equal((await call("POST", "/api/invites", keeper.key, { rooms: ["lobby", "#lobby"] })).status, 201, "naming a public room is no grant and is no fault");
+  for (const [asked, why] of [[{ uses: 3 }, "three uses"], [{ minutes: 24 * 60 + 1 }, "more than a day"], [{ uses: 100, minutes: 7 * 24 * 60 }, "the innkeeper's most"], [{ stem: "orc", uses: 2 }, "a stem"], [{ password: "friend" }, "a password"]]) {
+    const refused = await call("POST", "/api/invites", keeper.key, asked);
+    assert.equal(refused.status, 403, `a keeper's invitation is not of ${why}`);
+    assert.match(refused.data.error, /at most 2 uses for at most a day, with no stem and no password/);
+  }
+  const most = await call("POST", "/api/invites", OWNER, { uses: 100, minutes: 7 * 24 * 60, stem: "orc", password: "friend" });
+  assert.equal(most.status, 201, "the innkeeper's invitations are as they were");
+  assert.equal(most.data.uses, 100);
   assert.deepEqual([(await call("POST", "/api/invites", keeper.key, { rooms: ["back-room"] })).status], [403], "a private room is the innkeeper's to grant");
   assert.equal((await call("POST", "/api/invites", keeper.key, { tags: ["human"] })).status, 403, "tags are the innkeeper's to hand out");
   assert.equal((await call("POST", "/api/invites", keeper.key, { tags: ["moderator"] })).status, 403, "a keeper makes no second keeper");

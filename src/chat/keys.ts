@@ -214,12 +214,21 @@ function whatItsTagsMean(tags: string[]): string {
 }
 
 const ONLY_THE_INNKEEPER_GRANTS_ROOMS = "a keeper invites to the inn and its public rooms; only the innkeeper grants a private room";
+const MOST_A_KEEPER_INVITES = { uses: 2, minutes: 24 * 60 };
+const A_KEEPERS_INVITATION = `a keeper's invitation is of at most ${MOST_A_KEEPER_INVITES.uses} uses for at most a day, with no stem and no password; anything more is the innkeeper's`;
 
-async function mayInviteToTheInn(env: Env, auth: Auth, granted: string[]): Promise<void> {
-  if (auth.owner) return;
+const isAPublicRoom = async (env: Env, auth: Auth, name: string): Promise<boolean> => {
+  const found = await findRoom(env, auth, name).catch(() => null);
+  return !!found && found.visibility !== "private" && !found.dm && !found.reward;
+};
+
+async function mayInviteToTheInn(env: Env, auth: Auth, granted: string[], { uses, minutes, stem, password }: InviteBody): Promise<string[]> {
+  if (auth.owner) return granted;
   mustNotHaveComeWithARoom(auth, "invites nobody to the inn");
   await mustHold(env, auth, [MODERATOR], "making an invitation to the inn");
-  if (granted.length) throw new HttpError(403, ONLY_THE_INNKEEPER_GRANTS_ROOMS);
+  for (const name of granted) if (!(await isAPublicRoom(env, auth, name))) throw new HttpError(403, ONLY_THE_INNKEEPER_GRANTS_ROOMS);
+  if (Number(uses) > MOST_A_KEEPER_INVITES.uses || Number(minutes) > MOST_A_KEEPER_INVITES.minutes || stem || password) throw new HttpError(403, A_KEEPERS_INVITATION);
+  return [];
 }
 
 export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem, name, tags, about }: InviteBody = {}, origin: string = "") {
@@ -229,8 +238,8 @@ export async function createInvite(env: Env, auth: Auth, { rooms, room, only, la
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
   const passTo = only == null ? null : await privateRoomToGiveAPassTo(env, auth, only);
   const alone = cameWith || passTo;
-  const granted: string[] = alone ? [alone.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
-  if (!cameWith) await mayInviteToTheInn(env, auth, granted);
+  const asked: string[] = alone ? [alone.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
+  const granted: string[] = cameWith ? asked : await mayInviteToTheInn(env, auth, asked, { uses, minutes, stem, password });
   const nameStem: string = stemAsAsked(stem);
   const handed: string = await nameToHandOver(env, auth, name, nameStem);
   const code = hex(crypto.getRandomValues(new Uint8Array(16)));
