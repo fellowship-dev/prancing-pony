@@ -98,7 +98,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, archiveOpen, bareName, bridge, busy, carryOver, checkInns, current, drawInns, dropDoor, el, forgetEveryInn, forgetKept, headRoom, hideDoor, holdRooms, hostOf, identicon, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, checkInns, current, drawInns, dropDoor, el, forgetEveryInn, forgetKept, headRoom, hideDoor, holdRooms, hostOf, identicon, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -393,7 +393,7 @@ async function loadRooms() {
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
   $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; offerLogoRemoval(); $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   offerArchive();
-  if (!archiveOpen.value) showRooms(); else await loadArchived();
+  if (!isArchiveOpen()) showRooms(); else await loadArchived();
   keepDmShutTrue();
 }
 

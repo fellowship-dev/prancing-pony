@@ -1,14 +1,7 @@
-import { effect, signal } from "@preact/signals";
+import { effect } from "@preact/signals";
 import { render } from "preact";
+import { noteAnswer } from "../session.ts";
 import { answer } from "./room.tsx";
-
-export interface NoteAnswer {
-  note?: string | null;
-  by?: string | null;
-  may_change?: boolean;
-}
-
-export const noteAnswer = signal<NoteAnswer | null>(null);
 
 export function mountNote(bar: HTMLElement) {
   bar.addEventListener("click", () => answer.openNote());

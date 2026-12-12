@@ -13,10 +13,9 @@ export { bareName } from "./names.ts";
 export { answerAtTheDoor, busy, hideDoor, offerTheDoor, recognise, showDoor, showInvitation, splashed } from "./splash/door.ts";
 export { answerOnTheRail, checkInns, drawInns, INNS_CHECKED_EVERY_MS } from "./switcher/kept.ts";
 export { answerInTheRooms } from "./rooms/room.tsx";
-export { archiveOpen } from "./rooms/archive.tsx";
-export { archivedHere, headRoom } from "./rooms/header.tsx";
-export { noteAnswer } from "./rooms/note.tsx";
-export { archived, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, onTheList, rooms, showRooms, unmark, unread } from "./session.ts";
+export { isArchiveOpen } from "./rooms/archive.tsx";
+export { headRoom } from "./rooms/header.tsx";
+export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, rooms, showRooms, unmark, unread } from "./session.ts";
 export { carryOver, dropDoor, forgetEveryInn, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
 
 const root: HTMLElement = document.documentElement;

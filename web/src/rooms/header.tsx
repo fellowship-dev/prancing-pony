@@ -1,9 +1,8 @@
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
-import type { Room } from "../session.ts";
+import { archivedHere, type Room } from "../session.ts";
 import { answer, Glyph } from "./room.tsx";
 
-export const archivedHere = signal(false);
 const headed = signal<Room | null>(null);
 
 export const headRoom = (room: Room | null) => { headed.value = room; };

@@ -30,7 +30,7 @@ export function Glyph({ room }: { room: Room }) {
 
 export function Row({ room, marked }: { room: Room; marked: Marked }) {
   const named = marked.mentioned.has(room.name);
-  const title = [room.archived ? "Archived by " + String(room.archived.by).replace("@", "") : "", room.topic || ""].filter(Boolean).join(" · ");
+  const title = [room.archived ? "Archived by " + room.archived.by.replace("@", "") : "", room.topic || ""].filter(Boolean).join(" · ");
   return (
     <button class={"row" + (room.name === marked.on ? " on" : "") + (marked.unread.has(room.name) ? " unread" : "") + (named ? " mentioned" : "")} title={title} onClick={() => answer.open(room.name)}>
       <span class="glyph"><Glyph room={room} /></span>

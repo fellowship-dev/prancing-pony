@@ -2,7 +2,9 @@ import { effect, signal } from "@preact/signals";
 import { archived, archivedWord, showRooms, type Room } from "../session.ts";
 import { answer, Rows, type Marked } from "./room.tsx";
 
-export const archiveOpen = signal(false);
+const archiveOpen = signal(false);
+
+export const isArchiveOpen = () => archiveOpen.value;
 
 export function ArchivedRows({ list, word, marked }: { list: Room[]; word: string; marked: Marked }) {
   return (

@@ -4,8 +4,14 @@ export interface Room {
   name: string;
   topic?: string | null;
   visibility?: string;
-  archived?: { by?: unknown } | null;
-  dm?: object | null;
+  archived?: { by: string } | null;
+  dm?: { names: string[]; left?: string[]; speaks: string[] } | null;
+}
+
+export interface NoteAnswer {
+  note?: string | null;
+  by?: string | null;
+  may_change?: boolean;
 }
 
 export type Marks = Signal<ReadonlySet<string>>;
@@ -16,6 +22,8 @@ export const archivedWord = signal("");
 export const current = signal<string | null>(null);
 export const unread: Marks = signal<ReadonlySet<string>>(new Set());
 export const mentioned: Marks = signal<ReadonlySet<string>>(new Set());
+export const archivedHere = signal(false);
+export const noteAnswer = signal<NoteAnswer | null>(null);
 
 export const onTheList = (name: string) => rooms.value.some((room) => room.name === name);
 
