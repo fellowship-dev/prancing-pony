@@ -88,6 +88,7 @@ test("with no ready table the request is kept, and the next table handed to the 
   const answered = await claimAcme(world);
   assert.equal(answered.status, 202);
   assert.equal(answered.data.queued, true);
+  assert.equal(answered.data.message, "We're setting more tables. We'll email you the link the moment your inn is open.");
   assert.equal((await world.call("GET", "/api/start/address/acme")).data.free, false);
   await world.fill(1);
   const [table] = world.rows("SELECT * FROM tables");

@@ -145,7 +145,7 @@ export async function claim(env: Env, request: Request, now: Date): Promise<Resp
   await spendTheCode();
   if (!opened) {
     await queueFor(env, opener, asked, now);
-    return answer(202, { queued: true, slug: asked.slug, message: "We're setting more tables. Your inn opens within the day and we'll email you the moment it does." });
+    return answer(202, { queued: true, slug: asked.slug, message: "We're setting more tables. We'll email you the link the moment your inn is open." });
   }
   await leaveTheQueue(env, emailHash);
   await mailQuietly(env, email.typed, openLetter(opened.name, opened.address, opened.claimedAt, env.START_PAGE));

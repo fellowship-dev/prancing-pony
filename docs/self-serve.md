@@ -96,7 +96,7 @@ address is on that name.
 | Status | Means | Body |
 |---|---|---|
 | 201 | The inn is open | `slug`, `name`, `address`, `invitation` (the keeper's one-use link, `<address>/join/<code>`), `open` (the keeper's link, below), `keeper` |
-| 202 | No workspace is ready: the request is kept, and the next one the pool gets opens it and emails the keeper's link | `queued: true` |
+| 202 | No workspace is ready: the request is kept, and the next one the pool gets opens it and emails the keeper's link. No time is promised | `queued: true`, `slug`, `message` |
 | 400 | Something asked is malformed, or the inn refuses the name | `error`, and `field` when one field is at fault |
 | 401 | The code is wrong or has run out | `error`, and `expired: true` when it ran out |
 | 409 | The address is taken, or this email already had a trial (a new way into its inn is emailed to the address on record, not the one typed), or its inn is still being opened | `taken` and sometimes `suggestion`, or `again`, or `opening` |
