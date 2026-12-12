@@ -29,3 +29,7 @@
   #rooms.open ~ #inns { transform: none; }
   #rooms { padding-top: 64px; }
 }
+@media (pointer: coarse) {
+  .tool, #send { position: relative; }
+  .tool::before, #send::before, #attached .drop::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--row-h); height: var(--row-h); transform: translate(-50%, -50%); }
+}
