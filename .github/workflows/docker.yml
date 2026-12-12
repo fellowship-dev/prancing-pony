@@ -79,11 +79,13 @@ jobs:
           arrives 8788 owner-b "said on the first host"
           on 8788 owner-b /api/rooms/first-round/messages "{\"as\":\"$(on 8788 owner-b /api/hello '{}' | as_of)\",\"body\":\"said on the second host\"}" > /dev/null
           arrives 8787 owner "said on the second host"
-      - name: The relay, which listens on nothing, is healthy while it runs, and so is an inn on a port of its own
+      - name: The relay, which listens on nothing, is healthy while it runs and asks no port, an inn is not healthy on a port nothing answers on, and an inn on a port of its own is
         run: |
           health() { docker inspect -f '{{.State.Health.Status}}' "$1"; }
           for attempt in $(seq 1 60); do [ "$(health relay)" != starting ] && break; sleep 1; done
           test "$(health relay)" = healthy
+          docker exec -e PORT=1 relay start-inn healthy
+          if docker exec -e PORT=1 inn start-inn healthy; then echo "an inn was called healthy on a port nothing answers on"; exit 1; fi
           docker run -d --name inn-elsewhere -e PORT=8790 pony
           for attempt in $(seq 1 120); do [ "$(health inn-elsewhere)" != starting ] && break; sleep 1; done
           test "$(health inn-elsewhere)" = healthy
