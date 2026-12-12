@@ -367,7 +367,8 @@ test("the artifact address is told by its host name: another port, capitals or a
 });
 
 test("an inn whose artifact address is set to its own host name answers nothing as the inn, and says why", async () => {
-  const { ask, env } = await innThatKeepsFiles({ ARTIFACT_ADDRESS: "pony.test" });
+  const { ask, env } = await innThatKeepsFiles();
+  env.ARTIFACT_ADDRESS = "pony.test";
   for (const [method, at] of [["GET", "/"], ["GET", "/api/info"], ["GET", "/api/rooms"], ["POST", "/api/files/view"], ["POST", "/mcp"]]) {
     const answered = await ask(method, INN + at, { key: OWNER, ...(method === "POST" ? { body: {} } : {}) });
     assert.equal(answered.status, 404, `${method} ${at}`);
