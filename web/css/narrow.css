@@ -34,4 +34,6 @@
 @media (pointer: coarse) {
   .tool, #send { position: relative; }
   .tool::before, #send::before, #attached .drop::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--row-h); height: var(--row-h); transform: translate(-50%, -50%); }
+  .more, #earlier, #archivedBar button { position: relative; }
+  .more::before, #earlier::before, #archivedBar button::before, #pill::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--row-h); transform: translateY(-50%); }
 }
