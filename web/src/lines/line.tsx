@@ -44,7 +44,7 @@ export interface OnTheLog {
   mentionsMe(body: string): boolean;
   isWork(line: Line): boolean;
   openWork(): void;
-  choose(words: string): Promise<boolean>;
+  say(text: string): Promise<boolean>;
   wire: Pick<Link, "read" | "postHere" | "catchUp">;
   offers(line: Line): Offered;
   replyTo(seq: number): void;
@@ -71,7 +71,7 @@ export interface LineProps {
 const nothing = () => {};
 const asWords = (text: string) => { const words = document.createDocumentFragment(); words.append(text); return words; };
 const away = () => Promise.reject(new Error("no inn is open"));
-export let answer: OnTheLog = { me: () => null, guest: () => false, rich: asWords, mentionsMe: () => false, isWork: () => false, openWork: nothing, choose: async () => false, wire: { read: away, postHere: away, catchUp: async () => {} }, offers: () => ({ palette: [], fold: false }), replyTo: nothing, earlier: nothing, seen: nothing };
+export let answer: OnTheLog = { me: () => null, guest: () => false, rich: asWords, mentionsMe: () => false, isWork: () => false, openWork: nothing, say: async () => false, wire: { read: away, postHere: away, catchUp: async () => {} }, offers: () => ({ palette: [], fold: false }), replyTo: nothing, earlier: nothing, seen: nothing };
 export interface Drawn {
   log: number;
   lines: Record<number, number>;

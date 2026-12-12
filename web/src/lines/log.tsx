@@ -42,7 +42,8 @@ const isLine = (one: Entry | undefined): one is Said => !!one && one.is === "lin
 async function choose(said: Said, choice: string) {
   choosing.value = flip(choosing.value, said.key, true);
   const words = "@" + said.line.nick.replace("@", "") + " " + choice;
-  if (!(await answer.choose(words))) choosing.value = flip(choosing.value, said.key, false);
+  if (await answer.say(words) && current.peek()) return answer.wire.catchUp(current.peek());
+  choosing.value = flip(choosing.value, said.key, false);
 }
 
 export const pinned = () => !held || held.scrollHeight - held.scrollTop - held.clientHeight < 80;
