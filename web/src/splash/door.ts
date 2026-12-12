@@ -2,23 +2,23 @@ import { batch, signal } from "@preact/signals";
 import { createRef } from "preact";
 import type { Door } from "../api.ts";
 import { pointsByTouch } from "../dom.ts";
-import { hostOf, innHere, type Inn } from "../inns.ts";
+import { hostOf, innHere, type Facts, type Inn } from "../inns.ts";
 import { bareName } from "../names.ts";
 
-export type Card = "entry" | "splash" | "recognised";
+type Card = "entry" | "splash" | "recognised";
 
-export interface Asked {
+interface Asked {
   link: string;
   byKey: { address: string; key: string } | null;
 }
 
-export interface RoomSeen {
+interface RoomSeen {
   name: string;
   here: number;
   lines: number;
 }
 
-export interface Look {
+interface Look {
   by?: { name: string; display?: string } | null;
   about?: string | null;
   rooms: RoomSeen[];
@@ -75,37 +75,35 @@ const valueOf = (field: { current: HTMLInputElement | null }) => (field.current 
 const statusOf = (error: unknown) => (error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : 0);
 
 export const answerAtTheDoor = (given: typeof entry) => { entry = given; };
-export const sayAtTheDoor = (text: string) => { said.value = text; };
 export const busy = (on: boolean) => { entering.value = on; };
-export const hideDoor = () => { shown.value = false; };
 
-export function doorBack() {
+function doorBack(on: boolean) {
   batch(() => {
+    shown.value = on;
     card.value = "entry";
     coming.value = false;
     opening.value = false;
   });
 }
 
-export function showDoor(error?: string) {
+export const hideDoor = () => doorBack(false);
+
+export function showDoor(error = "") {
   batch(() => {
-    shown.value = true;
-    doorBack();
-    if (error !== undefined) said.value = error;
+    doorBack(true);
+    said.value = error;
   });
 }
 
-export function offerTheDoor(guests: boolean) {
-  guestDoor.value = guests;
+export async function offerTheDoor() {
   if (fields.address.current) fields.address.current.value = location.origin;
-}
-
-export function askAtTheDoor() {
   if (!pointsByTouch() && fields.invite.current) fields.invite.current.focus();
+  try { guestDoor.value = !!(JSON.parse(((await (await fetch("/api/info")).json()) as { manifest: string }).manifest) as { open?: unknown }).open; } catch {}
 }
 
-export function enter() {
+function enter() {
   const invite = valueOf(fields.invite);
+  said.value = "";
   if (!byKey.value) return entry.enter({ link: invite, byKey: null });
   entry.enter({ link: invite.includes("/join/") ? invite : "", byKey: { address: valueOf(fields.address), key: valueOf(fields.key) } });
 }
@@ -121,19 +119,22 @@ export function swapEntry() {
   if (field) field.focus();
 }
 
-export async function lookAt(base: string, code: string): Promise<Look | null> {
+async function lookAt(base: string, code: string): Promise<Look | null> {
   try { const answer = await fetch(base + "/api/invites/" + code); return answer.ok ? ((await answer.json()) as Look) : null; } catch { return null; }
 }
 
-export function showInvitation(base: string, name: unknown, look: Look | null) {
+export async function showInvitation<Met extends { name: Facts["name"]; open?: unknown }>(base: string, code: string, meeting: Promise<Met>): Promise<{ met: Met; look: Look | null }> {
+  const [met, look] = await Promise.all([meeting, lookAt(base, code)]);
   batch(() => {
     shown.value = true;
-    invitation.value = { by: look && look.by ? look.by.display || bareName(look.by.name) : "", inn: String(name), where: new URL(base || location.origin).host, about: (look && look.about) || "", rooms: look ? look.rooms : [] };
+    invitation.value = { by: look && look.by ? look.by.display || bareName(look.by.name) : "", inn: met.name, where: new URL(base || location.origin).host, about: (look && look.about) || "", rooms: look ? look.rooms : [] };
     inside.value = "";
   });
+  if (met.open) countInside(base);
+  return { met, look };
 }
 
-export async function countInside(base: string) {
+async function countInside(base: string) {
   try {
     const listed = ((await (await fetch(base + "/api/rooms")).json()) as Listed).rooms.filter((room) => !room.archived);
     if (!listed.length) return;
@@ -165,7 +166,7 @@ export function recognise(held: Inn, innId: string, back: Door | null): Promise<
   });
 }
 
-export const openAsKnown = () => onKnown.open();
+export const openAsKnown = () => { if (!opening.value) onKnown.open(); };
 export const joinAsNew = () => onKnown.join();
 export const stayAsKnown = () => onKnown.stay();
 

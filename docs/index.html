@@ -98,7 +98,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, archived, archivedWord, askAtTheDoor, bareName, bridge, busy, carryOver, colour, countInside, current, doorBack, dropDoor, el, forgetEveryInn, forgetKept, hideDoor, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innsKept, innToOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoOf, logoRefusal, logoUnfit, lookAt, markRooms, mentioned, nameAt, newMark, newsAt, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, sayAtTheDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, archived, archivedWord, bareName, bridge, busy, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, hideDoor, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innsKept, innToOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoOf, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, newsAt, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -163,7 +163,6 @@ const notices = new Notices({
 const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
 async function enterWith(value, keep, byKey = null) {
-  sayAtTheDoor("");
   value = String(value || "").trim();
   busy(true);
   let met = null, landIn = [], openedAs = false;
@@ -222,18 +221,14 @@ function heldFor(id, back) {
 
 async function invitedIn(code, back, stayAs) {
   if (!INVITATION_CODE.test(code)) throw new Error("That invitation link is not complete. Ask for it again.");
-  const [invited, look] = await Promise.all([meetInn(), lookAt(base, code)]);
+  const { met: invited, look } = await showInvitation(base, code, meetInn());
   $("boot").hidden = true;
-  showInvitation(base, invited.name, look);
-  if (invited.open) countInside(base);
   const held = heldFor(invited.inn, back);
-  try {
-    for (;;) {
-      if (held && !(await recognise(held, invited.inn, back))) return { held, look };
-      const redeemed = await splashed(!!held, stayAs, (name) => redeem(code, name));
-      if (redeemed) return { invited, redeemed, look };
-    }
-  } catch (error) { doorBack(); throw error; }
+  for (;;) {
+    if (held && !(await recognise(held, invited.inn, back))) return { held, look };
+    const redeemed = await splashed(!!held, stayAs, (name) => redeem(code, name));
+    if (redeemed) return { invited, redeemed, look };
+  }
 }
 
 async function open(known, landIn = []) {
@@ -254,7 +249,7 @@ async function open(known, landIn = []) {
   me = greeted;
   keepDoor({ base, key });
   seen = seenAt(slot);
-  hideDoor(); $("app").hidden = false; doorBack();
+  hideDoor(); $("app").hidden = false;
   wearTint(inn.tint);
   $("innName").textContent = inn.name;
   $("innName").title = inn.inn + (inn.checked ? " (signature checked)" : " (signature not checked by this browser)");
@@ -1360,7 +1355,7 @@ $("workBtn").onclick = () => openWork();
 
 answerAtTheDoor({
   enter: ({ link, byKey }) => enterWith(link, undefined, byKey),
-  guest: async () => { base = ""; key = ""; try { await open(); } catch (error) { sayAtTheDoor(error.message); } },
+  guest: async () => { base = ""; key = ""; try { await open(); } catch (error) { $("app").hidden = true; showDoor(error.message); } },
 });
 
 function find(query) {
@@ -1766,21 +1761,17 @@ window.ponyWalk = {
     return;
   }
   if (keep) {
-    base = keep.base; key = keep.key; busy(true);
+    base = keep.base; key = keep.key;
     hideDoor(); $("boot").hidden = false;
-    try { await open(); busy(false); $("boot").hidden = true; return; }
+    try { await open(); $("boot").hidden = true; return; }
     catch (error) {
       const another = await openAnotherInn(keep, error);
       dropRefused(keep, error);
-      if (another) { drawInns(); busy(false); $("boot").hidden = true; return; }
-      busy(false); wearTint("hall"); $("boot").hidden = true; showDoor(error.message); $("app").hidden = true;
+      if (another) { drawInns(); $("boot").hidden = true; return; }
+      wearTint("hall"); $("boot").hidden = true; showDoor(error.message); $("app").hidden = true;
     }
   }
-  try {
-    const info = await (await fetch("/api/info")).json();
-    offerTheDoor(!!JSON.parse(info.manifest).open);
-  } catch (error) {}
-  askAtTheDoor();
+  offerTheDoor();
 })();
 </script>
 </body>

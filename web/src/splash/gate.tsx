@@ -27,7 +27,7 @@ function Entry() {
   );
 }
 
-function Door() {
+function DoorView() {
   return (
     <>
       <Entry />
@@ -39,7 +39,7 @@ function Door() {
 
 export function mountDoor(at: HTMLElement) {
   at.replaceChildren();
-  render(<Door />, at);
+  render(<DoorView />, at);
   effect(() => { at.hidden = !shown.value; });
   effect(() => {
     for (const [name, one] of Object.entries(cards)) if (one.current) one.current.hidden = card.value !== name;

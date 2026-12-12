@@ -8,7 +8,7 @@ export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
 export { LOGO_TYPES, logoOf, logoRefusal, logoUnfit, preview } from "./pictures.ts";
 export { Notices, tabTitle } from "./notify.ts";
 export { bareName } from "./names.ts";
-export { answerAtTheDoor, askAtTheDoor, busy, countInside, doorBack, hideDoor, lookAt, offerTheDoor, recognise, sayAtTheDoor, showDoor, showInvitation, splashed } from "./splash/door.ts";
+export { answerAtTheDoor, busy, hideDoor, offerTheDoor, recognise, showDoor, showInvitation, splashed } from "./splash/door.ts";
 export { archived, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, onTheList, rooms, showRooms, unmark, unread } from "./session.ts";
 export { carryOver, dropDoor, forgetEveryInn, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, newsAt, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
 
