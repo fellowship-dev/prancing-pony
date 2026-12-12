@@ -64,10 +64,11 @@ function firstSeq(): number {
 
 async function readEarlier() {
   const turn = cleared, room = current.peek(), first = firstSeq();
+  if (!room) return;
   earlier.value = "asking";
   try {
     const data = await answer.wire.read<{ messages: Line[] }>("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
-    const older = data.messages.filter((line) => line.seq < first);
+    const older = data.messages.filter((line) => (line.seq || 0) < first);
     if (room !== current.peek() || !held) return;
     const from = held.scrollHeight - held.scrollTop;
     showLines(older, { before: true, earlier: older.length === 100 });
@@ -88,10 +89,10 @@ export function applyReaction({ to, emoji, nick, on }: Reaction) {
 
 export async function react(seq: number, emoji: string, on: boolean) {
   picked.value = null;
-  if (archivedHere.peek()) return;
-  const me = answer.me();
-  try { await answer.wire.postHere("/api/rooms/" + encodeURIComponent(current.peek()) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
-  catch (error) { tell("Reaction not saved: " + error.message); }
+  const me = answer.me(), room = current.peek();
+  if (archivedHere.peek() || !me || !room) return;
+  try { await answer.wire.postHere("/api/rooms/" + encodeURIComponent(room) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
+  catch (error) { tell("Reaction not saved: " + (error as Error).message); }
 }
 
 interface Drawing {

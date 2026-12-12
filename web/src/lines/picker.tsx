@@ -6,9 +6,10 @@ import { lineAt, react, tell } from "./log.tsx";
 
 async function hideOrShow(seq: number, what: "hide" | "show") {
   picked.value = null;
-  const room = current.peek();
-  try { await answer.wire.postHere("/api/rooms/" + encodeURIComponent(room) + "/messages/" + seq + "/" + what, { as: answer.me().as }); await answer.wire.catchUp(room); }
-  catch (error) { tell((what === "hide" ? "Not hidden: " : "Not shown again: ") + error.message); }
+  const me = answer.me(), room = current.peek();
+  if (!me || !room) return;
+  try { await answer.wire.postHere("/api/rooms/" + encodeURIComponent(room) + "/messages/" + seq + "/" + what, { as: me.as }); await answer.wire.catchUp(room); }
+  catch (error) { tell((what === "hide" ? "Not hidden: " : "Not shown again: ") + (error as Error).message); }
 }
 
 function Picker({ seq, line, offered, nick, guest }: { seq: number; line: Line; offered: Offered; nick: string; guest: boolean }) {
@@ -35,7 +36,7 @@ export function mountPicker(box: HTMLElement) {
     untracked(() => {
       const there = open && lineAt(open.seq), me = answer.me();
       if (!there || !me) { box.hidden = true; if (open) picked.value = null; return; }
-      const frame = document.querySelector("main").getBoundingClientRect(), at = open.anchor.getBoundingClientRect();
+      const frame = document.querySelector("main")!.getBoundingClientRect(), at = open.anchor.getBoundingClientRect();
       render(<Picker seq={open.seq} line={there.line} offered={answer.offers(there.line)} nick={me.nick} guest={answer.guest()} />, box);
       box.hidden = false;
       const width = box.getBoundingClientRect().width;
