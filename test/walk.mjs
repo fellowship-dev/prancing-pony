@@ -154,6 +154,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-1-entry`);
     const entry = await run("(() => { const b = document.getElementById('enter').getBoundingClientRect(); return { visible: !document.getElementById('gate').hidden, bottom: b.bottom, h: innerHeight, fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length }; })()");
     check(size.name, "entry shows one field and its button without scrolling", entry.visible && entry.fields === 1 && entry.bottom <= entry.h, `fields ${entry.fields}, button bottom ${Math.round(entry.bottom)} of ${entry.h}`);
+    for (const scheme of ["light", "dark"]) {
+      await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      const border = await run("(() => { const field = document.getElementById('invite'); return { actual: getComputedStyle(field).borderTopColor, expected: getComputedStyle(field, '::placeholder').color, dark: matchMedia('(prefers-color-scheme: dark)').matches }; })()");
+      check(size.name, `the ${scheme} entry field uses the contrasting control outline`, border.dark === (scheme === "dark") && border.actual === border.expected, JSON.stringify(border));
+    }
+    await cdp("Emulation.setEmulatedMedia", { features: [] });
     const gateInHtml = ((await (await fetch(page)).text()).match(/<div id="gate">([\s\S]*?)<\/div>/) || [])[1];
     const drawnDoor = await run("['gateCard', 'invite', 'enter', 'splash', 'splashName', 'comeIn', 'recognised', 'openAs'].filter((id) => !document.querySelector('#gate #' + id))");
     check(size.name, "the door is drawn by the page's built module: the page's HTML holds the gate empty, and the entry, the splash and the recognised card are drawn in it", gateInHtml !== undefined && gateInHtml.trim() === "" && drawnDoor.length === 0, JSON.stringify({ html: (gateInHtml || "").trim().slice(0, 40), missing: drawnDoor }));

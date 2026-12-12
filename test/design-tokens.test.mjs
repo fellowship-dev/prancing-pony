@@ -65,6 +65,7 @@ const tidied = (entries) => Object.fromEntries(Object.entries(entries).map(([nam
 const tokensInJson = () => {
   const expected = {};
   expected[":root"] = tidied(Object.assign({}, ...Object.values(tokens.constants)));
+  expected[":root, [data-palette]"] = tidied(tokens.palette_aliases);
   for (const [name, palette] of Object.entries(tokens.palettes)) {
     const selector = name === tokens.default_palette ? `:root, [data-palette="${name}"]` : `[data-palette="${name}"]`;
     const roles = Object.fromEntries(Object.entries(palette.roles).map(([role, { light, dark }]) => [role, `light-dark(${light}, ${dark})`]));
@@ -139,6 +140,23 @@ test("words stay readable on every surface of every palette, in light and in dar
     }
   }
   assert.deepEqual(faults, []);
+});
+
+test("the input outline contrasts with the field and card in every palette", () => {
+  const alias = tokens.palette_aliases["border-control"];
+  assert.match(alias, /^var\(--[a-z-]+\)$/);
+  const role = alias.slice(6, -1);
+  const roomCss = readFileSync(new URL("../web/css/tokens.css", import.meta.url), "utf8");
+  const roomRule = rulesOf(roomCss).find(({ selector }) => selector === ":root, [data-tint]");
+  assert.equal(customPropertiesOf(roomRule?.body ?? "")["border-control"], tidy(alias));
+  for (const [name, palette] of Object.entries(tokens.palettes)) {
+    for (const theme of tokens.themes) {
+      for (const surface of ["surface-page", "surface-raised"]) {
+        const ratio = contrast(palette.roles[role][theme], palette.roles[surface][theme]);
+        assert.ok(ratio >= 3, `${name} ${theme}: control border on ${surface} is ${ratio.toFixed(2)}:1`);
+      }
+    }
+  }
 });
 
 const blockSources = () => [...blockFiles.map((path) => [path, read(path)]), ["index.html <style>", stylePageCss]];
