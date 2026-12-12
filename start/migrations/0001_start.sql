@@ -16,6 +16,8 @@ CREATE TABLE tables (
   route_id TEXT,
   claimed_at TEXT,
   paused_at TEXT,
+  paused_letter_at TEXT,
+  kept_at TEXT,
   deleted_at TEXT,
   freed_at TEXT,
   fault TEXT
@@ -24,8 +26,7 @@ CREATE TABLE tables (
 CREATE TABLE codes (
   email_hash TEXT PRIMARY KEY,
   code_hash TEXT NOT NULL,
-  expires_at INTEGER NOT NULL,
-  tries INTEGER NOT NULL DEFAULT 0
+  expires_at INTEGER NOT NULL
 );
 
 CREATE TABLE knocks (

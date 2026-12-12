@@ -34,6 +34,7 @@ export interface Env {
   START_PAGE: string;
   ZONE: string;
   ZONE_ID: string;
+  WORKERS_SUBDOMAIN: string;
   MAIL_FROM: string;
   MAIL_REPLY_TO: string;
   CODE_KEY: string;
@@ -41,4 +42,10 @@ export interface Env {
   POOL_TOKEN: string;
   ROUTES_TOKEN: string;
   TURNSTILE_SECRET?: string;
+  TURNSTILE_OFF?: string;
+  CODES_A_DAY?: string;
+}
+
+export interface Waits {
+  waitUntil(work: Promise<unknown>): void;
 }

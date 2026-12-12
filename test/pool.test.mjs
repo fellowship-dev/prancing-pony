@@ -64,7 +64,7 @@ const aFolder = () => mkdtempSync(join(tmpdir(), "pony-pool-"));
 const wranglerRuns = (world) => world.ran.filter(({ command }) => command === "npx").map(({ args }) => args);
 const registerIn = (dir) => JSON.parse(readFileSync(join(dir, "register.json"), "utf8"));
 const keysIn = (dir) => JSON.parse(readFileSync(join(dir, SLUG + ".keys.json"), "utf8"));
-const sweepAnswer = (toDelete = [{ worker: WORKER, slug: "acme", files: BUCKET }]) => (address) => (address === START + "/pool/sweep" ? answering(200, { dry_run: false, paused: ["bo"], to_delete: toDelete, freed: ["cy"], faults: [] }) : null);
+const sweepAnswer = (toDelete = [{ worker: WORKER, slug: "acme", files: BUCKET }]) => (address) => (address === START + "/pool/sweep" ? answering(200, { dry_run: false, paused: ["bo"], to_delete: toDelete, freed: ["cy"], reclaimed: ["pony-table-0a0a0a0a"], faults: [] }) : null);
 
 test("fill --dry-run says each step for each table, with no keeper's invitation, and runs, asks and writes nothing", async () => {
   const dir = aFolder();
@@ -143,7 +143,7 @@ test("sweep says what was paused and freed, then deletes a trial due on day 30: 
   const told = world.asked.at(-1);
   assert.deepEqual([told.address, told.authorization, told.body], [START + "/pool/deleted", "Bearer " + POOL_TOKEN, { worker: WORKER }]);
   const said = world.printed.join("\n");
-  assert.ok(said.includes("bo paused") && said.includes("cy freed") && said.includes(`deleted acme (${WORKER})`), said);
+  assert.ok(said.includes("bo paused") && said.includes("cy freed") && said.includes("pony-table-0a0a0a0a taken back") && said.includes(`deleted acme (${WORKER})`), said);
 });
 
 test("sweep --dry-run asks the pool what is due and deletes nothing", async () => {
@@ -173,6 +173,47 @@ test("sweep deletes nothing of a workspace opened by hand, or of one the registe
   }
   assert.ok(existsSync(join(dir, SLUG + ".keys.json")));
   assert.deepEqual(registerIn(dir).map(({ plan, state }) => [plan, state]), [["team", "ready"]]);
+});
+
+test("sweep deletes what the register holds, never what the claim Worker names beside it; one trial refused does not stop the next, and the sweep ends with 1", async () => {
+  const dir = aFolder();
+  assert.equal(await main(["fill", "1"], poolWorld(dir)), 0);
+  const other = { ...registerIn(dir)[0], slug: "table-0b0b0b0b", worker: "pony-table-0b0b0b0b", files: "pony-table-0b0b0b0b-files" };
+  writeFileSync(join(dir, "register.json"), JSON.stringify([...registerIn(dir), other]));
+  writeFileSync(join(dir, other.slug + ".keys.json"), readFileSync(join(dir, SLUG + ".keys.json")));
+  const world = poolWorld(dir, { pool: sweepAnswer([{ worker: other.worker, slug: "bo", files: BUCKET }, { worker: WORKER, slug: "acme", files: BUCKET }]) });
+  assert.equal(await main(["sweep"], world), 1);
+  assert.deepEqual(wranglerRuns(world), [[WRANGLER, "delete", "--name", WORKER], [WRANGLER, "r2", "bucket", "delete", BUCKET]]);
+  assert.match(world.printed.join("\n"), new RegExp(other.worker + ": the claim Worker names .* Nothing of it was deleted"));
+  assert.deepEqual(Object.fromEntries(registerIn(dir).map(({ slug, state }) => [slug, state])), { [SLUG]: "deleted", [other.slug]: "ready" });
+  assert.ok(existsSync(join(dir, other.slug + ".keys.json")));
+});
+
+test("sweep deletes nothing when a files bucket is to be emptied and Cloudflare's token or account is not set", async () => {
+  const dir = aFolder();
+  assert.equal(await main(["fill", "1"], poolWorld(dir)), 0);
+  for (const missing of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]) {
+    const world = poolWorld(dir, { pool: sweepAnswer() });
+    delete world.env[missing];
+    assert.equal(await main(["sweep"], world), 1, missing);
+    assert.deepEqual(wranglerRuns(world), []);
+    assert.match(world.printed.join("\n"), /Nothing was deleted/);
+  }
+  assert.equal(registerIn(dir)[0].state, "ready");
+});
+
+test("keep asks the claim Worker to keep the trial at an address, and says so; with no address it runs nothing", async () => {
+  const dir = aFolder();
+  const world = poolWorld(dir, { pool: (address, body) => (address === START + "/pool/keep" ? answering(200, { slug: body.slug, worker: WORKER, kept: true, resumed: true }) : null) });
+  assert.equal(await main(["keep", "acme"], world), 0);
+  assert.deepEqual(world.asked.map(({ address, method, authorization, body }) => [address, method, authorization, body]), [[START + "/pool/keep", "POST", "Bearer " + POOL_TOKEN, { slug: "acme" }]]);
+  assert.match(world.printed.join("\n"), /acme \(pony-table-01010101\) is kept: the sweep leaves it alone, and it can talk again/);
+  const unknown = poolWorld(dir, { pool: (address) => (address === START + "/pool/keep" ? answering(404, { error: "no trial is open or paused at nobody" }) : null) });
+  assert.equal(await main(["keep", "nobody"], unknown), 1);
+  assert.match(unknown.printed.join("\n"), /no trial is open or paused at nobody/);
+  const bare = poolWorld(dir);
+  assert.equal(await main(["keep"], bare), 2);
+  assert.deepEqual(bare.asked, []);
 });
 
 test("a deletion that stops part way goes on from where it stopped on the next sweep", async () => {

@@ -2,7 +2,7 @@ import type { Env } from "./env.ts";
 
 export const SENDER_NAME = "The Prancing Pony";
 export const PAUSE_DAY = 14;
-export const DELETE_DAY = 30;
+export const WARNING_DAYS = 16;
 export const FREE_DAY = 60;
 export const CODE_MINUTES = 15;
 
@@ -58,7 +58,7 @@ export const againLetter = (name: string, invitation: string): Letter => ({
   text: `This email already keeps ${name}. Here is a new way in, as its keeper:\n\n${invitation}\n\nIt works once, within seven days. If you didn't ask for it, ignore this email.${signed}`,
 });
 
-export const pausedLetter = (name: string, address: string, claimedAt: string): Letter => ({
+export const pausedLetter = (name: string, address: string, writtenAt: string): Letter => ({
   subject: `${name} is resting`,
-  text: `${name}'s 14 days are over. Everything at ${address} stays readable, and nobody can say anything new.\n\nTo keep talking, reply to this email.\n\nIf we hear nothing, ${name} and everything in it is deleted on ${dayAfter(claimedAt, DELETE_DAY)}.${signed}`,
+  text: `${name}'s 14 days are over. Everything at ${address} stays readable, and nobody can say anything new.\n\nTo keep talking, reply to this email.\n\nIf we hear nothing, ${name} and everything in it is deleted on ${dayAfter(writtenAt, WARNING_DAYS)}.${signed}`,
 });

@@ -15,7 +15,10 @@ export const WRITE_TO_US = "write to hello@prancingpony.chat";
 
 export const answer = (status: number, body: Fields): Response => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
+const JSON_BODY = /^application\/json\s*(;|$)/i;
+
 export async function bodyOf(request: Request): Promise<Fields> {
+  if (!JSON_BODY.test(request.headers.get("content-type") || "")) throw new Refused(415, "Send JSON, with content-type: application/json.");
   try {
     const read: unknown = await request.json();
     return read && typeof read === "object" && !Array.isArray(read) ? (read as Fields) : {};

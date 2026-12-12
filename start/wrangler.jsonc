@@ -10,6 +10,8 @@
     "START_PAGE": "https://prancingpony.chat/start",
     "ZONE": "prancingpony.chat",
     "ZONE_ID": "",
+    "WORKERS_SUBDOMAIN": "",
+    "CODES_A_DAY": "200",
     "MAIL_FROM": "noreply@app.prancingpony.chat",
     "MAIL_REPLY_TO": "hello@prancingpony.chat"
   },

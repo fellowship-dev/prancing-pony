@@ -1,8 +1,7 @@
-import { HttpError, INN_SETTINGS_NOT_KEPT_YET, MOST_AN_ABOUT_SAYS, TINTS, aboutAsOneLine, directory, innSettingsIn, innSettingsKept, innSettingsWereKept, ownerOnly, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
+import { HttpError, INN_SETTINGS_NOT_KEPT_YET, MOST_AN_ABOUT_SAYS, TINTS, directory, innSettingsIn, innSettingsKept, innSettingsWereKept, ownerOnly, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
 import type { InnSettings } from "./caller.ts";
 import type { InnSetting, InnSettingChange, InnSettingsKept } from "../directory.ts";
-
-export const MOST_AN_INN_NAME_SAYS = 60;
+import { MOST_AN_INN_NAME_SAYS, oneLineOfUpTo } from "../inn-rules.ts";
 
 type InnAsked = { name?: unknown; about?: unknown; tint?: unknown; paused?: unknown };
 
@@ -11,15 +10,15 @@ const ABOUT_ASKED = `say about as one line of up to ${MOST_AN_ABOUT_SAYS} charac
 const TINT_ASKED = `say tint as one of ${TINTS.join(", ")}, or as null for ${TINTS[0]}, the Great Hall`;
 const PAUSED_ASKED = "say paused as true or false, or as null to go back to the inn's PAUSED setting";
 
-function oneLineOfUpTo(written: unknown, most: number, asked: string): string {
-  const line: string = typeof written === "string" ? aboutAsOneLine(written) : "";
-  if (!line || line.length > most) throw new HttpError(400, asked);
+function oneLineOrRefused(written: unknown, most: number, asked: string): string {
+  const line: string = oneLineOfUpTo(written, most);
+  if (!line) throw new HttpError(400, asked);
   return line;
 }
 
 const WHAT_EACH_SETTING_KEEPS: Record<InnSetting, (written: unknown) => string> = {
-  name: (written: unknown): string => oneLineOfUpTo(written, MOST_AN_INN_NAME_SAYS, NAME_ASKED),
-  about: (written: unknown): string => oneLineOfUpTo(written, MOST_AN_ABOUT_SAYS, ABOUT_ASKED),
+  name: (written: unknown): string => oneLineOrRefused(written, MOST_AN_INN_NAME_SAYS, NAME_ASKED),
+  about: (written: unknown): string => oneLineOrRefused(written, MOST_AN_ABOUT_SAYS, ABOUT_ASKED),
   tint: (written: unknown): string => {
     if (!(TINTS as readonly unknown[]).includes(written)) throw new HttpError(400, TINT_ASKED);
     return String(written);

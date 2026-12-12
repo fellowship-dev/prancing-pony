@@ -48,13 +48,19 @@ The request goes on unchanged: the claim Worker reads the whole path, with
 |---|---|---|
 | `POST /api/start/code` | The page | Sends a code |
 | `GET /api/start/address/<slug>` | The page | Says whether an address is free |
+| `POST /api/start/check` | The page | Says whether the code is right, without spending it |
 | `POST /api/start/claim` | The page | Checks the code and opens the inn |
 | `GET /api/start/pool` | The pool script, with `POOL_TOKEN` | What the pool holds |
 | `POST /api/start/pool/tables` | The pool script, with `POOL_TOKEN` | Takes a workspace into the pool |
 | `POST /api/start/pool/sweep` | The pool script, with `POOL_TOKEN` | Pauses trials, frees addresses, names trials due for deletion |
 | `POST /api/start/pool/deleted` | The pool script, with `POOL_TOKEN` | Records a trial as deleted |
+| `POST /api/start/pool/keep` | The pool script, with `POOL_TOKEN` | Marks a trial kept: never paused or deleted |
 
-The pool's four paths are reached through the site's address like the rest,
+Every `POST` wants its body as JSON with `content-type: application/json`,
+and answers 415 to anything else, so a form on another site cannot ask for a
+code.
+
+The pool's five paths are reached through the site's address like the rest,
 and answer 401 to anything but `Authorization: Bearer <POOL_TOKEN>`.
 
 `app.prancingpony.chat` is not the claim Worker's: only the email's sender
@@ -62,23 +68,44 @@ address is on that name.
 
 ## What a person sees
 
-1. `POST /api/start/code {email, turnstile?}`: a code goes to that address, from
+1. `POST /api/start/code {email, turnstile}`: a code goes to that address, from
    `noreply@app.prancingpony.chat`, with `hello@prancingpony.chat` to reply
-   to. It works for 15 minutes.
+   to. It works for 15 minutes. It answers 202 with `sent`, `to` and
+   `minutes`; 400 when the email is malformed; 403 when Turnstile does not
+   pass; 429 past the hourly limits; 503 when email cannot go out, when the
+   day's ceiling of codes is reached, or when Turnstile is not set up.
 2. While the email travels, the page asks for the inn's name, its address
-   (`GET /api/start/address/<slug>` says whether it is free), its tint and what
-   the team should call the keeper.
-3. `POST /api/start/claim {email, code, name, slug, tint, keeper}` answers one of:
+   (`GET /api/start/address/<slug>` says whether it is free, with a free
+   `suggestion` when it is not and one was found) and what the team should
+   call the keeper.
+3. `POST /api/start/check {email, code}` says whether the code is right,
+   before the page asks for the tint. It does not spend the code: the claim
+   that follows sends the same one.
+
+| Status | Means | Body |
+|---|---|---|
+| 200 | The code is right | `ok: true` |
+| 400 | The email is malformed | `error` |
+| 401 | The code is wrong or has run out | `error`, and `expired: true` when it ran out |
+| 429 | Too many wrong tries today | `error` |
+
+   A wrong code here and a wrong code at the claim are counted together:
+   five a day for one email, at either path.
+4. `POST /api/start/claim {email, code, name, slug, tint, keeper}` answers one of:
 
 | Status | Means | Body |
 |---|---|---|
 | 201 | The inn is open | `slug`, `name`, `address`, `invitation` (the keeper's one-use link), `open` (the address with `#keeper=<code>`, for the page to redeem without asking again), `keeper` |
 | 202 | No workspace is ready: the request is kept, and the next one the pool gets opens it and emails the keeper's link | `queued: true` |
-| 400 | Something asked is malformed | `error`, sometimes `field` |
-| 401 | The code is wrong or has run out | `error`, `expired` when it ran out |
-| 409 | The address is taken (the code stays good), or this email already had a trial (a new way into its inn is emailed) | `taken` and `suggestion`, or `again` |
-| 429 | Too many codes or tries | `error` |
-| 503 | Email could not be sent | `error` |
+| 400 | Something asked is malformed, or the inn refuses the name | `error`, and `field` when one field is at fault |
+| 401 | The code is wrong or has run out | `error`, and `expired: true` when it ran out |
+| 409 | The address is taken, or this email already had a trial (a new way into its inn is emailed to the address on record, not the one typed), or its inn is still being opened | `taken` and sometimes `suggestion`, or `again`, or `opening` |
+| 429 | Too many wrong tries today | `error` |
+| 503 | The workspace could not be set up just now: try again | `error` |
+
+The code is spent when the inn opens, when the request is kept, and when the
+email already had a trial. After any other answer the same code is still
+good until its 15 minutes are over.
 
 The page itself (the screens, the theme step) is in the site, at `/start`,
 not in this repository.
@@ -87,22 +114,33 @@ not in this repository.
 
 | Rule | Setting |
 |---|---|
-| Codes sent | Three an hour per email, five an hour per network address |
-| Wrong codes | Five a day per email; the fifth wrong try also spends the code |
+| Codes sent | Three an hour per email; five an hour per network address, an IPv6 address counted by its /64; and no more than `CODES_A_DAY` in a day for everyone together (200 unless set), past which the answer is 503 |
+| Wrong codes | Five a day per email, counted together at `check` and `claim` |
+| A person, not a script | Turnstile is checked on every code. With no `TURNSTILE_SECRET` no code is sent, unless the variable `TURNSTILE_OFF` is `true` |
+| An email | Letters, digits, `.`, `_`, `'` and `-` before the `@`, and at most 254 characters |
+| A name | The inn's own rule, from the same code: one line of up to 60 characters once hidden characters are taken out |
 | One trial per email | The address lowercased and any `+tag` dropped. Kept as a keyed hash for good, so a deleted trial does not make room for another |
-| Reserved addresses | `www`, `desk`, `app`, `api`, `mail`, `hello`, `noreply`, `admin`, `start`, `status`, `docs`, `blog`, `pilot`, `taproom`, `lexgo`, `fellowship`, `fellowship-dev`, `pony` |
+| Reserved addresses | `www`, `desk`, `app`, `api`, `mail`, `hello`, `noreply`, `admin`, `start`, `status`, `docs`, `blog`, `pilot`, `taproom`, `lexgo`, `fellowship`, `fellowship-dev`, `pony`, `support`, `help`, `login`, `billing`, `security`, `abuse`, `postmaster`, `staging` |
 | Tints | `hall` (the default), `dusk`, `moss`, `plum`, `ember` |
-| A trial | Paused on day 14, deleted on day 30, its address free again on day 60, counted from the claim |
+| A trial | Paused on day 14 from the claim, and its keeper written to. Deleted no sooner than 16 days after that letter went out: day 30 when the sweep runs daily, later when it ran late or the letter failed. Its address is free again on day 60 from the claim. A trial marked kept is never paused or deleted |
 
 Those days are for trials only: workspaces claimed from the pool. A
 workspace opened by hand with `bin/workspace.mjs` is not in the claim
 Worker's database, so the sweep never pauses, deletes or frees it, and the
 pool script deletes nothing whose register entry is not a pool workspace.
 
-Codes, emails and network addresses are kept in D1 only as keyed hashes,
-except the email of a person with an inn, which is kept so that the open,
-paused and new-way-in letters reach them, and dropped when the inn is
-deleted. A network address's hash changes each day.
+What D1 keeps: a code only as a keyed hash, until it is spent or replaced.
+A network address only as a keyed hash that changes each day, for a day.
+For someone waiting: their email, the inn's name, address and tint, and
+their own name, until a workspace opens for them. For an inn: the same, so
+that the open, paused and new-way-in letters reach its keeper.
+
+When a trial is deleted the email, the inn's name, the keeper's name, the
+innkeeper token and the route are removed. What stays for good is the
+keyed hash of the email (so one email gets one trial), the Worker's name
+and `workers.dev` address, the inn's id, the files bucket's name, the tint,
+the dates, and the address the inn had (which moves to `old_slug` when it
+is freed).
 
 ## How a claim works
 
@@ -116,9 +154,28 @@ with that workspace's innkeeper token:
 3. Adds the Worker route `<slug>.prancingpony.chat/*` to the workspace with
    the routes token.
 
-If any step fails the workspace is set aside as `failed` with the fault, and
-the claim tries the next one; if that fails too, the request waits for the
-next workspace. Nobody gets an error page for a pool problem.
+While those three calls run the workspace is `claiming`. What happens when
+one fails depends on whose fault it is:
+
+- The workspace's own (its inn answers 401, 403 or 404 to its innkeeper
+  token): it is set aside as `failed` with the fault, and the claim tries
+  the next one. After two the request waits for the next workspace.
+- The request's (the inn answers 400 to the name): the workspace is `ready`
+  again and the person is asked for another name.
+- Neither's (the route is refused, the inn is down, a write fails): a route
+  that was added is removed, the workspace is `ready` again, and the person
+  is told to try again in a minute, with the same code.
+
+The Worker finishes a claim after the page is closed (`waitUntil`). A
+workspace still `claiming` ten minutes later is undone by the next `sweep`:
+its route removed if one was added, the workspace `ready` again (or `failed`
+when the routes could not be read), and the email free to try again.
+
+A request that waits is served, oldest first, each time the pool takes a
+new workspace. One that cannot be served does not stop the others, and one
+the inn refuses is dropped. Someone waiting may ask again with the same
+address, and once their email holds an inn their place in the queue is
+gone.
 
 ## For a self-hoster
 
@@ -127,10 +184,18 @@ address needs it), and the zone onboarded to Email Sending for the sending
 address.
 
 1. Copy `start/wrangler.jsonc` and change `START_PAGE` (where your sign-up
-   page is), `ZONE`, `MAIL_FROM` and `MAIL_REPLY_TO` to yours.
+   page is), `ZONE`, `MAIL_FROM` and `MAIL_REPLY_TO` to yours, and set
+   `WORKERS_SUBDOMAIN` to your account's `workers.dev` subdomain (the
+   `<name>` in `<worker>.<name>.workers.dev`): the pool takes a workspace
+   only at `https://<its Worker>.<WORKERS_SUBDOMAIN>.workers.dev`, so the
+   pool's token cannot point an address at a Worker elsewhere.
 2. `npx wrangler d1 create prancing-pony-start`, put its id in
    `database_id` and `ZONE_ID` (the zone's id, not a secret) in `vars`,
    then `npx wrangler d1 migrations apply prancing-pony-start --remote -c start/wrangler.jsonc`.
+   In this repository `database_id`, `ZONE_ID` and `WORKERS_SUBDOMAIN` are
+   empty on purpose. The hosted Pony's values are not here: whoever deploys
+   it keeps a copy of the file with them filled in, outside the repository,
+   and deploys with `-c` pointing at that copy.
 3. A proxied DNS record `*.<your zone>` so that a route reaches each
    workspace.
 4. A Cloudflare API token with only Zone, Workers Routes, Edit on that zone.
@@ -142,7 +207,7 @@ address.
 | `POOL_KEY` | 64 hex characters (`openssl rand -hex 32`): seals each workspace's innkeeper token |
 | `POOL_TOKEN` | A long random value: the pool script's way in, given to it as `PONY_POOL_TOKEN` |
 | `ROUTES_TOKEN` | The routes-only token from step 4 |
-| `TURNSTILE_SECRET` | Optional. When set, `POST /api/start/code` wants a Turnstile answer as `turnstile` |
+| `TURNSTILE_SECRET` | The Turnstile widget's secret: `POST /api/start/code` wants the widget's answer as `turnstile`. Without it no code is sent, unless you set the variable `TURNSTILE_OFF` to `true`, which lets any script ask for codes |
 
    `npx wrangler secret put CODE_KEY -c start/wrangler.jsonc`, and so on.
 6. `npx wrangler deploy -c start/wrangler.jsonc`. Wrangler says the Worker
@@ -168,10 +233,12 @@ export CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=...
 node bin/pool.mjs status
 node bin/pool.mjs fill 5 --dry-run
 node bin/pool.mjs sweep --dry-run
+node bin/pool.mjs keep acme
 ```
 
 The script asks the claim Worker at `PONY_START_ADDRESS` followed by
-`/pool`, `/pool/tables`, `/pool/sweep` or `/pool/deleted`, through the
+`/pool`, `/pool/tables`, `/pool/sweep`, `/pool/deleted` or `/pool/keep`,
+through the
 site's address like any visitor, with `PONY_POOL_TOKEN` as its bearer token.
 
 It uses `bin/workspace.mjs` for everything that script already does: the
@@ -181,8 +248,9 @@ pinned wrangler, the keys folder, the register, `--dry-run` with
 ### `status`
 
 Asks the claim Worker for every workspace it holds: Worker, state
-(`ready`, `claimed`, `paused`, `deleted`, `failed`), address, when it was
-filled or claimed, and a fault. It says when fewer than three are ready,
+(`ready`, `claiming` while a claim is setting it up, `claimed`, `paused`,
+`deleted`, `failed`), address, when it was filled, claimed, paused, written
+to and kept, and a fault. It says when fewer than three are ready,
 and names any workspace in the register that the claim Worker has not been
 given yet. No email and no token is ever in the answer.
 
@@ -211,24 +279,47 @@ Worker did not take is handed over again: `pool fill 0` does only those.
 Asks the claim Worker (`POST /api/start/pool/sweep`) to:
 
 - pause each trial on day 14: `POST <workspace>/api/inn {paused: true}`,
-  and the keeper is written to: everything stays readable, nothing new can
-  be said;
+  and write to its keeper: everything stays readable, nothing new can be
+  said, reply to keep talking, and the day it would be deleted. The time
+  the letter went out is kept. A letter that does not go out is a fault in
+  the answer and is sent again by the next sweep;
+- undo a claim left unfinished for ten minutes (see
+  [How a claim works](#how-a-claim-works));
 - free the address of each trial deleted at least 60 days after its claim.
 
-It answers with the trials due for deletion on day 30, and the script
-deletes each in turn: `wrangler delete` of the Worker, every file in its
-bucket through Cloudflare's API and then the bucket, its keys file, its
+It answers with the trials due for deletion: paused, with a paused letter
+that went out at least 16 days ago, and not kept. That is day 30 when the
+sweep runs daily. A trial whose letter never went out is never deleted. The
+script deletes each in turn: `wrangler delete` of the Worker, every file in
+its bucket through Cloudflare's API and then the bucket, its keys file, its
 register entry marked `deleted`; then `POST /api/start/pool/deleted`, where
-the
-claim Worker removes the route and forgets the innkeeper token and the
-email. A deletion that stops part way says where, and the next `sweep` goes
-on from that step. A workspace the claim Worker names that the register does
-not hold with the plan `pool` is refused and nothing of it is deleted. With
-`--dry-run` the claim Worker changes nothing and
-the script prints what it would run.
+the claim Worker removes the route and forgets the innkeeper token, the
+email, the inn's name and the keeper's name. The claim Worker refuses that
+call for a trial that is not due.
+
+The script deletes the Worker and the bucket its own register names. A
+trial the register does not hold with the plan `pool`, or holds with
+another files bucket than the claim Worker names, is refused and nothing of
+it is deleted. A trial that is refused, or whose deletion stops part way,
+does not stop the ones after it: the script says which, goes on, and ends
+with 1. The next `sweep` goes on from the step that stopped. With
+`--dry-run` the claim Worker changes nothing and the script prints what it
+would run.
 
 Run `sweep` daily. Deleting a trial erases its rooms for good: that is the
 rule as agreed, applied by whoever runs the script.
+
+### `keep <address>`
+
+The paused letter says "To keep talking, reply to this email". The reply
+reaches `MAIL_REPLY_TO`, and whoever reads it runs `pool keep <address>`
+(the inn's address without the zone, `acme` for `acme.prancingpony.chat`)
+once the person is to stay. It asks the claim Worker
+(`POST /api/start/pool/keep {slug}`), which marks the trial kept: the sweep
+never pauses or deletes it again. If it was paused, the claim Worker sets
+`paused: false` on its inn, so it can talk again at once. It answers 404
+when no open or paused trial has that address. Nothing un-keeps a trial;
+that is done by hand in D1.
 
 ## What is not proven
 
@@ -243,6 +334,10 @@ objects API, and `wrangler delete` with no terminal. Fill one workspace,
 claim it with your own email, and sweep with `--dry-run` before relying on
 any of it.
 
-The inn's `POST /api/inn` is on its own branch, not on `main` yet. Until it
-lands, a claim sets the workspace aside as `failed` (the inn answers 404)
-and the request waits, and the test that wants that door is marked to do.
+## What is not built
+
+- An agent asking for its person, `POST /api/start` with the email and the
+  inn's name: that path answers 404.
+- A word to the operator when fewer than three workspaces are ready:
+  `pool status` says so when it is run, and nothing says so by itself.
+- A second letter before deletion. The paused letter is the one warning.

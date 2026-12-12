@@ -8,9 +8,11 @@ export const POOL_USAGE = [
   "  status",
   "  fill <n> [--dry-run]",
   "  sweep [--dry-run]",
+  "  keep <address>",
   "The claim Worker is asked at PONY_START_ADDRESS, or https://prancingpony.chat/api/start, where the site hands /api/start/* on to it.",
   "fill makes a files bucket for each table, opens it with bin/workspace.mjs, and hands its owner token to the claim Worker.",
-  "sweep pauses trials on day 14, deletes them on day 30 (Worker, files bucket, keys, address) and frees their address on day 60.",
+  "sweep pauses trials on day 14 and writes to their keeper, deletes them 16 days after that letter (Worker, files bucket, keys, address) and frees their address on day 60.",
+  "keep marks the trial at <address>.<zone> as kept: the sweep never pauses or deletes it again, and if it was paused it can talk again.",
 ].join("\n");
 
 export const START_ADDRESS = "https://prancingpony.chat/api/start";
@@ -145,14 +147,14 @@ async function emptyAndDelete(world, bucket) {
 }
 
 function sayDeletion(world, voice, start, dir, due, slug, bucket) {
-  voice.say(shown(world, ["wrangler", "delete", "--name", due.worker]));
+  voice.say(shown(world, ["wrangler", "delete", "--name", workerOf(slug)]));
   if (bucket) {
     voice.say(`GET ${objectsAddress(world.env.CLOUDFLARE_ACCOUNT_ID || "<CLOUDFLARE_ACCOUNT_ID>", bucket)}   (authorization: Bearer ${HIDDEN})   then DELETE each file it lists`);
     voice.say(shown(world, ["wrangler", "r2", "bucket", "delete", bucket]));
   }
   voice.say(`remove ${keysPathOf(dir, slug)}`);
   voice.say(`write ${registerPathOf(dir)} (mode 600): ${slug}, deleted`);
-  sayAsked(voice, start, "POST", "/pool/deleted", `${due.worker}: its address ${due.slug || "-"} is removed`);
+  sayAsked(voice, start, "POST", "/pool/deleted", `${workerOf(slug)}: its address ${due.slug || "-"} is removed`);
 }
 
 async function deleteTable(world, voice, start, dir, due, dryRun) {
@@ -162,14 +164,18 @@ async function deleteTable(world, voice, start, dir, due, dryRun) {
     voice.complain(`${due.worker} is not a pool workspace in ${registerPathOf(dir)}: only trials are swept. Nothing of it was deleted.`);
     return 1;
   }
-  const bucket = due.files || entry.files || "";
+  const bucket = entry.files || "";
+  if (entry.worker !== due.worker || bucket !== (due.files || "")) {
+    voice.complain(`${due.worker}: the claim Worker names the Worker ${due.worker} with the files bucket ${due.files || "none"}, and ${registerPathOf(dir)} holds ${entry.worker} with ${bucket || "none"}. Nothing of it was deleted.`);
+    return 1;
+  }
   if (dryRun) {
     sayDeletion(world, voice, start, dir, due, slug, bucket);
     return 0;
   }
   const reached = entry.state.startsWith(DELETING) ? DELETE_STEPS.indexOf(entry.state.slice(DELETING.length)) + 1 : 0;
   const steps = {
-    worker: () => wrangler(world, ["wrangler", "delete", "--name", due.worker]),
+    worker: () => wrangler(world, ["wrangler", "delete", "--name", entry.worker]),
     bucket: () => (bucket ? emptyAndDelete(world, bucket) : undefined),
     keys: () => world.remove(keysPathOf(dir, slug)),
   };
@@ -182,13 +188,13 @@ async function deleteTable(world, voice, start, dir, due, dryRun) {
     }
     record(dir, (entry = { ...entry, state: DELETING + step }));
   }
-  const { status: answered, data } = await askThePool(world, start, "POST", "/pool/deleted", { worker: due.worker });
+  const { status: answered, data } = await askThePool(world, start, "POST", "/pool/deleted", { worker: entry.worker });
   if (answered !== 200) {
     voice.complain(`${due.slug || slug} is gone from Cloudflare but the pool answered ${answered}: ${data.error || "no reason given"}. Run pool sweep again.`);
     return 1;
   }
   record(dir, { ...entry, state: "deleted" });
-  voice.say(`deleted ${due.slug || slug} (${due.worker}): its Worker, ${bucket ? "its files bucket " + bucket + ", " : ""}its keys and its address`);
+  voice.say(`deleted ${due.slug || slug} (${entry.worker}): its Worker, ${bucket ? "its files bucket " + bucket + ", " : ""}its keys and its address`);
   return 0;
 }
 
@@ -204,18 +210,30 @@ export async function sweep(world, { dryRun = false }) {
     return 1;
   }
   const done = dryRun ? "would be " : "";
-  for (const slug of data.paused) voice.say(`${slug} ${done}paused: its 14 days are over`);
+  for (const slug of data.paused) voice.say(`${slug} ${done}paused: its 14 days are over, and its keeper is written to`);
+  for (const worker of data.reclaimed) voice.say(`${worker} ${done}taken back: a claim of it was left unfinished`);
   for (const slug of data.freed) voice.say(`${slug} ${done}freed: its address may be taken again`);
   for (const fault of data.faults) voice.complain(fault);
   if (!dryRun && data.to_delete.some((due) => due.files) && (!world.env.CLOUDFLARE_API_TOKEN || !world.env.CLOUDFLARE_ACCOUNT_ID)) {
     voice.complain("Trials are due for deletion with files buckets to empty, and CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not both set. Nothing was deleted.");
     return 1;
   }
-  for (const due of data.to_delete) {
-    const result = await deleteTable(world, voice, start, dir, due, dryRun);
-    if (result !== 0) return result;
+  let result = data.faults.length ? 1 : 0;
+  for (const due of data.to_delete) if ((await deleteTable(world, voice, start, dir, due, dryRun)) !== 0) result = 1;
+  return result;
+}
+
+export async function keep(world, { slug }) {
+  if (!slug) throw new Refusal(POOL_USAGE);
+  const voice = voiceOf(world);
+  const start = startOf(world, voice);
+  const { status: answered, data } = await askThePool(world, start, "POST", "/pool/keep", { slug });
+  if (answered !== 200) {
+    voice.complain(`the pool answered ${answered}: ${data.error || "no reason given"}`);
+    return 1;
   }
-  return data.faults.length ? 1 : 0;
+  voice.say(`${slug} (${data.worker}) is kept: the sweep leaves it alone${data.resumed ? ", and it can talk again" : ""}`);
+  return 0;
 }
 
 export async function main(argv, world) {
@@ -225,6 +243,7 @@ export async function main(argv, world) {
     if (verb === "status") return await status(world);
     if (verb === "fill") return await fill(world, { count, dryRun });
     if (verb === "sweep") return await sweep(world, { dryRun });
+    if (verb === "keep") return await keep(world, { slug: count });
     throw new Refusal(POOL_USAGE);
   } catch (trouble) {
     if (!(trouble instanceof Refusal)) throw trouble;
