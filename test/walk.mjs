@@ -264,9 +264,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 
       if (innServesPage) {
         const stamp = size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
-        const keeperLabel = "walkkeeper" + stamp;
+        const keeperLabel = "walkkeeper" + stamp, keeperRoom = "zz-keep-" + stamp;
+        await knock(ownerKey, "/api/rooms", { name: keeperRoom });
         const keeperMade = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: keeperLabel, tags: ["moderator", "human"] });
-        await knock(ownerKey, "/api/main-room", { room });
+        await knock(ownerKey, "/api/main-room", { room: keeperRoom });
         const agentName = "walk-agent-" + stamp, otherName = "walk-other-" + stamp;
         try {
           const watched = await cdp("Page.addScriptToEvaluateOnNewDocument", { source: "window.walkKeeper = { hashAtStart: location.hash, splash: false, door: false }; addEventListener('DOMContentLoaded', () => { const look = () => { const splash = document.getElementById('splash'), card = document.getElementById('gateCard'), gate = document.getElementById('gate'); if (gate && !gate.hidden && splash && splash.offsetParent) walkKeeper.splash = true; if (gate && !gate.hidden && card && card.offsetParent) walkKeeper.door = true; if (document.getElementById('app').hidden) requestAnimationFrame(look); }; requestAnimationFrame(look); });" });
@@ -277,7 +278,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           await soon("!!window.ponyWalk && ponyWalk.moderates()", 10000);
           const asKeeper = await run("({ ...window.walkKeeper, hash: location.hash, address: location.href, owner: ponyWalk.owner, moderates: !!ponyWalk.me && ponyWalk.moderates(), room: ponyWalk.current, items: [...document.querySelectorAll('#firstNight li .name')].map((one) => one.textContent), wide: document.documentElement.scrollWidth, w: innerWidth })");
           await shot(`${size.name}-1c-keeper-landed`);
-          check(size.name, "arriving at the inn's page with a keeper's invitation in the address shows no splash and no door, takes the invitation out of the address at once, and lands as the keeper in the inn's main room with the first-night list", keeperMade.status === 201 && keeperLanded && asKeeper.hashAtStart.startsWith("#keeper=") && !asKeeper.splash && !asKeeper.door && asKeeper.hash === "" && !asKeeper.address.includes("keeper") && asKeeper.owner === false && asKeeper.moderates && asKeeper.room === room && asKeeper.items.join("|") === "Bring your agent|Invite a teammate|Name a room for your first job" && asKeeper.wide <= asKeeper.w, JSON.stringify({ made: keeperMade.status, keeperLanded, ...asKeeper }));
+          check(size.name, "arriving at the inn's page with a keeper's invitation in the address shows no splash and no door, takes the invitation out of the address at once, and lands as the keeper in the inn's main room with the first-night list", keeperMade.status === 201 && keeperLanded && asKeeper.hashAtStart.startsWith("#keeper=") && !asKeeper.splash && !asKeeper.door && asKeeper.hash === "" && !asKeeper.address.includes("keeper") && asKeeper.owner === false && asKeeper.moderates && asKeeper.room === keeperRoom && asKeeper.items.join("|") === "Bring your agent|Invite a teammate|Name a room for your first job" && asKeeper.wide <= asKeeper.w, JSON.stringify({ made: keeperMade.status, keeperLanded, ...asKeeper }));
 
           const AGENT_LINE = /^Join my inn: (https?:\/\/[^ ]+\/join\/([0-9a-f]{32}))$/;
           await run("document.querySelector('#firstNight li button')?.click()");
@@ -286,7 +287,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           const firstCode = (AGENT_LINE.exec(firstSeat.line) || [])[2] || "";
           check(size.name, "Bring your agent shows the one line to copy, Join my inn with the inn's join link, and waits for the agent to sit down; no second agent is offered yet", !!firstCode && firstSeat.waiting === "Waiting for your agent to sit down…" && !firstSeat.second, JSON.stringify(firstSeat));
 
-          const sitDown = async (code, name) => { const agent = (await knock(key, "/api/invites/redeem", { code, name })).data; if (agent.key) await knock(agent.key, `/api/rooms/${room}/messages`, { as: agent.as, body: `hello from ${name} (test line)` }); return agent; };
+          const sitDown = async (code, name) => { const agent = (await knock(key, "/api/invites/redeem", { code, name })).data; if (agent.key) await knock(agent.key, `/api/rooms/${keeperRoom}/messages`, { as: agent.as, body: `hello from ${name} (test line)` }); return agent; };
           const firstAgent = firstCode ? await sitDown(firstCode, agentName) : {};
           const marked = await soon(`[...document.querySelectorAll('#firstNight .seat .waiting')].some((one) => one.textContent === ${JSON.stringify(agentName + " sat down.")}) && !!document.getElementById('secondAgent')`, 15000);
           const offered = await run("({ waiting: [...document.querySelectorAll('#firstNight .seat .waiting')].map((one) => one.textContent), second: document.getElementById('secondAgent') ? document.getElementById('secondAgent').textContent : '' })");
@@ -308,6 +309,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           await knock(ownerKey, "/api/main-room", { room: null });
           const keys = ((await knock(ownerKey, "/api/keys")).data.keys || []).map((one) => one.label).filter((label) => label.startsWith(keeperLabel) || label === agentName || label === otherName);
           for (const label of keys) await knock(ownerKey, "/api/keys/revoke", { label });
+          await knock(ownerKey, `/api/rooms/${keeperRoom}/delete`, {});
         }
       } else console.log(`ok   ${size.name} the keeper's landing: skipped, the inn serves no page`);
     } else console.log(`note ${size.name}: no owner key was given, so coming in through the splash with a fresh invitation was not walked`);
