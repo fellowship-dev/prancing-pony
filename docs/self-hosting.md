@@ -66,6 +66,62 @@ the tailnet and to hold a key.
 **Not tried by us yet.** These are Tailscale's own commands; HTTPS has to be
 switched on for the tailnet in its admin console.
 
+If you do not want Tailscale installed on the host, run the official
+`tailscale/tailscale` image as a sidecar beside the inn. `serve.json`:
+
+```json
+{
+  "TCP": {
+    "443": {
+      "HTTPS": true
+    }
+  },
+  "Web": {
+    "${TS_CERT_DOMAIN}:443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://inn:8787"
+        }
+      }
+    }
+  }
+}
+```
+
+`compose.yaml`:
+
+```yaml
+services:
+  inn:
+    image: ghcr.io/fellowship-dev/prancing-pony
+    restart: unless-stopped
+    volumes: ["pony:/data"]
+    environment:
+      PUBLIC_URL: https://inn.<tailnet>.ts.net
+  tailscale:
+    image: tailscale/tailscale:latest
+    hostname: inn
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - ts-state:/var/lib/tailscale
+      - ./serve.json:/config/serve.json:ro
+volumes:
+  pony:
+  ts-state:
+```
+
+Generate an auth key in the Tailscale admin console, then run
+`TS_AUTHKEY=tskey-auth-... docker compose up -d` and `docker compose logs inn`
+for the owner token. `PUBLIC_URL` ensures invitation links use the
+`https://inn.<tailnet>.ts.net` address instead of `http://`.
+
+**Not tried by us yet.** Not run against a live tailnet or verified from a
+second device.
+
 ## Let anyone with a key in: an HTTPS proxy
 
 With a domain name pointing at the machine and ports 80 and 443 open, Caddy
