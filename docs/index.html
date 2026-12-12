@@ -74,17 +74,8 @@
     <div id="picker" hidden role="menu" aria-label="React"></div>
     <button id="pill" hidden></button>
     <div id="status" hidden></div>
-    <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"></button></div>
-    <form id="composer" data-rows="1">
-      <div id="attached" hidden role="group" aria-label="Attached files"></div>
-      <textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea>
-      <input type="file" id="file" hidden aria-label="File to attach">
-      <button class="tool" id="attach" type="button" hidden aria-label="Attach a file"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-      <button id="cancel" type="button" hidden aria-label="Cancel recording">Cancel</button>
-      <div id="heard" hidden role="status"></div>
-      <button class="tool" id="mic" type="button" hidden aria-label="Dictate a message"><svg class="speak" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg class="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
-      <button id="send" type="submit" hidden aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
-    </form>
+    <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button></div>
+    <form id="composer" data-rows="1"></form>
     <div id="archivedBar" hidden><span>This room is archived. It can be read, and takes nothing new until a moderator or the innkeeper brings it back.</span><button type="button" id="bringBack" hidden>Bring it back</button></div>
     <div id="dmShut" hidden><span></span></div>
   </main>
@@ -99,26 +90,15 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, drawInns, dropDoor, el, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, people, pinned, pointsByTouch, preview, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, store, tabTitle, tell, toBottom, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
-
-const SHAPES = {
-  cross: ["M6 6l12 12", "M18 6 6 18"],
-};
-function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  for (const d of SHAPES[name]) { const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", d); svg.append(path); }
-  return svg;
-}
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let lastSeq = 0;
 let seen = {}, timers = [], shown = [], present = [], listed = new Set();
 let palette = [], currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
-let attaching = [], hearing = "", hearingSince = 0, hearingTick = null, hearingTurn = 0;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
@@ -306,7 +286,7 @@ function leaveInnHere() {
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); if (!$("find").hidden) closeFind();
   listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" };
-  forgetKeptFiles(); dropAttached(); dropDictation(); present = [];
+  forgetKeptFiles(); clearComposer(); present = [];
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
@@ -391,7 +371,7 @@ async function loadRooms() {
   owner = data.owner; guest = data.guest; holdRooms(); listRooms(data.rooms);
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
-  $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
+  offerTools(!guest && !!data.files, !guest && !!data.speech);
   $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; offerLogoRemoval(); $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   offerArchive();
   if (!isArchiveOpen()) showRooms(); else await loadArchived();
@@ -450,7 +430,7 @@ async function openRoom(name) {
   $("closeBtn").hidden = !owner;
   noteAnswer.value = null; replyTo(null); showWhetherArchived(); loadNote(name);
   if (!$("find").hidden) closeFind();
-  clearLog(); forgetKeptFiles(); dropAttached(); dropDictation();
+  clearLog(); forgetKeptFiles(); clearComposer();
   closeDrawers();
   unmark(name); showRooms();
   keepRoom(slot, name);
@@ -464,7 +444,7 @@ async function openRoom(name) {
   } catch (error) { note(error.message); }
   connect(name);
   loadPeople();
-  if (!touch) $("text").focus();
+  if (!touch) focusBox();
 }
 
 function markSeen(seq) {
@@ -556,7 +536,7 @@ function arrive(message) {
   if (message.seq && message.seq <= lastSeq) return;
   const mine = message.nick === me.nick && sending.find((entry) => entry.text === message.body);
   if (mine) mine.forget();
-  if (message.nick === me.nick && unsent.has(message.body) && $("text").value === message.body) { $("text").value = ""; grow(); }
+  if (message.nick === me.nick && unsent.has(message.body)) takeBack(message.body);
   draw([message]);
   if (WORK_STEPS.includes(message.kind) && sheetShows("work")) openWork(workAim, true);
   if (message.kind === "note") loadNote(current.value);
@@ -594,9 +574,8 @@ function replyTo(seq, label) {
   $("replying").hidden = !replyingTo;
   if (!replyingTo) return;
   $("replying").firstChild.textContent = label ? "↩ " + label.slice(0, 120) : quoteOf(there.line);
-  $("text").focus();
+  focusBox();
 }
-$("replyOff").append(icon("cross"));
 $("replyOff").onclick = () => replyTo(null);
 
 async function loadNote(room) {
@@ -954,7 +933,7 @@ function askAbout(c) {
   closeSheet();
   const whom = (c.claimed_by.length ? c.claimed_by : [c.proposed_by]).filter((name) => name !== me.nick).map((name) => "@" + name.replace("@", ""));
   replyTo(jobLine(c), "job " + jobName(c) + ": " + briefOf(c.title));
-  if (!$("text").value && whom.length) putInBox(whom.join(" ") + " ");
+  if (whom.length) startLine(whom.join(" ") + " ");
 }
 
 function openTally(tally) {
@@ -1139,185 +1118,6 @@ $("logoutBtn").onclick = () => {
 };
 $("leaveBtn").onclick = () => forgetInn(innHere({ base, key }) || { base, key, name: inn ? inn.name : "" });
 
-$("composer").onsubmit = async (event) => {
-  event.preventDefault();
-  const box = $("text");
-  if (hearing || attaching.some((one) => !one.url)) return;
-  const text = [box.value.trim(), ...attaching.map((one) => one.url)].filter(Boolean).join(" ");
-  if (!text || !current.value) return;
-  box.value = ""; dropAttached(); grow();
-  const room = current.value, shownAsSending = showAsSending(text);
-  const sent = await say(text);
-  if (sent && current.value === room) await catchUp(room);
-  shownAsSending.forget();
-  if (!sent) { box.value = box.value ? box.value + "\n" + text : text; grow(); }
-  if (!touch) box.focus();
-};
-$("composer").onmousedown = (event) => { if (event.target.closest("button")) event.preventDefault(); };
-function putInBox(text) {
-  const box = $("text");
-  box.value = box.value && !/\s$/.test(box.value) ? box.value + " " + text : box.value + text;
-  grow();
-  if (!touch) box.focus();
-}
-
-function shapeComposer() {
-  const box = $("text");
-  $("composer").dataset.rows = document.activeElement === box || box.value || attaching.length || hearing ? "2" : "1";
-  $("composer").toggleAttribute("data-hearing", !!hearing); $("cancel").hidden = !hearing;
-  $("send").hidden = !!hearing || !(box.value.trim() || attaching.length);
-  $("send").disabled = attaching.some((one) => !one.url);
-}
-const sizeOf = (bytes) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
-function tileFor(one) {
-  const name = one.file.name || "file", tile = el("div", "tile pending"), what = el("span", "what"), drop = el("button", "drop"), { look, forget } = preview(one.file);
-  one.forget = forget;
-  what.append(el("b", null, name), el("small", null, sizeOf(one.file.size) + " · uploading"));
-  drop.type = "button"; drop.setAttribute("aria-label", "Remove " + name); drop.append(icon("cross"));
-  drop.onclick = () => { dropAttached(one); $("text").focus(); };
-  tile.append(look, what, drop);
-  return tile;
-}
-function dropAttached(one) {
-  const leaving = one ? [one] : attaching;
-  leaving.forEach((gone) => gone.forget());
-  attaching = attaching.filter((kept) => !leaving.includes(kept));
-  showAttached();
-}
-function showAttached() {
-  $("attached").replaceChildren(...attaching.map((one) => one.tile)); $("attached").hidden = !attaching.length;
-  shapeComposer();
-}
-
-async function attach(file) {
-  const one = { file, url: "" };
-  one.tile = tileFor(one); attaching.push(one); showAttached();
-  const leaving = "/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current.value);
-  let url;
-  try { url = (await hand(inADm() ? withMe(leaving) : leaving, file, file.type)).url; }
-  catch (error) { if (attaching.includes(one)) { note("Not attached: " + error.message); dropAttached(one); } return; }
-  if (!attaching.includes(one)) return;
-  one.url = url; one.tile.classList.remove("pending"); one.tile.querySelector("small").textContent = sizeOf(file.size);
-  shapeComposer();
-}
-$("attach").onclick = () => $("file").click();
-$("file").onchange = () => { const files = [...$("file").files]; $("file").value = ""; files.forEach(attach); };
-$("text").onpaste = (event) => {
-  const file = event.clipboardData && event.clipboardData.files[0];
-  if (file && !$("attach").hidden) { event.preventDefault(); attach(file); }
-};
-
-const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
-const LONGEST_CLIP_MS = 50 * 1000;
-let recording = null;
-function hear(now) {
-  const heard = $("heard"), since = () => { const secs = Math.floor((Date.now() - hearingSince) / 1000); return " · " + Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"); };
-  hearing = now; clearInterval(hearingTick); hearingTick = null;
-  if (now === "starting") heard.replaceChildren(el("span", null, "Asking for the microphone…"));
-  else if (now === "listening") {
-    hearingSince = Date.now();
-    const clock = el("span", null, since());
-    clock.setAttribute("aria-hidden", "true");
-    heard.replaceChildren(el("span", "rec"), el("span", null, "Listening"), clock);
-    hearingTick = setInterval(() => { clock.textContent = since(); }, 1000);
-  } else if (now === "writing") heard.replaceChildren(el("span", "spin"), el("span", null, "Writing it down…"));
-  else heard.replaceChildren();
-  heard.hidden = !now;
-  shapeComposer();
-}
-function dropDictation() {
-  hearingTurn += 1;
-  if (recording) recording(true);
-  recording = null;
-  const mic = $("mic");
-  mic.classList.remove("live"); mic.setAttribute("aria-label", "Dictate a message"); mic.disabled = false;
-  hear("");
-}
-$("cancel").onclick = () => { dropDictation(); $("text").focus(); };
-$("mic").onclick = async () => {
-  if (recording) return recording();
-  if (hearing) return;
-  const mic = $("mic"), turn = hearingTurn, mine = () => turn === hearingTurn;
-  hear("starting");
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (error) { if (!mine()) return; hear(""); return note("This browser is not allowing the microphone for this page. Allow it when the browser asks, or in its settings for this site, then tap the mic again."); }
-  if (!mine()) return stream.getTracks().forEach((track) => track.stop());
-  const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), parts = [];
-  recording = (dropped) => { if (dropped) stream.getTracks().forEach((track) => track.stop()); if (recorder.state !== "inactive") recorder.stop(); };
-  const limit = setTimeout(recording, LONGEST_CLIP_MS);
-  recorder.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
-  recorder.onstop = async () => {
-    clearTimeout(limit);
-    stream.getTracks().forEach((track) => track.stop());
-    if (!mine()) return;
-    recording = null;
-    mic.classList.remove("live"); mic.setAttribute("aria-label", "Dictate a message");
-    const clip = new Blob(parts, { type: recorder.mimeType });
-    if (!clip.size) return hear("");
-    mic.disabled = true; hear("writing");
-    let heard = null;
-    try { heard = await hand("/api/transcribe", clip, clip.type); }
-    catch (error) { if (mine()) note("Not written down: " + error.message); }
-    if (!mine()) return;
-    if (heard) { if (heard.text) putInBox(heard.text); else note("Nothing was heard."); }
-    mic.disabled = false; hear("");
-  };
-  recorder.start();
-  mic.classList.add("live"); mic.setAttribute("aria-label", "Stop and write it down");
-  hear("listening");
-};
-
-let choice = 0;
-const EVERYBODY_HERE = ["all", "everyone", "here"];
-const MENTION_BEING_TYPED = /(^|\s)@([^\s@][^\n@]{0,39})?$/;
-function suggest() {
-  const box = $("text"), list = $("suggest");
-  const hit = box.value.slice(0, box.selectionStart).match(MENTION_BEING_TYPED);
-  if (!hit) { list.hidden = true; return; }
-  const typed = (hit[2] || "").toLowerCase(), oneWord = !/\s/.test(typed), written = oneWord ? "" : typed.split(/\s/)[0];
-  const mine = me.nick.replace("@", "");
-  const everyone = [...roomPeople().map((person) => person.nick.replace("@", "")), "all"].filter((name) => name !== mine);
-  const shownAs = (name) => String(people.value.display[name] || people.value.display["@" + name] || "").toLowerCase();
-  const byDisplayName = (name) => !!typed && (shownAs(name).startsWith(typed) || shownAs(name).includes(" " + typed));
-  const place = (name) => (name.toLowerCase() === typed ? 0 : name.toLowerCase() === written ? 3 : oneWord && name.toLowerCase().startsWith(typed) ? 1 : byDisplayName(name) ? 2 : 3);
-  const names = EVERYBODY_HERE.includes(typed) ? [typed] : everyone.filter((name) => place(name) < 3).sort((one, other) => place(one) - place(other)).slice(0, 8);
-  if (!names.length) { list.hidden = true; return; }
-  choice = Math.min(choice, names.length - 1);
-  list.replaceChildren(...names.map((name, index) => {
-    const row = el("button", "row" + (index === choice ? " on" : "")); row.type = "button";
-    row.append(el("span", "name", "@" + name));
-    const hint = people.value.display[name] || people.value.display["@" + name];
-    if (hint) row.append(el("span", "hint", hint));
-    row.onmousedown = (event) => { event.preventDefault(); pick(name); };
-    return row;
-  }));
-  list.dataset.names = names.join(" ");
-  list.hidden = false;
-}
-function pick(name) {
-  const box = $("text"), at = box.selectionStart;
-  const start = box.value.slice(0, at).lastIndexOf("@");
-  box.value = box.value.slice(0, start) + "@" + name + " " + box.value.slice(at);
-  box.selectionStart = box.selectionEnd = start + name.length + 2;
-  $("suggest").hidden = true; choice = 0; box.focus(); grow();
-}
-
-function grow() { const box = $("text"); shapeComposer(); box.style.height = "auto"; box.style.height = Math.min(160, box.scrollHeight + 2) + "px"; }
-$("text").oninput = () => { grow(); choice = 0; suggest(); };
-$("text").onfocus = shapeComposer;
-$("text").onblur = () => { shapeComposer(); setTimeout(() => ($("suggest").hidden = true), 150); };
-$("text").onkeydown = (event) => {
-  const list = $("suggest");
-  if (!list.hidden) {
-    const names = list.dataset.names.split(" ");
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); choice = (choice + (event.key === "ArrowDown" ? 1 : names.length - 1)) % names.length; return suggest(); }
-    if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); return pick(names[choice]); }
-    if (event.key === "Escape") { event.stopPropagation(); list.hidden = true; return; }
-  }
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !touch) { event.preventDefault(); $("composer").requestSubmit(); }
-};
-
 $("meBtn").onclick = () => {
   const fields = [{ type: "text", name: "name", title: "Username", label: "Letters, digits, - and _", value: me.nick.replace("@", ""), max: 24 }];
   if (!guest) fields.push({ type: "text", name: "display", title: "Display name, shown beside your username", label: "Up to 40 characters; empty clears it", value: keptOfMe.display, max: 40 }, { type: "text", name: "status", title: "Status, what you are doing", label: "Up to 80 characters; empty clears it", value: keptOfMe.status, max: 80 });
@@ -1457,6 +1257,18 @@ const drawnInTheLog = answerInTheLog({
   replyTo,
   earlier: (older) => { shown = older.concat(shown); drawPeople(); },
   seen: () => markSeen(lastSeq),
+});
+answerInTheComposer({
+  send: async (text) => {
+    const room = current.value, shownAsSending = showAsSending(text);
+    const sent = await say(text);
+    if (sent && current.value === room) await catchUp(room);
+    shownAsSending.forget();
+    return sent;
+  },
+  wire,
+  inADm,
+  mentionable: () => roomPeople().map((person) => person.nick.replace("@", "")).filter((name) => name !== me.nick.replace("@", "")),
 });
 bridge(nameTheTab);
 

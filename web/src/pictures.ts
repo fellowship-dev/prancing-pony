@@ -129,12 +129,17 @@ const LOGO_REFUSALS: Record<number, string> = {
   413: "A logo is at most 1 MB.",
 };
 
-export function preview(file: File): { look: HTMLElement; forget: () => void } {
+export interface Look {
+  src: string | null;
+  kind: string;
+  forget: () => void;
+}
+
+export function preview(file: File): Look {
   const name = file.name || "file";
-  if (!file.type.startsWith("image/")) return { look: el("span", "look", (name.includes(".") ? name.split(".").pop() || "" : "file").slice(0, 4).toUpperCase()), forget: () => {} };
-  const look = el("img", "look"), seen = URL.createObjectURL(file);
-  look.src = seen; look.alt = "";
-  return { look, forget: () => URL.revokeObjectURL(seen) };
+  if (!file.type.startsWith("image/")) return { src: null, kind: (name.includes(".") ? name.split(".").pop() || "" : "file").slice(0, 4).toUpperCase(), forget: () => {} };
+  const src = URL.createObjectURL(file);
+  return { src, kind: "", forget: () => URL.revokeObjectURL(src) };
 }
 
 export const logoRefusal = (error: Error & { status?: number }): string => LOGO_REFUSALS[error.status || 0] || error.message;

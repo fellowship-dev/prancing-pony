@@ -67,7 +67,14 @@ empty `#log`; a line, with its name row, its reply quote, its body as
 new-lines pill in the empty `#pill`, what a reaction changes and Load earlier
 lines' read; the reactions picker is drawn by `web/src/lines/picker.tsx` in
 the empty `#picker`. The display names and role tags the lines
-show are signals in `web/src/session.ts`. Preact and its signals are
+show are signals in `web/src/session.ts`. The composer, in the empty
+`#composer` form, is drawn by `web/src/composer/composer.tsx`: the box, its
+rows, Enter and send, with the box itself in `web/src/composer/box.ts`, the
+attached files' tiles by `web/src/composer/files.tsx`, the mic, Cancel and
+Listening by `web/src/composer/dictation.tsx`, and the names offered for @ by
+`web/src/composer/suggest.tsx` in the empty `#suggest`; a line from the box is
+still sent by the page's one `say`. Every icon a view draws is a `Glyph` from
+`web/src/glyph.tsx`. Preact and its signals are
 vendored in `web/vendor/`, copied unedited from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
 to `site/app/vendor/`, and one import map in `docs/index.html` names them, so
