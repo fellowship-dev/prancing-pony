@@ -1489,6 +1489,15 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const shared = await lookAtWork();
         check(size.name, "the box opened again holds one taker and its 30 minutes; unticking it makes the room shared again at the inn, and Take it is back on a job someone else has taken", listedAgain && boxAgain.kind === "taking" && boxAgain.ticked === true && boxAgain.minutes === "30" && sentShared && saysShared && afterShared.one_taker === false && afterShared.claim_minutes === 0 && shared.held.buttons.includes("Take it") && !shared.held.words.includes("holds it"), JSON.stringify({ listedAgain, boxAgain, sentShared, saysShared, afterShared, shared }));
 
+        const listedBeforeLate = await openWorkPanel();
+        const lateAsked = await run(`(() => { const real = window.fetch; let letGo; const held = new Promise((done) => { letGo = done; }); window.walkLetJobsGo = () => { window.fetch = real; letGo(); }; window.fetch = async (asked, how = {}) => { if (!how.method || how.method === "GET") { if (String(asked).split("?")[0].endsWith("/contracts")) await held; } return real(asked, how); }; window.walkLateWork = ponyWalk.openWork(null, true); return true; })()`);
+        const boxWhileLate = await tapChange();
+        await run("window.walkLetJobsGo(); window.walkLateWork.then(() => true)");
+        await sleep(300);
+        const afterLate = await run(`(() => { const sheet = document.getElementById('sheet'); return { kind: sheet.dataset.kind, hidden: sheet.hidden, title: (sheet.querySelector('h3') || {}).textContent || '', tick: !!sheet.querySelector('input[type=checkbox]') }; })()`);
+        await run("ponyWalk.closeSheet()");
+        check(size.name, "Work drawn again from a step that arrived is not drawn over the box the reader opened while it was still being fetched", listedBeforeLate && lateAsked && boxWhileLate.kind === "taking" && afterLate.kind === "taking" && !afterLate.hidden && afterLate.title === "How work is taken in #" + oneRoom && afterLate.tick, JSON.stringify({ listedBeforeLate, boxWhileLate, afterLate }));
+
         const HUNT = { goal: "Walk who may change a room", minutes: 30, reward: "meat" };
         await knock(ownerKey, "/api/tags/revoke", { name: myName, tag: "moderator" });
         for (const [name, opener] of [[ownRoom, key], [othersRoom, soleKey]]) {

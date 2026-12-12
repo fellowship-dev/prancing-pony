@@ -891,8 +891,11 @@ function syncShade() { $("shade").hidden = $("sheet").hidden && !$("rooms").clas
 function toggle(id) { const other = id === "rooms" ? "people" : "rooms"; $(other).classList.remove("open"); $(id).classList.toggle("open"); syncShade(); }
 
 const asking = new Map();
+let sheetTurn = 0;
+const turnSheet = () => ++sheetTurn;
 function sheet(title, fields, action, run, whileAsking) {
   closeDrawers();
+  turnSheet();
   const box = $("sheet");
   box.dataset.kind = "";
   box.replaceChildren(el("h3", null, title));
@@ -939,7 +942,7 @@ function sheet(title, fields, action, run, whileAsking) {
   return inputs;
 }
 const sheetShows = (kind) => !$("sheet").hidden && $("sheet").dataset.kind === kind;
-function closeSheet() { $("sheet").hidden = true; $("sheet").dataset.kind = ""; syncShade(); }
+function closeSheet() { turnSheet(); $("sheet").hidden = true; $("sheet").dataset.kind = ""; syncShade(); }
 
 const STATE_WORDS = { proposed: "proposed, not yet valued", open: "open", claimed: "taken", proven: "proof posted", accepted: "accepted", cancelled: "cancelled" };
 
@@ -955,6 +958,7 @@ function askAbout(c) {
 }
 
 function openTally(tally) {
+  turnSheet();
   const box = $("sheet");
   box.dataset.kind = "tally";
   box.replaceChildren(el("h3", null, "Who holds " + tally.unit));
@@ -984,9 +988,10 @@ function askHowWorkIsTaken(room, taking) {
     { type: "check", name: "oneTaker", label: "One taker a job" },
     { type: "text", name: "minutes", title: "Minutes until a claim with no proof goes stale", label: "0 or empty: a claim stands until let go", value: taking.claim_minutes ? String(taking.claim_minutes) : "" },
   ], "Save", async ({ oneTaker, minutes }) => {
+    const turn = sheetTurn;
     try { await api("POST", "/api/rooms/" + encodeURIComponent(room) + "/taking", { one_taker: oneTaker, claim_minutes: /^\d+$/.test(minutes) ? Number(minutes) : minutes || 0 }); }
     catch (error) { throw onOlderInn(error, "change how work is taken"); }
-    if (current.value !== room) return;
+    if (current.value !== room || turn !== sheetTurn) return;
     await openWork(workAim);
     return false;
   }, "Saving…");
@@ -996,8 +1001,9 @@ function askHowWorkIsTaken(room, taking) {
 
 let workAim = null;
 async function openWork(aim, again) {
-  if (!current.value) return;
+  if (!current.value || (again && !sheetShows("work"))) return;
   closeDrawers();
+  const turn = turnSheet();
   const box = $("sheet"), room = current.value, path = "/api/rooms/" + encodeURIComponent(room) + "/contracts";
   const unfolded = again && sheetShows("work") ? [...box.querySelectorAll("details.group")].filter((group) => group.open).map((group) => group.dataset.name) : null;
   box.dataset.kind = "work"; workAim = aim || null;
@@ -1008,7 +1014,7 @@ async function openWork(aim, again) {
     try { mine = ((await api("GET", "/api/tags")).tags || {})[me.nick.replace("@", "")] || []; } catch (error) {}
     if (currency) { try { tally = await api("GET", "/api/pints"); } catch (error) {} }
   } catch (error) { note(error.message); return; }
-  if (room !== current.value) return;
+  if (room !== current.value || turn !== sheetTurn) return;
   const can = (tag) => owner || mine.includes(tag);
   const step = async (run) => { try { await run(); await openWork(aim, true); } catch (error) { alert(error.message); } };
   const act = (label, run, strong) => { const b = el("button", strong ? "go" : null, label); b.type = "button"; b.onclick = () => step(run); return b; };
@@ -1107,9 +1113,11 @@ $("find").onkeydown = (event) => {
 };
 
 async function searchRoom(words) {
+  const turn = sheetTurn;
   let found;
   try { found = (await api("GET", withMe("/api/rooms/" + encodeURIComponent(current.value) + "/search?q=" + encodeURIComponent(words)))).messages; }
   catch (error) { return note("Search did not work: " + error.message); }
+  if (turn !== sheetTurn) return;
   sheet("\u201c" + words + "\u201d in #" + current.value, [{ type: "note", label: found.length ? "Newest first, from everything said in this room." : "Nothing in this room has all of those words." }]);
   const box = $("sheet"), acts = box.querySelector(".acts");
   for (const line of found) {
