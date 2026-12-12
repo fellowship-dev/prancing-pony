@@ -37,7 +37,7 @@ export const copied = signal("");
 export const sharing = () => typeof navigator.share === "function" && pointsByTouch();
 
 export const seated = computed(() => seats.value.filter((seat) => seat.sat).map((seat) => seat.sat));
-export const offerSecond = computed(() => seats.value.length === 1 && !!seats.value[0].sat);
+export const offerSecond = computed(() => seats.value.length === 1 && !!seats.value[0]?.sat);
 export const talk = computed(() => (seated.value.length === 2 ? seated.value.map((name) => "@" + name).join(" ") + " meet each other: say hello, and say what you can do." : ""));
 
 let host: Host | null = null;
