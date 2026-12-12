@@ -86,7 +86,7 @@ Their glow is transparent and their trim is a 1px line.
 
 ## Using it
 
-**A plain page or an add-on screen:**
+**A plain page outside the inn** (an add-on screen in the chat page links no fonts; see below):
 
 ```html
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..800;1,9..144,400..700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap">
