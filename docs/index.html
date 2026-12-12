@@ -430,7 +430,7 @@ async function openRoom(name) {
   $("closeBtn").hidden = !owner;
   noteAnswer.value = null; replyTo(null); showWhetherArchived(); loadNote(name);
   if (!$("find").hidden) closeFind();
-  clearLog(); forgetKeptFiles(); clearComposer();
+  clearLog(); forgetKeptFiles(); clearComposer(slot, name);
   closeDrawers();
   unmark(name); showRooms();
   keepRoom(slot, name);

@@ -15,13 +15,27 @@ interface Tools {
 }
 
 const tools = signal<Tools>({ files: false, speech: false });
-let chooser: HTMLInputElement | null = null, form: HTMLFormElement | null = null, opened = 0;
+let chooser: HTMLInputElement | null = null, form: HTMLFormElement | null = null, here = "";
+const refused = new Map<string, string>();
 
 export const offerTools = (files: boolean, speech: boolean) => { tools.value = { files, speech }; };
 
-export function clearComposer() {
-  opened += 1;
+const joined = (before: string, text: string) => (before ? before + "\n" + text : text);
+
+function putBack(text: string) {
+  const box = theBox();
+  if (!box) return;
+  box.value = joined(box.value, text);
+  grow();
+}
+
+export function clearComposer(inn = "", room = "") {
+  here = room ? JSON.stringify([inn, room]) : "";
   batch(() => { dropAttached(); dropDictation(); });
+  const kept = here ? refused.get(here) : undefined;
+  if (kept === undefined) return;
+  refused.delete(here);
+  putBack(kept);
 }
 
 async function send() {
@@ -29,10 +43,11 @@ async function send() {
   if (!box || hearing.peek() || uploading(attaching.peek())) return;
   const text = [box.value.trim(), ...attaching.peek().map((one) => one.url)].filter(Boolean).join(" ");
   if (!text || !current.peek()) return;
-  const from = opened;
+  const from = here;
   box.value = ""; dropAttached(); grow();
   const sent = await answer.send(text);
-  if (!sent && from === opened) { box.value = box.value ? box.value + "\n" + text : text; grow(); }
+  if (!sent && from === here) putBack(text);
+  else if (!sent) refused.set(from, joined(refused.get(from) || "", text));
   if (!touch) box.focus();
 }
 
