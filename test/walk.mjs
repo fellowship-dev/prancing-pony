@@ -1923,6 +1923,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const reactClear = await run(`(() => { const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; const lines = [...document.querySelectorAll('#log .msg.first')].filter((m) => m.querySelector('.head-row .time') && m.querySelector('.addreact')); const parts = (m) => [...m.querySelector('.head-row .time').getClientRects()], plus = (m) => m.querySelector('.addreact').getBoundingClientRect(); const reaching = lines.filter((m) => m.textContent.includes(${JSON.stringify(reach)}) && parts(m).some((r) => r.top < plus(m).bottom && r.right > plus(m).left - 20)); return { lines: lines.length, reaching: reaching.length, clashes: lines.filter((m) => parts(m).some((r) => hit(r, plus(m)))).map((m) => m.querySelector('.who').textContent) }; })()`);
       check(size.name, "on a phone and under a mouse the + that reacts covers the time on no line, among them lines whose names run the top row right up to the +", reactClear.reaching > 0 && reactClear.clashes.length === 0, JSON.stringify(reactClear));
     }
+    if (size.mobile) {
+      const brought = `brought-${Date.now()}`;
+      await run(`ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-brought-in", ts: Date.now(), imported: "w".repeat(20), body: ${JSON.stringify(brought + " (test line)")} }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop();`);
+      await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: size.height, deviceScaleFactor: 2, mobile: true });
+      await sleep(300);
+      const broughtFits = await run(`(() => { const log = document.getElementById('log'), line = [...log.querySelectorAll('.msg')].reverse().find((m) => m.textContent.includes(${JSON.stringify(brought)})); const edge = line.querySelector('.head-row').getBoundingClientRect().right, from = line.querySelector('.imported'); return { sideways: log.scrollWidth - log.clientWidth, past: Math.round(Math.max(...[...line.querySelectorAll('.head-row > *')].flatMap((part) => [...part.getClientRects()].map((r) => r.right))) - edge), clockRows: line.querySelector('.time').getClientRects().length, from: from ? from.textContent : '' }; })()`);
+      await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: true });
+      await sleep(300);
+      check(size.name, "on a screen 360 wide a line brought in from elsewhere with a long source runs nothing sideways: its time stays whole and the words on where it came from wrap", broughtFits.sideways <= 0 && broughtFits.past <= 0 && broughtFits.clockRows === 1 && broughtFits.from.includes("imported from W"), JSON.stringify(broughtFits));
+    }
 
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
     await sleep(300);
