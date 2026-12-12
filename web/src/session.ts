@@ -2,6 +2,10 @@ import { batch, effect, signal, type Signal } from "@preact/signals-core";
 
 export interface Room {
   name: string;
+  topic?: string | null;
+  visibility?: string;
+  archived?: { by?: unknown } | null;
+  dm?: object | null;
 }
 
 export type Marks = Signal<ReadonlySet<string>>;
