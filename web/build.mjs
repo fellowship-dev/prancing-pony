@@ -6,7 +6,7 @@ const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
 const site = at("site");
 const indexPage = at("site/index.html");
 const SCRIPT_NOT_LOADED = "The page could not load its script. Reload to try again.";
-const sayNotLoaded = `const say = function () { document.getElementById('gateError').textContent = '${SCRIPT_NOT_LOADED}'; }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', say); else say();`;
+const sayNotLoaded = `const say = function () { const card = document.createElement('div'), named = document.createElement('h1'), said = document.createElement('div'); card.className = 'doorCard'; named.textContent = 'The Prancing Pony'; said.id = 'gateError'; said.setAttribute('role', 'alert'); said.textContent = '${SCRIPT_NOT_LOADED}'; card.append(named, said); document.getElementById('gate').replaceChildren(card); }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', say); else say();`;
 const appScript = `<script type="module" src="/app/main.js" onerror="${sayNotLoaded}"></script>`;
 
 rmSync(site, { recursive: true, force: true });

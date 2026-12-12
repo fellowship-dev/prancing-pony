@@ -16,3 +16,5 @@ export function wearTint(tint: string): void {
   const page = tint === "hall" ? null : LIGHT_AND_DARK.exec(getComputedStyle(root).getPropertyValue("--surface-page").trim());
   metas.forEach((meta) => { meta.content = (page && page[/dark/.test(meta.media) ? 2 : 1]) || hallColours.get(meta) || meta.content; });
 }
+
+export const pointsByTouch = () => matchMedia("(pointer: coarse)").matches;
