@@ -95,7 +95,10 @@ Their glow is transparent and their trim is a 1px line.
 ```
 
 An add-on inside the chat page reads the page's tokens and classes. It loads
-no copy of its own, so it follows the reader's palette, theme and density.
+no copy of its own, so it follows the reader's palette, theme and density. The
+chat page serves the three families itself, from `/app/vendor/` (see
+`CONTRIBUTING.md`), and asks no other address for them, so an add-on there
+links no fonts either.
 
 **The site (Next.js):** import `tokens.css` once in the root layout, and
 `base.css` and the component files where the blocks are used. With

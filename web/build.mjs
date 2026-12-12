@@ -19,7 +19,7 @@ await build({
   format: "esm",
   jsx: "automatic",
   jsxImportSource: "preact",
-  external: ["preact*", "@preact/*"],
+  external: ["preact*", "@preact/*", "/app/vendor/*"],
   sourcemap: true,
   outdir: at("site/app"),
   logLevel: "warning",

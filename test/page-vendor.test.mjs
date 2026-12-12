@@ -19,7 +19,7 @@ const filesVendored = () =>
     .filter((path) => !KEPT_BY_US.includes(path))
     .sort();
 const sums = () => new Map(lines("SUMS").map((line) => { const [sum, path] = line.split(/ {2}/); return [path, sum]; }));
-const sources = () => lines("SOURCES").map((line) => { const [folder, name, version, tarball, integrity] = line.split(" "); return { folder, name, version, tarball, integrity }; });
+const sources = () => lines("SOURCES").map((line) => { const [folder, name, version, tarball, integrity, typeLicence] = line.split(" "); return { folder, name, version, tarball, integrity, typeLicence }; });
 
 test("every file under web/vendor has its SHA-256 in web/vendor/SUMS, and each file matches it", () => {
   const listed = sums();
@@ -28,16 +28,20 @@ test("every file under web/vendor has its SHA-256 in web/vendor/SUMS, and each f
   assert.deepEqual(changed, [], "these vendored files are not the ones whose sums were kept; vendored files are copied from their release and never edited");
 });
 
-test("each folder under web/vendor is the npm release web/vendor/SOURCES names, with its licence", () => {
+test("each folder under web/vendor is the npm release web/vendor/SOURCES names, with its licence, and a typeface also with the Open Font License from its own repository", () => {
   const listed = sums(), named = sources();
   const folders = [...new Set(filesVendored().map((path) => path.split("/")[0]))].sort();
   assert.deepEqual(named.map((one) => one.folder).sort(), folders, "web/vendor/SOURCES names the release of each folder");
-  for (const { folder, name, version, tarball, integrity } of named) {
+  const typefaces = new Set(filesVendored().filter((path) => path.endsWith(".woff2")).map((path) => path.split("/")[0]));
+  for (const { folder, name, version, tarball, integrity, typeLicence } of named) {
     const kept = JSON.parse(vendored(folder + "/package.json").toString("utf8"));
     assert.deepEqual({ name: kept.name, version: kept.version }, { name, version }, folder);
     assert.equal(tarball, `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${version}.tgz`, folder);
     assert.match(integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, folder);
     assert.ok(listed.has(folder + "/LICENSE"), folder + " carries its licence");
+    if (!typefaces.has(folder)) { assert.equal(typeLicence, undefined, folder + " is no typeface, so SOURCES names no font licence for it"); continue; }
+    assert.match(typeLicence || "", /^https:\/\/raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/[0-9a-f]{40}\/(?:OFL\.txt|LICENSE\.md)$/, folder + ": SOURCES names the typeface's licence in its upstream repository, at one commit");
+    assert.ok(listed.has(folder + "/OFL.txt"), folder + " carries the typeface's SIL Open Font License as its designers publish it");
   }
 });
 
