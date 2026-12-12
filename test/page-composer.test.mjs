@@ -7,7 +7,7 @@ const page = read("docs/index.html");
 const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
 const MOVED = ["putInBox", "shapeComposer", "sizeOf", "tileFor", "dropAttached", "showAttached", "attach", "hear", "dropDictation", "suggest", "pick", "grow", "icon", "canRecord"];
 const DRAWN_BY_THE_COMPOSER = ["text", "attached", "file", "attach", "cancel", "heard", "mic", "send", "suggest"];
-const MOST_CALLS = 6;
+const MOST_CALLS = 7;
 const MOST_ANSWERS = 4;
 const filesIn = (folder) => {
   try { return readdirSync(new URL("../" + folder, import.meta.url), { recursive: true }).filter((name) => /\.tsx?$/.test(name)).map((name) => [folder + name, read(folder + name)]); } catch { return []; }

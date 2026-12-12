@@ -16,10 +16,11 @@ interface Tools {
 
 const tools = signal<Tools>({ files: false, speech: false });
 let chooser: HTMLInputElement | null = null, form: HTMLFormElement | null = null, here = "";
-const refused = new Map<string, string>();
+const refused = new Map<string, string>(), closings = new Map<string, number>();
 
 export const offerTools = (files: boolean, speech: boolean) => { tools.value = { files, speech }; };
 
+const placeOf = (inn: string, room: string) => JSON.stringify([inn, room]);
 const joined = (before: string, text: string) => (before ? before + "\n" + text : text);
 
 function putBack(text: string) {
@@ -30,7 +31,7 @@ function putBack(text: string) {
 }
 
 export function clearComposer(inn = "", room = "") {
-  here = room ? JSON.stringify([inn, room]) : "";
+  here = room ? placeOf(inn, room) : "";
   batch(() => { dropAttached(); dropDictation(); });
   const kept = here ? refused.get(here) : undefined;
   if (kept === undefined) return;
@@ -38,17 +39,25 @@ export function clearComposer(inn = "", room = "") {
   putBack(kept);
 }
 
+export function forgetRoom(inn: string, room: string) {
+  const place = placeOf(inn, room);
+  refused.delete(place);
+  closings.set(place, (closings.get(place) || 0) + 1);
+  if (here === place) here = "";
+}
+
 async function send() {
   const box = theBox();
   if (!box || hearing.peek() || uploading(attaching.peek())) return;
   const text = [box.value.trim(), ...attaching.peek().map((one) => one.url)].filter(Boolean).join(" ");
   if (!text || !current.peek()) return;
-  const from = here;
+  const from = here, closed = closings.get(from);
   box.value = ""; dropAttached(); grow();
   const sent = await answer.send(text);
-  if (!sent && from === here) putBack(text);
-  else if (!sent) refused.set(from, joined(refused.get(from) || "", text));
-  if (!touch) box.focus();
+  const stillHere = from === here && !!current.peek();
+  if (!sent && stillHere) putBack(text);
+  else if (!sent && closings.get(from) === closed) refused.set(from, joined(refused.get(from) || "", text));
+  if ((sent || stillHere) && !touch) box.focus();
 }
 
 function chosen() {
