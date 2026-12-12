@@ -1939,6 +1939,20 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "the composer is one row while not in use, the plus at the left and only the mic at the right; two rows, the text over the buttons, from the moment the box is focused with nothing typed; and one row again when it is left empty", shapes.unused.rows === "1" && shapes.unused.oneLine && shapes.unused.mic && !shapes.unused.send && shapes.focused.rows === "2" && shapes.focused.textAbove && !shapes.focused.send && shapes.leftEmpty.rows === "1" && shapes.leftEmpty.oneLine, JSON.stringify(shapes));
     check(size.name, "once there is text the mic stays and send joins it at the right, the mic left of send, on the second row, inside the screen, and leaving the box keeps both rows", shapes.typed.rows === "2" && shapes.typed.textAbove && shapes.typed.micLeftOfSend && shapes.typed.right <= shapes.typed.w && shapes.leftWithText.rows === "2" && shapes.leftWithText.micLeftOfSend, JSON.stringify(shapes));
     check(size.name, "text put in the box without typing, as a browser's autofill does, shows send and both rows once the box is focused or left", shapes.filledThenFocused.rows === "2" && shapes.filledThenFocused.send && shapes.filledThenLeft.rows === "2" && shapes.filledThenLeft.send, JSON.stringify({ filledThenFocused: shapes.filledThenFocused, filledThenLeft: shapes.filledThenLeft }));
+    if (!size.mobile) {
+      const steady = `steady-${Date.now()}`;
+      await run(`ponyWalk.arrive({ seq: ponyWalk.lastSeq + 1, nick: "walk-outside", ts: Date.now(), body: ${JSON.stringify(steady + " which one? (test line)")}, choices: ["first", ${JSON.stringify("second " + steady)}] }); ponyWalk.lastSeq -= 1; ponyWalk.shown.pop();`);
+      const steadyAt = () => run(`(() => { const r = [...[...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(steady)})).querySelectorAll('.choices button')][1].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: Math.round(r.top), left: Math.round(r.left), rows: document.getElementById('composer').dataset.rows, focused: document.activeElement === document.getElementById('text') }; })()`);
+      await run("(() => { const log = document.getElementById('log'); log.scrollTop = log.scrollHeight; document.getElementById('text').focus(); })()");
+      await sleep(300);
+      const steadyBefore = await steadyAt();
+      await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: steadyBefore.x, y: steadyBefore.y, button: "left", clickCount: 1 });
+      await sleep(150);
+      const steadyPressed = await steadyAt();
+      await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: steadyBefore.x, y: steadyBefore.y, button: "left", clickCount: 1 });
+      const steadyAnswered = await soon(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${JSON.stringify("@walk-outside second " + steady)})`, 8000);
+      check(size.name, "on a desktop, pressing a choice while the box is focused leaves the composer at two rows and the choice where it was, and the press says the choice", steadyBefore.focused && steadyBefore.rows === "2" && steadyPressed.rows === "2" && steadyPressed.top === steadyBefore.top && steadyPressed.left === steadyBefore.left && steadyAnswered, JSON.stringify({ steadyBefore, steadyPressed, steadyAnswered }));
+    }
     if (keepsFiles) {
       const pickMap = () => run(`(() => { const picked = new DataTransfer(); picked.items.add(new File([Uint8Array.from(atob(${JSON.stringify(STRIPED_PNG.toString("base64"))}), (c) => c.charCodeAt(0))], 'map.png', { type: 'image/png' })); const input = document.getElementById('file'); input.files = picked.files; input.dispatchEvent(new Event('change')); })()`);
       const refused = "([...document.querySelectorAll('#log .note')].find((n) => n.textContent.startsWith('Not attached')) || {}).textContent || ''";
