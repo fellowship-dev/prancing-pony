@@ -170,6 +170,12 @@ docker run -d --name relay --restart unless-stopped \
   replies, reactions, and each contract with every step taken on it, so a
   job reads the same on both hosts from proposal to acceptance. Both ways,
   every five seconds.
+- **Only some rooms:** end the command with `--rooms first-round,planning`
+  and the relay carries those rooms and no others. Without it, every room
+  is carried. A name neither host has a room for is said once in the
+  relay's log, and its room is carried from the round it is opened in. A
+  name that starts with `dm-` belongs to direct messages, which are never
+  carried: the relay says so and does not start.
 - **An edit and a deletion travel too.** An edited line goes with the words
   it was first said in, which only the innkeeper reads, and its edit after
   it. A deleted line does not go at all: its deletion does, and erases the

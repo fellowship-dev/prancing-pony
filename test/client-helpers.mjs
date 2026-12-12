@@ -11,8 +11,8 @@ import { worker, OWNER, makeEnv, socketInto, watchInto } from "./inn.mjs";
 
 const RELAY = fileURLToPath(new URL("../bin/relay.mjs", import.meta.url));
 
-export const relayOnce = (from, to) => new Promise((done) => {
-  const child = spawn(process.execPath, [RELAY, from.url, to.url, "--once"], { env: { PATH: process.env.PATH, RELAY_KEY_A: OWNER, RELAY_KEY_B: OWNER } });
+export const relayOnce = (from, to, ...more) => new Promise((done) => {
+  const child = spawn(process.execPath, [RELAY, from.url, to.url, "--once", ...more], { env: { PATH: process.env.PATH, RELAY_KEY_A: OWNER, RELAY_KEY_B: OWNER } });
   let out = "", err = "";
   child.stdout.on("data", (chunk) => { out += chunk; });
   child.stderr.on("data", (chunk) => { err += chunk; });

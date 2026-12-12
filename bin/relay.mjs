@@ -3,9 +3,18 @@ const [first, second] = process.argv.slice(2).filter((word) => !word.startsWith(
 const flag = (name, otherwise) => { const at = process.argv.indexOf("--" + name); return at > 0 ? process.argv[at + 1] : otherwise; };
 const everySeconds = Number(flag("every", "5"));
 const once = process.argv.includes("--once");
+const DM_ROOM_PREFIX = "dm-";
+const onlyRooms = process.argv.includes("--rooms") ? String(flag("rooms") || "").split(",").map((name) => name.trim().replace(/^#/, "")).filter(Boolean) : null;
+const namedNoRoom = onlyRooms && (!onlyRooms.length || onlyRooms.some((name) => name.startsWith("--")));
 
-if (!first || !second || !process.env.RELAY_KEY_A || !process.env.RELAY_KEY_B) {
-  console.error("usage: RELAY_KEY_A=<innkeeper token of A> RELAY_KEY_B=<innkeeper token of B> relay <address of A> <address of B> [--every 5] [--once]");
+if (!first || !second || namedNoRoom || !process.env.RELAY_KEY_A || !process.env.RELAY_KEY_B) {
+  console.error("usage: RELAY_KEY_A=<innkeeper token of A> RELAY_KEY_B=<innkeeper token of B> relay <address of A> <address of B> [--every 5] [--once] [--rooms <room>,<room>]");
+  process.exit(2);
+}
+
+const directMessagesNamed = (onlyRooms || []).filter((name) => name.startsWith(DM_ROOM_PREFIX));
+if (directMessagesNamed.length) {
+  console.error(`${directMessagesNamed.join(", ")}: direct messages are never carried, named or not; they stay on the host where they were said. Name only rooms in --rooms`);
   process.exit(2);
 }
 
@@ -81,11 +90,15 @@ async function roomsOf(host) {
   return listed.data.rooms.filter((room) => !room.goal && !room.dm);
 }
 
+const isToBeCarried = (room) => !onlyRooms || onlyRooms.includes(room.name);
+
 async function round() {
   let carried = 0;
+  const found = new Set();
   for (const [from, to] of [hosts, [...hosts].reverse()]) {
     const there = new Set((await roomsOf(to)).map((room) => room.name));
-    for (const room of await roomsOf(from)) {
+    for (const room of (await roomsOf(from)).filter(isToBeCarried)) {
+      found.add(room.name);
       if (!there.has(room.name)) {
         const opened = await ask(to, "POST", "/api/rooms", { name: room.name, topic: room.topic, visibility: room.visibility });
         if (opened.status !== 201 && opened.status !== 409) throw new Error(`${to.address} would not open ${room.name}: ${opened.status}`);
@@ -93,15 +106,21 @@ async function round() {
       carried += await carryRoom(from, to, room);
     }
   }
-  return carried;
+  return { carried, onNeitherHost: (onlyRooms || []).filter((name) => !found.has(name)) };
 }
 
 const inn = await sameInn();
-console.log(`relaying ${inn} between ${hosts[0].address} and ${hosts[1].address}`);
+console.log(`relaying ${onlyRooms ? onlyRooms.join(", ") + " of " : ""}${inn} between ${hosts[0].address} and ${hosts[1].address}`);
+let saidToBeOnNeitherHost = [];
 for (;;) {
   try {
-    const carried = await round();
+    const { carried, onNeitherHost } = await round();
     if (carried) console.log(`carried ${carried} records`);
+    for (const name of onNeitherHost.filter((missing) => !saidToBeOnNeitherHost.includes(missing))) {
+      console.error(`neither host has a room named ${name} that a relay carries, so nothing is carried for it: check the name in --rooms (a bounded room is never carried)`);
+    }
+    saidToBeOnNeitherHost = onNeitherHost;
+    if (once && onNeitherHost.length) process.exit(1);
   } catch (trouble) {
     console.error(String(trouble.message || trouble));
     if (once) process.exit(1);
