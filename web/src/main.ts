@@ -5,10 +5,12 @@ import { mountPicker } from "./lines/picker.tsx";
 import { mountDoor } from "./splash/gate.tsx";
 import { mountRooms } from "./rooms/list.tsx";
 import { mountRail } from "./switcher/rail.tsx";
+import { mountNight } from "./night/card.tsx";
 
 export { apiAt, fromBase64url } from "./api.ts";
 export { Link } from "./socket.ts";
-export { el, pointsByTouch, wearTint } from "./dom.ts";
+export { copyOut, el, pointsByTouch, wearTint } from "./dom.ts";
+export { heard, welcomeKeeper } from "./night/night.ts";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
 export { LOGO_TYPES, logoRefusal, logoUnfit } from "./pictures.ts";
 export { Notices, tabTitle } from "./notify.ts";
@@ -34,6 +36,9 @@ const rail = document.getElementById("inns");
 if (rail) mountRail(rail);
 
 mountRooms();
+
+const firstNight = document.getElementById("firstNight");
+if (firstNight) mountNight(firstNight);
 
 const log = document.getElementById("log");
 if (log) mountLog(log);

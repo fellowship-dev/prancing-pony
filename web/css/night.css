@@ -1,0 +1,17 @@
+#firstNight { flex: none; max-height: 55%; overflow-y: auto; margin: var(--space-3) var(--space-4) 0; padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--elevation-1) var(--shadow-tint); }
+#firstNight h3 { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-display); }
+#firstNight p { margin: 0 0 var(--space-2); color: var(--text-muted); font-size: var(--text-sm); }
+#firstNight ol { list-style: none; margin: 0; padding: 0; }
+#firstNight .row { color: var(--text); }
+#firstNight .row[data-state="done"] .name { color: var(--text-muted); text-decoration: line-through; }
+#firstNight .glyph svg { width: 16px; height: 16px; color: var(--positive); }
+#firstNight #secondAgent .glyph svg { color: var(--accent); }
+#firstNight .copyLine { display: flex; gap: var(--space-2); align-items: center; margin: 0 0 var(--space-2); }
+#firstNight .copyLine code { flex: 1; min-width: 0; padding: var(--space-2); border-radius: var(--radius-md); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+#firstNight .waiting[data-state="done"] { color: var(--positive); font-weight: var(--weight-semibold); }
+#firstNight .acts { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-2); }
+#firstNight button:not(.row) { flex: none; }
+#firstNight .row .name { white-space: normal; overflow-wrap: anywhere; }
+#firstNight .uncopied { color: var(--text); }
+#firstNight .wrong { color: var(--negative); font-size: var(--text-sm); }
+#firstNight .wrong:empty { display: none; }

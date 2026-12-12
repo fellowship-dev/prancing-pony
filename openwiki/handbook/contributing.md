@@ -79,7 +79,11 @@ rows, Enter and send, with the box itself in `web/src/composer/box.ts`, the
 attached files' tiles by `web/src/composer/files.tsx`, the mic, Cancel and
 Listening by `web/src/composer/dictation.tsx`, and the names offered for @ by
 `web/src/composer/suggest.tsx` in the empty `#suggest`; a line from the box is
-still sent by the page's one `say`. Every icon a view draws is a `Glyph` from
+still sent by the page's one `say`. The first-night card a workspace's
+keeper lands on, with Bring your agent, Invite a teammate and Name a room for
+your first job, is drawn by `web/src/night/card.tsx` from the signals in
+`web/src/night/night.ts`, in the empty `#firstNight`; it makes its
+invitations through the page's one `makeInvitation`. Every icon a view draws is a `Glyph` from
 `web/src/glyph.tsx`. Preact and its signals are
 vendored in `web/vendor/`, copied unedited from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
