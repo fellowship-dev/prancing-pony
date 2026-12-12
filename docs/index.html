@@ -98,7 +98,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, archived, archivedWord, bareName, bridge, busy, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, hideDoor, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innsKept, innToOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoOf, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, newsAt, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerOnTheRail, archived, archivedWord, bareName, bridge, busy, carryOver, checkInns, current, drawInns, dropDoor, el, forgetEveryInn, forgetKept, hideDoor, holdRooms, hostOf, identicon, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -258,7 +258,7 @@ async function open(known, landIn = []) {
   await loadRooms();
   if (stale()) return;
   keepHere();
-  drawInns();
+  drawInns({ base, key });
   loadFriends();
   const asked = new URLSearchParams(location.search).get("room");
   const last = asked || landIn.find(onTheList) || roomAt(slot);
@@ -293,8 +293,6 @@ async function logOut() {
   leave();
 }
 
-const INNS_CHECKED_EVERY_MS = 2 * 60 * 1000;
-const innNews = new Map();
 let innTurn = 0, slot = "", wayBack = null;
 const isHere = (one, at = { base, key }) => sameDoor(one, at);
 
@@ -303,38 +301,6 @@ function forgetAsked(...names) {
   if (!names.some((name) => address.searchParams.has(name))) return;
   names.forEach((name) => address.searchParams.delete(name));
   history.replaceState(null, "", address.pathname + address.search + address.hash);
-}
-
-function drawInns() {
-  const badges = innsKept().map((one) => {
-    const named = one.name || hostOf(one), news = !isHere(one) && innNews.get(one.id);
-    const badge = el("button", "inn" + (isHere(one) ? " on" : ""));
-    const initial = document.createTextNode(named.replace(/^the\s+/i, "").slice(0, 1));
-    badge.append(initial);
-    badge.type = "button";
-    badge.title = named + " · " + hostOf(one);
-    const tint = tintOf(one.tint);
-    if (tint === "hall") badge.style.background = colour(one.inn || one.base); else badge.dataset.tint = tint;
-    badge.setAttribute("aria-label", named + (news ? ", unread lines" : ""));
-    if (isHere(one)) badge.setAttribute("aria-current", "true");
-    if (news) badge.append(el("span", "news"));
-    const logo = logoOf(one);
-    if (logo) logo.then((address) => { const face = el("img", "face"); face.alt = ""; face.src = address; if (initial.parentNode === badge) initial.replaceWith(face); }, () => {});
-    badge.onclick = () => { if (!isHere(one)) switchInn(one); };
-    badge.oncontextmenu = (event) => { event.preventDefault(); forgetInn(one); };
-    return badge;
-  });
-  const add = el("button", "inn add");
-  add.type = "button"; add.title = "Add an inn"; add.setAttribute("aria-label", "Add an inn");
-  add.append(icon("plus"));
-  add.onclick = askForInn;
-  $("inns").replaceChildren(...badges, add);
-}
-
-async function checkInns() {
-  if (document.hidden) return;
-  for (const one of innsKept()) if (!isHere(one) && one.inn) innNews.set(one.id, await newsAt(one));
-  drawInns();
 }
 
 function leaveInnHere() {
@@ -363,7 +329,7 @@ async function swapInn(enter, back) {
     if (!back) {
       const another = await openAnotherInn(tried, error);
       dropRefused(tried, error);
-      if (another) { drawInns(); return; }
+      if (another) { drawInns({ base, key }); return; }
       dropDoor(); wearTint("hall"); $("app").hidden = true; showDoor(error.message); return;
     }
     dropRefused(tried, error);
@@ -415,9 +381,9 @@ async function openAnotherInn(failed, error) {
 
 async function forgetInn(one) {
   if (!confirm("Forget " + (one.name || hostOf(one)) + " on this device? The inn is not told. To come back you need your key or a new invitation.")) return;
-  const left = forgetKept(one); innNews.delete(one.id);
+  const left = forgetKept(one);
   forgetPushesOf(one);
-  if (!isHere(one)) return drawInns();
+  if (!isHere(one)) return drawInns({ base, key });
   if (!left.length) return leave();
   await switchInn(left[0], null, null);
 }
@@ -1353,6 +1319,12 @@ async function openWork(aim, again) {
 }
 $("workBtn").onclick = () => openWork();
 
+answerOnTheRail({
+  open: (one) => switchInn(one),
+  forget: (one) => forgetInn(one),
+  add: () => askForInn(),
+});
+
 answerAtTheDoor({
   enter: ({ link, byKey }) => enterWith(link, undefined, byKey),
   guest: async () => { base = ""; key = ""; try { await open(); } catch (error) { $("app").hidden = true; showDoor(error.message); } },
@@ -1647,7 +1619,7 @@ $("inviteBtn").onclick = () => {
 };
 
 function offerLogoRemoval() { $("unlogoBtn").hidden = !owner || !inn.logo; }
-function wearLogo(logo, turn) { if (turn !== innTurn) return; inn.logo = logo; keepHere(); drawInns(); offerLogoRemoval(); }
+function wearLogo(logo, turn) { if (turn !== innTurn) return; inn.logo = logo; keepHere(); drawInns({ base, key }); offerLogoRemoval(); }
 
 $("logoBtn").onclick = () => {
   sheet("Inn logo", [{ type: "note", label: "Everyone sees it on the inn's badge in place of its initial. A PNG, JPEG or WebP picture of at most 1 MB." }, { type: "file", name: "picture", label: "Picture for the inn's logo", accept: LOGO_TYPES.join(",") }], "Upload", async ({ picture }) => {
@@ -1767,7 +1739,7 @@ window.ponyWalk = {
     catch (error) {
       const another = await openAnotherInn(keep, error);
       dropRefused(keep, error);
-      if (another) { drawInns(); $("boot").hidden = true; return; }
+      if (another) { drawInns({ base, key }); $("boot").hidden = true; return; }
       wearTint("hall"); $("boot").hidden = true; showDoor(error.message); $("app").hidden = true;
     }
   }
