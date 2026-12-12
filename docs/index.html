@@ -98,14 +98,11 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerOnTheRail, archived, archivedWord, bareName, bridge, busy, carryOver, checkInns, current, drawInns, dropDoor, el, forgetEveryInn, forgetKept, hideDoor, holdRooms, hostOf, identicon, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, checkInns, current, drawInns, dropDoor, el, forgetEveryInn, forgetKept, headRoom, hideDoor, holdRooms, hostOf, identicon, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, pointsByTouch, preview, pushScopeOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showRooms, splashed, store, tabTitle, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
 const SHAPES = {
-  hash: ["M5 9h14", "M5 15h14", "M10 4 8 20", "M16 4l-2 16"],
-  lock: ["M7 11V8a5 5 0 0 1 10 0v3", "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"],
-  person: ["M20 21a8 8 0 0 0-16 0", "M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"],
   cross: ["M6 6l12 12", "M18 6 6 18"],
 };
 function icon(name) {
@@ -121,7 +118,6 @@ let seen = {}, timers = [], shown = [], present = [], listed = new Set();
 let palette = [], chipRows = new Map(), tagsOf = {}, displayOf = {}, currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
 let attaching = [], hearing = "", hearingSince = 0, hearingTick = null, hearingTurn = 0;
-let archivedHere = false, noteAnswer = null;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
 const WORK_STEPS = ["propose", "value", "claim", "proof", "accept", "reject", "cancel", "release"];
 
@@ -397,7 +393,7 @@ async function loadRooms() {
   $("attach").hidden = guest || !data.files; $("mic").hidden = guest || !data.speech || !canRecord;
   $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; offerLogoRemoval(); $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
   offerArchive();
-  if ($("archivedList").hidden) showRooms(); else await loadArchived();
+  if (!isArchiveOpen()) showRooms(); else await loadArchived();
   keepDmShutTrue();
 }
 
@@ -411,15 +407,6 @@ async function loadArchived() {
   } catch (error) { if (turn !== innTurn) return; archivedWord.value = "The archive could not be read: " + error.message; }
   showRooms();
 }
-$("archivedToggle").onclick = async () => {
-  const unfolding = $("archivedList").hidden;
-  $("archivedList").hidden = !unfolding; $("archivedToggle").setAttribute("aria-expanded", String(unfolding));
-  if (!unfolding) return;
-  archived.value = []; archivedWord.value = "Looking…";
-  showRooms();
-  await loadArchived();
-  if (!$("archivedList").hidden) $("archivedList").scrollIntoView({ block: "nearest" });
-};
 
 const ROOMS_REFRESHED_EVERY_MS = 2 * 60 * 1000;
 async function refreshRooms() {
@@ -428,42 +415,26 @@ async function refreshRooms() {
   loadFriends();
 }
 
-function roomRow(room) {
-  const row = el("button", "row" + (room.name === current.value ? " on" : "") + (unread.value.has(room.name) ? " unread" : "") + (mentioned.value.has(room.name) ? " mentioned" : ""));
-  const glyph = el("span", "glyph");
-  glyph.append(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"));
-  row.append(glyph, el("span", "name", roomLabel(room)));
-  if (mentioned.value.has(room.name)) row.append(el("span", "badge", "@"));
-  row.title = [room.archived ? "Archived by " + String(room.archived.by).replace("@", "") : "", room.topic || ""].filter(Boolean).join(" · ");
-  row.onclick = () => openRoom(room.name);
-  return row;
-}
-
-function drawRooms() {
-  $("roomList").replaceChildren(...rooms.value.filter((room) => !room.dm).map(roomRow));
-  drawDms();
-  $("archivedList").replaceChildren(...archived.value.map(roomRow));
-  if (archivedWord.value) $("archivedList").append(el("div", "label", archivedWord.value));
+function nameTheTab() {
   document.title = tabTitle(mentioned.value, unread.value, current.value ? headingOf(current.value) : null, inn ? inn.name : null);
 }
 
 async function openFirstRoom() { const first = rooms.value.find((room) => !room.dm) || rooms.value[0]; if (first) await openRoom(first.name); else showEmpty(); }
 
 function showEmpty() {
-  $("roomTitle").textContent = ""; $("roomTopic").textContent = "";
+  headRoom(null);
   $("log").replaceChildren(el("div", null, guest ? "No rooms are open yet." : "No rooms yet. Open one from the left."));
   $("log").firstChild.id = "empty";
-  archivedHere = false; dmShut = ""; $("leaveDmBtn").hidden = true; showWhetherArchived();
+  archivedHere.value = false; dmShut = ""; $("leaveDmBtn").hidden = true; showWhetherArchived();
   $("composer").hidden = true; $("status").hidden = true;
 }
 
 function showWhetherArchived() {
-  const stick = pinned(), title = $("roomTitle"), pill = title.querySelector(".pill");
-  $("composer").hidden = archivedHere || !!dmShut; $("archivedBar").hidden = !archivedHere;
-  $("dmShut").hidden = archivedHere || !dmShut; $("dmShut").firstChild.textContent = dmShut;
-  document.querySelector("main").classList.toggle("archived", archivedHere);
-  if (pill) pill.remove();
-  if (archivedHere) { title.append(el("span", "pill", "archived")); closePicker(); replyTo(null); }
+  const stick = pinned(), shut = archivedHere.value;
+  $("composer").hidden = shut || !!dmShut; $("archivedBar").hidden = !shut;
+  $("dmShut").hidden = shut || !dmShut; $("dmShut").firstChild.textContent = dmShut;
+  document.querySelector("main").classList.toggle("archived", shut);
+  if (shut) { closePicker(); replyTo(null); }
   offerNote(); offerArchive();
   if (stick) toBottom();
 }
@@ -472,12 +443,11 @@ async function openRoom(name) {
   const turn = innTurn;
   current.value = name; lastSeq = 0; wire.heardTo = 0; lastShown = null; missed = 0; shown = []; present = []; chipRows = new Map(); closePicker(); sending.length = 0; wire.catching = null;
   const room = rooms.value.find((r) => r.name === name) || archived.value.find((r) => r.name === name) || { name, topic: "" };
-  archivedHere = !!room.archived; dmShut = whyDmTakesNothing(room);
-  $("roomTitle").replaceChildren(icon(room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"), el("span", "name", roomLabel(room)));
-  $("roomTopic").textContent = room.dm ? "Direct messages" : room.topic || "";
+  archivedHere.value = !!room.archived; dmShut = whyDmTakesNothing(room);
+  headRoom(room);
   $("workBtn").hidden = !!room.dm; $("leaveDmBtn").hidden = !isGroupDm(room);
   $("pill").hidden = true; $("closeBtn").hidden = !owner;
-  noteAnswer = null; replyTo(null); showWhetherArchived(); $("roomNote").hidden = true; loadNote(name);
+  noteAnswer.value = null; replyTo(null); showWhetherArchived(); loadNote(name);
   if (!$("find").hidden) closeFind();
   $("log").replaceChildren(); forgetKeptFiles(); dropAttached(); dropDictation();
   closeDrawers();
@@ -577,13 +547,13 @@ function applyReaction({ to, emoji, nick, on }) {
 
 async function react(seq, emoji, on) {
   closePicker();
-  if (archivedHere) return;
+  if (archivedHere.value) return;
   try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
   catch (error) { note("Reaction not saved: " + error.message); }
 }
 
 function openPicker(seq, anchor) {
-  if (archivedHere) return;
+  if (archivedHere.value) return;
   const picker = $("picker"), frame = document.querySelector("main").getBoundingClientRect(), at = anchor.getBoundingClientRect();
   const mine = (chipRows.get(seq).message.reactions) || {};
   picker.replaceChildren(...palette.map((emoji) => {
@@ -611,13 +581,13 @@ function closePicker() { $("picker").hidden = true; }
 document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("picker").contains(event.target)) closePicker(); });
 
 function moderates() { return owner || (tagsOf[me.nick] || []).includes("moderator"); }
-function innLets(answer, otherwise) { return !guest && !archivedHere && (answer && typeof answer.may_change === "boolean" ? answer.may_change : otherwise); }
-function mayWriteNote() { return innLets(noteAnswer, moderates()); }
+function innLets(answer, otherwise) { return !guest && !archivedHere.value && (answer && typeof answer.may_change === "boolean" ? answer.may_change : otherwise); }
+function mayWriteNote() { return innLets(noteAnswer.value, moderates()); }
 function offerNote() { $("noteBtn").hidden = !mayWriteNote(); }
 function offerArchive() {
   const may = !!current.value && !guest && moderates();
   $("archiveBtn").hidden = !may; $("bringBack").hidden = !may;
-  $("archiveBtn").querySelector(".name").textContent = archivedHere ? "Bring this room back" : "Archive this room";
+  $("archiveBtn").querySelector(".name").textContent = archivedHere.value ? "Bring this room back" : "Archive this room";
 }
 function pillsFor(nick) {
   const holder = el("span", "pills");
@@ -640,7 +610,7 @@ function draw(message) {
   if (message.seq && message.seq <= lastSeq) return;
   shown.push(message);
   paint(message);
-  if (message.kind === "archive" || message.kind === "unarchive") { archivedHere = message.kind === "archive"; showWhetherArchived(); }
+  if (message.kind === "archive" || message.kind === "unarchive") { archivedHere.value = message.kind === "archive"; showWhetherArchived(); }
   if (!listed.has(message.nick.replace("@", ""))) drawPeople();
   if (message.seq) lastSeq = message.seq;
 }
@@ -829,26 +799,21 @@ async function loadNote(room) {
   let kept = null;
   try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); } catch (error) {}
   if (room !== current.value) return;
-  noteAnswer = kept; offerNote();
-  const bar = $("roomNote"), stick = pinned();
-  bar.hidden = !(kept && kept.note);
-  bar.textContent = kept && kept.note ? "📌 " + kept.note : "";
-  bar.dataset.note = kept && kept.note ? kept.note : "";
-  bar.dataset.by = kept && kept.by ? kept.by.replace("@", "") : "";
+  const stick = pinned();
+  noteAnswer.value = kept; offerNote();
   if (stick) toBottom();
 }
 function openNote() {
-  const bar = $("roomNote");
   if (!current.value) return;
-  if (!mayWriteNote()) sheet("Room note", [{ type: "note", label: bar.dataset.note || "This room has no note." }]);
-  else sheet("Room note", [{ type: "note", label: (bar.dataset.note ? "By " + bar.dataset.by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: bar.dataset.note }], "Save", async ({ note: words }) => {
+  const kept = noteAnswer.value, said = kept && kept.note ? kept.note : "", by = kept && kept.by ? kept.by.replace("@", "") : "";
+  if (!mayWriteNote()) sheet("Room note", [{ type: "note", label: said || "This room has no note." }]);
+  else sheet("Room note", [{ type: "note", label: (said ? "By " + by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: said }], "Save", async ({ note: words }) => {
     await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/note", { as: me.as, body: words });
     await loadNote(current.value);
   }, "Saving…");
   $("sheet").dataset.kind = "note";
 }
 $("noteBtn").onclick = openNote;
-$("roomNote").onclick = openNote;
 
 async function loadPeople() {
   if (!current.value) return;
@@ -908,14 +873,14 @@ function askToRemove(name) {
 function askToArchive() {
   const name = current.value, path = "/api/rooms/" + encodeURIComponent(name) + "/";
   if (!name) return;
-  if (archivedHere) return sheet("Bring #" + name + " back?", [
+  if (archivedHere.value) return sheet("Bring #" + name + " back?", [
     { type: "note", label: "It returns to everyone’s room list and takes lines again, with everything it held." },
   ], "Bring it back", async () => {
     try { await api("POST", path + "unarchive", { as: me.as }); }
     catch (error) { throw onOlderInn(error, "bring rooms back"); }
     try { await loadRooms(); } catch (error) {}
     if (current.value !== name) return;
-    archivedHere = false; showWhetherArchived();
+    archivedHere.value = false; showWhetherArchived();
     await catchUp(name);
   }, "Bringing back…");
   sheet("Archive #" + name + "?", [
@@ -988,10 +953,6 @@ function keepDmShutTrue() {
   if (!here || !here.dm || whyDmTakesNothing(here) === dmShut) return;
   dmShut = whyDmTakesNothing(here);
   showWhetherArchived();
-}
-function drawDms() {
-  const dms = rooms.value.filter((room) => room.dm);
-  $("dmList").replaceChildren(...(dms.length ? dms.map(roomRow) : [el("div", "label", "None yet. Tap a name under People to send a message.")]));
 }
 $("leaveDmBtn").onclick = () => {
   const name = current.value, room = rooms.value.find((one) => one.name === name);
@@ -1264,7 +1225,7 @@ async function openWork(aim, again) {
     if (mayChange) { const change = el("button", "more", "Change"); change.type = "button"; change.onclick = () => askHowWorkIsTaken(room, taking); line.append(change); }
     box.append(line);
   }
-  if (archivedHere) box.append(el("p", null, "This room is archived. Its work can be read, and nothing here can be taken or changed until the room is brought back."));
+  if (archivedHere.value) box.append(el("p", null, "This room is archived. Its work can be read, and nothing here can be taken or changed until the room is brought back."));
   if (!list.length) box.append(el("p", null, "Nothing is on offer here yet."));
   if (fitting.length > 1) box.append(el("p", null, "More than one job here starts with " + aim + ". Ask whoever wrote it for more of the code."));
   if (aim && !fitting.length) box.append(el("p", null, "There is no job " + aim + " in this room."));
@@ -1293,7 +1254,7 @@ async function openWork(aim, again) {
     const acts = el("div", "acts");
     const mayTake = open && !guest && !took && c.state !== "proven" && c.valued_by !== me.nick;
     const heldAlone = mayTake && taking && taking.one_taker && c.claimed_by.length && !c.stale;
-    if (heldAlone && !archivedHere) card.append(el("div", "meta held", c.claimed_by[0].replace("@", "") + " holds it; one taker a job here"));
+    if (heldAlone && !archivedHere.value) card.append(el("div", "meta held", c.claimed_by[0].replace("@", "") + " holds it; one taker a job here"));
     if (mayTake && !heldAlone) acts.append(act("Take it", () => post(c, "claim"), c.state === "open"));
     if (took && c.state === "claimed") acts.append(act("Post proof", async () => { const body = prompt("What did you do? Say where the proof is."); if (body) await post(c, "proof", { body }); }, true));
     if (c.state === "proven" && !took && judge) {
@@ -1304,14 +1265,14 @@ async function openWork(aim, again) {
     if (open && c.state !== "proven" && !took && can("moderator")) acts.append(act(c.validated ? "Change worth" : "Set worth", async () => { const pints = prompt(currency ? `How many ${currency} is this worth?` : "Worth (0 if this inn has no currency)", String(c.pints || 0)); if (pints !== null && pints !== "") await post(c, "value", { pints: Number(pints) }); }, !c.validated));
     if (open && can("moderator")) acts.append(act("Cancel", async () => { if (confirm("Cancel this work? Its " + (currency || "reward") + " goes back to the cellar.")) await post(c, "cancel"); }));
     if (open && !guest) { const asks = el("button", null, "Ask"); asks.type = "button"; asks.onclick = () => askAbout(c); acts.append(asks); }
-    if (acts.children.length && !archivedHere) card.append(acts);
+    if (acts.children.length && !archivedHere.value) card.append(acts);
     group.append(card);
    }
   }
   const foot = el("div", "acts");
   const done = el("button", null, "Done"); done.type = "button"; done.onclick = closeSheet;
   foot.append(done);
-  if (!guest && !archivedHere) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await postHere(path, { as: me.as, title }); }, true));
+  if (!guest && !archivedHere.value) foot.append(act("Propose work", async () => { const title = prompt("What needs doing? One line."); if (title) await postHere(path, { as: me.as, title }); }, true));
   box.append(foot);
   box.hidden = false; syncShade();
   const aimed = box.querySelector(".work.aim");
@@ -1684,7 +1645,8 @@ keepComposerAndSheetAboveKeyboard();
 
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
-bridge(drawRooms);
+answerInTheRooms({ open: (name) => openRoom(name), label: roomLabel, openNote, loadArchived });
+bridge(nameTheTab);
 
 window.ponyWalk = {
   askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, fillBody, forgetInn, hideOrShow, innsKept, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
@@ -1710,7 +1672,7 @@ window.ponyWalk = {
   get arrive() { return arrive; }, set arrive(value) { arrive = value; },
   get guest() { return guest; }, set guest(value) { guest = value; },
   get lastSeq() { return lastSeq; }, set lastSeq(value) { lastSeq = value; },
-  get noteAnswer() { return noteAnswer; }, set noteAnswer(value) { noteAnswer = value; },
+  get noteAnswer() { return noteAnswer.value; }, set noteAnswer(value) { noteAnswer.value = value; },
   get owner() { return owner; }, set owner(value) { owner = value; },
   get pushOff() { return notices.pushOff; }, set pushOff(value) { notices.pushOff = value; },
   get pushOn() { return notices.pushOn; }, set pushOn(value) { notices.pushOn = value; },

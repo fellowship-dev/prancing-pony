@@ -54,7 +54,11 @@ for an inn this device is already in, is drawn by Preact views,
 `web/src/splash/door.ts`; `docs/index.html` holds only the empty `#gate` they
 are drawn in. The rail of inns this device is in, with its Add an inn
 button, is drawn by `web/src/switcher/rail.tsx` from the signals in
-`web/src/switcher/kept.ts`, in the empty `#inns`. Preact and its signals are
+`web/src/switcher/kept.ts`, in the empty `#inns`. The room list, the
+Archived list and the direct messages list are drawn by
+`web/src/rooms/list.tsx`, the room's title and topic by
+`web/src/rooms/header.tsx` and its note by `web/src/rooms/note.tsx`, in the
+empty elements `docs/index.html` keeps for them. Preact and its signals are
 vendored in `web/vendor/`, copied unedited from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
 to `site/app/vendor/`, and one import map in `docs/index.html` names them, so
