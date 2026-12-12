@@ -106,17 +106,30 @@ def exercise_cutover(root, output, tool):
 
     # Those tests enforce documentation against behavior. Move their input paths
     # rather than dropping assertions as part of the doc migration.
-    for filename, old_paths in {
+    test_paths = {
         "test/readme.test.mjs": ["README.md", "docs/reference.md"],
         "test/settings.test.mjs": ["docs/settings.md"],
-    }.items():
+        "test/docker.test.mjs": ["docs/settings.md"],
+        "test/claude-plugin.test.mjs": [
+            "README.md", "docs/install.md", "docs/claude-code.md", "docs/setup.md", "docs/agents.md",
+        ],
+        "test/slack-import-handoff.test.mjs": ["docs/slack.md"],
+    }
+    for filename, old_paths in test_paths.items():
         path = root / filename
         source = path.read_text()
         for old in old_paths:
-            assert f'"{old}"' in source
-            source = source.replace(f'"{old}"', f'"{routes[old]}"')
-        if filename.endswith("settings.test.mjs"):
+            for prefix in ("", "../"):
+                before = f'"{prefix}{old}"'
+                if before in source:
+                    source = source.replace(before, f'"{prefix}{routes[old]}"')
+                    break
+            else:
+                raise AssertionError((filename, old))
+        if filename == "test/settings.test.mjs":
             source = source.replace('section.startsWith("# Settings\\n")', 'section.includes("\\n# Settings\\n")')
+        if filename == "test/claude-plugin.test.mjs":
+            source = source.replace('includes("(docs/claude-code.md)")', 'includes("(claude-code.md)")')
         path.write_text(source)
 
     begin = tool("begin", root=str(root), mode="update")
