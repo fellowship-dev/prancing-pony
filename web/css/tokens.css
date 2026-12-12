@@ -8,7 +8,7 @@
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --radius-xs: 3px; --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px; --radius-xl: 22px; --radius-pill: 999px; --radius-round: 50%; --line-hair: 1px;
   --elevation-1: 0 1px 3px -1px; --elevation-2: 0 18px 40px -24px; --dur-hover: 0.18s; --ease-default: ease-in-out;
-  --avatar-line: 36px; --line-gap: 10px; --line-pad-y: 6px; --text-chat: 16px; --control-h: 40px;
+  --avatar-line: 36px; --line-gap: 10px; --line-pad-y: 6px; --text-chat: 16px; --control-h: 40px; --row-h: 44px;
 }
 @media (prefers-color-scheme: dark) {
   :root { --idle: var(--text-muted); --away: .85; }
