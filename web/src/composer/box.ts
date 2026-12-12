@@ -21,9 +21,11 @@ let held: HTMLTextAreaElement | null = null;
 export const holdBox = (box: HTMLTextAreaElement | null) => { held = box; };
 export const theBox = () => held;
 
+export const readBox = () => { if (held) typed.value = held.value; };
+
 export function grow() {
   if (!held) return;
-  typed.value = held.value;
+  readBox();
   held.style.height = "auto";
   held.style.height = Math.min(160, held.scrollHeight + 2) + "px";
 }

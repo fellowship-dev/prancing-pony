@@ -2,7 +2,7 @@ import { batch, effect, signal } from "@preact/signals";
 import { render } from "preact";
 import { Glyph } from "../glyph.tsx";
 import { current } from "../session.ts";
-import { answer, focused, grow, holdBox, theBox, touch, typed } from "./box.ts";
+import { answer, focused, grow, holdBox, readBox, theBox, touch, typed } from "./box.ts";
 import { canRecord, Cancel, clock, dropDictation, Heard, hearing, Mic, type Hearing } from "./dictation.tsx";
 import { attach, attaching, dropAttached, Tiles, uploading, type Attached } from "./files.tsx";
 import { closeSuggest, keyOnSuggest, restartSuggest, suggest } from "./suggest.tsx";
@@ -52,8 +52,12 @@ function typing() {
   if (box) suggest(box);
 }
 
+function entered() {
+  batch(() => { focused.value = true; readBox(); });
+}
+
 function left() {
-  focused.value = false;
+  batch(() => { focused.value = false; readBox(); });
   setTimeout(closeSuggest, 150);
 }
 
@@ -69,7 +73,7 @@ function Composer({ list, now, secs, offered, words }: { list: Attached[]; now: 
   return (
     <>
       <Tiles list={list} />
-      <textarea id="text" rows={1} placeholder="Message" aria-label="Message" ref={holdBox} onInput={typing} onFocus={() => { focused.value = true; }} onBlur={left} onKeyDown={keyed} onPaste={pasted}></textarea>
+      <textarea id="text" rows={1} placeholder="Message" aria-label="Message" ref={holdBox} onInput={typing} onFocus={entered} onBlur={left} onKeyDown={keyed} onPaste={pasted}></textarea>
       <input type="file" id="file" hidden aria-label="File to attach" ref={keepChooser} onChange={chosen} />
       <button class="tool" id="attach" type="button" hidden={!offered.files} aria-label="Attach a file" onClick={() => chooser && chooser.click()}><Glyph shape="plus" /></button>
       <Cancel now={now} />
