@@ -29,6 +29,11 @@ export function dropDictation() {
   hear("");
 }
 
+function cannotListen(why: string) {
+  hear("");
+  tell(why);
+}
+
 async function tapMic() {
   if (recording) return recording();
   if (hearing.peek()) return;
@@ -36,16 +41,25 @@ async function tapMic() {
   hear("starting");
   let stream: MediaStream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { if (!ours()) return; hear(""); return tell("This browser is not allowing the microphone for this page. Allow it when the browser asks, or in its settings for this site, then tap the mic again."); }
-  if (!ours()) return stream.getTracks().forEach((track) => track.stop());
-  const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), parts: Blob[] = [];
-  const stop = (dropped?: boolean) => { if (dropped) stream.getTracks().forEach((track) => track.stop()); if (recorder.state !== "inactive") recorder.stop(); };
+  catch { if (!ours()) return; return cannotListen("This browser is not allowing the microphone for this page. Allow it when the browser asks, or in its settings for this site, then tap the mic again."); }
+  const letGo = () => stream.getTracks().forEach((track) => track.stop());
+  if (!ours()) return letGo();
+  const parts: Blob[] = [];
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+    recorder.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
+    recorder.start();
+  } catch (error) {
+    letGo();
+    return cannotListen("This browser could not record from the microphone: " + (error as Error).message);
+  }
+  const stop = (dropped?: boolean) => { if (dropped) letGo(); if (recorder.state !== "inactive") recorder.stop(); };
   recording = stop;
   const limit = setTimeout(stop, LONGEST_CLIP_MS);
-  recorder.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
   recorder.onstop = async () => {
     clearTimeout(limit);
-    stream.getTracks().forEach((track) => track.stop());
+    letGo();
     if (!ours()) return;
     recording = null;
     const clip = new Blob(parts, { type: recorder.mimeType });
@@ -58,7 +72,6 @@ async function tapMic() {
     if (heard) { if (heard.text) putInBox(heard.text); else tell("Nothing was heard."); }
     hear("");
   };
-  recorder.start();
   hear("listening");
 }
 

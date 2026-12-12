@@ -15,11 +15,12 @@ interface Tools {
 }
 
 const tools = signal<Tools>({ files: false, speech: false });
-let chooser: HTMLInputElement | null = null, form: HTMLFormElement | null = null;
+let chooser: HTMLInputElement | null = null, form: HTMLFormElement | null = null, opened = 0;
 
 export const offerTools = (files: boolean, speech: boolean) => { tools.value = { files, speech }; };
 
 export function clearComposer() {
+  opened += 1;
   batch(() => { dropAttached(); dropDictation(); });
 }
 
@@ -28,9 +29,10 @@ async function send() {
   if (!box || hearing.peek() || uploading(attaching.peek())) return;
   const text = [box.value.trim(), ...attaching.peek().map((one) => one.url)].filter(Boolean).join(" ");
   if (!text || !current.peek()) return;
+  const from = opened;
   box.value = ""; dropAttached(); grow();
   const sent = await answer.send(text);
-  if (!sent) { box.value = box.value ? box.value + "\n" + text : text; grow(); }
+  if (!sent && from === opened) { box.value = box.value ? box.value + "\n" + text : text; grow(); }
   if (!touch) box.focus();
 }
 
