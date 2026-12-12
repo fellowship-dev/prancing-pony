@@ -145,14 +145,13 @@ def exercise_cutover(root, output, tool):
         result = tool("search", root=str(root), query=query, limit=10)
         matching = next((ref for hit in result["results"] for ref in hit["ref"]
                          if ref.split("#")[0] == page and "#" in ref), None)
+        assert matching, (old, result)
         search_results[old] = {"query": query, "matched": matching}
-        if matching:
-            section = matching.split("#", 1)[1]
-            data = tool("read", root=str(root), page=page, sections=[section])
-            assert data["sections"][0]["content"], data
+        section = matching.split("#", 1)[1]
+        data = tool("read", root=str(root), page=page, sections=[section])
+        assert data["sections"][0]["content"], data
 
-    run(root, "node", "--import", "./test/register.mjs", "--test",
-        "test/readme.test.mjs", "test/settings.test.mjs")
+    run(root, "npm", "test")
     run(root, "npm", "run", "build:page")
     final_site = digest_files(root / "site")
     assert final_site == baseline_site, (final_site.keys() ^ baseline_site.keys())
@@ -161,7 +160,7 @@ def exercise_cutover(root, output, tool):
               "search": search_results, "bit_identical_site_files": len(final_site),
               "generated_claim_issues_after_migration": begin["claimIssueCount"]}
     (output / "full-cutover.json").write_text(json.dumps(report, indent=2) + "\n")
-    run(root, "git", "add", "--", *originals, "test/readme.test.mjs", "test/settings.test.mjs", "openwiki")
+    run(root, "git", "add", "--", *originals, *test_paths, "openwiki")
     with (output / "prototype.patch").open("wb") as patch:
         subprocess.run(["git", "diff", "--cached", "--binary", "--full-index"], cwd=root, stdout=patch, check=True)
     print(json.dumps({"migrated": len(routes), "site_files": len(final_site),
