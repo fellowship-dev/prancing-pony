@@ -101,7 +101,7 @@ main.archived .chip { cursor: default; }
 .tool svg { width: 18px; height: 18px; }
 .tool:hover { background: var(--surface-hover); }
 .tool:disabled { opacity: .5; }
-.tool.live { background: var(--negative); color: #fff; }
+.tool.live { background: var(--negative); color: var(--surface-page); }
 #mic .stop, #mic.live .speak { display: none; }
 #mic.live .stop { display: block; fill: currentColor; }
 #composer[data-hearing] #attach { display: none; }
