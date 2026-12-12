@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf
 const page = read("docs/index.html");
 const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
 const MOVED = ["drawInns", "checkInns", "innNews", "INNS_CHECKED_EVERY_MS"];
-const MOST_CALLS = 5;
+const MOST_CALLS = 4;
 const switcherFiles = () => {
   try { return readdirSync(new URL("../web/src/switcher/", import.meta.url)).map((name) => read("web/src/switcher/" + name)); } catch { return []; }
 };

@@ -52,8 +52,10 @@ changes. The door, that is the entry, an invitation's splash and the card
 for an inn this device is already in, is drawn by Preact views,
 `web/src/splash/gate.tsx` and `web/src/splash/splash.tsx`, from the signals in
 `web/src/splash/door.ts`; `docs/index.html` holds only the empty `#gate` they
-are drawn in. Preact and its signals are vendored in `web/vendor/`, copied unedited
-from the npm releases that `web/vendor/SOURCES` names, with their licences and
+are drawn in. The rail of inns this device is in, with its Add an inn
+button, is drawn by `web/src/switcher/rail.tsx` from the signals in
+`web/src/switcher/kept.ts`, in the empty `#inns`. Preact and its signals are
+vendored in `web/vendor/`, copied unedited from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
 to `site/app/vendor/`, and one import map in `docs/index.html` names them, so
 nothing comes from npm or another site when the page runs. To move to a newer
