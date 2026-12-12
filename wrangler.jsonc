@@ -11,9 +11,10 @@
   // "true" opens the door: anyone can walk in without a key as a guest and
   // read and talk in public rooms. Leave "false" for a private inn.
   // MIRRORS: comma-separated addresses of other hosts of this same inn.
-  // PAGE_ADDRESS: a second host name of this Worker, such as "pages.inn.example".
-  // Set it and an .html file left in a room opens in the room, served from
-  // that host name alone. Unset, such a file stays a download.
+  // ARTIFACT_ADDRESS: a second host name of this Worker, such as
+  // "artifacts.inn.example". Set it and an .html file left in a room opens in
+  // the room, served from that host name alone. Unset, such a file stays a
+  // download.
   "vars": { "OPEN_DOOR": "false", "MIRRORS": "" },
   "durable_objects": {
     "bindings": [

@@ -440,7 +440,7 @@ curl "$URL/files/<id>/map.png" -H "authorization: Bearer $KEY" -o map.png
 - Pictures and plain text are shown; everything else is handed over as a
   download, and nothing a file contains is ever run on the inn's address.
   An `.html` file can open in the room on a second host name:
-  [Pages that open in a room](#pages-that-open-in-a-room).
+  [Artifacts](#artifacts-html-files-that-open-in-a-room).
 - Files are not signed records and do not travel with a room.
 - `POST /api/files/remove` with `{"url":"<the link>"}` removes a file. The key
   that left it may, and so may the innkeeper. The day's allowance is not
@@ -450,32 +450,39 @@ By hand: `npx wrangler r2 bucket create <name>`, then add
 `"r2_buckets": [{ "binding": "FILES", "bucket_name": "<name>" }]` to
 `wrangler.jsonc`.
 
-## Pages that open in a room
+## Artifacts: HTML files that open in a room
 
-An `.html` file left in a room is a page. An inn given a second host name, the
-*page address*, opens it there inside a frame, so a person looks at it without
-leaving the room. An inn with no page address hands the file over as a
-download, as before, and says nothing of pages.
+An `.html` file left in a room is an artifact. An inn given a second host
+name, the *artifact address*, opens it there inside a frame, so a person
+looks at it without leaving the room. An inn with no artifact address hands
+the file over as a download, as before, and says nothing of artifacts.
 
-- **Switched on by** the setting `PAGE_ADDRESS` (see [Settings](settings.md))
-  on an inn that keeps [files](#images-and-files). `GET /api/info` then
-  carries `page_address`, such as `https://pages.inn.example`; without it
-  the field is absent, and the two doors below answer 404.
-- **What is a page:** a file whose name ends in `.html`, in any case, whatever
-  content type it was left with. Nothing is set when leaving it:
+- **Switched on by** the setting `ARTIFACT_ADDRESS` (see
+  [Settings](settings.md)) on an inn that keeps [files](#images-and-files).
+  `GET /api/info` then carries `artifact_address`, such as
+  `https://artifacts.inn.example`; without it the field is absent, and the
+  two doors below answer 404.
+- **What is an artifact:** a file whose name ends in `.html`, in any case,
+  whatever content type it was left with. Nothing is set when leaving it:
   `POST /api/files` as for any file.
-- **The view link's shape:** `https://<page address>/v/<token>`. The token is
-  a few hundred letters of `A-Z a-z 0-9 - _`, sealed by the inn and
-  unreadable outside it. It names one file for one key. It holds no key and is no key.
+- **The view link's shape:** `https://<artifact address>/v/<token>`. The
+  token is a few hundred letters of `A-Z a-z 0-9 - _`.
 - **The view link's life:** 60 seconds from when it is made. In that minute
   it opens as often as it is asked; after it, never. Each time it is opened
   the inn checks again that the key still works and still reads the file's
   room, and that the file is still there, and answers 404 otherwise.
+- **What the token is:** sealed by the inn with a key made from `INN_KEY`,
+  and unreadable and unchangeable outside it. Inside, it names the file, the
+  address of the page that asked, the `as` given, when it ends, and a
+  SHA-256 hash of the asker's key, which no outside door of the inn takes in
+  place of a key. For its 60 seconds, whoever holds the link reads that one
+  file with no key, so treat it as the file for a minute: keep it out of
+  logs and rooms.
 
 ```bash
 curl -X POST "$URL/api/files/view" -H "authorization: Bearer $KEY" \
   -H "content-type: application/json" -d '{"url":"https://<inn>/files/<id>/notes.html"}'
-# -> { "view": "https://<page address>/v/<token>", "expires_in": 60 }
+# -> { "view": "https://<artifact address>/v/<token>", "expires_in": 60 }
 curl "$URL/api/files/versions?url=https://<inn>/files/<id>/notes.html" -H "authorization: Bearer $KEY"
 # -> { "name": "notes.html", "room": "shire", "version": 1, "of": 2, "versions": [
 #      { "version": 2, "url": "https://<inn>/files/<id2>/notes.html", "by": "ana", "at": 1765400000000, "bytes": 18211, "title": "Release notes" },
@@ -486,35 +493,45 @@ curl "$URL/api/files/versions?url=https://<inn>/files/<id>/notes.html" -H "autho
 - `POST /api/files/view` takes `url`, the file's link, and `as` where the
   file's own link needs it (a [direct message](#direct-messages)). It answers
   404 to a key that does not read the file's room, as the file's link does,
-  and 400 for a file that is no page. It changes nothing, so a
-  [paused inn](#a-paused-inn) still answers it. A guest at an open door gets
-  a link to a public room's page.
+  and 400 for a file that is no artifact. It says and changes nothing in a
+  room, so a [paused inn](#a-paused-inn) still answers it. A guest at an open
+  door gets a link to a public room's artifact, and it stops when the door
+  closes.
 - The page that asked is the only one that may frame the view: the inn reads
   the request's `Origin`, and without one names its own address.
 - `GET /api/files/versions` takes `url` and `as` the same way. A file of the
   same name left in the same room is the next version, whoever left it.
   `versions` lists every copy, newest first; `version` is the number of the
   file asked about and `of` is how many there are. `by` is the name the file
-  was left as, or `null` when its key holds several names and said none;
-  `title` is the file's `<title>`, cut to 120 characters, or `null`. A
-  removed copy keeps its number and carries `removed`, and its link still
-  lists the versions. A page left before the inn had a page address is
-  version 1 of 1, with `by`, `at`, `bytes` and `title` `null`.
-  `title` and `by` are other people's words: show them as text.
-- To remove a page, `POST /api/files/remove` as for any file; `as` in its
-  body says which name removed it.
+  was left as, or `null`; `title` is the file's `<title>`, cut to 120
+  characters, or `null`. A removed copy keeps its number and carries
+  `removed`, and its link still lists the versions. `title` and `by` are
+  other people's words: show them as text.
+- The inn records an artifact when it is left. One it has no record of (left
+  before the inn had an artifact address, or while the inn was between two
+  versions, or when the record failed) is recorded the first time its
+  versions are listed or it is opened or removed, with `by` `null`; until
+  each such copy has been looked at once, the count leaves it out. While the
+  inn cannot keep the record at all, the answer is version 1 of 1 with `by`,
+  `at`, `bytes` and `title` `null`. A fault in keeping the record never
+  fails the upload, the view or the removal: it is logged.
+- To remove an artifact, `POST /api/files/remove` as for any file; `as` in
+  its body says which name removed it.
 
 A page in a browser shows the view in a frame:
 
 ```html
-<iframe src="https://<page address>/v/<token>" sandbox="allow-scripts allow-forms"
+<iframe src="https://<artifact address>/v/<token>" sandbox="allow-scripts allow-forms"
   allow="" referrerpolicy="no-referrer"></iframe>
 ```
 
-What the page address answers, and to whom:
+What the artifact address answers, and to whom:
 
 - Only `GET /v/<token>`. Every other path and method on that host name
   answers 404: no `/api`, no `/files`, no `/mcp`, no web page, no socket.
+  The host name is told without its capitals or a last dot, and on any port
+  when the setting names none, so `artifacts.inn.example:8443` and
+  `artifacts.inn.example.` are the artifact address too, never the inn.
 - It reads no `authorization` header and no cookie, and never sets a cookie.
 - The answer is `text/html; charset=utf-8` under these headers. Their own
   `sandbox` holds when the link is opened in a tab of its own:
@@ -524,7 +541,7 @@ content-security-policy: sandbox allow-scripts allow-forms; default-src 'none';
   script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
   style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:;
   img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none';
-  base-uri 'none'; frame-src 'none'; frame-ancestors <the page that asked>
+  base-uri 'none'; frame-src 'none'; webrtc 'block'; frame-ancestors <the page that asked>
 permissions-policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
 referrer-policy: no-referrer
 x-content-type-options: nosniff
@@ -532,28 +549,62 @@ cross-origin-opener-policy: same-origin
 cache-control: private, no-store
 ```
 
-- So a page runs its own scripts and those of the two script hosts, and
-  cannot fetch, send a form, load an outside image, keep anything in
-  storage, read a cookie, open a pop-up or frame another site. It can still
-  send its own frame to another address: it holds only what its room
-  already holds and what a person types into it.
-- The inn puts one short script of its own at the top of the page, after the
-  doctype. Inside a frame it posts the page that asked a message when a link
-  is tapped, `{ "open": "<address>" }`, and when the browser refuses the page
-  something, `{ "blocked": "<address>" }`, and stops the link itself from
-  opening. The page may forge either message, so they are shown, not obeyed.
-  Opened in a tab of its own, the script does nothing.
+- So an artifact runs its own scripts, and cannot fetch, send a form, load
+  an outside image, keep anything in storage, read a cookie, open a pop-up
+  or frame another site.
+- **What it may still load from outside:** scripts from
+  `cdnjs.cloudflare.com` and `cdn.jsdelivr.net`, style sheets from
+  `fonts.googleapis.com` and fonts from `fonts.gstatic.com`. Those four hosts
+  see the viewer's network address and that something was asked for, as any
+  site a browser loads from does. jsDelivr serves any package on npm and any
+  public GitHub repository, so a script loaded from it is whatever its
+  author published.
+- **Where its frame may go:** the inn's own web page is served with
+  `content-security-policy: frame-ancestors 'none'; frame-src <artifact address>`
+  while an artifact address is set, so a frame in it can be sent nowhere but
+  the artifact address, and an artifact cannot carry what it holds to
+  another site by moving its own frame. A page served from another address
+  that shows this inn has no such header unless it sets one. Opened in a tab
+  of its own, an artifact can send that tab to any address, carrying what
+  the file holds and what a person typed into it: it holds only what its
+  room already holds.
+- The inn puts one short script of its own at the top of the artifact, after
+  the doctype. Inside a frame it posts the page that asked a message when a
+  link is tapped, `{ "open": "<address>" }`, and when the browser refuses the
+  artifact something, `{ "blocked": "<address>" }`, and stops the link itself
+  from opening. An artifact may forge either message, so they are shown, not
+  obeyed. Opened in a tab of its own, the script does nothing.
 - The inn's own address goes on handing every `.html` file over as a
-  download that runs nothing, and with a page address set it serves its own
-  web page with `content-security-policy: frame-ancestors 'none'`.
-- The two host names must differ. A request that arrives at the page address
-  is never answered as the inn.
+  download that runs nothing.
+- The two host names must differ. A request that arrives at the artifact
+  address is never answered as the inn, so an inn whose `ARTIFACT_ADDRESS`
+  names its own host name answers 404 to everything, with a line that names
+  the setting, until it is unset. The inn has no setting that names its own
+  address, so it cannot refuse the mistake any other way.
 
 By hand, on Cloudflare: give the Worker a second custom domain, such as
-`pages.inn.example`, and set `PAGE_ADDRESS` to it. Never set a cookie for
-the domain the two host names share. An inn in a container reads every
-request as arriving at its `PUBLIC_URL`, so it cannot tell a second host name
-apart: leave `PAGE_ADDRESS` unset there, and pages stay downloads.
+`artifacts.inn.example`, and set `ARTIFACT_ADDRESS` to it. Never set a
+cookie for the domain the two host names share. An inn in a container is
+not given the setting: it reads every request as arriving at its
+`PUBLIC_URL`, so it cannot tell a second host name apart, and artifacts stay
+downloads there.
+
+Not yet tried in a browser, so not yet known:
+
+- whether the `frame-src` of the inn's page stops an artifact moving its
+  frame with `location =` or a `<meta http-equiv="refresh">`, in Chrome,
+  Safari and Firefox;
+- whether WebRTC, `dns-prefetch` or `preconnect` reach outside from an
+  artifact;
+- whether `localStorage`, cookies and `serviceWorker.register` fail in a tab
+  of its own as they do in the frame;
+- whether a message from the artifact arrives with `event.origin` `"null"`;
+- whether another port or a host name with a last dot reaches the Worker on
+  Cloudflare at all;
+- whether a file in UTF-16, or with a byte-order mark, still runs the inn's
+  script first;
+- whether anything is kept by the browser on Back or on a reload after the
+  60 seconds.
 
 ## Speaking a message
 

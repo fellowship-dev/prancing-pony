@@ -1,7 +1,7 @@
 import * as chat from "./chat.ts";
 import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
-import * as pages from "./pages.ts";
+import * as artifacts from "./artifacts.ts";
 import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
@@ -23,7 +23,7 @@ const LETS_A_PAGE_READ_THE_SIGN_IN_HEADER = { "access-control-expose-headers": "
 
 export default {
   async fetch(request, env) {
-    if (pages.isAtThePageAddress(env, request)) return pages.serveAtThePageAddress(request, env);
+    if (artifacts.isAtTheArtifactAddress(env, request)) return artifacts.serveAtTheArtifactAddress(request, env);
     const path = new URL(request.url).pathname;
     const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp" || (signInIsOn(env) && isOpenToPagesElsewhere(path));
     const cors: Record<string, string> = signInIsOn(env) ? { ...CORS, ...LETS_A_PAGE_READ_THE_SIGN_IN_HEADER } : CORS;
@@ -103,7 +103,7 @@ async function route(request, env) {
   if (invitation && !(wantsHtml(request) && servesThePage(env))) {
     return new Response(chat.invitationText(url.origin, path.slice(6), servesThePage(env)), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
-  if (invitation) return pages.withThePageNeverFramed(env, await env.ASSETS.fetch(new URL("/", url.origin)));
+  if (invitation) return artifacts.withTheInnsPageFenced(env, await env.ASSETS.fetch(new URL("/", url.origin)));
   const discovered = method === "GET" && signInIsOn(env) ? discoveryDocument(env, url.origin, path) : null;
   if (discovered) return Response.json(discovered);
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -113,7 +113,7 @@ async function route(request, env) {
   const asksForAFile = path.startsWith("/files/") && method === "GET";
   const postsToAHook = path.startsWith("/hook/") && method === "POST";
   const asksForAFileOfThePage = servesThePage(env) && (method === "GET" || method === "HEAD");
-  if (!path.startsWith("/api/") && !asksForAFile && !postsToAHook) return asksForAFileOfThePage ? pages.withThePageNeverFramed(env, await env.ASSETS.fetch(request)) : new Response("not found", { status: 404 });
+  if (!path.startsWith("/api/") && !asksForAFile && !postsToAHook) return asksForAFileOfThePage ? artifacts.withTheInnsPageFenced(env, await env.ASSETS.fetch(request)) : new Response("not found", { status: 404 });
 
   let door = asksForAFile ? "/files" : "";
   try {

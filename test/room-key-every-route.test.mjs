@@ -111,7 +111,7 @@ test("a key that came with a room is met by the wall in every MCP tool that name
 const SUBSCRIPTION = { endpoint: "https://fcm.googleapis.com/fcm/send/acme-phone", keys: { p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString("base64url"), auth: Buffer.alloc(16, 2).toString("base64url") } };
 
 async function innWithAPassToAcme() {
-  const env = makeEnv({ ROOM_INVITES: "true", PINTS: "true", IMPORT: "true", HOOKS: "true", AI: { run: async () => ({ text: "good morning" }) } });
+  const env = makeEnv({ ROOM_INVITES: "true", PINTS: "true", IMPORT: "true", HOOKS: "true", ARTIFACT_ADDRESS: "artifacts.pony.test", AI: { run: async () => ({ text: "good morning" }) } });
   const kept = new Map();
   env.FILES = {
     put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
@@ -223,9 +223,9 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "POST /api/dm/setting": friendsDoor(sent("/api/dm/setting", () => ({ dms: "open" }))),
   "POST /api/dm": friendsDoor(sent("/api/dm", () => ({ to: "samwise" }))),
   "GET /api/inbox": { ...asked("/api/inbox"), status: 200 },
-  "POST /api/files": { at: () => "/api/files?room=acme&name=terms.txt", send: () => "the terms", status: 201, keeps: (w, data) => { w.file = data.url; } },
-  "POST /api/files/view": { at: () => "/api/files/view", send: (w) => ({ url: w.file }), status: 404 },
-  "GET /api/files/versions": { at: (w) => "/api/files/versions?url=" + encodeURIComponent(w.file), status: 404 },
+  "POST /api/files": { at: () => "/api/files?room=acme&name=terms.html", send: () => "the terms", status: 201, keeps: (w, data) => { w.file = data.url; } },
+  "POST /api/files/view": { at: () => "/api/files/view", send: (w) => ({ url: w.file }), status: 200 },
+  "GET /api/files/versions": { at: (w) => "/api/files/versions?url=" + encodeURIComponent(w.file), status: 200 },
   "POST /api/files/remove": { at: () => "/api/files/remove", send: (w) => ({ url: w.file }), status: 200 },
   "POST /api/transcribe": { at: () => "/api/transcribe", send: () => "a recording of a few words", status: 200 },
   "POST /api/push/subscribe": { ...sent("/api/push/subscribe", () => ({ subscription: SUBSCRIPTION })), status: 201 },

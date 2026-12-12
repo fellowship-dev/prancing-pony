@@ -1,6 +1,6 @@
 import * as chat from "./chat.ts";
 import * as files from "./files.ts";
-import * as pages from "./pages.ts";
+import * as artifacts from "./artifacts.ts";
 import * as speech from "./speech.ts";
 import * as hooks from "./hooks.ts";
 import * as oauth from "./oauth.ts";
@@ -491,7 +491,7 @@ export const ACTIONS: Action[] = [
     name: "info",
     none: "describes the inn to a client before it has a key",
     doors: [{ method: "GET", path: "/api/info", anyMethod: true, keyless: true }],
-    run: async (env, auth, input, origin) => ({ ...(await chat.info(env)), main_room: await chat.mainRoom(env), logo: await files.innLogo(env, origin), ...(pages.pageAddress(env) ? { page_address: pages.pageAddress(env) } : {}) }),
+    run: async (env, auth, input, origin) => ({ ...(await chat.info(env)), main_room: await chat.mainRoom(env), logo: await files.innLogo(env, origin), ...(artifacts.artifactAddress(env) ? { artifact_address: artifacts.artifactAddress(env) } : {}) }),
   },
   {
     name: "my_status",
@@ -535,25 +535,25 @@ export const ACTIONS: Action[] = [
     name: "upload",
     none: "an upload of bytes, which a JSON tool call does not carry",
     doors: [{ method: "POST", path: "/api/files", status: 201, rawBody: true }],
-    run: (env, auth, input, origin, request) => pages.leave(env, auth, request, origin),
+    run: (env, auth, input, origin, request) => artifacts.leave(env, auth, request, origin),
   },
   {
     name: "remove_upload",
     none: "removing an upload goes with uploading it",
     doors: [{ method: "POST", path: "/api/files/remove" }],
-    run: (env, auth, input) => pages.remove(env, auth, input),
+    run: (env, auth, input) => artifacts.remove(env, auth, input),
   },
   {
-    name: "view_page",
-    none: "a page is opened by a person in a browser; an agent reads the file's source with its key",
+    name: "view_artifact",
+    none: "an artifact is opened by a person in a browser; an agent reads the file's source with its key",
     doors: [{ method: "POST", path: "/api/files/view", reads: true, noStore: true }],
-    run: (env, auth, input, origin, request) => pages.viewLink(env, auth, input, origin, request),
+    run: (env, auth, input, origin, request) => artifacts.viewLink(env, auth, input, origin, request),
   },
   {
-    name: "page_versions",
-    none: "the copies of a page are listed for the card a browser draws; an agent reads each file's source with its key",
+    name: "artifact_versions",
+    none: "the copies of an artifact are listed for the card a browser draws; an agent reads each file's source with its key",
     doors: [{ method: "GET", path: "/api/files/versions" }],
-    run: (env, auth, input, origin) => pages.versions(env, auth, input, origin),
+    run: (env, auth, input, origin) => artifacts.versions(env, auth, input, origin),
   },
   {
     name: "transcribe",

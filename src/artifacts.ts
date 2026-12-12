@@ -3,16 +3,17 @@ import { authenticateByHash, bearer, directory, nameAsked, unlessTheDirectoryRun
 import { displayNameWithNothingHiddenInIt } from "./display-names.ts";
 import * as files from "./files.ts";
 import type { Bytes } from "./records.ts";
-import type { PageCopies, PageCopy } from "./directory.ts";
+import type { ArtifactCopies, ArtifactCopy, ArtifactLeft } from "./directory.ts";
 
 export const A_VIEW_LINK_LASTS_SECONDS = 60;
-const NO_PAGES = "this inn opens no pages: a file is read with a key, at its link";
+const NO_ARTIFACTS = "this inn opens no artifacts: a file is read with a key, at its link";
 const NO_SUCH_FILE = "no such file";
-const NOT_A_PAGE = "only a file whose name ends in .html opens as a page";
-const NO_LONGER_OPENS = "this page link no longer opens: open the page again from its room";
-const NOT_KEPT_YET = "the inn is between two versions and keeps no record of pages just now";
+const NOT_AN_ARTIFACT = "only a file whose name ends in .html opens as an artifact";
+const NO_LONGER_OPENS = "this view link no longer opens: open the artifact again from its room";
+const ONLY_ARTIFACTS_HERE = "this host name serves only artifacts, at /v/<token>. If it is also the inn's own address, ARTIFACT_ADDRESS is set wrongly: it names a second host name, never the inn's";
+const NOT_KEPT_YET = "the inn is between two versions and keeps no record of artifacts just now";
 const AN_ADDRESS = /^(https?:\/\/)?[a-z0-9.-]+(:[0-9]{1,5})?$/i;
-const NAMES_A_PAGE = /\.html$/i;
+const NAMES_AN_ARTIFACT = /\.html$/i;
 const VIEW_PATH = /^\/v\/([A-Za-z0-9_-]{40,2000})$/;
 const DOCTYPE_FIRST = /^﻿?\s*<!doctype[\x20-\x3D\x3F-\x7E]*>/i;
 const BYTES_READ_FOR_A_DOCTYPE = 2048;
@@ -54,25 +55,31 @@ interface Versions {
   versions: Version[];
 }
 
-export function pageAddress(env: Env): string | null {
-  const set: string = String(env.PAGE_ADDRESS || "").trim().replace(/\/+$/, "");
+const withoutItsLastDot = (hostname: string): string => hostname.toLowerCase().replace(/\.$/, "");
+
+export function artifactAddress(env: Env): string | null {
+  const set: string = String(env.ARTIFACT_ADDRESS || "").trim().replace(/\/+$/, "");
   if (!env.FILES || !AN_ADDRESS.test(set)) return null;
   try {
-    return new URL(/^https?:\/\//i.test(set) ? set : "https://" + set).origin;
+    const named = new URL(/^https?:\/\//i.test(set) ? set : "https://" + set);
+    return `${named.protocol}//${withoutItsLastDot(named.hostname)}${named.port ? ":" + named.port : ""}`;
   } catch {
     return null;
   }
 }
 
-export const isAPage = (name: string): boolean => NAMES_A_PAGE.test(name);
+export const isAnArtifact = (name: string): boolean => NAMES_AN_ARTIFACT.test(name);
 
-export function isAtThePageAddress(env: Env, request: Request): boolean {
-  const address: string | null = pageAddress(env);
-  return !!address && new URL(address).host === new URL(request.url).host;
+export function isAtTheArtifactAddress(env: Env, request: Request): boolean {
+  const address: string | null = artifactAddress(env);
+  if (!address) return false;
+  const named = new URL(address);
+  const asked = new URL(request.url);
+  return named.hostname === withoutItsLastDot(asked.hostname) && (!named.port || named.port === asked.port);
 }
 
 async function sealingKey(env: Env): Promise<CryptoKey> {
-  const secret: ArrayBuffer = await crypto.subtle.digest("SHA-256", encoder.encode("page-links:" + innKeyHex(env)));
+  const secret: ArrayBuffer = await crypto.subtle.digest("SHA-256", encoder.encode("artifact-links:" + innKeyHex(env)));
   return crypto.subtle.importKey("raw", secret, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
@@ -114,6 +121,15 @@ async function unlessItIsAnHttpError<Answer>(asks: () => Promise<Answer>, otherw
   }
 }
 
+async function orNoneWhenTheRecordFails<Answer>(asks: () => Promise<Answer>, door: string): Promise<Answer | null> {
+  try {
+    return await unlessTheDirectoryRunsOlderCode(asks, NOT_KEPT_YET);
+  } catch (error) {
+    logFault(error, "RECORD", door);
+    return null;
+  }
+}
+
 const nameItIsDoneAs = (env: Env, auth: Auth, as: unknown): Promise<string> => unlessItIsAnHttpError((): Promise<string> => nameAsked(env, auth, as), "");
 
 const titleIn = (bytes: ArrayBuffer): string => {
@@ -122,42 +138,68 @@ const titleIn = (bytes: ArrayBuffer): string => {
   return displayNameWithNothingHiddenInIt(written).slice(0, MOST_A_TITLE_SAYS);
 };
 
+const recordThatItWasLeft = (env: Env, left: ArtifactLeft): Promise<true | null> =>
+  orNoneWhenTheRecordFails(async (): Promise<true> => {
+    await directory(env).artifactWasLeft(left);
+    return true;
+  }, "/api/files");
+
+const copiesKept = (env: Env, id: string): Promise<ArtifactCopies | null> =>
+  orNoneWhenTheRecordFails((): Promise<ArtifactCopies | null> => directory(env).copiesOfTheArtifact(id), "/api/files/versions");
+
+async function copiesOnceItIsRecorded(env: Env, file: files.FileNamed): Promise<ArtifactCopies | null> {
+  const kept: ArtifactCopies | null = await copiesKept(env, file.id);
+  const stored: files.StoredFile | null = kept ? null : await env.FILES.get(file.key);
+  if (!stored) return kept;
+  const bytes: ArrayBuffer = await new Response(stored.body).arrayBuffer();
+  const leftIn: files.Kept = stored.customMetadata || {};
+  const recorded: true | null = await recordThatItWasLeft(env, {
+    id: file.id,
+    room: leftIn.room || "",
+    roomOpenedAt: leftIn.room_opened_at || "",
+    name: file.name,
+    by: "",
+    bytes: bytes.byteLength,
+    title: titleIn(bytes),
+    ...(stored.uploaded ? { at: stored.uploaded.getTime() } : {}),
+  });
+  return recorded ? copiesKept(env, file.id) : null;
+}
+
 export async function leave(env: Env, auth: Auth, request: Request, origin: string): Promise<files.Uploaded> {
   const { uploaded, id, bytes, leftIn }: files.KeptNow = await files.keep(env, auth, request, origin);
-  if (!pageAddress(env) || !isAPage(uploaded.name)) return uploaded;
+  if (!artifactAddress(env) || !isAnArtifact(uploaded.name)) return uploaded;
   const by: string = await nameItIsDoneAs(env, auth, new URL(request.url).searchParams.get("as"));
-  await unlessItIsAnHttpError(
-    (): Promise<void> => unlessTheDirectoryRunsOlderCode((): Promise<void> => directory(env).pageWasLeft({ id, room: leftIn.room, roomOpenedAt: leftIn.room_opened_at, name: uploaded.name, by, bytes: uploaded.bytes, title: titleIn(bytes) }), NOT_KEPT_YET),
-    undefined,
-  );
+  await recordThatItWasLeft(env, { id, room: leftIn.room, roomOpenedAt: leftIn.room_opened_at, name: uploaded.name, by, bytes: uploaded.bytes, title: titleIn(bytes) });
   return uploaded;
 }
 
 export async function remove(env: Env, auth: Auth, input: Asked): Promise<{ removed: string }> {
+  const asked: files.FileNamed | null = files.fileAt(input.url);
+  if (asked && artifactAddress(env) && isAnArtifact(asked.name)) await copiesOnceItIsRecorded(env, asked);
   const answer: { removed: string } = await files.remove(env, auth, { url: input.url == null ? undefined : String(input.url) });
-  const file: files.FileNamed | null = files.fileAt(answer.removed);
-  if (!file || !pageAddress(env) || !isAPage(file.name)) return answer;
+  if (!asked || !artifactAddress(env) || !isAnArtifact(asked.name)) return answer;
   const by: string = await nameItIsDoneAs(env, auth, input.as);
-  await unlessItIsAnHttpError((): Promise<void> => unlessTheDirectoryRunsOlderCode((): Promise<void> => directory(env).pageWasRemoved({ id: file.id, by }), NOT_KEPT_YET), undefined);
+  await orNoneWhenTheRecordFails((): Promise<void> => directory(env).artifactWasRemoved({ id: asked.id, by }), "/api/files/remove");
   return answer;
 }
 
-function pageAsked(env: Env, { url }: Asked): { address: string; file: files.FileNamed } {
-  const address: string | null = pageAddress(env);
-  if (!address) throw new HttpError(404, NO_PAGES);
+function artifactAsked(env: Env, { url }: Asked): { address: string; file: files.FileNamed } {
+  const address: string | null = artifactAddress(env);
+  if (!address) throw new HttpError(404, NO_ARTIFACTS);
   const file: files.FileNamed | null = files.fileAt(url);
   if (!file) throw new HttpError(404, NO_SUCH_FILE);
-  if (!isAPage(file.name)) throw new HttpError(400, NOT_A_PAGE);
+  if (!isAnArtifact(file.name)) throw new HttpError(400, NOT_AN_ARTIFACT);
   return { address, file };
 }
 
 const asGiven = (as: unknown): string | null => (as == null || as === "" ? null : String(as));
 
 export async function viewLink(env: Env, auth: Auth, input: Asked, origin: string, request: Request): Promise<{ view: string; expires_in: number }> {
-  const { address, file } = pageAsked(env, input);
+  const { address, file } = artifactAsked(env, input);
   const as: string | null = asGiven(input.as);
-  const stored: files.StoredFile | null = await env.FILES.head(file.key);
-  if (!stored || !(await files.mayRead(env, auth, stored.customMetadata || {}, as))) throw new HttpError(404, NO_SUCH_FILE);
+  if (!(await files.readable(env, auth, file.key, as, false))) throw new HttpError(404, NO_SUCH_FILE);
+  await copiesOnceItIsRecorded(env, file);
   const link: ViewLink = {
     file: file.key,
     key: auth.guest ? "" : await sha256(bearer(request)),
@@ -168,32 +210,32 @@ export async function viewLink(env: Env, auth: Auth, input: Asked, origin: strin
   return { view: `${address}/v/${await sealed(env, link)}`, expires_in: A_VIEW_LINK_LASTS_SECONDS };
 }
 
-const copiesKept = (env: Env, id: string): Promise<PageCopies | null> =>
-  unlessItIsAnHttpError((): Promise<PageCopies | null> => unlessTheDirectoryRunsOlderCode((): Promise<PageCopies | null> => directory(env).copiesOfThePage(id), NOT_KEPT_YET), null);
-
-const linkTo = (origin: string, id: string, name: string): string => `${origin}/files/${id}/${name}`;
+function listed(kept: ArtifactCopies, id: string, origin: string): Versions {
+  const all: Version[] = kept.copies.map((copy: ArtifactCopy, before: number): Version => ({
+    version: before + 1,
+    url: files.linkOf(origin, `${copy.id}/${kept.name}`),
+    by: copy.left_by || null,
+    at: copy.left_at,
+    bytes: copy.bytes,
+    title: copy.title || null,
+    ...(copy.removed_at == null ? {} : { removed: { by: copy.removed_by || null, at: copy.removed_at } }),
+  }));
+  return { name: kept.name, room: kept.room, version: kept.copies.findIndex((copy: ArtifactCopy): boolean => copy.id === id) + 1, of: all.length, versions: all.reverse() };
+}
 
 export async function versions(env: Env, auth: Auth, input: Asked, origin: string): Promise<Versions> {
-  const { file } = pageAsked(env, input);
+  const { file } = artifactAsked(env, input);
   const as: string | null = asGiven(input.as);
-  const kept: PageCopies | null = await copiesKept(env, file.id);
+  const kept: ArtifactCopies | null = await copiesKept(env, file.id);
   if (kept) {
     if (!(await files.mayRead(env, auth, { room: kept.room, room_opened_at: kept.room_opened_at }, as))) throw new HttpError(404, NO_SUCH_FILE);
-    const all: Version[] = kept.copies.map((copy: PageCopy, before: number): Version => ({
-      version: before + 1,
-      url: linkTo(origin, copy.id, kept.name),
-      by: copy.left_by || null,
-      at: copy.left_at,
-      bytes: copy.bytes,
-      title: copy.title || null,
-      ...(copy.removed_at == null ? {} : { removed: { by: copy.removed_by || null, at: copy.removed_at } }),
-    }));
-    return { name: kept.name, room: kept.room, version: kept.copies.findIndex((copy: PageCopy): boolean => copy.id === file.id) + 1, of: all.length, versions: all.reverse() };
+    return listed(kept, file.id, origin);
   }
-  const stored: files.StoredFile | null = await env.FILES.head(file.key);
-  const left: files.Kept = stored?.customMetadata || {};
-  if (!stored || !(await files.mayRead(env, auth, left, as))) throw new HttpError(404, NO_SUCH_FILE);
-  return { name: file.name, room: left.room || "", version: 1, of: 1, versions: [{ version: 1, url: linkTo(origin, file.id, file.name), by: null, at: null, bytes: null, title: null }] };
+  const stored: files.StoredFile | null = await files.readable(env, auth, file.key, as, false);
+  if (!stored) throw new HttpError(404, NO_SUCH_FILE);
+  const late: ArtifactCopies | null = await copiesOnceItIsRecorded(env, file);
+  if (late) return listed(late, file.id, origin);
+  return { name: file.name, room: (stored.customMetadata || {}).room || "", version: 1, of: 1, versions: [{ version: 1, url: files.linkOf(origin, file.key), by: null, at: null, bytes: null, title: null }] };
 }
 
 const policyFor = (asker: string): string => [
@@ -208,6 +250,7 @@ const policyFor = (asker: string): string => [
   "form-action 'none'",
   "base-uri 'none'",
   "frame-src 'none'",
+  "webrtc 'block'",
   `frame-ancestors ${asker}`,
 ].join("; ");
 
@@ -223,32 +266,30 @@ const refused = (status: number, said: string): Response => new Response(said, {
 
 const tellsTheRoomOfLinksAndRefusals = (asker: string): string => `<script>(()=>{if(parent===window)return;const room=${JSON.stringify(asker)};const tell=(said)=>{try{parent.postMessage(said,room)}catch{}};addEventListener("click",(tap)=>{const link=tap.target&&tap.target.closest&&tap.target.closest("a[href],area[href]");if(!link)return;const written=link.getAttribute("href")||"";if(written.startsWith("#"))return;tap.preventDefault();try{const to=new URL(written,document.baseURI);if(to.protocol==="http:"||to.protocol==="https:")tell({open:to.href})}catch{}},true);addEventListener("securitypolicyviolation",(refusal)=>{if(/^(https?|wss?):/.test(refusal.blockedURI))tell({blocked:refusal.blockedURI})})})()</script>`;
 
-function withTheInnsScriptFirst(page: Bytes, script: string): Bytes {
-  const opening = DOCTYPE_FIRST.exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(page.subarray(0, BYTES_READ_FOR_A_DOCTYPE)));
+function withTheInnsScriptFirst(artifact: Bytes, script: string): Bytes {
+  const opening = DOCTYPE_FIRST.exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(artifact.subarray(0, BYTES_READ_FOR_A_DOCTYPE)));
   const at: number = opening ? encoder.encode(opening[0]).length : 0;
   const added = encoder.encode(script);
-  const whole = new Uint8Array(page.length + added.length);
-  whole.set(page.subarray(0, at), 0);
+  const whole = new Uint8Array(artifact.length + added.length);
+  whole.set(artifact.subarray(0, at), 0);
   whole.set(added, at);
-  whole.set(page.subarray(at), at + added.length);
+  whole.set(artifact.subarray(at), at + added.length);
   return whole;
 }
 
-async function pageStillOpenTo(env: Env, link: ViewLink, ip: string): Promise<Bytes | null> {
-  const auth: Auth = await authenticateByHash(env, link.key, ip);
-  const stored: files.StoredFile | null = await env.FILES.get(link.file);
-  if (!stored || !(await files.mayRead(env, auth, stored.customMetadata || {}, link.as))) return null;
-  return new Uint8Array(await new Response(stored.body).arrayBuffer());
+async function artifactStillOpenTo(env: Env, link: ViewLink, ip: string): Promise<Bytes | null> {
+  const stored: files.StoredFile | null = await files.readable(env, await authenticateByHash(env, link.key, ip), link.file, link.as);
+  return stored ? new Uint8Array(await new Response(stored.body).arrayBuffer()) : null;
 }
 
-export async function serveAtThePageAddress(request: Request, env: Env): Promise<Response> {
+export async function serveAtTheArtifactAddress(request: Request, env: Env): Promise<Response> {
   try {
     const found = request.method === "GET" ? VIEW_PATH.exec(new URL(request.url).pathname) : null;
-    const link: ViewLink | null = found ? await unsealed(env, found[1]) : null;
-    if (!link) return refused(404, "not found");
-    const page: Bytes | null = link.until > Date.now() ? await unlessItIsAnHttpError((): Promise<Bytes | null> => pageStillOpenTo(env, link, request.headers.get("cf-connecting-ip") || "unknown"), null) : null;
-    if (!page) return refused(404, NO_LONGER_OPENS);
-    return new Response(withTheInnsScriptFirst(page, tellsTheRoomOfLinksAndRefusals(link.asker)), {
+    if (!found) return refused(404, ONLY_ARTIFACTS_HERE);
+    const link: ViewLink | null = await unsealed(env, found[1]);
+    const artifact: Bytes | null = link && link.until > Date.now() ? await unlessItIsAnHttpError((): Promise<Bytes | null> => artifactStillOpenTo(env, link, request.headers.get("cf-connecting-ip") || "unknown"), null) : null;
+    if (!link || !artifact) return refused(404, NO_LONGER_OPENS);
+    return new Response(withTheInnsScriptFirst(artifact, tellsTheRoomOfLinksAndRefusals(link.asker)), {
       headers: { ...SAID_ON_EVERY_ANSWER, "content-type": "text/html; charset=utf-8", "content-security-policy": policyFor(link.asker) },
     });
   } catch (error) {
@@ -257,9 +298,10 @@ export async function serveAtThePageAddress(request: Request, env: Env): Promise
   }
 }
 
-export function withThePageNeverFramed(env: Env, answer: Response): Response {
-  if (!pageAddress(env)) return answer;
+export function withTheInnsPageFenced(env: Env, answer: Response): Response {
+  const address: string | null = artifactAddress(env);
+  if (!address) return answer;
   const kept = new Response(answer.body, answer);
-  kept.headers.append("content-security-policy", "frame-ancestors 'none'");
+  kept.headers.append("content-security-policy", `frame-ancestors 'none'; frame-src ${address}`);
   return kept;
 }

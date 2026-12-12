@@ -21,7 +21,7 @@ function knock(env, { method, path, key, body, type = "application/json", socket
 }
 
 async function anInnMidEvening() {
-  const env = makeEnv({ PINTS: "true", HOOKS: "true", AI: { run: async () => ({ text: "second breakfast, please" }) } });
+  const env = makeEnv({ PINTS: "true", HOOKS: "true", ARTIFACT_ADDRESS: "artifacts.pony.test", AI: { run: async () => ({ text: "second breakfast, please" }) } });
   const kept = new Map();
   env.FILES = {
     put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
@@ -59,6 +59,8 @@ async function anInnMidEvening() {
   const proven = await work("Thatch the roof", [max, "value", { pints: 2 }], [sam, "claim"], [sam, "proof", { body: "thatched, see the roof" }]);
   await work("Feed the ponies", [max, "value", { pints: 2 }], [sam, "claim"], [sam, "proof", { body: "fed and watered" }], [max, "accept"]);
   const file = (await call("POST", "/api/files?room=stable&name=door.png", sam.key, "a picture of the door")).url;
+  await call("POST", "/api/rooms", OWNER, { name: "cellar", visibility: "private" });
+  const artifact = (await call("POST", "/api/files?room=cellar&name=stock.html", OWNER, "<title>What the cellar holds</title>")).url;
   await call("POST", "/api/rooms", OWNER, { name: "attic" });
   await call("POST", "/api/rooms/attic/archive", OWNER, { as: max.as });
   const { code } = await call("POST", "/api/invites", OWNER, { uses: 5 });
@@ -67,7 +69,7 @@ async function anInnMidEvening() {
   const hook = (await call("POST", `${STABLE}/hooks`, OWNER, { name: "ci" })).url;
   env.ROOMS.get("stable").fetch = async () => new Response("the room would upgrade here");
   env.WATCHES.get = () => ({ fetch: async () => new Response("the watch would upgrade here") });
-  return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, code, hook };
+  return { env, max, sam, nob, said, hidden, proposed, taken, proven, file, artifact, code, hook };
 }
 
 const step = (which, name, send = () => ({})) => ({ at: (inn) => `${STABLE}/contracts/${inn[which]}/${name}`, send: (inn, who) => ({ as: who.as, ...send(inn, who) }) });
@@ -98,8 +100,8 @@ const KNOCKS = {
   "POST /api/transcribe": plainly("/api/transcribe", "a recording of a few words"),
   "POST /api/files": plainly("/api/files?room=stable&name=yard.png", "a picture of the yard"),
   "POST /api/files/remove": { at: () => "/api/files/remove", send: (inn) => ({ url: inn.file }) },
-  "POST /api/files/view": { at: () => "/api/files/view", send: (inn) => ({ url: inn.file }) },
-  "GET /api/files/versions": { at: (inn) => "/api/files/versions?url=" + encodeURIComponent(inn.file) },
+  "POST /api/files/view": { at: () => "/api/files/view", send: (inn) => ({ url: inn.artifact }) },
+  "GET /api/files/versions": { at: (inn) => "/api/files/versions?url=" + encodeURIComponent(inn.artifact) },
   "POST /api/hello": plainly("/api/hello", { name: "gardener" }),
   "GET /api/names": plainly("/api/names"),
   "POST /api/names/drop": plainly("/api/names/drop", { name: "samwise" }),

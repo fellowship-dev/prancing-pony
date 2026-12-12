@@ -116,7 +116,7 @@ export function sobrietyOf(env) {
   return { everyMs: everyHours * HOUR_MS, graveAfterMs: (graveAfterHours > 0 ? graveAfterHours : 24) * HOUR_MS };
 }
 
-export interface PageLeft {
+export interface ArtifactLeft {
   id: string;
   room: string;
   roomOpenedAt: string;
@@ -127,7 +127,7 @@ export interface PageLeft {
   at?: number;
 }
 
-export interface PageCopy {
+export interface ArtifactCopy {
   id: string;
   left_by: string;
   bytes: number;
@@ -137,11 +137,11 @@ export interface PageCopy {
   removed_at: number | null;
 }
 
-export interface PageCopies {
+export interface ArtifactCopies {
   room: string;
   room_opened_at: string;
   name: string;
-  copies: PageCopy[];
+  copies: ArtifactCopy[];
 }
 
 export class Directory extends DurableObject {
@@ -206,7 +206,7 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS main_room (room TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS inn_settings (setting TEXT PRIMARY KEY, value TEXT NOT NULL)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, room TEXT NOT NULL, room_opened_at TEXT NOT NULL, name TEXT NOT NULL, left_by TEXT NOT NULL, bytes INTEGER NOT NULL, title TEXT NOT NULL, left_at INTEGER NOT NULL, removed_by TEXT, removed_at INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS artifacts (id TEXT PRIMARY KEY, room TEXT NOT NULL, room_opened_at TEXT NOT NULL, name TEXT NOT NULL, left_by TEXT NOT NULL, bytes INTEGER NOT NULL, title TEXT NOT NULL, left_at INTEGER NOT NULL, removed_by TEXT, removed_at INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS hook_runs_that_failed (label TEXT NOT NULL, what TEXT NOT NULL, PRIMARY KEY (label, what))");
     this.clientsAskedForAt = new Map<string, number>();
     this.signInsCounted = new Map<string, number[]>();
@@ -994,18 +994,18 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM awaiting_judgement WHERE room = ?", room);
   }
 
-  pageWasLeft({ id, room, roomOpenedAt, name, by, bytes, title, at = Date.now() }: PageLeft): void {
-    this.sql.exec("INSERT OR IGNORE INTO pages (id, room, room_opened_at, name, left_by, bytes, title, left_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, room, roomOpenedAt, name, by, bytes, title, at);
+  artifactWasLeft({ id, room, roomOpenedAt, name, by, bytes, title, at = Date.now() }: ArtifactLeft): void {
+    this.sql.exec("INSERT OR IGNORE INTO artifacts (id, room, room_opened_at, name, left_by, bytes, title, left_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, room, roomOpenedAt, name, by, bytes, title, at);
   }
 
-  pageWasRemoved({ id, by, at = Date.now() }: { id: string; by: string; at?: number }): void {
-    this.sql.exec("UPDATE pages SET removed_by = ?, removed_at = ? WHERE id = ? AND removed_at IS NULL", by, at, id);
+  artifactWasRemoved({ id, by, at = Date.now() }: { id: string; by: string; at?: number }): void {
+    this.sql.exec("UPDATE artifacts SET removed_by = ?, removed_at = ? WHERE id = ? AND removed_at IS NULL", by, at, id);
   }
 
-  copiesOfThePage(id: string): PageCopies | null {
-    const asked = this.sql.exec("SELECT room, room_opened_at, name FROM pages WHERE id = ?", id).toArray()[0];
+  copiesOfTheArtifact(id: string): ArtifactCopies | null {
+    const asked = this.sql.exec("SELECT room, room_opened_at, name FROM artifacts WHERE id = ?", id).toArray()[0];
     if (!asked) return null;
-    const copies: PageCopy[] = this.sql.exec("SELECT id, left_by, bytes, title, left_at, removed_by, removed_at FROM pages WHERE room = ? AND room_opened_at = ? AND name = ? ORDER BY left_at, rowid", asked.room, asked.room_opened_at, asked.name).toArray();
+    const copies: ArtifactCopy[] = this.sql.exec("SELECT id, left_by, bytes, title, left_at, removed_by, removed_at FROM artifacts WHERE room = ? AND room_opened_at = ? AND name = ? ORDER BY left_at, rowid", asked.room, asked.room_opened_at, asked.name).toArray();
     return { room: asked.room, room_opened_at: asked.room_opened_at, name: asked.name, copies };
   }
 

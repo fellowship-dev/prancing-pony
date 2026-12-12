@@ -242,26 +242,38 @@ test("an inn of the older commit that wakes as this commit over what it stored r
   assert.deepEqual(asItEnds(inn.read), asItEnds(allNew.read), "work taken and proven before the change is paid after it as if there had been none");
 });
 
-test("a page is left, opened and removed while the directory is of the older commit, which may keep no record of pages", { skip: withoutOlder }, async () => {
-  const env = makeEnv({ PAGE_ADDRESS: "pages.pony.test" }, { Room, Directory: older.Directory });
+test("an artifact is left, opened and removed while the directory is of the older commit, and one left then is recorded once the directory is of this commit", { skip: withoutOlder }, async () => {
+  const env = makeEnv({ ARTIFACT_ADDRESS: "artifacts.pony.test" }, { Room, Directory: older.Directory });
   const kept = new Map();
   env.FILES = {
-    put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), ...options }); },
-    get: async (key) => (kept.has(key) ? { body: kept.get(key).bytes, httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
-    head: async (key) => (kept.has(key) ? { httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata } : null),
+    put: async (key, bytes, options) => { kept.set(key, { bytes: new Uint8Array(bytes), uploaded: new Date(1_800_000_000_000 + kept.size), ...options }); },
+    get: async (key) => (kept.has(key) ? { body: kept.get(key).bytes, httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata, uploaded: kept.get(key).uploaded } : null),
+    head: async (key) => (kept.has(key) ? { httpMetadata: kept.get(key).httpMetadata, customMetadata: kept.get(key).customMetadata, uploaded: kept.get(key).uploaded } : null),
     delete: async (key) => { kept.delete(key); },
   };
   const call = serverOn(env);
   await call("POST", "/api/rooms", OWNER, { name: WORKS });
   const key = (await call("POST", "/api/keys", OWNER, { label: "sam" })).data.key;
   await call("POST", "/api/hello", key, { name: "samwise" });
-  const left = await worker.fetch(new Request(`https://pony.test/api/files?room=${WORKS}&name=notes.html`, { method: "POST", body: "<title>Notes</title>", headers: { "content-type": "text/html", authorization: "Bearer " + key } }), env);
-  assert.equal(left.status, 201, "the page is left");
-  const { url } = await left.json();
-  const listed = await call("GET", "/api/files/versions?url=" + encodeURIComponent(url), key);
-  assert.deepEqual([listed.status, listed.data.version, listed.data.of], [200, 1, 1], "its card can be drawn");
-  const made = await call("POST", "/api/files/view", key, { url });
+  const leave = async () => {
+    const left = await worker.fetch(new Request(`https://pony.test/api/files?room=${WORKS}&name=notes.html`, { method: "POST", body: "<title>Notes</title>", headers: { "content-type": "text/html", authorization: "Bearer " + key } }), env);
+    assert.equal(left.status, 201, "the artifact is left");
+    return (await left.json()).url;
+  };
+  const versions = (url) => call("GET", "/api/files/versions?url=" + encodeURIComponent(url), key);
+  const first = await leave();
+  const second = await leave();
+  const gone = await leave();
+  assert.equal((await versions(first)).status, 200, "its card can be drawn");
+  const made = await call("POST", "/api/files/view", key, { url: first });
   assert.equal(made.status, 200);
   assert.equal((await worker.fetch(new Request(made.data.view), env)).status, 200, "it opens");
-  assert.equal((await call("POST", "/api/files/remove", key, { url })).status, 200, "and is removed");
+  assert.equal((await call("POST", "/api/files/remove", key, { url: gone })).status, 200, "and one is removed");
+
+  env.DIRECTORY.wakesAs(Directory);
+  const later = await versions(second);
+  assert.deepEqual([later.status, later.data.versions.some((copy) => copy.url === second && copy.title === "Notes")], [200, true], "listed after the change, a copy left before it is recorded");
+  assert.equal((await versions(first)).status, 200);
+  const both = (await versions(second)).data;
+  assert.deepEqual(both.versions.filter((copy) => !copy.removed).map((copy) => copy.url), [second, first], "and the copies count in the order they were left, whichever was listed first");
 });

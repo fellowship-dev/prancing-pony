@@ -27,6 +27,7 @@ export interface StoredFile {
   body: ReadableStream | null;
   customMetadata?: Kept;
   httpMetadata?: { contentType?: string };
+  uploaded?: Date;
 }
 
 export interface FileBucket {
@@ -110,6 +111,13 @@ export async function mayRead(env: Env, auth: FilesAuth, kept: Kept, as: string 
   return !!found && (await sees(env, auth, found, as)) && String(await directory(env).roomOpenedAt(kept.room)) === kept.room_opened_at;
 }
 
+export const linkOf = (origin: string, key: string): string => `${origin}/files/${key}`;
+
+export async function readable(env: Env, auth: FilesAuth, key: string, as: string | null, whole: boolean = true): Promise<StoredFile | null> {
+  const stored: StoredFile | null = whole ? await env.FILES.get(key) : await env.FILES.head(key);
+  return stored && (await mayRead(env, auth, stored.customMetadata || {}, as)) ? stored : null;
+}
+
 export async function keep(env: Env, auth: FilesAuth, request: Request, origin: string): Promise<KeptNow> {
   if (!env.FILES) throw new HttpError(404, NO_FILES);
   if (auth.guest) throw new HttpError(403, "guests cannot leave files; ask the innkeeper for a key");
@@ -133,18 +141,18 @@ export async function keep(env: Env, auth: FilesAuth, request: Request, origin: 
     await directory(env).uncountUpload({ holder: auth.label, day: today, bytes: bytes.byteLength });
     throw error;
   }
-  return { uploaded: { url: `${origin}/files/${id}/${name}`, name, type, bytes: bytes.byteLength, room: leftIn.room }, id, bytes, leftIn };
+  return { uploaded: { url: linkOf(origin, `${id}/${name}`), name, type, bytes: bytes.byteLength, room: leftIn.room }, id, bytes, leftIn };
 }
 
 export async function serve(env: Env, auth: FilesAuth, path: string, as: string | null = null): Promise<Response> {
-  const found = env.FILES && FILE_PATH.exec(path);
-  const stored = found && (await env.FILES.get(`${found[1]}/${found[2]}`));
-  if (!stored || !(await mayRead(env, auth, stored.customMetadata || {}, as))) throw new HttpError(404, "no such file");
+  const found: FileNamed | null = env.FILES ? fileAt(path) : null;
+  const stored: StoredFile | null = found && (await readable(env, auth, found.key, as));
+  if (!stored) throw new HttpError(404, "no such file");
   const type = safeType(stored.httpMetadata && stored.httpMetadata.contentType);
   return new Response(stored.body, {
     headers: {
       "content-type": type,
-      "content-disposition": `${SHOWN_IN_THE_PAGE.includes(type) ? "inline" : "attachment"}; filename="${found[2]}"`,
+      "content-disposition": `${SHOWN_IN_THE_PAGE.includes(type) ? "inline" : "attachment"}; filename="${found.name}"`,
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
       "cross-origin-resource-policy": "cross-origin",
