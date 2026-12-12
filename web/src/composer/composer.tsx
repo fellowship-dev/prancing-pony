@@ -116,7 +116,7 @@ export function mountComposer(at: HTMLFormElement) {
   at.addEventListener("mousedown", (event) => { if (event.target instanceof Element && event.target.closest("button")) event.preventDefault(); });
   effect(() => {
     const list = attaching.value, now = hearing.value, words = typed.value;
-    at.dataset.rows = focused.value || words || list.length || now ? "2" : "1";
+    at.dataset.rows = !touch || focused.value || words || list.length || now ? "2" : "1";
     at.toggleAttribute("data-hearing", !!now);
     render(<Composer list={list} now={now} secs={clock.value} offered={tools.value} words={words} />, at);
   });
