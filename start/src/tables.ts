@@ -3,7 +3,7 @@ import { Refused, WRITE_TO_US } from "./http.ts";
 import { RESERVED, slugIsWellFormed } from "./asked.ts";
 import type { Asked } from "./asked.ts";
 import { unseal } from "./secrets.ts";
-import { InnAnswered, addRoute, addressOf, dropRoute, joinLink, keepersInvitation, settleTheInn } from "./inn.ts";
+import { InnAnswered, addRoute, addressOf, dropRoute, joinLink, keepersInvitation, keepersLink, settleTheInn } from "./inn.ts";
 
 export interface TableRow {
   worker: string;
@@ -40,7 +40,7 @@ export interface Opened {
   name: string;
   address: string;
   invitation: string;
-  code: string;
+  open: string;
   keeper: string;
   claimedAt: string;
 }
@@ -103,7 +103,7 @@ export async function claimReady(env: Env, opener: Opener, asked: Asked, now: Da
       const code = await keepersInvitation(table.address, token, now);
       routeId = await addRoute(env, asked.slug, table.worker);
       await env.DB.prepare("UPDATE tables SET state = 'claimed', route_id = ? WHERE worker = ?").bind(routeId, table.worker).run();
-      return { slug: asked.slug, name: asked.name, address: addressOf(env, asked.slug), invitation: joinLink(env, asked.slug, code), code, keeper: asked.keeper, claimedAt };
+      return { slug: asked.slug, name: asked.name, address: addressOf(env, asked.slug), invitation: joinLink(env, asked.slug, code), open: keepersLink(env, asked.slug, code, asked.keeper), keeper: asked.keeper, claimedAt };
     } catch (trouble) {
       const fault = faultOf(trouble);
       console.error(`claim of ${table.worker} failed: ${fault}`);
@@ -129,5 +129,5 @@ export const leaveTheQueue = (env: Env, emailHash: string) => env.DB.prepare("DE
 export async function newWayIn(env: Env, table: TableRow, now: Date): Promise<string | null> {
   if (!table.slug || (table.state !== "claimed" && table.state !== "paused")) return null;
   const token = await unseal(env.POOL_KEY, table.owner_token);
-  return joinLink(env, table.slug, await keepersInvitation(table.address, token, now));
+  return keepersLink(env, table.slug, await keepersInvitation(table.address, token, now), table.keeper || "");
 }

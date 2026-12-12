@@ -45,7 +45,7 @@ async function serveTheQueue(env: Env, now: Date): Promise<string[]> {
       if (!opened) break;
       await leaveTheQueue(env, asked.email_hash);
       served.push(opened.slug);
-      await send(env, asked.email, queuedLetter(opened.name, opened.address, opened.invitation, opened.claimedAt));
+      await send(env, asked.email, queuedLetter(opened.name, opened.address, opened.open, opened.claimedAt));
     } catch (trouble) {
       console.error(`the request waiting for ${asked.slug} was not served: ${faultOf(trouble)}`);
       if (trouble instanceof Refused && trouble.status < 500) await leaveTheQueue(env, asked.email_hash).catch(() => undefined);

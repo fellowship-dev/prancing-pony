@@ -16,7 +16,7 @@ test("a right code claims the oldest ready table: the inn is named and tinted wi
   const answered = await claimAcme(world);
   assert.equal(answered.status, 201);
   const code = answered.data.invitation.split("/join/")[1];
-  assert.deepEqual(answered.data, { slug: "acme", name: "Acme Inn", address: "https://acme.prancingpony.chat", invitation: "https://acme.prancingpony.chat/join/" + code, open: "https://acme.prancingpony.chat/#keeper=" + code, keeper: "Max" });
+  assert.deepEqual(answered.data, { slug: "acme", name: "Acme Inn", address: "https://acme.prancingpony.chat", invitation: "https://acme.prancingpony.chat/join/" + code, open: "https://acme.prancingpony.chat/#keeper=" + code + "&name=Max", keeper: "Max" });
 
   const named = world.asked.find(({ address }) => address === tableAddress(1) + "/api/inn");
   assert.equal(named.method, "POST");
@@ -54,7 +54,7 @@ test("one trial per verified email: the same address, a +tag or capitals, gets a
   assert.match(again.data.error, /already keeps Acme Inn/);
   const letter = world.letters.at(-1);
   assert.equal(letter.to, "max@lexgo.cl", "the new way in goes to the address on record, not the one typed");
-  assert.match(letter.text, /https:\/\/acme\.prancingpony\.chat\/join\/\S+/);
+  assert.match(letter.text, /https:\/\/acme\.prancingpony\.chat\/#keeper=[a-z0-9]+&name=Max\n/);
   assert.equal(world.rows("SELECT * FROM tables WHERE state = 'ready'").length, 1);
 });
 
@@ -97,7 +97,17 @@ test("with no ready table the request is kept, and the next table handed to the 
   const letter = world.letters.at(-1);
   assert.equal(letter.to, "max@lexgo.cl");
   assert.equal(letter.subject, "Acme Inn is open");
-  assert.match(letter.text, /https:\/\/acme\.prancingpony\.chat\/join\/\S+/);
+  assert.match(letter.text, /https:\/\/acme\.prancingpony\.chat\/#keeper=[a-z0-9]+&name=Max\n/);
+});
+
+test("the keeper's link carries the name the keeper gave, encoded for an address, after the code in the fragment", async () => {
+  const world = startWorld();
+  await world.fill(1);
+  const answered = await claimAcme(world, "max@lexgo.cl", { ...ACME, keeper: "Max F. & Co" });
+  assert.equal(answered.status, 201);
+  const code = answered.data.invitation.split("/join/")[1];
+  assert.equal(answered.data.open, `https://acme.prancingpony.chat/#keeper=${code}&name=Max%20F.%20%26%20Co`);
+  assert.equal(new URLSearchParams(new URL(answered.data.open).hash.slice(1)).get("name"), "Max F. & Co");
 });
 
 test("a table whose inn refuses its owner token is set aside as failed, with the fault, and the claim takes the next one", async () => {

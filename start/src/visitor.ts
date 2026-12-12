@@ -149,7 +149,7 @@ export async function claim(env: Env, request: Request, now: Date): Promise<Resp
   }
   await leaveTheQueue(env, emailHash);
   await mailQuietly(env, email.typed, openLetter(opened.name, opened.address, opened.claimedAt, env.START_PAGE));
-  return answer(201, { slug: opened.slug, name: opened.name, address: opened.address, invitation: opened.invitation, open: `${opened.address}/#keeper=${opened.code}`, keeper: opened.keeper });
+  return answer(201, { slug: opened.slug, name: opened.name, address: opened.address, invitation: opened.invitation, open: opened.open, keeper: opened.keeper });
 }
 
 export async function addressFree(env: Env, slug: string): Promise<Response> {

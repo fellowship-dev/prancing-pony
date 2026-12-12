@@ -69,4 +69,6 @@ export async function dropRouteOf(env: Env, slug: string): Promise<void> {
 }
 
 export const addressOf = (env: Env, slug: string): string => `https://${slug}.${env.ZONE}`;
+export const keepersLink = (env: Env, slug: string, code: string, keeper: string): string =>
+  `${addressOf(env, slug)}/#keeper=${code}${keeper ? "&name=" + encodeURIComponent(keeper) : ""}`;
 export const joinLink = (env: Env, slug: string, code: string): string => `${addressOf(env, slug)}/join/${code}`;
