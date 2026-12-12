@@ -1674,7 +1674,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const toldTwice = await soon(`${lateNotes} === 2`, 4000);
     const afterReopen = { told: toldTwice, ...(await run(boxNow)), posts: await run("window.walkStatusPosts"), kept: await statusKept(meAs) };
     await shot(`${size.name}-save-refused-after-reopen`);
-    await run(`window.fetch = window.walkPromptFetch; ponyWalk.closeSheet(); [...document.querySelectorAll('#log .note')].filter((one) => one.textContent.includes(${JSON.stringify(lateRefusal)})).forEach((one) => one.remove())`);
+    await run(`window.fetch = window.walkPromptFetch; ponyWalk.closeSheet(); ponyWalk.forgetNotes((one) => one.text.includes(${JSON.stringify(lateRefusal)}))`);
     check(size.name, "a refusal that comes after Cancel is said in the room's lines as a notice, and is not written into the closed box nor into a box opened since, whose Save is on and reads Save", afterCancel.told && !afterCancel.open && !afterCancel.written && afterCancel.posts === 1 && afterReopen.told && afterReopen.open && !afterReopen.written && !afterReopen.off && afterReopen.reads === "Save" && afterReopen.posts === 1 && afterReopen.kept === twiceStatus, JSON.stringify({ afterCancel, afterReopen }));
     await saveInEditBox({ Status: "" });
     if (!(await run("ponyWalk.sockets"))) {
@@ -1755,11 +1755,11 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const pair = (await (await fetch(`${innBase}/api/rooms/${room}/messages?limit=10`, { headers: asWalk })).json()).messages;
     const theirLine = pair.find((m) => m.body === `theirs ${secret} (test line)`).seq, myLine = pair.find((m) => m.body === `mine ${secret} (test line)`).seq;
     if ((await post(`/api/rooms/${room}/messages/${theirLine}/hide`, {})).ok) {
-      const bodyOf = (seq) => `ponyWalk.chipRows.get(${seq}).chips.closest('.msg').querySelector('.body')`;
+      const bodyOf = (seq) => `ponyWalk.lineAt(${seq}).row.querySelector('.body')`;
       await until(`${bodyOf(theirLine)}.textContent === "hidden by walk-outside · tap to read"`, "a hidden line folds at once");
       const folded = await run(`(() => { const body = ${bodyOf(theirLine)}; const before = document.getElementById('log').textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelector('.fold').click(); const open = body.textContent.includes(${JSON.stringify("theirs " + secret)}); body.querySelectorAll('.fold')[0].click(); return { before, open, again: body.textContent === "hidden by walk-outside · tap to read" }; })()`);
       check(size.name, "a hidden line folds to who hid it, one tap reads its words, another folds it again", !folded.before && folded.open && folded.again, JSON.stringify(folded));
-      const offers = await run(`(() => { const has = (seq, label) => { ponyWalk.openPicker(seq, ponyWalk.chipRows.get(seq).chips.closest('.msg').querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === label); ponyWalk.closePicker(); return there; }; return { mine: has(${myLine}, 'Hide this line'), theirs: has(${theirLine}, 'Show this line again'), moderator: ponyWalk.owner || (ponyWalk.tagsOf[ponyWalk.me.nick] || []).includes("moderator") }; })()`);
+      const offers = await run(`(() => { const has = (seq, label) => { ponyWalk.openPicker(seq, ponyWalk.lineAt(seq).row.querySelector('.addreact')); const there = [...document.querySelectorAll('#picker button')].some((b) => b.getAttribute('aria-label') === label); ponyWalk.closePicker(); return there; }; return { mine: has(${myLine}, 'Hide this line'), theirs: has(${theirLine}, 'Show this line again'), moderator: ponyWalk.owner || (ponyWalk.tagsOf[ponyWalk.me.nick] || []).includes("moderator") }; })()`);
       await run(`ponyWalk.hideOrShow(${myLine}, "hide")`);
       await until(`${bodyOf(myLine)}.querySelector('.fold') !== null`, "the page hides its own line");
       await post(`/api/rooms/${room}/messages/${theirLine}/show`, {});
@@ -2031,7 +2031,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const refusedByBrowser = await run(notifyRow);
       await showRooms(false);
       await shot(`${size.name}-notify-refused`);
-      await run(`[...document.querySelectorAll('#log .note')].filter((one) => one.textContent === ${JSON.stringify(NOTIFY_REFUSED)}).forEach((one) => one.remove())`);
+      await run(`ponyWalk.forgetNotes((one) => one.text === ${JSON.stringify(NOTIFY_REFUSED)})`);
       await showRooms(true);
       check(size.name, "when the browser refuses, the room says once that this browser is not allowing notifications for this page, and the row still says Notify me of mentions", refusedByBrowser.label === NOTIFY_OFF && refusedByBrowser.refusals === 1 && refusedByBrowser.kept === "off" && refusedByBrowser.seen, JSON.stringify(refusedByBrowser));
 
