@@ -12,6 +12,7 @@
     "test:client": "node --import ./test/register.mjs --test \"test/client/*.test.mjs\"",
     "types": "npx --yes --package typescript@5.9.3 tsc --pretty false",
     "types:page": "npx --yes --package typescript@5.9.3 tsc -p web --pretty false",
+    "types:start": "npx --yes --package typescript@5.9.3 tsc -p start --pretty false",
     "build:page": "node web/build.mjs"
   },
   "devDependencies": {

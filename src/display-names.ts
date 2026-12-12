@@ -1,3 +1,7 @@
+import { displayNameWithNothingHiddenInIt } from "./inn-rules.ts";
+
+export { displayNameWithNothingHiddenInIt };
+
 const LOOK_ALIKES_OF_EACH_LATIN_LETTER = { a: "аα", b: "вβ", c: "сϲ", d: "ԁ", e: "еε", g: "ɡ", h: "һнΗ", i: "іιı", j: "јϳ", k: "кκ", l: "ӏ", m: "мΜ", n: "пηΝ", o: "оο", p: "рρ", q: "ԛ", r: "г", s: "ѕ", t: "тτ", u: "υ", v: "νѵ", w: "ԝω", x: "хχ", y: "уγүΥ", z: "Ζ" };
 const LATIN_LETTER_IT_LOOKS_LIKE = new Map(Object.entries(LOOK_ALIKES_OF_EACH_LATIN_LETTER).flatMap(([latin, lookAlikes]) => [...lookAlikes].map((lookAlike) => [lookAlike, latin])));
 const asTheLatinLetterItLooksLike = (letter) => LATIN_LETTER_IT_LOOKS_LIKE.get(letter) ?? LATIN_LETTER_IT_LOOKS_LIKE.get(letter.toLowerCase()) ?? letter.toLowerCase();
@@ -8,10 +12,6 @@ export const usernameADisplayNameReadsAs = (display) => withoutHyphensAndUndersc
 export const isAUsernameWrittenItsOwnWay = (display: string, username: string): boolean => withoutHyphensAndUnderscores(usernameADisplayNameIsWrittenAs(display)) === withoutHyphensAndUnderscores(usernameADisplayNameIsWrittenAs(username));
 
 export const READS_AS_ANOTHERS_USERNAME = "that reads as someone else's username here; choose a display name that is not another's name";
-
-const HIDDEN_OR_TURNS_LETTERS_AROUND = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u034F\u115F\u1160\u2800\u3164\uFFA0]/gu;
-
-export const displayNameWithNothingHiddenInIt = (written) => String(written ?? "").replace(/\s+/g, " ").replace(HIDDEN_OR_TURNS_LETTERS_AROUND, "").replace(/ +/g, " ").trim();
 
 const MORE_MARKS_ON_ONE_LETTER_THAN_WRITING_NEEDS = /[\p{Mn}\p{Me}]{3,}/u;
 const LATIN_LETTER = /\p{Script=Latin}/u;

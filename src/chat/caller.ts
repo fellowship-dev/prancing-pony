@@ -2,8 +2,11 @@ import { HttpError, innKey, innKeyHex, sha256, signText } from "../records.ts";
 import { displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
 import { DM_ROOM_PREFIX, holdsItsPlaceAs } from "../directory.ts";
 import type { InnSettingsKept, NotifyLevel } from "../directory.ts";
+import { TINTS } from "../inn-rules.ts";
+import type { Tint } from "../inn-rules.ts";
 
-export { HttpError, sha256 };
+export { HttpError, TINTS, sha256 };
+export type { Tint };
 
 export const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const MAX_BODY = 4000;
@@ -26,8 +29,6 @@ export const MOST_AN_ABOUT_SAYS = 200;
 export const aboutAsOneLine = (written: unknown): string => displayNameWithNothingHiddenInIt(written);
 const aboutTheInn = (env: Env): string => aboutAsOneLine(env.INN_ABOUT).slice(0, MOST_AN_ABOUT_SAYS);
 
-export const TINTS = ["hall", "dusk", "moss", "plum", "ember"] as const;
-export type Tint = (typeof TINTS)[number];
 const TINT_WHEN_UNSET: Tint = "hall";
 export type InnSettings = { name: string; about: string | null; tint: Tint; paused: boolean };
 const isATint = (asked: unknown): asked is Tint => (TINTS as readonly unknown[]).includes(asked);
