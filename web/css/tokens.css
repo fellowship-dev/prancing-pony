@@ -2,7 +2,7 @@
   color-scheme: light dark;
   --surface-page: light-dark(#f4ecdd, #1d140d); --surface-raised: light-dark(#fbf6ec, #2a1d13); --surface-sunken: light-dark(#efe5d2, #170f0a); --surface-sidebar: light-dark(#fbf6ec, #231810); --surface-rail: light-dark(#ecdfc6, #160f09); --surface-note: light-dark(#f4e6c8, #241910); --surface-hover: light-dark(rgba(107, 66, 38, 0.05), rgba(255, 197, 110, 0.035)); --surface-selected: light-dark(rgba(107, 66, 38, 0.08), rgba(255, 197, 110, 0.08)); --surface-overlay: light-dark(rgba(27, 18, 12, 0.42), rgba(10, 6, 3, 0.6)); --text: light-dark(#2e2117, #f1e3c7); --text-muted: light-dark(#5c4835, #cbb693); --text-link: light-dark(#94500f, #f2a94e); --text-on-accent: light-dark(#2b1d12, #2b1d12); --border: light-dark(#dccbaa, #493524); --border-strong: light-dark(#b59a73, #6b4e36); --accent: light-dark(#e8912d, #e8912d); --accent-hover: light-dark(#ffc56e, #ffc56e); --accent-edge: light-dark(#9a4f0c, #9a4f0c); --accent-soft: light-dark(rgba(232, 145, 45, 0.12), rgba(232, 145, 45, 0.13)); --focus: light-dark(#94500f, #ffc56e); --positive: light-dark(#4f6b3a, #94b573); --negative: light-dark(#a8331a, #f08a6e); --glow: light-dark(rgba(232, 145, 45, 0.16), rgba(232, 145, 45, 0.2)); --trim-start: light-dark(#c8925a, #6b4226); --trim-end: light-dark(#9a6a40, #3a2314); --shadow-tint: light-dark(rgba(43, 29, 18, 0.5), rgba(0, 0, 0, 0.8));
   --idle: var(--border); --away: .6; --trim-size: 3px;
-  --font-display: Fraunces, Georgia, serif; --font-text: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif; --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --font-display: Fraunces, Georgia, serif; --font-text: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
   --text-2xs: 11px; --text-xs: 12px; --text-sm: 13px; --text-md: 15px; --text-base: 16px; --text-lg: 19px;
   --weight-semibold: 600; --weight-display: 650; --weight-bold: 700; --leading-tight: 1.35; --leading-chat: 1.5; --tracking-display: -0.015em; --tracking-tag: 0.08em;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
@@ -11,7 +11,7 @@
   --avatar-line: 36px; --line-gap: 10px; --line-pad-y: 6px; --text-chat: 16px; --control-h: 40px;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --idle: #a08a6a; --away: .85; }
+  :root { --idle: #b59a73; --away: .85; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-hover: 0.01ms; }
