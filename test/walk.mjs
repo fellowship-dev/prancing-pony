@@ -70,7 +70,7 @@ const browserColors = () => {
     const [more, less] = [light(one), light(other)].sort((a, b) => b - a);
     return (more + 0.05) / (less + 0.05);
   };
-  return { read, contrast };
+  return { read, light, contrast };
 };
 const asWalk = { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" };
 const slowed = [];
@@ -954,7 +954,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(400);
       await shot(`${size.name}-people-dark`);
       const inDark = await run(`(() => {
-        const { read, contrast: exactContrast } = (${browserColors})();
+        const { read, light, contrast: exactContrast } = (${browserColors})();
         const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
         const chain = (node) => { const up = []; for (let at = node; at instanceof Element; at = at.parentElement) up.unshift(at); return up; };
         const behind = (node) => chain(node).reduce((under, at) => over(read(getComputedStyle(at).backgroundColor), under), { r: 255, g: 255, b: 255, a: 1 });
