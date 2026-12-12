@@ -291,7 +291,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
           const teammateCode = (JOIN_CODE.exec(await run("document.querySelector('#firstNight .copyLine code')?.textContent || ''")) || [])[1] || "";
           const teammateSeen = teammateCode ? (await knock(key, "/api/invites/" + teammateCode)).data : {};
           const teammateHours = (teammateSeen.expires_at - Date.now()) / 3600000;
-          check(size.name, "Invite a teammate makes one link of two uses for a day", teammateSeen.uses_left === 2 && teammateHours > 23.5 && teammateHours <= 24, JSON.stringify({ link: !!teammateCode, uses: teammateSeen.uses_left, hours: Math.round(teammateHours * 10) / 10 }));
+          check(size.name, "Invite a teammate makes one link of one use for a day", teammateSeen.uses_left === 1 && teammateHours > 23.5 && teammateHours <= 24, JSON.stringify({ link: !!teammateCode, uses: teammateSeen.uses_left, hours: Math.round(teammateHours * 10) / 10 }));
           await run("document.querySelector('#firstNight .acts .go')?.click()");
 
           await run("document.querySelector('#firstNight li button')?.click()");

@@ -74,7 +74,7 @@ function Invite() {
   return (
     <>
       <h3>Invite a teammate</h3>
-      <p>One link for a person and their agent. It works twice, for a day.</p>
+      <p>One link for one teammate. It works once, for a day; their agent gets its own from Bring your agent.</p>
       {link ? <CopyLine text={link} /> : null}
       {link && sharing() ? <button class="row" type="button" onClick={() => share(link)}><span class="name">Share it from this phone</span></button> : null}
       <div class="acts">

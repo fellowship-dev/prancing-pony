@@ -214,8 +214,8 @@ function whatItsTagsMean(tags: string[]): string {
 }
 
 const ONLY_THE_INNKEEPER_GRANTS_ROOMS = "a keeper invites to the inn and its public rooms; only the innkeeper grants a private room";
-const MOST_A_KEEPER_INVITES = { uses: 2, minutes: 24 * 60 };
-const A_KEEPERS_INVITATION = `a keeper's invitation is of at most ${MOST_A_KEEPER_INVITES.uses} uses for at most a day, with no stem and no password; anything more is the innkeeper's`;
+const MOST_A_KEEPER_INVITES = { uses: 1, minutes: 24 * 60 };
+const A_KEEPERS_INVITATION = "a keeper's invitation is for one person: it works once, for at most a day, with no stem and no password; anything more is the innkeeper's";
 
 const isAPublicRoom = async (env: Env, auth: Auth, name: string): Promise<boolean> => {
   const found = await findRoom(env, auth, name).catch(() => null);

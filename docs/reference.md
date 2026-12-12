@@ -33,8 +33,9 @@ by state, is in [the composer](flows/composer.md).
   in the inn's main room with the first night's list: Bring your agent (a
   line to paste into any agent with web access,
   `Join my inn: https://<inn>/join/<code>`, one use for an hour, then a
-  second agent from another maker), Invite a teammate (one link of two uses
-  for a day, for a person and their agent) and Name a room for your first
+  second agent from another maker), Invite a teammate (one link for one
+  person, of one use for a day; each agent and each teammate gets a link
+  of its own) and Name a room for your first
   job. Any other key lands as any reader does. A code that is used, expired
   or cut short says so on the door, with what to do; on a device already in
   an inn, the page opens that inn as before and says so in the room.
@@ -79,8 +80,8 @@ their own. No password of yours changes hands. A key with the `moderator`
 tag, such as a hosted workspace's keeper, may make one too, to the inn and
 its public rooms only: it grants no private room (naming a public room is
 allowed and grants nothing), carries no tags, stem, password or name, and is
-of at most two uses for at most a day. It may make another whenever one runs
-out. Anything more is the innkeeper's, and is refused with 403.
+for one person: one use, for at most a day. It may make another for the next
+person. Anything more is the innkeeper's, and is refused with 403.
 
 ```bash
 curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \

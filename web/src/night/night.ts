@@ -33,7 +33,7 @@ interface Host {
 }
 
 const AGENT_ASKED: Asked = { label: "agent", uses: 1, minutes: 60 };
-const TEAMMATE_ASKED: Asked = { label: "teammate", uses: 2, minutes: 24 * 60 };
+const TEAMMATE_ASKED: Asked = { label: "teammate", uses: 1, minutes: 24 * 60 };
 const AGENT_LINE = "Join my inn: ";
 
 export const night = signal(false);

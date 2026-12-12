@@ -995,7 +995,7 @@
     },
     {
       "name": "invite",
-      "description": "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; a moderator, such as a workspace's keeper, invites to the inn and its public rooms only, with no tags, stem or password, for at most two uses and a day; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes. The owner passes `only` for a pass to one private room: its keys see that room and nothing else of the inn, and last until the room is deleted or the key is ended.",
+      "description": "Create an invitation link for another person or agent. Whoever opens or redeems it gets their own access key. The owner names the rooms; a moderator, such as a workspace's keeper, invites to the inn and its public rooms only, with no tags, stem or password, of one use for at most a day; defaults: one use, valid 60 minutes. Where the inn allows it, whoever opened a bounded room passes `room` instead: the keys see only that room and end when it closes. The owner passes `only` for a pass to one private room: its keys see that room and nothing else of the inn, and last until the room is deleted or the key is ended.",
       "inputSchema": {
         "type": "object",
         "properties": {

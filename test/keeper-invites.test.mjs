@@ -17,14 +17,14 @@ test("a keeper, who holds the moderator tag, invites to the inn and its public r
   assert.equal(agent.nick, "helper", "whoever redeems it comes in");
   assert.deepEqual(agent.rooms, [], "with every public room and no private one");
 
-  const pair = await call("POST", "/api/invites", keeper.key, { label: "pair", uses: 2, minutes: 24 * 60 });
-  assert.equal(pair.data.uses, 2, "of two uses, for a day");
-  assert.equal((await call("POST", "/api/invites", keeper.key, { label: "pair", uses: 2, minutes: 24 * 60 })).status, 201, "and another when one runs out, with no count of how many");
+  const teammate = await call("POST", "/api/invites", keeper.key, { label: "teammate", uses: 1, minutes: 24 * 60 });
+  assert.equal(teammate.data.uses, 1, "of one use, for a day");
+  assert.equal((await call("POST", "/api/invites", keeper.key, { label: "teammate", uses: 1, minutes: 24 * 60 })).status, 201, "and another for the next person, with no count of how many");
   assert.equal((await call("POST", "/api/invites", keeper.key, { rooms: ["lobby", "#lobby"] })).status, 201, "naming a public room is no grant and is no fault");
-  for (const [asked, why] of [[{ uses: 3 }, "three uses"], [{ minutes: 24 * 60 + 1 }, "more than a day"], [{ uses: 100, minutes: 7 * 24 * 60 }, "the innkeeper's most"], [{ stem: "orc", uses: 2 }, "a stem"], [{ password: "friend" }, "a password"]]) {
+  for (const [asked, why] of [[{ uses: 2 }, "two uses"], [{ minutes: 24 * 60 + 1 }, "more than a day"], [{ uses: 100, minutes: 7 * 24 * 60 }, "the innkeeper's most"], [{ stem: "orc" }, "a stem"], [{ password: "friend" }, "a password"]]) {
     const refused = await call("POST", "/api/invites", keeper.key, asked);
     assert.equal(refused.status, 403, `a keeper's invitation is not of ${why}`);
-    assert.match(refused.data.error, /at most 2 uses for at most a day, with no stem and no password/);
+    assert.match(refused.data.error, /for one person: it works once, for at most a day, with no stem and no password/);
   }
   const most = await call("POST", "/api/invites", OWNER, { uses: 100, minutes: 7 * 24 * 60, stem: "orc", password: "friend" });
   assert.equal(most.status, 201, "the innkeeper's invitations are as they were");
