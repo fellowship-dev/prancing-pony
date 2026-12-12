@@ -55,12 +55,13 @@ The request goes on unchanged: the claim Worker reads the whole path, with
 | `POST /api/start/pool/sweep` | The pool script, with `POOL_TOKEN` | Pauses trials, frees addresses, names trials due for deletion |
 | `POST /api/start/pool/deleted` | The pool script, with `POOL_TOKEN` | Records a trial as deleted |
 | `POST /api/start/pool/keep` | The pool script, with `POOL_TOKEN` | Marks a trial kept: never paused or deleted |
+| `POST /api/start/pool/unkeep` | The pool script, with `POOL_TOKEN` | Makes a kept trial a trial again |
 
 Every `POST` wants its body as JSON with `content-type: application/json`,
 and answers 415 to anything else, so a form on another site cannot ask for a
 code.
 
-The pool's five paths are reached through the site's address like the rest,
+The pool's six paths are reached through the site's address like the rest,
 and answer 401 to anything but `Authorization: Bearer <POOL_TOKEN>`.
 
 `app.prancingpony.chat` is not the claim Worker's: only the email's sender
@@ -105,11 +106,19 @@ address is on that name.
 
 The keeper's link is `https://<slug>.<zone>/#keeper=<code>&name=<name>`:
 the invitation's code, then the name the keeper gave, URL-encoded, both in
-the fragment so that neither reaches a server's log. The inn's page reads
-both and redeems the invitation under that name without asking again. The
-claim's `open`, the letter to someone who waited and the new-way-in letter
-all carry this link; the letter sent when an inn opens at once carries the
-address only.
+the fragment so that neither reaches a server's log. The claim's `open`,
+the letter to someone who waited and the new-way-in letter all carry this
+link; the letter sent when an inn opens at once carries the address only.
+
+This link needs a reader in the inn's page: the part that takes `keeper`
+and `name` from the fragment and redeems the invitation under that name
+without asking again. That reader is not in this change. It lands on
+`main` separately, and a workspace filled from a commit without it shows
+the ordinary splash at this link: the keeper is not let in, and the
+invitation stays unused. So fill the pool only from a `main` that has the
+reader, and `upgrade --all` any workspace filled before it. Until then the
+claim's `invitation`, `<address>/join/<code>`, is the link that works on
+any commit.
 
 The code is spent when the inn opens, when the request is kept, and when the
 email already had a trial. After any other answer the same code is still
@@ -180,10 +189,23 @@ its route removed if one was added, the workspace `ready` again (or `failed`
 when the routes could not be read), and the email free to try again.
 
 A request that waits is served, oldest first, each time the pool takes a
-new workspace. One that cannot be served does not stop the others, and one
-the inn refuses is dropped. Someone waiting may ask again with the same
-address, and once their email holds an inn their place in the queue is
-gone.
+new workspace and on each `sweep`. It leaves the queue only once its letter
+has gone out: if the workspace was set up and the letter failed, the next
+fill or sweep makes a fresh keeper's link for that inn and sends it. One
+that cannot be served does not stop the others; it keeps its place, and the
+answer to the fill or sweep names it and why under `not_served` (its
+address, never its email), which the script prints. A request the inn
+refuses for its name stays there until someone writes to the person and
+removes the row by hand in D1. Someone waiting may ask again with the same
+address, and once their email claims an inn directly their place in the
+queue is gone.
+
+If a route was made and Cloudflare's answer was lost, the claim removes the
+route by its pattern, and only when it points at that workspace's own
+Worker: a route of the same address that belongs to another Worker is never
+touched. The write that records a claim takes effect only while the
+workspace is still `claiming` for that email, so a claim that finishes after
+the sweep took its workspace back is refused and changes nothing.
 
 ## For a self-hoster
 
@@ -225,7 +247,12 @@ address.
    under [Where it answers](#where-it-answers). If none does, add
    `"routes": [{ "pattern": "<your site>/api/start/*", "zone_name": "<your zone>" }]`
    to your copy of `start/wrangler.jsonc` instead.
-8. `pool fill 3`, then `pool status`.
+8. Before the first fill, check that the checkout is a `main` that has the
+   inn page's keeper reader (see the keeper's link under
+   [What a person sees](#what-a-person-sees)): `pool fill` deploys the
+   checkout, and the keeper's link only lets the keeper in on a workspace
+   that has it.
+9. `pool fill 3`, then `pool status`.
 
 The claim Worker calls each workspace at its `workers.dev` address, so the
 workspaces keep `workers.dev` on; `global_fetch_strictly_public` lets one
@@ -242,10 +269,12 @@ node bin/pool.mjs status
 node bin/pool.mjs fill 5 --dry-run
 node bin/pool.mjs sweep --dry-run
 node bin/pool.mjs keep acme
+node bin/pool.mjs unkeep acme
 ```
 
 The script asks the claim Worker at `PONY_START_ADDRESS` followed by
-`/pool`, `/pool/tables`, `/pool/sweep`, `/pool/deleted` or `/pool/keep`,
+`/pool`, `/pool/tables`, `/pool/sweep`, `/pool/deleted`, `/pool/keep` or
+`/pool/unkeep`,
 through the
 site's address like any visitor, with `PONY_POOL_TOKEN` as its bearer token.
 
@@ -258,9 +287,12 @@ pinned wrangler, the keys folder, the register, `--dry-run` with
 Asks the claim Worker for every workspace it holds: Worker, state
 (`ready`, `claiming` while a claim is setting it up, `claimed`, `paused`,
 `deleted`, `failed`), address, when it was filled, claimed, paused, written
-to and kept, and a fault. It says when fewer than three are ready,
-and names any workspace in the register that the claim Worker has not been
+to and kept, and a fault. It names any workspace in the register that the claim Worker has not been
 given yet. No email and no token is ever in the answer.
+
+When fewer than three workspaces are ready, or anyone is waiting, the last
+line is `LOW: <n> ready, <n> queued` and the script leaves with 1; otherwise
+it leaves with 0 and prints no such line.
 
 ### `fill <n>`
 
@@ -293,6 +325,8 @@ Asks the claim Worker (`POST /api/start/pool/sweep`) to:
   the answer and is sent again by the next sweep;
 - undo a claim left unfinished for ten minutes (see
   [How a claim works](#how-a-claim-works));
+- serve whoever is waiting: a ready workspace for each, and the letter
+  again for anyone whose letter did not go out;
 - free the address of each trial deleted at least 60 days after its claim.
 
 It answers with the trials due for deletion: paused, with a paused letter
@@ -326,8 +360,14 @@ once the person is to stay. It asks the claim Worker
 (`POST /api/start/pool/keep {slug}`), which marks the trial kept: the sweep
 never pauses or deletes it again. If it was paused, the claim Worker sets
 `paused: false` on its inn, so it can talk again at once. It answers 404
-when no open or paused trial has that address. Nothing un-keeps a trial;
-that is done by hand in D1.
+when no open or paused trial has that address.
+
+### `unkeep <address>`
+
+Undoes `keep` (`POST /api/start/pool/unkeep {slug}`): the trial is a trial
+again. The next sweep pauses it if its 14 days are over, writes to its
+keeper, and it is deleted no sooner than 16 days after that letter. It
+answers 404 when no kept trial has that address.
 
 ## What is not proven
 
@@ -346,6 +386,7 @@ any of it.
 
 - An agent asking for its person, `POST /api/start` with the email and the
   inn's name: that path answers 404.
-- A word to the operator when fewer than three workspaces are ready:
-  `pool status` says so when it is run, and nothing says so by itself.
+- A word to the operator, unasked, when fewer than three workspaces are
+  ready: `pool status` ends with `LOW` and leaves with 1 when it is run,
+  so a cron can watch it, and nothing runs it by itself.
 - A second letter before deletion. The paused letter is the one warning.

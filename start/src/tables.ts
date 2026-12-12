@@ -3,7 +3,7 @@ import { Refused, WRITE_TO_US } from "./http.ts";
 import { RESERVED, slugIsWellFormed } from "./asked.ts";
 import type { Asked } from "./asked.ts";
 import { unseal } from "./secrets.ts";
-import { InnAnswered, addRoute, addressOf, dropRoute, joinLink, keepersInvitation, keepersLink, settleTheInn } from "./inn.ts";
+import { InnAnswered, addRoute, addressOf, dropRoute, dropRouteOf, joinLink, keepersInvitation, keepersLink, settleTheInn } from "./inn.ts";
 
 export interface TableRow {
   worker: string;
@@ -51,6 +51,7 @@ const THE_NAME_IS_REFUSED = 400;
 const ENDINGS_TO_SUGGEST = ["-inn", "-hall", "-house"];
 const LONGEST_STEM = 26;
 const NOT_CLAIMED = "slug = NULL, name = NULL, tint = NULL, keeper = NULL, email = NULL, email_hash = NULL, route_id = NULL, claimed_at = NULL";
+const TRY_AGAIN = `Your inn didn't open just now. Try again in a minute, or ${WRITE_TO_US}.`;
 export const STILL_OPENING = "Your inn is still being opened. Try again in a few minutes.";
 
 export async function slugTaken(env: Env, slug: string, exceptFor = ""): Promise<boolean> {
@@ -74,7 +75,9 @@ export const tableOfEmail = (env: Env, emailHash: string): Promise<TableRow | nu
 export const faultOf = (trouble: unknown): string => (trouble instanceof Error ? trouble.message : "an unknown fault").slice(0, 300);
 
 export const unclaim = (env: Env, worker: string, state: "ready" | "failed", fault: string | null) =>
-  env.DB.prepare(`UPDATE tables SET state = ?, fault = ?, ${NOT_CLAIMED} WHERE worker = ?`).bind(state, fault, worker).run();
+  env.DB.prepare(`UPDATE tables SET state = ?, fault = ?, ${NOT_CLAIMED} WHERE worker = ? AND state = 'claiming'`).bind(state, fault, worker).run();
+
+class TableTakenBack extends Error {}
 
 async function takeAReadyTable(env: Env, opener: Opener, asked: Asked, claimedAt: string): Promise<TableRow | null> {
   try {
@@ -97,22 +100,27 @@ export async function claimReady(env: Env, opener: Opener, asked: Asked, now: Da
     const table = await takeAReadyTable(env, opener, asked, claimedAt);
     if (!table) return null;
     let routeId = "";
+    let routing = false;
     try {
       const token = await unseal(env.POOL_KEY, table.owner_token);
       await settleTheInn(table.address, token, { name: asked.name, tint: asked.tint });
       const code = await keepersInvitation(table.address, token, now);
+      routing = true;
       routeId = await addRoute(env, asked.slug, table.worker);
-      await env.DB.prepare("UPDATE tables SET state = 'claimed', route_id = ? WHERE worker = ?").bind(routeId, table.worker).run();
+      const kept = await env.DB.prepare("UPDATE tables SET state = 'claimed', route_id = ? WHERE worker = ? AND state = 'claiming' AND email_hash = ?").bind(routeId, table.worker, opener.emailHash).run();
+      if (!kept.meta.changes) throw new TableTakenBack(`${table.worker} was taken back while it was being set`);
       return { slug: asked.slug, name: asked.name, address: addressOf(env, asked.slug), invitation: joinLink(env, asked.slug, code), open: keepersLink(env, asked.slug, code, asked.keeper), keeper: asked.keeper, claimedAt };
     } catch (trouble) {
       const fault = faultOf(trouble);
       console.error(`claim of ${table.worker} failed: ${fault}`);
-      if (routeId) await dropRoute(env, routeId).catch(() => console.error(`the route ${routeId} was left behind`));
+      const unrouted = routeId ? dropRoute(env, routeId) : routing ? dropRouteOf(env, asked.slug, table.worker) : Promise.resolve();
+      await unrouted.catch(() => console.error(`a route for ${asked.slug} may be left behind`));
+      if (trouble instanceof TableTakenBack) throw new Refused(503, TRY_AGAIN);
       const tableAtFault = trouble instanceof InnAnswered && THE_TABLE_IS_AT_FAULT.has(trouble.status);
       await unclaim(env, table.worker, tableAtFault ? "failed" : "ready", tableAtFault ? fault : null);
       if (tableAtFault) continue;
       if (trouble instanceof InnAnswered && trouble.status === THE_NAME_IS_REFUSED) throw new Refused(400, "An inn can't take that name. Try another.", { field: "name" });
-      throw new Refused(503, `Your inn didn't open just now. Try again in a minute, or ${WRITE_TO_US}.`);
+      throw new Refused(503, TRY_AGAIN);
     }
   }
   return null;

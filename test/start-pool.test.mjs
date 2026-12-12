@@ -41,7 +41,7 @@ test("a table handed over is kept ready with its owner token sealed; handing it 
 
 test("the sweep pauses a trial on day 14 with its owner token and writes to its keeper; a dry run changes nothing", async () => {
   const world = await anAcmeTrial();
-  assert.deepEqual((await sweepOn(world, 13)).data, { dry_run: false, paused: [], to_delete: [], freed: [], reclaimed: [], faults: [] });
+  assert.deepEqual((await sweepOn(world, 13)).data, { dry_run: false, paused: [], to_delete: [], freed: [], reclaimed: [], faults: [], served: [], not_served: [] });
   const asked = world.asked.length;
   assert.deepEqual((await sweepOn(world, 14, true)).data.paused, ["acme"]);
   assert.equal(world.asked.length, asked);
@@ -128,7 +128,7 @@ test("a trial the operator keeps is never paused or deleted, a paused one talks 
   assert.equal((await keep("acme", "wrong")).status, 401);
   assert.equal((await keep("nobody")).status, 404);
   assert.deepEqual((await keep("acme")).data, { slug: "acme", worker: "pony-table-1", kept: true, resumed: false });
-  for (const days of [14, 30, 90]) assert.deepEqual((await sweepOn(world, days)).data, { dry_run: false, paused: [], to_delete: [], freed: [], reclaimed: [], faults: [] });
+  for (const days of [14, 30, 90]) assert.deepEqual((await sweepOn(world, days)).data, { dry_run: false, paused: [], to_delete: [], freed: [], reclaimed: [], faults: [], served: [], not_served: [] });
   assert.equal(world.rows("SELECT state FROM tables WHERE slug = 'acme'")[0].state, "claimed");
 
   const resting = await anAcmeTrial();
@@ -141,6 +141,20 @@ test("a trial the operator keeps is never paused or deleted, a paused one talks 
   assert.equal((await resting.call("POST", "/api/start/pool/deleted", { worker: "pony-table-1" }, { token: POOL_TOKEN, now: dayOf(30) })).status, 409);
   const status = await resting.call("GET", "/api/start/pool", null, { token: POOL_TOKEN });
   assert.ok(status.data.tables[0].kept_at);
+});
+
+test("a kept trial the operator lets go is a trial again: paused by the next sweep, written to, and deleted sixteen days after that letter", async () => {
+  const world = await anAcmeTrial();
+  const unkeep = (slug, token = POOL_TOKEN) => world.call("POST", "/api/start/pool/unkeep", { slug }, { token, now: dayOf(20) });
+  assert.equal((await unkeep("acme")).status, 404, "it was never kept");
+  assert.equal((await world.call("POST", "/api/start/pool/keep", { slug: "acme" }, { token: POOL_TOKEN, now: dayOf(1) })).status, 200);
+  assert.equal((await unkeep("acme", "wrong")).status, 401);
+  assert.deepEqual((await sweepOn(world, 19)).data.paused, []);
+  assert.deepEqual((await unkeep("acme")).data, { slug: "acme", kept: false });
+  assert.equal(world.rows("SELECT kept_at FROM tables WHERE slug = 'acme'")[0].kept_at, null);
+  assert.deepEqual((await sweepOn(world, 20)).data.paused, ["acme"]);
+  assert.deepEqual((await sweepOn(world, 35)).data.to_delete, []);
+  assert.equal((await sweepOn(world, 36)).data.to_delete.length, 1);
 });
 
 test("with no POOL_TOKEN set the pool answers nobody, and a POOL_KEY that is not 64 hex characters takes no table and says nothing of why", async () => {

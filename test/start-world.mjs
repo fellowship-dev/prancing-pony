@@ -78,6 +78,10 @@ export function startWorld({ inn = () => null, mailFails = null, routeFails = fa
     const method = options.method || "GET";
     if (address === ROUTES && method === "GET") return Response.json({ success: true, result: world.routes });
     if (address === ROUTES && world.routeFails) return Response.json({ success: false, errors: [{ code: 10020 }] }, { status: 409 });
+    if (address === ROUTES && world.routeLost) {
+      world.routes.push({ id: "route-" + ++world.routeIds, pattern: body.pattern, script: body.script });
+      return Response.json({ success: false }, { status: 500 });
+    }
     if (address === ROUTES) {
       world.routes.push({ id: "route-" + ++world.routeIds, pattern: body.pattern, script: body.script });
       return Response.json({ success: true, result: world.routes.at(-1) });

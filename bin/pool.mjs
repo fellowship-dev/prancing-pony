@@ -9,10 +9,12 @@ export const POOL_USAGE = [
   "  fill <n> [--dry-run]",
   "  sweep [--dry-run]",
   "  keep <address>",
+  "  unkeep <address>",
   "The claim Worker is asked at PONY_START_ADDRESS, or https://prancingpony.chat/api/start, where the site hands /api/start/* on to it.",
   "fill makes a files bucket for each table, opens it with bin/workspace.mjs, and hands its owner token to the claim Worker.",
   "sweep pauses trials on day 14 and writes to their keeper, deletes them 16 days after that letter (Worker, files bucket, keys, address) and frees their address on day 60.",
-  "keep marks the trial at <address>.<zone> as kept: the sweep never pauses or deletes it again, and if it was paused it can talk again.",
+  "keep marks the trial at <address>.<zone> as kept: the sweep never pauses or deletes it again, and if it was paused it can talk again. unkeep makes it a trial again.",
+  "status ends with LOW and leaves with 1 when fewer than three tables are ready or anyone is waiting.",
 ].join("\n");
 
 export const START_ADDRESS = "https://prancingpony.chat/api/start";
@@ -60,12 +62,18 @@ export async function status(world) {
     voice.complain(`the pool answered ${answered}: ${data.error || "no reason given"}`);
     return 1;
   }
-  voice.say(`ready ${data.ready}, waiting for a table ${data.queued}${data.few ? ". Fewer than three tables are ready: run pool fill." : ""}`);
+  voice.say(`ready ${data.ready}, waiting for a table ${data.queued}`);
   for (const table of data.tables) voice.say([table.worker, table.state, table.slug || "-", table.claimed_at || table.filled_at, table.fault || ""].join("\t").trimEnd());
   const known = new Set(data.tables.map((table) => table.worker));
   for (const entry of readRegister(dir).filter(isPoolEntry)) if (!known.has(entry.worker)) voice.say(`${entry.worker}\t${entry.state}\tnot in the pool yet: pool fill 0 hands it over`);
-  return 0;
+  if (!data.few && !data.queued) return 0;
+  voice.say(`LOW: ${data.ready} ready, ${data.queued} queued`);
+  return 1;
 }
+
+const sayTheQueue = (voice, data) => {
+  for (const waiting of data.not_served || []) voice.complain(`waiting and not served, ${waiting}`);
+};
 
 async function handOver(world, voice, start, dir, slug, dryRun) {
   if (dryRun) {
@@ -84,6 +92,7 @@ async function handOver(world, voice, start, dir, slug, dryRun) {
   record(dir, { ...entry, state: "ready" });
   const served = Array.isArray(data.served) && data.served.length ? `; it opened ${data.served.join(", ")} for someone waiting` : "";
   voice.say(`${slug} is ready in the pool${served}`);
+  sayTheQueue(voice, data);
   return 0;
 }
 
@@ -214,25 +223,28 @@ export async function sweep(world, { dryRun = false }) {
   for (const worker of data.reclaimed) voice.say(`${worker} ${done}taken back: a claim of it was left unfinished`);
   for (const slug of data.freed) voice.say(`${slug} ${done}freed: its address may be taken again`);
   for (const fault of data.faults) voice.complain(fault);
+  for (const slug of data.served || []) voice.say(`${slug} ${done}opened for someone waiting`);
+  sayTheQueue(voice, data);
   if (!dryRun && data.to_delete.some((due) => due.files) && (!world.env.CLOUDFLARE_API_TOKEN || !world.env.CLOUDFLARE_ACCOUNT_ID)) {
     voice.complain("Trials are due for deletion with files buckets to empty, and CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not both set. Nothing was deleted.");
     return 1;
   }
-  let result = data.faults.length ? 1 : 0;
+  let result = data.faults.length || (data.not_served || []).length ? 1 : 0;
   for (const due of data.to_delete) if ((await deleteTable(world, voice, start, dir, due, dryRun)) !== 0) result = 1;
   return result;
 }
 
-export async function keep(world, { slug }) {
+export async function keep(world, { slug, kept = true }) {
   if (!slug) throw new Refusal(POOL_USAGE);
   const voice = voiceOf(world);
   const start = startOf(world, voice);
-  const { status: answered, data } = await askThePool(world, start, "POST", "/pool/keep", { slug });
+  const { status: answered, data } = await askThePool(world, start, "POST", kept ? "/pool/keep" : "/pool/unkeep", { slug });
   if (answered !== 200) {
     voice.complain(`the pool answered ${answered}: ${data.error || "no reason given"}`);
     return 1;
   }
-  voice.say(`${slug} (${data.worker}) is kept: the sweep leaves it alone${data.resumed ? ", and it can talk again" : ""}`);
+  if (kept) voice.say(`${slug} (${data.worker}) is kept: the sweep leaves it alone${data.resumed ? ", and it can talk again" : ""}`);
+  else voice.say(`${slug} is a trial again: the sweep pauses it once its 14 days are over, writes to its keeper, and deletes it 16 days after that letter`);
   return 0;
 }
 
@@ -243,7 +255,7 @@ export async function main(argv, world) {
     if (verb === "status") return await status(world);
     if (verb === "fill") return await fill(world, { count, dryRun });
     if (verb === "sweep") return await sweep(world, { dryRun });
-    if (verb === "keep") return await keep(world, { slug: count });
+    if (verb === "keep" || verb === "unkeep") return await keep(world, { slug: count, kept: verb === "keep" });
     throw new Refusal(POOL_USAGE);
   } catch (trouble) {
     if (!(trouble instanceof Refusal)) throw trouble;

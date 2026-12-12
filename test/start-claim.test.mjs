@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { ACME, NOON, POOL_TOKEN, ROUTES, ROUTES_TOKEN, startWorld, tableAddress, tableOwnerToken } from "./start-world.mjs";
 import { MOST_AN_INN_NAME_SAYS, TINTS as THE_INNS_TINTS } from "../src/inn-rules.ts";
@@ -109,6 +110,8 @@ test("the keeper's link carries the name the keeper gave, encoded for an address
   const code = answered.data.invitation.split("/join/")[1];
   assert.equal(answered.data.open, `https://acme.prancingpony.chat/#keeper=${code}&name=Max%20F.%20%26%20Co`);
   assert.equal(new URLSearchParams(new URL(answered.data.open).hash.slice(1)).get("name"), "Max F. & Co");
+  const told = readFileSync(new URL("../docs/self-serve.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+  assert.ok(told.includes("This link needs a reader in the inn's page") && told.includes("fill the pool only from a `main` that has the reader"), "the doc says what the keeper's link depends on");
 });
 
 test("a table whose inn refuses its owner token is set aside as failed, with the fault, and the claim takes the next one", async () => {
@@ -214,13 +217,70 @@ test("someone waiting who asks again keeps their address, and once they hold an 
   assert.deepEqual([next.status, next.data.served], [201, []]);
 });
 
-test("one request in the queue that cannot be served does not stop the next: it is dropped when the inn refuses it, and the table goes to whoever is next", async () => {
+test("one request in the queue that cannot be served does not stop the next: the pool's operator is told which and why, it keeps its place, and the table goes to whoever is next", async () => {
   const world = startWorld({ inn: (address, options, body) => (address.endsWith("/api/inn") && body.name === "Refused Here" ? Response.json({ error: "say name as one line" }, { status: 400 }) : null) });
   assert.equal((await claimAcme(world, "max@lexgo.cl", { ...ACME, name: "Refused Here" })).status, 202);
   assert.equal((await world.call("POST", "/api/start/claim", { email: "bo@example.com", code: await world.codeFor("bo@example.com", new Date(NOON.getTime() + 1000)), ...ACME, slug: "bo-inn" }, { now: new Date(NOON.getTime() + 1000) })).status, 202);
-  await world.fill(1);
+  const taken = await world.call("POST", "/api/start/pool/tables", { worker: "pony-table-1", address: tableAddress(1), inn: "inn_1", owner_token: tableOwnerToken(1) }, { token: POOL_TOKEN });
+  assert.deepEqual([taken.status, taken.data.served, taken.data.not_served], [201, ["bo-inn"], ["acme: An inn can't take that name. Try another."]]);
+  assert.ok(!JSON.stringify(taken.data).includes("lexgo"), "no email is in the answer");
   assert.deepEqual(world.rows("SELECT state, slug FROM tables"), [{ state: "claimed", slug: "bo-inn" }]);
+  assert.deepEqual(world.rows("SELECT slug FROM queue"), [{ slug: "acme" }]);
+});
+
+test("a letter to someone who waited that does not go out is sent on the next fill or sweep, with a link that works, and only then do they leave the queue", async () => {
+  const world = startWorld();
+  assert.equal((await claimAcme(world)).status, 202);
+  world.mailFails = "E_UNKNOWN";
+  const taken = await world.call("POST", "/api/start/pool/tables", { worker: "pony-table-1", address: tableAddress(1), inn: "inn_1", owner_token: tableOwnerToken(1) }, { token: POOL_TOKEN });
+  assert.deepEqual([taken.data.served, taken.data.not_served.length], [[], 1]);
+  assert.match(taken.data.not_served[0], /^acme: the email was not sent/);
+  assert.deepEqual(world.rows("SELECT state, slug FROM tables"), [{ state: "claimed", slug: "acme" }]);
+  assert.equal(world.rows("SELECT * FROM queue").length, 1);
+  const letters = world.letters.length;
+
+  world.mailFails = null;
+  const swept = await world.call("POST", "/api/start/pool/sweep", {}, { token: POOL_TOKEN, now: new Date(NOON.getTime() + 60 * 1000) });
+  assert.deepEqual([swept.data.served, swept.data.not_served], [["acme"], []]);
+  assert.equal(world.letters.length, letters + 1);
+  const letter = world.letters.at(-1);
+  assert.deepEqual([letter.to, letter.subject], ["max@lexgo.cl", "Acme Inn is open"]);
+  assert.match(letter.text, /https:\/\/acme\.prancingpony\.chat\/#keeper=[a-z0-9]+&name=Max\n/);
   assert.deepEqual(world.rows("SELECT * FROM queue"), []);
+  assert.equal((await world.call("POST", "/api/start/pool/sweep", {}, { token: POOL_TOKEN, now: new Date(NOON.getTime() + 120 * 1000) })).data.served.length, 0);
+  assert.equal(world.letters.length, letters + 1);
+});
+
+test("a route made whose answer was lost is removed by its pattern, and a route of the same address that belongs to another Worker is left alone", async () => {
+  const world = startWorld();
+  await world.fill(1);
+  const code = await world.codeFor("max@lexgo.cl");
+  world.routeLost = true;
+  assert.equal((await world.call("POST", "/api/start/claim", { email: "max@lexgo.cl", code, ...ACME })).status, 503);
+  assert.deepEqual(world.routes, []);
+  assert.ok(allReady(world));
+
+  world.routeLost = false;
+  world.routeFails = true;
+  const byHand = { id: "by-hand", pattern: "acme.prancingpony.chat/*", script: "pony-opened-by-hand" };
+  world.routes.push(byHand);
+  assert.equal((await world.call("POST", "/api/start/claim", { email: "max@lexgo.cl", code, ...ACME })).status, 503);
+  assert.deepEqual(world.routes, [byHand]);
+});
+
+test("a claim whose table was taken back while it was being set is refused, its route removed, and the table left as it now is", async () => {
+  let world;
+  const takenBack = (address) => {
+    if (address.endsWith("/api/invites")) world.db.exec("UPDATE tables SET state = 'ready', slug = NULL, name = NULL, email = NULL, email_hash = NULL, claimed_at = NULL");
+    return null;
+  };
+  world = startWorld({ inn: takenBack });
+  await world.fill(1);
+  const refused = await world.call("POST", "/api/start/claim", { email: "max@lexgo.cl", code: await world.codeFor("max@lexgo.cl"), ...ACME });
+  assert.equal(refused.status, 503);
+  assert.match(refused.data.error, /didn't open just now/);
+  assert.deepEqual(world.routes, []);
+  assert.deepEqual(world.rows("SELECT state, slug, route_id FROM tables"), [{ state: "ready", slug: null, route_id: null }]);
 });
 
 test("when the write that would record a claim fails after the address was routed, the route is removed, the table is ready again and the code still opens the inn", async () => {

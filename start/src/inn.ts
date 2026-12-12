@@ -59,12 +59,12 @@ export async function dropRoute(env: Env, routeId: string): Promise<void> {
   if (!answered.ok && answered.status !== 404) throw new Error(`Cloudflare answered ${answered.status} to removing route ${routeId}`);
 }
 
-export async function dropRouteOf(env: Env, slug: string): Promise<void> {
+export async function dropRouteOf(env: Env, slug: string, worker: string): Promise<void> {
   const answered = await fetch(routesOf(env), { headers: asRoutesHolder(env) });
   const listed = (await readJson(answered)).result;
   if (!answered.ok || !Array.isArray(listed)) throw new Error(`Cloudflare answered ${answered.status} to the list of routes`);
-  for (const route of listed as { id?: unknown; pattern?: unknown }[]) {
-    if (route && route.pattern === patternOf(env, slug) && typeof route.id === "string") await dropRoute(env, route.id);
+  for (const route of listed as { id?: unknown; pattern?: unknown; script?: unknown }[]) {
+    if (route && route.pattern === patternOf(env, slug) && route.script === worker && typeof route.id === "string") await dropRoute(env, route.id);
   }
 }
 

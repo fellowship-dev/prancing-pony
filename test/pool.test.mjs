@@ -214,6 +214,37 @@ test("keep asks the claim Worker to keep the trial at an address, and says so; w
   const bare = poolWorld(dir);
   assert.equal(await main(["keep"], bare), 2);
   assert.deepEqual(bare.asked, []);
+
+  const letGo = poolWorld(dir, { pool: (address, body) => (address === START + "/pool/unkeep" ? answering(200, { slug: body.slug, kept: false }) : null) });
+  assert.equal(await main(["unkeep", "acme"], letGo), 0);
+  assert.deepEqual(letGo.asked.map(({ address, method, authorization, body }) => [address, method, authorization, body]), [[START + "/pool/unkeep", "POST", "Bearer " + POOL_TOKEN, { slug: "acme" }]]);
+  assert.match(letGo.printed.join("\n"), /acme is a trial again/);
+  assert.equal(await main(["unkeep"], poolWorld(dir)), 2);
+});
+
+test("status ends with LOW and leaves with 1 when fewer than three tables are ready or anyone waits, and with 0 and no such line otherwise", async () => {
+  const dir = aFolder();
+  const statusOf = (answer) => poolWorld(dir, { pool: (address) => (address === START + "/pool" ? answering(200, { tables: [], ...answer }) : null) });
+  for (const [answer, last] of [[{ ready: 1, few: true, queued: 2 }, "LOW: 1 ready, 2 queued"], [{ ready: 0, few: true, queued: 0 }, "LOW: 0 ready, 0 queued"], [{ ready: 5, few: false, queued: 1 }, "LOW: 5 ready, 1 queued"]]) {
+    const world = statusOf(answer);
+    assert.equal(await main(["status"], world), 1, last);
+    assert.equal(world.printed.at(-1), last);
+  }
+  const well = statusOf({ ready: 3, few: false, queued: 0 });
+  assert.equal(await main(["status"], well), 0);
+  assert.ok(!well.printed.join("\n").includes("LOW"), well.printed.join("\n"));
+});
+
+test("fill and sweep say which waiting requests were not served, and a sweep that left one unserved ends with 1", async () => {
+  const dir = aFolder();
+  const notServed = ["acme: An inn can't take that name. Try another."];
+  const filling = poolWorld(dir, { pool: (address, body) => (address === START + "/pool/tables" ? answering(201, { worker: body.worker, state: "ready", served: [], not_served: notServed }) : null) });
+  assert.equal(await main(["fill", "1"], filling), 0);
+  assert.ok(filling.printed.join("\n").includes("waiting and not served, " + notServed[0]), filling.printed.join("\n"));
+  const sweeping = poolWorld(dir, { pool: (address) => (address === START + "/pool/sweep" ? answering(200, { dry_run: false, paused: [], to_delete: [], freed: [], reclaimed: [], faults: [], served: ["bo-inn"], not_served: notServed }) : null) });
+  assert.equal(await main(["sweep"], sweeping), 1);
+  const said = sweeping.printed.join("\n");
+  assert.ok(said.includes("bo-inn opened for someone waiting") && said.includes("waiting and not served, " + notServed[0]), said);
 });
 
 test("a deletion that stops part way goes on from where it stopped on the next sweep", async () => {

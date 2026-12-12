@@ -3,8 +3,9 @@ import { Refused, answer, bearerOf, bodyOf, textIn } from "./http.ts";
 import { isTint } from "./asked.ts";
 import { sameText, seal, unseal } from "./secrets.ts";
 import { FREE_DAY, PAUSE_DAY, WARNING_DAYS, pausedLetter, queuedLetter, send } from "./mail.ts";
+import type { Letter } from "./mail.ts";
 import { addressOf, dropRoute, dropRouteOf, settleTheInn } from "./inn.ts";
-import { claimReady, faultOf, leaveTheQueue, unclaim } from "./tables.ts";
+import { claimReady, faultOf, leaveTheQueue, newWayIn, tableOfEmail, unclaim } from "./tables.ts";
 import type { TableRow } from "./tables.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -36,22 +37,43 @@ async function status(env: Env): Promise<Response> {
   return answer(200, { ready, few: ready < FEW_READY, queued: queued ? queued.queued : 0, tables: tables.map(shown) });
 }
 
-async function serveTheQueue(env: Env, now: Date): Promise<string[]> {
-  const served: string[] = [];
+interface QueueServed {
+  served: string[];
+  not_served: string[];
+}
+
+async function letterForTheInnItHolds(env: Env, held: TableRow, now: Date): Promise<{ slug: string; letter: Letter }> {
+  const link = await newWayIn(env, held, now);
+  if (!link || !held.slug || !held.name || !held.claimed_at) throw new Error(`its email holds a table that is ${held.state}`);
+  return { slug: held.slug, letter: queuedLetter(held.name, addressOf(env, held.slug), link, held.claimed_at) };
+}
+
+async function serveOne(env: Env, asked: QueueRow, now: Date): Promise<string | null> {
+  const held = await tableOfEmail(env, asked.email_hash);
+  let opening: { slug: string; letter: Letter };
+  if (held) opening = await letterForTheInnItHolds(env, held, now);
+  else {
+    const opened = await claimReady(env, { email: asked.email, emailHash: asked.email_hash }, { name: asked.name, slug: asked.slug, tint: isTint(asked.tint) ? asked.tint : "hall", keeper: asked.keeper }, now);
+    if (!opened) return null;
+    opening = { slug: opened.slug, letter: queuedLetter(opened.name, opened.address, opened.open, opened.claimedAt) };
+  }
+  await send(env, asked.email, opening.letter);
+  await leaveTheQueue(env, asked.email_hash);
+  return opening.slug;
+}
+
+async function serveTheQueue(env: Env, now: Date): Promise<QueueServed> {
+  const queue: QueueServed = { served: [], not_served: [] };
   const waiting = (await env.DB.prepare("SELECT * FROM queue ORDER BY asked_at").all<QueueRow>()).results;
   for (const asked of waiting) {
     try {
-      const opened = await claimReady(env, { email: asked.email, emailHash: asked.email_hash }, { name: asked.name, slug: asked.slug, tint: isTint(asked.tint) ? asked.tint : "hall", keeper: asked.keeper }, now);
-      if (!opened) break;
-      await leaveTheQueue(env, asked.email_hash);
-      served.push(opened.slug);
-      await send(env, asked.email, queuedLetter(opened.name, opened.address, opened.open, opened.claimedAt));
+      const slug = await serveOne(env, asked, now);
+      if (slug) queue.served.push(slug);
     } catch (trouble) {
-      console.error(`the request waiting for ${asked.slug} was not served: ${faultOf(trouble)}`);
-      if (trouble instanceof Refused && trouble.status < 500) await leaveTheQueue(env, asked.email_hash).catch(() => undefined);
+      queue.not_served.push(`${asked.slug}: ${faultOf(trouble)}`);
     }
   }
-  return served;
+  return queue;
 }
 
 async function register(env: Env, request: Request, now: Date): Promise<Response> {
@@ -70,7 +92,7 @@ async function register(env: Env, request: Request, now: Date): Promise<Response
     .bind(worker, address, inn, await seal(env.POOL_KEY, ownerToken), files, now.toISOString())
     .run();
   if (!added.meta.changes) return answer(409, { error: `${worker} is already in the pool` });
-  return answer(201, { worker, state: "ready", served: await serveTheQueue(env, now) });
+  return answer(201, { worker, state: "ready", ...(await serveTheQueue(env, now)) });
 }
 
 interface Swept {
@@ -104,7 +126,7 @@ async function writeThatItRests(env: Env, table: TableRow, now: Date): Promise<v
 
 async function reclaim(env: Env, table: TableRow): Promise<void> {
   try {
-    if (table.slug) await dropRouteOf(env, table.slug);
+    if (table.slug) await dropRouteOf(env, table.slug, table.worker);
   } catch (trouble) {
     await unclaim(env, table.worker, "failed", faultOf(trouble));
     throw new Error(`its unfinished claim was undone and it is set aside as failed (${faultOf(trouble)})`);
@@ -141,7 +163,8 @@ async function sweep(env: Env, request: Request, now: Date): Promise<Response> {
       swept.faults.push(`${table.slug || table.worker}: ${faultOf(trouble)}`);
     }
   }
-  return answer(200, { dry_run: dryRun, ...swept });
+  const queue: QueueServed = dryRun ? { served: [], not_served: [] } : await serveTheQueue(env, now);
+  return answer(200, { dry_run: dryRun, ...swept, ...queue });
 }
 
 async function deleted(env: Env, request: Request, now: Date): Promise<Response> {
@@ -165,6 +188,13 @@ async function keep(env: Env, request: Request, now: Date): Promise<Response> {
   return answer(200, { slug, worker: table.worker, kept: true, resumed });
 }
 
+async function unkeep(env: Env, request: Request): Promise<Response> {
+  const slug = textIn(await bodyOf(request), "slug");
+  const letGo = await env.DB.prepare("UPDATE tables SET kept_at = NULL WHERE slug = ? AND kept_at IS NOT NULL AND state IN ('claimed', 'paused')").bind(slug).run();
+  if (!letGo.meta.changes) throw new Refused(404, `no kept trial is at ${slug || "an address that was not given"}`);
+  return answer(200, { slug, kept: false });
+}
+
 export async function operate(env: Env, request: Request, path: string, now: Date): Promise<Response> {
   if (!env.POOL_TOKEN || !sameText(bearerOf(request), env.POOL_TOKEN)) throw new Refused(401, "the pool answers only its operator");
   if (request.method === "GET" && path === "/pool") return status(env);
@@ -172,5 +202,6 @@ export async function operate(env: Env, request: Request, path: string, now: Dat
   if (request.method === "POST" && path === "/pool/sweep") return sweep(env, request, now);
   if (request.method === "POST" && path === "/pool/deleted") return deleted(env, request, now);
   if (request.method === "POST" && path === "/pool/keep") return keep(env, request, now);
+  if (request.method === "POST" && path === "/pool/unkeep") return unkeep(env, request);
   throw new Refused(404, "not found");
 }
