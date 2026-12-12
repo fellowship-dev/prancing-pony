@@ -72,7 +72,7 @@
     <div id="log" aria-live="polite"></div>
     <div id="suggest" hidden role="listbox" aria-label="People to mention"></div>
     <div id="picker" hidden role="menu" aria-label="React"></div>
-    <button id="pill" hidden>New messages ↓</button>
+    <button id="pill" hidden></button>
     <div id="status" hidden></div>
     <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"></button></div>
     <form id="composer" data-rows="1">
@@ -99,7 +99,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, drawInns, dropDoor, el, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, people, pointsByTouch, preview, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, store, tabTitle, tell, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { answerAtTheDoor, answerInTheLog, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearLog, current, drawInns, dropDoor, el, findInLog, forgetEveryInn, forgetKept, forgetNotes, headRoom, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, onTheList, people, pinned, pointsByTouch, preview, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLines, showRooms, splashed, store, tabTitle, tell, toBottom, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -114,9 +114,9 @@ function icon(name) {
 }
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
-let lastSeq = 0, missed = 0;
+let lastSeq = 0;
 let seen = {}, timers = [], shown = [], present = [], listed = new Set();
-let palette = [], currency = null, moderatorsJudge = false, replyingTo = null, pickerFor = 0;
+let palette = [], currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
 let attaching = [], hearing = "", hearingSince = 0, hearingTick = null, hearingTurn = 0;
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
@@ -304,7 +304,7 @@ function leaveInnHere() {
   holdRooms();
   if (current.value && me) stepOut();
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
-  closeDrawers(); closePicker(); if (!$("find").hidden) closeFind();
+  closeDrawers(); if (!$("find").hidden) closeFind();
   listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" };
   forgetKeptFiles(); dropAttached(); dropDictation(); present = [];
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
@@ -430,23 +430,24 @@ function showEmpty() {
 }
 
 function showWhetherArchived() {
-  const stick = pinned(), shut = archivedHere.value;
-  $("composer").hidden = shut || !!dmShut; $("archivedBar").hidden = !shut;
-  $("dmShut").hidden = shut || !dmShut; $("dmShut").firstChild.textContent = dmShut;
-  document.querySelector("main").classList.toggle("archived", shut);
-  if (shut) { closePicker(); replyTo(null); }
-  offerNote(); offerArchive();
-  if (stick) toBottom();
+  const archivedNow = archivedHere.value;
+  keepPinned(() => {
+    $("composer").hidden = archivedNow || !!dmShut; $("archivedBar").hidden = !archivedNow;
+    $("dmShut").hidden = archivedNow || !dmShut; $("dmShut").firstChild.textContent = dmShut;
+    document.querySelector("main").classList.toggle("archived", archivedNow);
+    if (archivedNow) replyTo(null);
+    offerNote(); offerArchive();
+  });
 }
 
 async function openRoom(name) {
   const turn = innTurn;
-  current.value = name; lastSeq = 0; wire.heardTo = 0; missed = 0; shown = []; present = []; closePicker(); sending.length = 0; wire.catching = null;
+  current.value = name; lastSeq = 0; wire.heardTo = 0; shown = []; present = []; sending.length = 0; wire.catching = null;
   const room = rooms.value.find((r) => r.name === name) || archived.value.find((r) => r.name === name) || { name, topic: "" };
   archivedHere.value = !!room.archived; dmShut = whyDmTakesNothing(room);
   headRoom(room);
   $("workBtn").hidden = !!room.dm; $("leaveDmBtn").hidden = !isGroupDm(room);
-  $("pill").hidden = true; $("closeBtn").hidden = !owner;
+  $("closeBtn").hidden = !owner;
   noteAnswer.value = null; replyTo(null); showWhetherArchived(); loadNote(name);
   if (!$("find").hidden) closeFind();
   clearLog(); forgetKeptFiles(); dropAttached(); dropDictation();
@@ -504,9 +505,6 @@ async function checkUnreadDms(fresh) {
   }
 }
 
-const pinned = () => { const log = $("log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 80; };
-const toBottom = () => { $("log").scrollTop = $("log").scrollHeight; $("pill").hidden = true; missed = 0; };
-
 function jobLine(c) { return c.line ?? c.contract ?? null; }
 function jobName(c) { return c.code || String(jobLine(c) || ""); }
 function jobAtTheDoor(c) { return encodeURIComponent(c.id || jobName(c)); }
@@ -517,53 +515,6 @@ async function goToRoom(name) {
   if (onTheList(name)) { closeSheet(); await openRoom(name); }
   else note("There is no room called " + name + " that you can see.");
 }
-
-function applyReaction({ to, emoji, nick, on }) {
-  if (!emoji || !nick || !lineAt(to)) return;
-  const stick = pinned();
-  changeLine(to, (line) => {
-    const reactions = line.reactions || (line.reactions = {});
-    const names = (reactions[emoji] || []).filter((name) => name !== nick);
-    if (on) names.push(nick);
-    reactions[emoji] = names;
-  });
-  if (stick) toBottom();
-}
-
-async function react(seq, emoji, on) {
-  closePicker();
-  if (archivedHere.value) return;
-  try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/reactions", { as: me.as, to: seq, emoji, on }); applyReaction({ to: seq, emoji, nick: me.nick, on }); }
-  catch (error) { note("Reaction not saved: " + error.message); }
-}
-
-function openPicker(seq, anchor) {
-  if (!$("picker").hidden && pickerFor === seq) { closePicker(); return; }
-  if (archivedHere.value) return;
-  const picker = $("picker"), frame = document.querySelector("main").getBoundingClientRect(), at = anchor.getBoundingClientRect();
-  const line = lineAt(seq).line, mine = line.reactions || {}, moderate = moderates();
-  picker.replaceChildren(...palette.map((emoji) => {
-    const button = el("button", null, emoji); button.type = "button"; button.setAttribute("aria-label", "React with " + emoji);
-    button.onclick = () => react(seq, emoji, !(mine[emoji] || []).includes(me.nick));
-    return button;
-  }));
-  if (!guest && (!line.kind || line.kind === "ask") && (line.hidden ? moderate || line.hidden.by === me.nick : moderate || line.nick === me.nick)) {
-    const fold = el("button", null, line.hidden ? "👁" : "🙈"); fold.type = "button"; fold.setAttribute("aria-label", line.hidden ? "Show this line again" : "Hide this line");
-    fold.onclick = () => hideOrShow(seq, line.hidden ? "show" : "hide");
-    picker.append(fold);
-  }
-  if (!guest) {
-    const reply = el("button", null, "↩"); reply.type = "button"; reply.setAttribute("aria-label", "Reply to this line");
-    reply.onclick = () => { closePicker(); replyTo(seq); };
-    picker.append(reply);
-  }
-  picker.hidden = false; pickerFor = seq;
-  const width = picker.getBoundingClientRect().width;
-  picker.style.left = Math.max(8, Math.min(at.right - frame.left - width, frame.width - width - 8)) + "px";
-  picker.style.top = Math.max(60, at.top - frame.top - 48) + "px";
-}
-function closePicker() { $("picker").hidden = true; }
-document.addEventListener("click", (event) => { if (!$("picker").hidden && !$("picker").contains(event.target)) closePicker(); });
 
 function moderates() { return owner || (people.value.tags[me.nick] || []).includes("moderator"); }
 function innLets(answer, otherwise) { return !guest && !archivedHere.value && (answer && typeof answer.may_change === "boolean" ? answer.may_change : otherwise); }
@@ -589,19 +540,7 @@ function draw(messages, earlier) {
   if (fresh.some((message) => !listed.has(message.nick.replace("@", "")))) drawPeople();
 }
 
-async function loadEarlier() {
-  const first = shown[0].seq, room = current.value;
-  const data = await read("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
-  const older = data.messages.filter((m) => m.seq < first);
-  if (room !== current.value) return;
-  const log = $("log"), from = log.scrollHeight - log.scrollTop;
-  shown = older.concat(shown);
-  showLines(older, { before: true, earlier: older.length === 100 });
-  drawPeople();
-  log.scrollTop = log.scrollHeight - from;
-}
-
-function note(text, kind) { tell(text, kind || ""); if (pinned()) toBottom(); }
+function note(text, kind) { tell(text, kind); }
 
 const sending = [];
 function showAsSending(text) {
@@ -626,7 +565,7 @@ function arrive(message) {
   if (message.kind === "archive" || message.kind === "unarchive") { refreshRooms(); if (sheetShows("work")) openWork(workAim, true); loadNote(current.value).then(() => { if (sheetShows("note")) openNote(); }); }
   if (document.hidden && message.nick !== me.nick && mentionsMe(message.body)) notify(message);
   if (stick) { toBottom(); markSeen(message.seq); }
-  else { missed += 1; $("pill").textContent = missed + " new ↓"; $("pill").hidden = false; }
+  else missOne();
 }
 
 const UNSENT_KEPT_MS = 10 * 60 * 1000;
@@ -646,16 +585,7 @@ async function say(text) {
 
 function foldOrUnfold(step) {
   const line = shown.find((one) => one.id === step.ref);
-  if (!line || !lineAt(line.seq)) return;
-  const stick = pinned();
-  changeLine(line.seq, (drawn) => { drawn.hidden = step.kind === "hide" ? { by: step.nick, at: step.ts } : null; });
-  if (stick) toBottom();
-}
-
-async function hideOrShow(seq, what) {
-  closePicker();
-  try { await postHere("/api/rooms/" + encodeURIComponent(current.value) + "/messages/" + seq + "/" + what, { as: me.as }); await catchUp(current.value); }
-  catch (error) { note((what === "hide" ? "Not hidden: " : "Not shown again: ") + error.message); }
+  if (line && lineAt(line.seq)) changeLine(line.seq, (drawn) => { drawn.hidden = step.kind === "hide" ? { by: step.nick, at: step.ts } : null; });
 }
 
 function replyTo(seq, label) {
@@ -673,9 +603,7 @@ async function loadNote(room) {
   let kept = null;
   try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); } catch (error) {}
   if (room !== current.value) return;
-  const stick = pinned();
-  noteAnswer.value = kept; offerNote();
-  if (stick) toBottom();
+  keepPinned(() => { noteAnswer.value = kept; offerNote(); });
 }
 function openNote() {
   if (!current.value) return;
@@ -1196,8 +1124,6 @@ $("roomsBtn").onclick = () => { toggle("rooms"); refreshRooms(); };
 $("peopleBtn").onclick = () => { toggle("people"); loadPeople(); };
 $("shade").onclick = () => { closeSheet(); closeDrawers(); };
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeSheet(); closeDrawers(); } });
-$("pill").onclick = () => { toBottom(); markSeen(lastSeq); };
-$("log").onscroll = () => { if (pinned() && !$("pill").hidden) { $("pill").hidden = true; missed = 0; markSeen(lastSeq); } };
 $("logoutBtn").onclick = () => {
   const names = [...new Set(innsKept().map((one) => one.name || hostOf(one)))];
   const listed = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0] || hostOf({ base });
@@ -1502,10 +1428,7 @@ function keepComposerAndSheetAboveKeyboard() {
   const centreSheet = () => { $("sheet").style.top = left.offsetTop + left.height / 2 + "px"; $("sheet").style.maxHeight = left.height * 0.86 + "px"; };
   left.addEventListener("scroll", centreSheet);
   left.addEventListener("resize", () => {
-    const stick = pinned();
-    $("app").style.height = left.height + "px";
-    centreSheet();
-    if (stick) toBottom();
+    keepPinned(() => { $("app").style.height = left.height + "px"; centreSheet(); });
   });
 }
 keepComposerAndSheetAboveKeyboard();
@@ -1520,15 +1443,17 @@ const drawnInTheLog = answerInTheLog({
   mentionsMe,
   isWork: (line) => WORK_STEPS.includes(line.kind),
   openWork: () => openWork(),
-  openPicker,
-  react,
   choose: async (words) => { if (!(await say(words)) || !current.value) return false; await catchUp(current.value); return true; },
-  loadEarlier,
+  wire,
+  offers: (line) => ({ palette, fold: !guest && (!line.kind || line.kind === "ask") && (line.hidden ? moderates() || line.hidden.by === me.nick : moderates() || line.nick === me.nick) }),
+  replyTo,
+  earlier: (older) => { shown = older.concat(shown); drawPeople(); },
+  seen: () => markSeen(lastSeq),
 });
 bridge(nameTheTab);
 
 window.ponyWalk = {
-  askedJob, checkInns, checkUnread, closeDrawers, closePicker, closeSheet, connect, drawNotify, drawPeople, forgetInn, forgetNotes, hideOrShow, innsKept, lineAt, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openPicker, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
+  askedJob, checkInns, checkUnread, closeDrawers, closeSheet, connect, drawNotify, drawPeople, forgetInn, forgetNotes, innsKept, lineAt, loadFriends, loadNote, loadPeople, loadRooms, moderates, notify, offerArchive, offerNote, openRoom, openWork, pushScopeOf, replyTo, roomPeople, searchRoom, store,
   get base() { return base; },
   get catching() { return wire.catching; },
   get currency() { return currency; },

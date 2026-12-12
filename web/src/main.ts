@@ -1,4 +1,5 @@
-import { mountLog } from "./lines/log.tsx";
+import { mountLog, mountPill } from "./lines/log.tsx";
+import { mountPicker } from "./lines/picker.tsx";
 import { mountDoor } from "./splash/gate.tsx";
 import { mountRooms } from "./rooms/list.tsx";
 import { mountRail } from "./switcher/rail.tsx";
@@ -16,7 +17,7 @@ export { answerInTheRooms } from "./rooms/room.tsx";
 export { isArchiveOpen } from "./rooms/archive.tsx";
 export { headRoom } from "./rooms/header.tsx";
 export { answerInTheLog, quoteOf } from "./lines/line.tsx";
-export { changeLine, clearLog, findInLog, forgetNotes, lineAt, showLines, tell } from "./lines/log.tsx";
+export { applyReaction, changeLine, clearLog, findInLog, forgetNotes, keepPinned, lineAt, missOne, pinned, showLines, tell, toBottom } from "./lines/log.tsx";
 export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, people, rooms, showRooms, unmark, unread } from "./session.ts";
 export { carryOver, dropDoor, forgetEveryInn, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
 
@@ -33,3 +34,9 @@ mountRooms();
 
 const log = document.getElementById("log");
 if (log) mountLog(log);
+
+const pill = document.getElementById("pill");
+if (pill) mountPill(pill);
+
+const picker = document.getElementById("picker");
+if (picker) mountPicker(picker);
