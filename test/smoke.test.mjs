@@ -270,7 +270,7 @@ test("a page served anywhere may call the inn", async () => {
   const page = await worker.fetch(new Request("https://pony.test/"), env);
   assert.equal(page.status, 200);
   assert.equal(page.headers.get("access-control-allow-origin"), null);
-  assert.match(await page.text(), /Paste your invitation link/);
+  assert.match(await page.text(), /<title>The Prancing Pony<\/title>/);
 });
 
 test("the page is served and its script is valid JavaScript", async () => {

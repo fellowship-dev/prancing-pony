@@ -67,7 +67,7 @@ jobs:
         run: |
           case "$SAID" in *"[look changes]"*) echo "skipped: the change says [look changes]"; exit 0;; esac
           git fetch --no-tags --depth=1 origin main
-          if [ -z "$(git diff --name-only FETCH_HEAD HEAD -- web/css)" ] && ! git diff FETCH_HEAD HEAD -- docs/index.html | grep -qE '^[-+].*<(link|style)'; then echo "skipped: nothing changed under web/css/ or in the page's <link> and <style>"; exit 0; fi
+          if [ -z "$(git diff --name-only FETCH_HEAD HEAD -- web/css web/src)" ] && ! git diff FETCH_HEAD HEAD -- docs/index.html | grep -qE '^[-+].*<(link|style|div)'; then echo "skipped: nothing changed under web/css/ or web/src/, or in the page's <link>, <style> and <div>"; exit 0; fi
           git worktree add --detach "$RUNNER_TEMP/page-on-main" FETCH_HEAD
           ln -s "$PWD/node_modules" "$RUNNER_TEMP/page-on-main/node_modules"
           node "$RUNNER_TEMP/page-on-main/web/build.mjs"
