@@ -4,6 +4,7 @@ import * as files from "./files.ts";
 import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
+import { toldToTheRoom } from "./room-socket.ts";
 import { watchOf } from "./watch.ts";
 import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 
@@ -73,20 +74,9 @@ async function openSocket(request, env, ip, door, room, as, after) {
   await doorIsShutWhilePaused(env, auth, door);
   const from: string | null = lineNumberToCatchUpFrom(after);
   const entry = await chat.enter(env, auth, { room: decodeURIComponent(room), as });
-  const headers = new Headers(request.headers);
-  headers.delete("sec-websocket-protocol");
-  headers.set("x-pony-room", entry.room);
-  headers.set("x-pony-nick", entry.nick);
-  headers.set("x-pony-key-hash", key ? await chat.sha256(key) : "");
-  headers.set("x-pony-answers-protocol", answers);
-  headers.set("x-pony-key-limiter", entry.keyLimiter);
-  headers.set("x-pony-key-rate", String(entry.keyPerMinute));
-  headers.set("x-pony-limiter", entry.limiter);
-  headers.set("x-pony-rate", String(entry.perMinute));
-  headers.delete("x-pony-after");
-  if (from == null) return chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers }));
-  headers.set("x-pony-after", from);
-  return refuseASocketThatWouldMissLines(await chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers })));
+  const told: Headers = toldToTheRoom(request.headers, { room: entry.room, nick: entry.nick, keyHash: key ? await chat.sha256(key) : "", answers, limiter: entry.limiter, perMinute: entry.perMinute, keyLimiter: entry.keyLimiter, keyPerMinute: entry.keyPerMinute, after: from });
+  const opened: Response = await chat.roomStub(env, entry.room).fetch(new Request("https://room/ws", { headers: told }));
+  return from == null ? opened : refuseASocketThatWouldMissLines(opened);
 }
 
 async function openWatch(request, env, ip, door, asked) {
