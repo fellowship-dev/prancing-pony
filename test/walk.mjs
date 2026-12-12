@@ -71,6 +71,9 @@ const stripedPng = (width, height) => {
 };
 const STRIPED_PNG = stripedPng(96, 64);
 const INN_BEFORE_FILES_HAD_ROOMS = innBase + "/files/" + "0d".repeat(16) + "/old-inn.png";
+const FACES = [["Source Sans 3", '400 16px "Source Sans 3"'], ["Fraunces", "650 19px Fraunces"], ["JetBrains Mono", '13px "JetBrains Mono"']];
+const LOCAL_NAMES = ["127.0.0.1", "localhost"];
+const atHome = new Set([new URL(page).hostname, new URL(innBase).hostname].flatMap((name) => (LOCAL_NAMES.includes(name) ? LOCAL_NAMES : [name])));
 const results = [];
 const check = (size, name, pass, detail = "") => { results.push({ size, name, pass: !!pass, detail }); console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`); };
 
@@ -117,6 +120,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "the page is served over http or https, and its address serves the files beside it with their types", /^https?:$/.test(served.protocol) && /javascript/.test(served.types[0]) && /manifest\+json/.test(served.types[1]) && /svg/.test(served.types[2]), JSON.stringify(served));
     const styled = await run("({ sheets: document.styleSheets.length, rules: [...document.styleSheets].reduce((sum, sheet) => sum + sheet.cssRules.length, 0), bodyOverflow: getComputedStyle(document.body).overflow })");
     check(size.name, "the page's stylesheet loaded and styles it", styled.sheets === 1 && styled.rules > 100 && styled.bodyOverflow === "hidden", JSON.stringify(styled));
+    const faces = await run(`Promise.all(${JSON.stringify(FACES)}.map(([family, font]) => document.fonts.load(font).then((found) => ({ family, loaded: found.filter((face) => face.status === "loaded" && face.family.replace(/"/g, "") === family).length }), () => ({ family, loaded: 0 }))))`);
+    check(size.name, "the design's three type families load from the page's own address, so no one reads the page in Georgia or a system face", faces.every((face) => face.loaded > 0), JSON.stringify(faces));
     const JOINED_STYLED = "an invitation link opened at the inn itself serves the page with its stylesheet and its built module, read from the inn's root";
     const joinAddress = innBase + "/join/" + "0".repeat(32);
     const innServesPage = /^text\/html/.test((await fetch(joinAddress, { headers: { accept: "text/html" } })).headers.get("content-type") || "");
@@ -125,6 +130,9 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await until("document.readyState === 'complete' && document.documentElement.dataset.app === '1'", "the page at the inn's invitation link", 20000).catch(() => {});
       const joined = await run("({ rules: [...document.styleSheets].reduce((sum, sheet) => sum + sheet.cssRules.length, 0), bodyOverflow: getComputedStyle(document.body).overflow, app: document.documentElement.dataset.app || '', sheet: [...document.styleSheets].map((sheet) => new URL(sheet.href).pathname).join() })");
       check(size.name, JOINED_STYLED, joined.rules > 100 && joined.bodyOverflow === "hidden" && joined.app === "1" && joined.sheet === "/app/page.css", JSON.stringify(joined));
+      const preloaded = await run("document.querySelector('link[rel=preload][as=font]')?.getAttribute('href') || ''");
+      const fontType = preloaded ? (await fetch(innBase + preloaded)).headers.get("content-type") : "";
+      check(size.name, "the inn serves the page's preloaded text face as font/woff2", fontType === "font/woff2", JSON.stringify({ preloaded, fontType }));
       await cdp("Page.navigate", { url: page });
       await until("document.readyState === 'complete'", "page load");
     } else console.log(`ok   ${size.name} ${JOINED_STYLED}: skipped, the inn serves no page`);
@@ -2420,6 +2428,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await showInns(false);
     } else if (secondBase && ownerKey) check(size.name, "the innkeeper's key makes a second key for the walk", false, "no key came back");
     else console.log(`note ${size.name}: the inn is not at 127.0.0.1 or localhost, or no owner key was given, so a second address and a second key were not walked`);
+    const elsewhere = requested.slice(sizeFrom).filter((one) => !/^(?:data|blob|about):/.test(one.address) && !atHome.has(new URL(one.address).hostname));
+    check(size.name, "in the whole walk the page asked no address outside the inn and the page's own", elsewhere.length === 0, elsewhere.length ? `${elsewhere.length} such requests, the first ${new URL(elsewhere[0].address).origin}` : "");
     const waitingReads = requested.slice(sizeFrom).filter((one) => one.address.includes("wait="));
     check(size.name, "in the whole walk the page asked the inn to hold no read: no request carries wait=", waitingReads.length === 0, waitingReads.length ? `${waitingReads.length} such requests, the first ${waitingReads[0].address.replace(/as=[^&]*/, "as=…")}` : "");
     try { await run(`fetch(ponyWalk.base + "/api/rooms/${room}/leave", { method: "POST", headers: { authorization: "Bearer " + ponyWalk.key, "content-type": "application/json" }, body: JSON.stringify({ as: ponyWalk.me.as }) }).then((r) => r.status)`); } catch {}
