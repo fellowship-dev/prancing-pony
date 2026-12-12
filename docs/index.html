@@ -1443,7 +1443,7 @@ const drawnInTheLog = answerInTheLog({
   mentionsMe,
   isWork: (line) => WORK_STEPS.includes(line.kind),
   openWork: () => openWork(),
-  choose: async (words) => { if (!(await say(words)) || !current.value) return false; await catchUp(current.value); return true; },
+  say,
   wire,
   offers: (line) => ({ palette, fold: !guest && (!line.kind || line.kind === "ask") && (line.hidden ? moderates() || line.hidden.by === me.nick : moderates() || line.nick === me.nick) }),
   replyTo,
