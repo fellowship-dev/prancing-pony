@@ -6,8 +6,8 @@ const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf
 const page = read("docs/index.html");
 const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
 const MOVED = ["paint", "drawChips", "fillBody", "offerEarlier", "showLine", "pillsFor", "fillPills", "fillWho", "whoFor", "find", "openPicker", "closePicker", "react", "hideOrShow", "applyReaction", "loadEarlier", "pinned", "toBottom"];
-const REACHED_BY_THE_VIEWS = /\$\("(?:log|picker|pill|earlier)"\)|#log |#picker|\bchipRows\b|\bpickerFor\b|\bmissed\b|\.closest\("\.msg"\)|\blog\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector|scrollTop|scrollHeight)/;
-const MOST_CALLS = 14;
+const REACHED_BY_THE_VIEWS = /\$\("(?:log|picker|pill|earlier)"\)|getElementById\("(?:log|picker|pill)"\)|#log |#picker|#pill|document\.(?:addEventListener\("click",|onclick\s*=)[^\n]*[Pp]icker|\bchipRows\b|\bpickerFor\b|\bmissed\b|\.closest\("\.msg"\)|\blog\.(?:append|prepend|replaceChildren|children|firstChild|lastChild|querySelector|scrollTop|scrollHeight)/;
+const MOST_CALLS = 15;
 const MOST_ANSWERS = 12;
 const SESSION_BEFORE_THE_LINES = ["archived", "archivedHere", "archivedWord", "bridge", "current", "holdRooms", "listRooms", "markRooms", "mentioned", "noteAnswer", "onTheList", "rooms", "showRooms", "unmark", "unread"];
 const lineFiles = () => {

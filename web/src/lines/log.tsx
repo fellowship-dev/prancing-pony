@@ -51,7 +51,7 @@ export function toBottom() {
   missed.value = 0;
 }
 export const missOne = () => { missed.value += 1; };
-function keepPinned(change: () => void) {
+export function keepPinned(change: () => void) {
   const stick = pinned();
   change();
   if (stick) toBottom();
@@ -69,7 +69,7 @@ async function readEarlier() {
   try {
     const data = await answer.wire.read<{ messages: Line[] }>("/api/rooms/" + encodeURIComponent(room) + "/messages?before=" + first + "&limit=100");
     const older = data.messages.filter((line) => (line.seq || 0) < first);
-    if (room !== current.peek() || !held) return;
+    if (turn !== cleared || room !== current.peek() || !held) return;
     const from = held.scrollHeight - held.scrollTop;
     showLines(older, { before: true, earlier: older.length === 100 });
     answer.earlier(older);

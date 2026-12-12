@@ -33,6 +33,10 @@ export function mountPicker(box: HTMLElement) {
   });
   effect(() => {
     const open = picked.value;
+    if (open && !lineAt(open.seq)) picked.value = null;
+  });
+  effect(() => {
+    const open = picked.value;
     untracked(() => {
       const there = open && lineAt(open.seq), me = answer.me();
       if (!there || !me) { box.hidden = true; if (open) picked.value = null; return; }
