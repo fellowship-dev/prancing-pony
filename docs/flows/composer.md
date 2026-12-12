@@ -4,7 +4,7 @@ Where a person writes a line in a room. Max ruled its shape on December 11
 (D-67, with the mic amended by D-68), on the composer decision page: FL-29 B,
 FL-31 A, FL-32 A, and the mic kept left of send once there is text.
 Later he added Cancel at the left while recording, and kept two rows on a
-desktop.
+desktop (Max, room line 1785; wiki L-376).
 
 ## What a person sees
 
@@ -14,9 +14,9 @@ desktop.
 | Focused, nothing typed | **Two rows** from the moment the box is tapped, when the keyboard opens: the text full width on top, the plus at the left and the mic at the right of the row under it |
 | With text | Two rows; send joins the mic at the right, **the mic left of send**, so dictation adds to a line already begun |
 | Left empty | Leaving the box with no text and no file makes it one row again |
-| Recording | The mic becomes a red Stop; the button row says Listening with the time; Cancel takes the plus's place at the left; send steps aside |
+| Recording | The mic becomes a red Stop; the button row says Listening with the time; Cancel takes the plus's place at the left, and stays there from Asking for the microphone through Writing it down; send steps aside |
 | Writing it down | After Stop, or after 50 seconds, a turning loader says Writing it down; the words are then added after what is in the box, to read and edit before sending |
-| Cancelled | Cancel, while recording or while the words are written down, throws the recording away: nothing is written down, the microphone is let go, the text already typed stays as it was, and the plus is back |
+| Cancelled | Cancel, while recording or while the words are written down, throws the recording away: nothing is written down, the microphone is let go, the text already typed stays as it was, the focus goes back to the box, and the plus is back |
 | With a file | A tile above the text: the picture or the file's kind, its name and size, dimmed while it uploads, and an × that takes it away. Send is lit with no words; the file's link joins the line after the words when it is sent |
 | A room that takes nothing new | No composer; the archived or shut bar says why |
 
