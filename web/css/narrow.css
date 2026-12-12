@@ -37,5 +37,6 @@
   .more, #earlier, #archivedBar button { position: relative; }
   .more::before, #earlier::before, #archivedBar button::before, #pill::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--row-h); transform: translateY(-50%); }
   .addreact { width: var(--react-w); height: var(--react-h); opacity: var(--at-rest); }
+  .time { white-space: nowrap; }
   main:not(.archived) .addreact ~ div:last-child::before { content: ""; float: right; width: calc(var(--react-w) + var(--space-1)); height: calc(var(--react-h) - var(--space-1)); }
 }
