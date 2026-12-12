@@ -3,8 +3,8 @@
 #sheet h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
 #sheet p { margin: 0 0 12px; color: var(--text-muted); }
 #sheet .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
-#sheet .acts button { height: 36px; padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--border); font-weight: 500; }
-#sheet .acts .go { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
+#sheet .acts button, #firstNight button:not(.row) { height: 36px; padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--border); font-weight: 500; }
+#sheet .acts .go, #firstNight button.go { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
 #sheet label { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 #friendList .row { padding: 2px 8px; }
 #friendList .act { flex: none; font-size: 12px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; }
