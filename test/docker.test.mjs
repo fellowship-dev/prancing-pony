@@ -7,7 +7,7 @@ const fromRepository = (path) => readFileSync(new URL("../" + path, import.meta.
 const NOT_FOR_A_CONTAINER = ["ARTIFACT_ADDRESS"];
 
 test("the container passes on every setting the README lists, but those a container cannot serve", () => {
-  const tables = fromRepository("docs/settings.md").split("| Binding |");
+  const tables = fromRepository("openwiki/handbook/settings.md").split("| Binding |");
   const listed = [...tables[0].matchAll(/^\| `([A-Z_]+)`/gm)].map((row) => row[1]);
   const passedOn = fromRepository("docker/start.sh").match(/^settings="([^"]+)"/m)[1].split(" ");
   assert.ok(listed.length > 10, "the Settings table was found");

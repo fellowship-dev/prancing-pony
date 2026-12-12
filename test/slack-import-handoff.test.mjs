@@ -8,7 +8,7 @@ import { main } from "../bin/slack-import.mjs";
 import { OWNER, makeEnv, serverOn, worker } from "./inn.mjs";
 
 const EXPORT = fileURLToPath(new URL("./slack-export", import.meta.url));
-const GUIDE = fileURLToPath(new URL("../docs/slack.md", import.meta.url));
+const GUIDE = fileURLToPath(new URL("../openwiki/handbook/slack.md", import.meta.url));
 const INN = "https://pony.test";
 
 function anInn(settings = { IMPORT: "true" }) {
