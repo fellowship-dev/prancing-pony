@@ -1,3 +1,5 @@
+import { mountComposer } from "./composer/composer.tsx";
+import { mountSuggest } from "./composer/suggest.tsx";
 import { mountLog, mountPill } from "./lines/log.tsx";
 import { mountPicker } from "./lines/picker.tsx";
 import { mountDoor } from "./splash/gate.tsx";
@@ -8,7 +10,7 @@ export { apiAt, fromBase64url } from "./api.ts";
 export { Link } from "./socket.ts";
 export { el, pointsByTouch, wearTint } from "./dom.ts";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
-export { LOGO_TYPES, logoRefusal, logoUnfit, preview } from "./pictures.ts";
+export { LOGO_TYPES, logoRefusal, logoUnfit } from "./pictures.ts";
 export { Notices, tabTitle } from "./notify.ts";
 export { bareName } from "./names.ts";
 export { answerAtTheDoor, busy, hideDoor, offerTheDoor, recognise, showDoor, showInvitation, splashed } from "./splash/door.ts";
@@ -18,6 +20,7 @@ export { isArchiveOpen } from "./rooms/archive.tsx";
 export { headRoom } from "./rooms/header.tsx";
 export { answerInTheLog, quoteOf } from "./lines/line.tsx";
 export { applyReaction, changeLine, clearLog, findInLog, forgetNotes, keepPinned, lineAt, missOne, pinned, showLines, tell, toBottom } from "./lines/log.tsx";
+export { answerInTheComposer, clearComposer, focusBox, offerTools, startLine, takeBack } from "./composer/composer.tsx";
 export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, people, rooms, showRooms, unmark, unread } from "./session.ts";
 export { carryOver, dropDoor, forgetEveryInn, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
 
@@ -40,3 +43,9 @@ if (pill) mountPill(pill);
 
 const picker = document.getElementById("picker");
 if (picker) mountPicker(picker);
+
+const composer = document.getElementById("composer");
+if (composer instanceof HTMLFormElement) mountComposer(composer);
+
+const suggest = document.getElementById("suggest");
+if (suggest) mountSuggest(suggest);

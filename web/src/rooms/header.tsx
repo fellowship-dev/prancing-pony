@@ -1,7 +1,7 @@
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
 import { archivedHere, type Room } from "../session.ts";
-import { answer, Glyph } from "./room.tsx";
+import { answer, RoomGlyph } from "./room.tsx";
 
 const headed = signal<Room | null>(null);
 
@@ -10,7 +10,7 @@ export const headRoom = (room: Room | null) => { headed.value = room; };
 function Title({ room, shut }: { room: Room | null; shut: boolean }) {
   return (
     <>
-      {room ? <Glyph room={room} /> : null}
+      {room ? <RoomGlyph room={room} /> : null}
       {room ? <span class="name">{answer.label(room)}</span> : null}
       {shut ? <span class="pill">archived</span> : null}
     </>

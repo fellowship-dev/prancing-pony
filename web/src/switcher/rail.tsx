@@ -1,6 +1,7 @@
 import { effect } from "@preact/signals";
 import { render } from "preact";
 import { tintOf } from "../api.ts";
+import { Glyph } from "../glyph.tsx";
 import { colour } from "../identicon.ts";
 import { hostOf } from "../inns.ts";
 import { answer, badges, faces, type Badge, type Face } from "./kept.ts";
@@ -33,7 +34,7 @@ function Rail({ shown, drawnFaces }: { shown: Badge[]; drawnFaces: Record<string
     <>
       {shown.map((badge) => <InnBadge key={badge.one.id} badge={badge} face={drawnFaces[badge.one.id]} />)}
       <button type="button" class="inn add" title="Add an inn" aria-label="Add an inn" onClick={() => answer.add()}>
-        <svg viewBox="0 0 24 24"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
+        <Glyph shape="plus" />
       </button>
     </>
   );
