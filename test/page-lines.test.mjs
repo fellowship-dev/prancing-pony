@@ -42,14 +42,14 @@ test(`the page reaches the lines through ${MOST_CALLS} named calls or fewer`, ()
 });
 
 test(`the lines ask the page through ${MOST_ANSWERS} answers or fewer`, () => {
-  const asked = (lineFiles().join("\n").match(/export interface OnTheLog \{([^}]*)\}/) || [])[1];
+  const asked = (lineFiles().join("\n").match(/export interface OnTheLog \{\n([\s\S]*?)\n\}/) || [])[1];
   assert.ok(asked !== undefined, "web/src/lines names what it asks the page in the interface OnTheLog");
   const answers = asked.split("\n").map((one) => one.trim()).filter(Boolean);
   assert.ok(answers.length <= MOST_ANSWERS, `OnTheLog asks the page ${answers.length} things: ${answers.join(" ")}`);
 });
 
 test("what a choice says is the line's: the lines build the answer and catch the room up, and ask the page only to say it, through the page's one send", () => {
-  const asked = (lineFiles().join("\n").match(/export interface OnTheLog \{([^}]*)\}/) || [])[1] || "";
+  const asked = (lineFiles().join("\n").match(/export interface OnTheLog \{\n([\s\S]*?)\n\}/) || [])[1] || "";
   assert.match(asked, /\n\s*say\(text: string\): Promise<boolean>;/, "OnTheLog asks the page to say a line, the page's own send");
   assert.doesNotMatch(asked, /\bchoose\b/, "OnTheLog no longer asks the page to say a choice");
   const handed = (pageScript.match(/answerInTheLog\(\{([\s\S]*?)\n\}\);/) || [])[1] || "";
