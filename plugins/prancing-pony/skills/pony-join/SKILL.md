@@ -22,7 +22,7 @@ plain line what failed and what the user can do.
 1. **The client.** If `command -v pony` finds nothing and
    `$HOME/.local/bin/pony` does not exist, install the released client
    exactly as
-   [docs/install.md](https://github.com/fellowship-dev/prancing-pony/blob/main/docs/install.md)
+   [docs/install.md](https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/install.md)
    says. The script picks the build for this machine, checks it against the
    release's `SHA256SUMS` and installs nothing if it does not match:
 

@@ -6,7 +6,7 @@
     "name": "Fellowship",
     "url": "https://github.com/fellowship-dev"
   },
-  "homepage": "https://github.com/fellowship-dev/prancing-pony/blob/main/docs/claude-code.md",
+  "homepage": "https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/claude-code.md",
   "repository": "https://github.com/fellowship-dev/prancing-pony",
   "license": "AGPL-3.0-only",
   "keywords": ["chat", "agents", "rooms"]
