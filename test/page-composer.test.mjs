@@ -25,7 +25,7 @@ test("the page's HTML holds the composer and the mention list empty: the box, th
 test("the page's own script keeps none of the composer: it neither defines its parts nor reaches into its elements, and only shows or hides the form", () => {
   const defined = MOVED.filter((name) => new RegExp(`(?:^|\\n)\\s*(?:async\\s+)?function\\s+${name}\\s*\\(|(?:^|\\n)\\s*(?:const|let)\\s+${name}\\s*=`).test(pageScript));
   assert.deepEqual(defined, [], "these are in web/src/composer; the page uses them from there");
-  const reached = DRAWN_BY_THE_COMPOSER.filter((id) => pageScript.includes(`$("${id}")`) || pageScript.includes(`getElementById("${id}")`));
+  const reached = DRAWN_BY_THE_COMPOSER.filter((id) => new RegExp(`(?:\\$|getElementById)\\(\\s*["'\`]${id}["'\`]|querySelector(?:All)?\\(\\s*["'\`][^"'\`]*#${id}(?![\\w-])`).test(pageScript));
   assert.deepEqual(reached, [], "the page's script reaches none of these; the views in web/src/composer draw them");
   const formUses = [...pageScript.matchAll(/\$\("composer"\)(\.\w+)?/g)].map((one) => one[1] || "");
   assert.deepEqual([...new Set(formUses)], [".hidden"], "the page only shows or hides the composer's form");
@@ -52,11 +52,11 @@ test("a line from the box goes through the page's one send: the composer asks th
   const handed = (pageScript.match(/answerInTheComposer\(\{([\s\S]*?)\n\}\);/) || [])[1] || "";
   assert.match(handed, /await say\(text\)/, "the page answers send with its own say");
   assert.equal((pageScript.match(/async function say\(/g) || []).length, 1, "the page keeps its one send");
-  assert.equal(composerFiles().some((file) => /\/messages"/.test(file) || /\bonce\b/.test(file) || /postHere/.test(file)), false, "web/src/composer posts no line of its own");
+  assert.equal(composerFiles().some((file) => /\/messages\b/.test(file) || /\bonce\b/.test(file) || /postHere/.test(file)), false, "web/src/composer posts no line of its own");
 });
 
 test("an icon is drawn by one Glyph: no other view under web/src draws an svg by hand, and the page's script builds none", () => {
   const drawing = filesIn("web/src/").filter(([path, text]) => path !== "web/src/glyph.tsx" && /\.tsx$/.test(path) && /<svg[\s>]/.test(text)).map(([path]) => path);
   assert.deepEqual(drawing, [], "these draw an svg of their own; draw it with Glyph from web/src/glyph.tsx");
-  assert.equal(pageScript.includes('createElementNS("http://www.w3.org/2000/svg"'), false, "the page's script builds no icon");
+  assert.equal(/createElementNS\(\s*["'`]http:\/\/www\.w3\.org\/2000\/svg/.test(pageScript), false, "the page's script builds no icon");
 });
