@@ -1885,6 +1885,20 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const cancelled = { recordingShows, cancelledRecording, writingShows, cancelledWriting, typedBefore, askedBeforeCancel, askedBeforeWriting };
     const backAsBefore = (after) => after.focused && !after.live && !after.micDisabled && !after.heard && !after.cancel && after.box === typedBefore && after.plus === keepsFiles;
     check(size.name, "while the mic records, and while the words are being written down, Cancel stands at the left of the button row in place of the plus; tapping it throws the recording away: nothing is sent to be written down, the recorder stops, the microphone is let go, words that come late are not put in, the typed text is as it was, the focus is in the box, and the composer is back as before with Cancel gone", recordingShows.cancel && recordingShows.left && !recordingShows.plus && tappedWhileRecording && cancelledRecording.recorder === "inactive" && !cancelledRecording.tracksLive && cancelledRecording.transcribes === askedBeforeCancel && backAsBefore(cancelledRecording) && writingShows.cancel && writingShows.left && !writingShows.plus && tappedWhileWriting && cancelledWriting.transcribes === askedBeforeWriting + 1 && backAsBefore(cancelledWriting), JSON.stringify(cancelled));
+    const recorderFails = async (when) => {
+      await run(`(() => { window.walkWorkingRecorder = window.walkWorkingRecorder || window.MediaRecorder; window.walkTracks = []; const Working = window.walkWorkingRecorder; window.MediaRecorder = ${when === "made" ? `class { constructor() { throw new DOMException("the walk's recorder cannot be made", "NotSupportedError"); } }` : `class extends Working { start() { throw new DOMException("the walk's recorder cannot start", "InvalidStateError"); } }`}; document.getElementById('mic').click(); })()`);
+      const idle = await soon("document.getElementById('heard').hidden && !!document.querySelector('#log .note') && [...document.querySelectorAll('#log .note')].some((n) => n.textContent.includes('could not record'))", 3000);
+      const after = await run(`({ tracks: window.walkTracks.length, tracksLive: window.walkTracks.some((t) => t.live), heard: !document.getElementById('heard').hidden, says: document.getElementById('heard').textContent, live: document.getElementById('mic').classList.contains('live'), micDisabled: document.getElementById('mic').disabled, cancel: !!(document.querySelector('#composer [aria-label="Cancel recording"]') || {}).offsetParent, box: document.getElementById('text').value, told: [...document.querySelectorAll('#log .note')].map((n) => n.textContent).filter((t) => t.includes('could not record')) })`);
+      await run("window.MediaRecorder = window.walkWorkingRecorder; document.getElementById('mic').click()");
+      const again = await soon("document.getElementById('mic').classList.contains('live')", 3000);
+      await run(tapCancel);
+      await soon("document.getElementById('heard').hidden");
+      await run("ponyWalk.forgetNotes((one) => one.text.includes('could not record'))");
+      return { idle, ...after, again };
+    };
+    const recorderFailed = { made: await recorderFails("made"), started: await recorderFails("started") };
+    const letGoAndIdle = (one) => one.idle && one.tracks === 1 && !one.tracksLive && !one.heard && !one.live && !one.micDisabled && !one.cancel && one.box === typedBefore && one.told.length === 1 && one.again;
+    check(size.name, "a recorder the browser cannot make or start lets the microphone go, says it could not record, and puts the composer back as before, so the mic records at the next tap", letGoAndIdle(recorderFailed.made) && letGoAndIdle(recorderFailed.started), JSON.stringify(recorderFailed));
     if (args["owner-file"]) {
       const asOwner = { ...asWalk, authorization: "Bearer " + ownerKey };
       const elsewhere = `${room}-dictate-${size.name}-${Date.now() % 1000000}`;
@@ -1912,6 +1926,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const whileWriting = await run(dictationState);
         const dropped = { asked, whileListening, whileWriting };
         check(size.name, "dictation started in one room is dropped when another room is opened: the recorder stops, the microphone is let go, no recording is sent to be written down, and words written down late are not put in the other room's box", whileListening.recorder === "inactive" && !whileListening.tracksLive && whileListening.transcribes === asked && !whileListening.live && !whileListening.heard && whileListening.current === elsewhere && whileWriting.transcribes === asked + 1 && !whileWriting.live && !whileWriting.micDisabled && !whileWriting.heard && !whileWriting.box.includes("dictated in the walk") && whileWriting.current === elsewhere, JSON.stringify(dropped));
+        const refusedLater = `refused-after-switch ${size.name} ${Date.now()} (test line)`;
+        await run(`(() => { const real = window.fetch; let letGo; const held = new Promise((done) => { letGo = done; }); window.walkLetSayGo = () => { window.fetch = real; letGo(); }; window.fetch = async (asked, how = {}) => { if (how.method === "POST" && String(asked).endsWith("/messages")) { await held; return new Response(JSON.stringify({ error: "the walk refused this line" }), { status: 409, headers: { "content-type": "application/json" } }); } return real(asked, how); }; const box = document.getElementById('text'); box.value = ${JSON.stringify(refusedLater)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
+        const sentFrom = await soon(`[...document.querySelectorAll('#log .msg.pending .body')].some((b) => b.textContent === ${JSON.stringify(refusedLater)}) && document.getElementById('text').value === ''`, 3000);
+        await run(`ponyWalk.openRoom(${JSON.stringify(elsewhere)})`);
+        await run("window.walkLetSayGo()");
+        const toldThere = await soon("[...document.querySelectorAll('#log .note.unsent')].some((n) => n.textContent.includes('the walk refused this line'))", 3000);
+        await sleep(300);
+        const switchedAway = { sentFrom, toldThere, current: await run("ponyWalk.current"), box: await run("document.getElementById('text').value") };
+        check(size.name, "a line refused after the reader opened another room is not put in that other room's box", sentFrom && toldThere && switchedAway.current === elsewhere && !switchedAway.box.includes(refusedLater), JSON.stringify(switchedAway));
+        await run("(() => { ponyWalk.forgetNotes((one) => one.tone === 'unsent'); const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
         await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
         await backInTheRoom();
       } finally {
