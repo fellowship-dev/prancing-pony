@@ -1,0 +1,36 @@
+name: OpenWiki contributor wiki pilot
+on:
+  push:
+    branches: [codex/openwiki-pony-evaluation]
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENWIKI_TELEMETRY_DISABLED: "1"
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Install the pinned CLI on the runner
+        run: npm install --global openwiki@0.9.0
+      - name: Generate and query against the public source revision
+        run: |
+          git clone --quiet --no-local . "$RUNNER_TEMP/pony-source"
+          git -C "$RUNNER_TEMP/pony-source" checkout --quiet --detach 06f58df46197738452c9429076f1ee0c11d8747d
+          test -z "$(git -C "$RUNNER_TEMP/pony-source" status --porcelain)"
+          OPENWIKI_CONFIG_DIR="$RUNNER_TEMP/openwiki-config" python3 .github/openwiki-pilot/generate.py "$RUNNER_TEMP/pony-source" "$RUNNER_TEMP/openwiki-pilot"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: openwiki-pilot
+          path: ${{ runner.temp }}/openwiki-pilot
+          include-hidden-files: true
+          if-no-files-found: error
