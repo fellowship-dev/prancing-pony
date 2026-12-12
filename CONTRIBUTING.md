@@ -62,9 +62,17 @@ empty elements `docs/index.html` keeps for them. Preact and its signals are
 vendored in `web/vendor/`, copied unedited from the npm releases that `web/vendor/SOURCES` names, with their licences and
 their SHA-256 in `web/vendor/SUMS`, which a test checks. The build copies them
 to `site/app/vendor/`, and one import map in `docs/index.html` names them, so
-nothing comes from npm or another site when the page runs. To move to a newer
-release, replace its folder from the tarball, check the tarball against the
-registry's sha512, and write both files again.
+nothing comes from npm or another site when the page runs. The page's three
+type families, Fraunces, Source Sans 3 and JetBrains Mono, are vendored the same
+way from their `@fontsource-variable` releases: only the Latin woff2 files the
+page uses, each with the release's `LICENSE` and, as `OFL.txt`, the SIL Open
+Font License from the typeface's own repository, which `web/vendor/SOURCES`
+names at one commit after the tarball. `web/css/fonts.css` declares them from
+`/app/vendor/` with `font-display: swap`, `docs/index.html` preloads only the
+upright text face, and a test holds the faces to about 300 kB; past that,
+Fraunces gives up its optical-size axis before any family is dropped. To move
+to a newer release, replace its folder from the tarball, check the tarball
+against the registry's sha512, and write both files again.
 The service worker, `docs/sw.js`, is copied as it is, not built. So the page runs
 only as built; `docs/index.html` on its own does not reach an inn. The page's styles live in `web/css/`: `page.css`
 imports the others in order, and `tokens.css` holds every colour, radius and
