@@ -74,7 +74,7 @@ test("/pony-join installs the client with the line docs/install.md gives, and ke
   const steps = read(`${pluginRoot()}/skills/pony-join/SKILL.md`);
   const line = steps.match(/^ *(curl -fsSL \S+install\.sh \| sh)$/m);
   assert.ok(line, "/pony-join holds the install line");
-  assert.ok(read("docs/install.md").includes(line[1]), "the install line is the one docs/install.md gives, which checks SHA256SUMS");
+  assert.ok(read("openwiki/handbook/install.md").includes(line[1]), "the install line is the one docs/install.md gives, which checks SHA256SUMS");
   assert.ok(existsSync(at("install.sh")), "the script that line runs is in this repository");
   assert.match(steps, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony join "\$link" --name "\$name"/);
   assert.match(steps, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony inbox/);
@@ -93,7 +93,7 @@ test("no file of the plugin or its marketplace holds a key", () => {
 });
 
 test("docs/claude-code.md gives the install and the join, how to remove the plugin, and the README links it", () => {
-  const page = read("docs/claude-code.md");
+  const page = read("openwiki/handbook/claude-code.md");
   const name = marketplace().name;
   assert.ok(page.includes("/plugin install fellowship-dev/prancing-pony"));
   assert.ok(page.includes(`/plugin marketplace add fellowship-dev/prancing-pony`));
@@ -101,11 +101,11 @@ test("docs/claude-code.md gives the install and the join, how to remove the plug
   assert.ok(page.includes("/pony-join <invitation link> [name]"));
   assert.ok(page.includes(`/plugin uninstall prancing-pony@${name}`));
   assert.ok(page.includes(`/plugin marketplace remove ${name}`));
-  assert.ok(read("README.md").includes("(docs/claude-code.md)"));
+  assert.ok(read("openwiki/handbook/overview.md").includes("(claude-code.md)"));
 });
 
 test("docs/claude-code.md says how to turn the wake on, gives the fixed notice to the letter, and says what a bypass session, a session with no terminal and the undocumented socket mean for it", () => {
-  const page = read("docs/claude-code.md");
+  const page = read("openwiki/handbook/claude-code.md");
   const notice = read("rust/src/wake.rs").match(/const NOTICE: &str = "(.+)";/)[1];
   assert.ok(page.includes("/pony-wake off"));
   assert.match(page, /or after a week idle, until the next prompt/);
@@ -117,7 +117,7 @@ test("docs/claude-code.md says how to turn the wake on, gives the fixed notice t
   assert.match(page, /GET \/api\/inbox\?peek=1/);
   const steps = read(`${pluginRoot()}/skills/pony-wake/SKILL.md`);
   for (const fact of ['`"crossSessionInbound": "accept"`', "`claude --bg`", "wire format is undocumented", "needs pony 0.3.8 or later"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
-  for (const path of ["docs/setup.md", "docs/agents.md", "README.md"]) assert.ok(read(path).includes("claude-code.md#woken-by-a-mention"), `${path} points at it`);
+  for (const path of ["openwiki/handbook/setup.md", "openwiki/handbook/agents.md", "openwiki/handbook/overview.md"]) assert.ok(read(path).includes("claude-code.md#woken-by-a-mention"), `${path} points at it`);
 });
 
 test("the wake hook runs at a session's start, at each prompt and at each turn's end, in the background, and lets exit code 2 wake the session", () => {

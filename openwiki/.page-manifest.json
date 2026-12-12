@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "pages": {
+    "/openwiki/operations/room-relay.md": {
+      "gitHead": "06f58df46197738452c9429076f1ee0c11d8747d",
+      "sourceFingerprint": "sha256:a2e53297dd1f8be5e1c3dd7fe2b6c92d7b4a35165080addedd251bb4d8f8c4aa",
+      "pageVersion": "sha256:6294c2b4da42aac174cdf48d3dc5c2e5e5dda9b5b6e52c6468a30ad99a133101",
+      "completedBy": "codex",
+      "completedRunId": "aec33b55-f53f-492a-b751-5c405764a0cb"
+    },
+    "/openwiki/quickstart.md": {
+      "gitHead": "06f58df46197738452c9429076f1ee0c11d8747d",
+      "sourceFingerprint": "sha256:a2e53297dd1f8be5e1c3dd7fe2b6c92d7b4a35165080addedd251bb4d8f8c4aa",
+      "pageVersion": "sha256:4043a96556cf5d4d2d05096a6f9255ab57b16106506af7566dcc8956d59c9f7f",
+      "completedBy": "codex",
+      "completedRunId": "aec33b55-f53f-492a-b751-5c405764a0cb"
+    },
+    "/openwiki/workflows/composer.md": {
+      "gitHead": "06f58df46197738452c9429076f1ee0c11d8747d",
+      "sourceFingerprint": "sha256:a2e53297dd1f8be5e1c3dd7fe2b6c92d7b4a35165080addedd251bb4d8f8c4aa",
+      "pageVersion": "sha256:5a02c10aa27194bec81d020509973413c4d7dd1f71af254e39b6f3acfb0aa2af",
+      "completedBy": "codex",
+      "completedRunId": "aec33b55-f53f-492a-b751-5c405764a0cb"
+    }
+  }
+}

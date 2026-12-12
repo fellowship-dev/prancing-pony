@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:6294c2b4da42aac174cdf48d3dc5c2e5e5dda9b5b6e52c6468a30ad99a133101",
+  "claims": [
+    {
+      "id": "claim_3ea6d8c0bd9846c79c7a945da71f5f32",
+      "statement": "With --once and one eligible room plus one absent name in --rooms, the relay carries the eligible room, reports the missing name, and exits 1.",
+      "evidence": [
+        {
+          "resource": "repo://bin/relay.mjs#L95-L137",
+          "version": "repo-lines-v1:sha256:389a576d6bd071562fd3c0974cde37c4e508657140a1957766382bf98969b9e6:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1ZGQxMWU0MGQ2MWVlNTg4MGM5NDEwODZlNTQ3ZDk0N2JmMWNlMzcxYWFlZmYzZGM1ZTQ5NTk4MzljMTQ4ZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkZDg5ZTZmOTViZmQ2NzU1ZTkyMGI5YWYxNDQ2MWZiZGM3YjQ1OWRlYjQ2ZDVhZjFkMmIwOTcxNzcyYjQ0MWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiNTgwZTk2NGY4M2E0NzNmNDNkNDQzODQ2Mjk0OWQ2OGI1NjAwZmRhNzg3ZjE2Mzc0NWQwMGRlODljYmYzNmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        },
+        {
+          "resource": "repo://test/relay-rooms.test.mjs#L83-L91",
+          "version": "repo-lines-v1:sha256:0bafb5da882f866b16ebd46fdad6e4ca8d3d53dbcd901a7b74fc1268ac2148bb:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDVkNjM4MzNhOTM3YWY2ODE2NzRiMTkxOTIyYTlmM2E5NzMzMmFjOTlkMDQzNWMzN2I0MzE5OTNhYTUwYjM0MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGJkNzZhNjI2OTUxZmE3MTFiNzcyODNhMDg1MjQzY2Y5MTU5MmM5YzBhZWE2OTRmY2VlMWEwYjg2Yjc5ZTEwNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDIzZDY3ZDEzMDE5ODQ4MjA3NzZhNDcxNDAyZDZkODNlMGU4ZmQxOTY0ODYyZmM2Zjg1ODllNzAwOGVkNDVhYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzQ1YWVhMjBlMDE3Y2E0MjJkMTRiNjU3ZjE3YWVmZjE1NTNiNjFmNmY2YWU4NDMwZTNmZjVjNTc5ZGJkMzdlYSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_139f4690ce9e41b6ae18dbe513990d84",
+      "statement": "The relay excludes bounded rooms and DMs and aborts with code 2 when told to carry a direct-message room.",
+      "evidence": [
+        {
+          "resource": "repo://bin/relay.mjs#L95-L101",
+          "version": "repo-lines-v1:sha256:67d24318d4fee356206288b2303cad9e1c1b3a7097c5e979b63e012f10d4d3b9:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTVkZDExZTQwZDYxZWU1ODgwYzk0MTA4NmU1NDdkOTQ3YmYxY2UzNzFhYWVmZjNkYzVlNDk1OTgzOWMxNDhlZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjNhNzY5OWFiNjhkZDRkYzY4YWVlZWRmN2FhYzFjZTRhOTdkOTZkM2YzODQ2OTA3MjgwYmEwNGJkYjY5ZmU1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmI1ODBlOTY0ZjgzYTQ3M2Y0M2Q0NDM4NDYyOTQ5ZDY4YjU2MDBmZGE3ODdmMTYzNzQ1ZDAwZGU4OWNiZjM2YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDlkOGMzMDM4NWNjMTJlNzlmNzRjOWE1NWI0YzI0MjdjZDRjYWRkOTQzNmMzMmVmZjMyMDdiMGMyZTg3NTEyNSJ9"
+        },
+        {
+          "resource": "repo://test/relay-rooms.test.mjs#L71-L81",
+          "version": "repo-lines-v1:sha256:946a993bcbc5daf25c39f8d14b5c4dd10464562045f52706078bd4f823164596:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3YjQ3MDdkMjkyOWExMWE3YTE5YTdkNmQwZDU3MjUyOGFhYmM3ZWM3NTgyNTA1OWI2ZWIxOGQ1ZTJkZjhkNDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2ZjViNDBiMTU4NDU3ZDE3ODY0ZjIxNzkwNzg2ZGQ1YTJlY2RiNjRiNjZhNjUxZjc4OGQ0ZTI1Y2QzMzAzZDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA4OTVhNjE2NTg2ZTk3NjcwNTEwMzE3YWU5ZTgyZjc1ZWZjNzYyOWZjNmViZWQ5Y2U3NThhMjJlMDc3NDM1NjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjNDNmMmI2YzAxMGEzMzEzNThiZGVhNGM2Zjk4M2RlNWRlMTMxZjdjMWJjN2JjMWIxNTFiNmIwMGRlMjhjOWMifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-12T20:23:49.832Z"
+  }
+}

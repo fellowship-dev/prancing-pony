@@ -22,8 +22,8 @@ async function waysOfReadingThatTheScanWouldMiss() {
 }
 
 async function namesTheReadmeLists() {
-  const section = await readFile(here("docs/settings.md"), "utf8");
-  assert.ok(section.startsWith("# Settings\n") && section.length > 100, "docs/settings.md is the Settings page");
+  const section = await readFile(here("openwiki/handbook/settings.md"), "utf8");
+  assert.ok(section.includes("\n# Settings\n") && section.length > 100, "docs/settings.md is the Settings page");
   return [...section.matchAll(/^\| `([A-Z][A-Z0-9_]*)` \|/gm)].map(([, name]) => name).sort();
 }
 
