@@ -1943,6 +1943,26 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         switchedAway.boxOnReturn = await run("document.getElementById('text').value");
         check(size.name, "a line refused after the reader opened another room is not put in that other room's box, and is back in the box when the room it was said in is opened again", sentFrom && saidIn === room && toldThere && switchedAway.current === elsewhere && !switchedAway.box.includes(refusedLater) && switchedAway.boxOnReturn === refusedLater, JSON.stringify(switchedAway));
         await run("(() => { const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+        const refusedClosing = `refused-while-closing ${size.name} ${Date.now()} (test line)`;
+        await run(`ponyWalk.openRoom(${JSON.stringify(elsewhere)})`);
+        await run(`(() => { const real = window.fetch; let sayGoes, roomsGo, closing = false; const sayHeld = new Promise((done) => { sayGoes = done; }), roomsHeld = new Promise((done) => { roomsGo = done; }); window.walkClosingFetch = real; window.walkLetSayGo = () => sayGoes(); window.walkLetRoomsGo = () => { window.fetch = real; roomsGo(); }; window.fetch = async (asked, how = {}) => { const address = String(asked); if (how.method === "POST" && address.endsWith("/messages")) { await sayHeld; return new Response(JSON.stringify({ error: "the walk refused this line" }), { status: 409, headers: { "content-type": "application/json" } }); } if (how.method === "POST" && address.endsWith(${JSON.stringify("/" + elsewhere + "/delete")})) { closing = true; return new Response("{}", { status: 200, headers: { "content-type": "application/json" } }); } if (closing && (how.method || "GET") === "GET" && /\\/api\\/rooms(\\?as=[^&]*)?$/.test(address)) await roomsHeld; return real(asked, how); }; const box = document.getElementById('text'); box.value = ${JSON.stringify(refusedClosing)}; box.dispatchEvent(new Event('input')); document.getElementById('composer').requestSubmit(); })()`);
+        const closingSent = await soon(`[...document.querySelectorAll('#log .msg.pending .body')].some((b) => b.textContent === ${JSON.stringify(refusedClosing)}) && document.getElementById('text').value === ''`, 3000);
+        await run("document.getElementById('closeBtn').click()");
+        const closedFirst = await soon("ponyWalk.current === null", 5000);
+        await run("window.walkLetSayGo()");
+        const refusedThen = await soon("[...document.querySelectorAll('#log .note.unsent')].some((n) => n.textContent.includes('the walk refused this line'))", 3000);
+        await sleep(300);
+        await run("window.walkLetRoomsGo()");
+        const nextOpened = await soon("!!ponyWalk.current", 10000);
+        await sleep(500);
+        const whileClosing = { closingSent, closedFirst, refusedThen, nextOpened, next: await run("ponyWalk.current"), box: await run("document.getElementById('text').value") };
+        await run("(() => { ponyWalk.forgetNotes((one) => one.tone === 'unsent'); const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+        await run(`ponyWalk.openRoom(${JSON.stringify(elsewhere)})`);
+        whileClosing.boxWhenNamedAgain = await run("document.getElementById('text').value");
+        check(size.name, "a line refused while the room it was said in is being closed is put in no box: not the room opened next, nor a room of that name opened later", closingSent && closedFirst && refusedThen && nextOpened && !whileClosing.box.includes(refusedClosing) && !whileClosing.boxWhenNamedAgain.includes(refusedClosing), JSON.stringify(whileClosing));
+        await run("(() => { window.fetch = window.walkClosingFetch; const box = document.getElementById('text'); box.value = ''; box.dispatchEvent(new Event('input')); })()");
+        await run(`ponyWalk.openRoom(${JSON.stringify(room)})`);
+        await backInTheRoom();
       } finally {
         const shut = await fetch(`${innBase}/api/rooms/${elsewhere}/delete`, { method: "POST", headers: asOwner, body: "{}" });
         if (!shut.ok) slowed.push(`closing ${elsewhere} answered ${shut.status}`);
