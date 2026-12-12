@@ -71,7 +71,7 @@ main.archived .chip { cursor: default; }
 .who { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: var(--leading-tight); overflow-wrap: anywhere; }
 .who.owner::after { content: "innkeeper"; display: inline-block; vertical-align: 1px; padding: 0 6px; margin-left: 6px; border: var(--line-hair) solid var(--border); border-radius: var(--radius-pill); color: var(--text-muted); font-size: var(--text-2xs); font-weight: var(--weight-bold); letter-spacing: var(--tracking-tag); line-height: 16px; text-transform: uppercase; }
 .msg .pill { display: inline-block; vertical-align: 1px; line-height: 16px; font-weight: var(--weight-bold); letter-spacing: var(--tracking-tag); text-transform: uppercase; }
-.time { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; margin-left: var(--space-2); }
+.time { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; margin-left: var(--space-2); white-space: nowrap; }
 .body { overflow-wrap: anywhere; max-width: 68ch; margin-top: 2px; }
 .body p { margin: 0 0 6px; white-space: pre-wrap; }
 .body p:last-child, .body ul:last-child, .body ol:last-child { margin-bottom: 0; }
