@@ -778,9 +778,9 @@ $("archiveBtn").onclick = askToArchive;
 $("bringBack").onclick = askToArchive;
 
 function drawPeople() {
-  const people = roomPeople(), removed = removedNames(), mayRemove = !guest && moderates();
-  listed = new Set(people.map((person) => bareName(person.nick)));
-  const rows = people.map((person) => {
+  const everyone = roomPeople(), removed = removedNames(), mayRemove = !guest && moderates();
+  listed = new Set(everyone.map((person) => bareName(person.nick)));
+  const rows = everyone.map((person) => {
     const row = el("div", "row" + (person.away ? " away" : ""));
     const mine = person.nick === me.nick, plain = bareName(person.nick), gone = !!person.away && removed.has(plain);
     const tags = person.tags || people.value.tags[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
@@ -800,10 +800,10 @@ function drawPeople() {
     }
     return row;
   });
-  const firstAway = people.findIndex((person) => person.away);
+  const firstAway = everyone.findIndex((person) => person.away);
   if (firstAway >= 0) rows.splice(firstAway, 0, el("div", "label", "Not here now"));
   $("peopleList").replaceChildren(...rows);
-  if (!people.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
+  if (!everyone.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
 }
 
 const isMe = (name) => !!me && bareName(name) === bareName(me.nick);
