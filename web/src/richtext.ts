@@ -19,6 +19,7 @@ const ONLY_A_JOB_CODE = new RegExp("^" + A_JOB_CODE + "$"), ONLY_A_JOB_NUMBER = 
 const ROOM = /^#[a-z0-9][a-z0-9-]{0,31}(?![a-z0-9-])/;
 const BULLET = /^\s*(?:[-*•]|\d{1,2}[.)])\s+/;
 const FENCE = "```";
+const FOLDED = /(`[^`\n]+`)|[ \t]*⏎[ \t]*/g;
 
 const roomAddress = (name: string) => "?room=" + encodeURIComponent(name);
 
@@ -72,7 +73,7 @@ export class LineText {
 
   prose(text: string): DocumentFragment {
     const frag = document.createDocumentFragment();
-    for (const block of text.split(/\n[ \t]*\n/)) {
+    for (const block of text.replace(FOLDED, (_, code) => code || "\n").split(/\n[ \t]*\n/)) {
       if (!block.trim()) continue;
       let list: HTMLOListElement | HTMLUListElement | null = null, lines: string[] = [];
       const flush = () => { if (lines.length) { const p = el("p"); p.append(this.inline(lines.join("\n"))); frag.append(p); lines = []; } };

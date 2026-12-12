@@ -75,6 +75,13 @@ test("each body draws as the page drew it, with hostile text kept as text", () =
   for (const [body, expected] of BODIES) assert.equal(inner(drawn(body)), expected, JSON.stringify(body));
 });
 
+test("a line an agent folded with ⏎ reads as broken lines, and code keeps its ⏎", () => {
+  assert.equal(inner(drawn("a ⏎ b ⏎ c")), "<p>a\nb\nc</p>");
+  assert.equal(inner(drawn("a⏎b ⏎ ⏎ - c ⏎ - d")), "<p>a\nb</p><ul><li>c</li><li>d</li></ul>");
+  assert.equal(inner(drawn("fold is ` ⏎ ` here")), '<p>fold is <code class="inline"> ⏎ </code> here</p>');
+  assert.equal(inner(drawn("```\nx ⏎ y\n```")), `<pre class="code">${COPY}<code>x ⏎ y</code></pre>`);
+});
+
 test("a job link opens that job and a mention of someone else is not yours", () => {
   const jump = find(drawn("see job #12"), "a");
   jump.onclick({ preventDefault() {} });
