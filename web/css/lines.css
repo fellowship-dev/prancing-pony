@@ -27,7 +27,8 @@ pre.code button { position: sticky; float: right; top: 0; right: 0; font: 12px v
 .chip.mine b { color: var(--text); }
 .addreact { position: absolute; top: 0; right: 12px; width: var(--react-w); height: var(--react-h); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text-muted); display: flex; align-items: center; justify-content: center; opacity: 0; }
 .msg:hover .addreact, .addreact:focus-visible { opacity: 1; }
-@media (pointer: coarse) { .addreact { opacity: var(--at-rest); } main:not(.archived) .addreact ~ div:last-child::before { content: ""; float: right; width: calc(var(--react-w) + var(--space-1)); height: calc(var(--react-h) - var(--space-1)); } }
+main:not(.archived) .addreact ~ div:last-child::before { content: ""; float: right; width: calc(var(--react-w) + var(--space-1)); height: calc(var(--react-h) - var(--space-1)); }
+@media (pointer: coarse) { .addreact { opacity: var(--react-at-rest); } }
 #picker { position: absolute; z-index: 6; display: flex; gap: 2px; padding: 4px; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--elevation-2) var(--shadow-tint); }
 #picker button { width: 36px; height: 36px; border-radius: var(--radius-md); font-size: 18px; text-align: center; }
 #picker button:hover { background: var(--surface-hover); }
