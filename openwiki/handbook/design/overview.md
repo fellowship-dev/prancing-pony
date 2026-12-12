@@ -56,6 +56,8 @@ Their glow is transparent and their trim is a 1px line.
    or `--accent`. It never writes `#e8912d`, `rgb()` or a `--pony-*` colour.
    The test refuses a raw colour in `base.css`, `components/` and the style
    page. If no role fits, add a role to every palette.
+   Use `--border-control` for an input outline that identifies the control.
+   It follows the active palette and is checked against the field and card surfaces.
 2. **Brand constants are for the brand.** `--pony-*` colours and the night,
    parchment and code surfaces stay the same in every palette and theme. They
    are for illustration, avatar grounds and the site's scene bands. The

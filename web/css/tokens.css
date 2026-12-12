@@ -10,6 +10,8 @@
   --elevation-1: 0 1px 3px -1px; --elevation-2: 0 18px 40px -24px; --dur-hover: 0.18s; --dur-panel: 0.24s; --ease-default: ease-in-out;
   --avatar-line: 36px; --line-gap: 10px; --line-pad-y: 6px; --text-chat: 16px; --control-h: 40px; --row-h: 44px;
 }
+:root, [data-tint] { --border-control: var(--text-muted); }
+
 @media (prefers-color-scheme: dark) {
   :root { --idle: var(--text-muted); --away: .85; }
 }

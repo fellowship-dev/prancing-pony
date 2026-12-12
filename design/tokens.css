@@ -119,6 +119,10 @@
   color-scheme: light dark;
 }
 
+:root, [data-palette] {
+  --border-control: var(--text-muted);
+}
+
 :root,
 [data-palette="great-hall"] {
   --surface-page: light-dark(#f4ecdd, #1d140d);

@@ -50,6 +50,28 @@ const shot = async (name) => {
   const { data } = await cdp("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
 };
+const browserColors = () => {
+  const ink = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const read = (color) => {
+    ink.clearRect(0, 0, 1, 1);
+    ink.fillStyle = color;
+    ink.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ink.getImageData(0, 0, 1, 1).data;
+    return { r, g, b, a: a / 255 };
+  };
+  const light = (color) => {
+    const [r, g, b] = [color.r, color.g, color.b].map((part) => {
+      const s = part / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (one, other) => {
+    const [more, less] = [light(one), light(other)].sort((a, b) => b - a);
+    return (more + 0.05) / (less + 0.05);
+  };
+  return { read, light, contrast };
+};
 const asWalk = { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" };
 const slowed = [];
 const send = async (path, body) => {
@@ -154,6 +176,20 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-1-entry`);
     const entry = await run("(() => { const b = document.getElementById('enter').getBoundingClientRect(); return { visible: !document.getElementById('gate').hidden, bottom: b.bottom, h: innerHeight, fields: [...document.querySelectorAll('#gate input')].filter((i) => i.offsetParent).length }; })()");
     check(size.name, "entry shows one field and its button without scrolling", entry.visible && entry.fields === 1 && entry.bottom <= entry.h, `fields ${entry.fields}, button bottom ${Math.round(entry.bottom)} of ${entry.h}`);
+    for (const scheme of ["light", "dark"]) {
+      await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      const border = await run(`(() => {
+        const { read, contrast } = (${browserColors})();
+        const field = document.getElementById('invite');
+        const style = getComputedStyle(field);
+        const edge = read(style.borderTopColor);
+        const fill = read(style.backgroundColor);
+        const card = read(getComputedStyle(field.closest('.doorCard')).backgroundColor);
+        return { fill: contrast(edge, fill), card: contrast(edge, card), visible: style.borderTopStyle === 'solid' && parseFloat(style.borderTopWidth) > 0 && edge.a === 1, dark: matchMedia('(prefers-color-scheme: dark)').matches };
+      })()`);
+      check(size.name, `the ${scheme} entry field outline contrasts with its field and card`, border.dark === (scheme === "dark") && border.visible && border.fill >= 3 && border.card >= 3, JSON.stringify(border));
+    }
+    await cdp("Emulation.setEmulatedMedia", { features: [] });
     const gateInHtml = ((await (await fetch(page)).text()).match(/<div id="gate">([\s\S]*?)<\/div>/) || [])[1];
     const drawnDoor = await run("['gateCard', 'invite', 'enter', 'splash', 'splashName', 'comeIn', 'recognised', 'openAs'].filter((id) => !document.querySelector('#gate #' + id))");
     check(size.name, "the door is drawn by the page's built module: the page's HTML holds the gate empty, and the entry, the splash and the recognised card are drawn in it", gateInHtml !== undefined && gateInHtml.trim() === "" && drawnDoor.length === 0, JSON.stringify({ html: (gateInHtml || "").trim().slice(0, 40), missing: drawnDoor }));
@@ -918,14 +954,12 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await sleep(400);
       await shot(`${size.name}-people-dark`);
       const inDark = await run(`(() => {
-        const ink = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-        const read = (colour) => { ink.clearRect(0, 0, 1, 1); ink.fillStyle = colour; ink.fillRect(0, 0, 1, 1); const [r, g, b, a] = ink.getImageData(0, 0, 1, 1).data; return { r, g, b, a: a / 255 }; };
+        const { read, light, contrast: exactContrast } = (${browserColors})();
         const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
         const chain = (node) => { const up = []; for (let at = node; at instanceof Element; at = at.parentElement) up.unshift(at); return up; };
         const behind = (node) => chain(node).reduce((under, at) => over(read(getComputedStyle(at).backgroundColor), under), { r: 255, g: 255, b: 255, a: 1 });
         const strength = (node) => chain(node).reduce((all, at) => all * Number(getComputedStyle(at).opacity), 1);
-        const light = (colour) => { const [r, g, b] = [colour.r, colour.g, colour.b].map((part) => { const s = part / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-        const ratio = (seen, under) => { const [more, less] = [light(seen), light(under)].sort((a, b) => b - a); return Math.round(((more + 0.05) / (less + 0.05)) * 100) / 100; };
+        const ratio = (seen, under) => Math.round(exactContrast(seen, under) * 100) / 100;
         const contrast = (node) => { const under = behind(node), text = read(getComputedStyle(node).color); return ratio(over({ ...text, a: text.a * strength(node) }, under), under); };
         const dotContrast = (node) => { const under = behind(node.parentElement), dot = read(getComputedStyle(node).backgroundColor); return ratio(over({ ...dot, a: dot.a * strength(node) }, under), under); };
         const list = document.getElementById('peopleList');
