@@ -229,7 +229,7 @@ test("when the write that would record a claim fails after the address was route
 test("a claim goes on after the page is closed: the Worker hands its work to waitUntil", async () => {
   const world = startWorld();
   await world.fill(1);
-  const code = await world.codeFor("max@lexgo.cl");
+  const code = await world.codeFor("max@lexgo.cl", new Date());
   const kept = [];
   const request = new Request("https://prancingpony.chat/api/start/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "max@lexgo.cl", code, ...ACME }) });
   const answered = world.during(() => worker.fetch(request, world.env, { waitUntil: (work) => kept.push(work) }));
