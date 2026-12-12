@@ -1887,6 +1887,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(300);
     await shot(`${size.name}-3-talking-dark`);
     await cdp("Emulation.setEmulatedMedia", { features: [] });
+    if (size.mobile) {
+      const reactClear = await run(`(() => { const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; const lines = [...document.querySelectorAll('#log .msg.first')].filter((m) => m.querySelector('.top .time') && m.querySelector('.addreact')); return { lines: lines.length, tagged: lines.filter((m) => m.querySelectorAll('.top .pill').length >= 2).length, clashes: lines.filter((m) => hit(m.querySelector('.top .time').getBoundingClientRect(), m.querySelector('.addreact').getBoundingClientRect())).length }; })()`);
+      check(size.name, "on a phone the + that reacts covers the time on no line, role tags or none", reactClear.lines > 0 && reactClear.clashes === 0, JSON.stringify(reactClear));
+    }
 
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
     await sleep(300);

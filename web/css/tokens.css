@@ -11,7 +11,7 @@
   --avatar-line: 36px; --line-gap: 10px; --line-pad-y: 6px; --text-chat: 16px; --control-h: 40px;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --idle: #b59a73; --away: .85; }
+  :root { --idle: var(--text-muted); --away: .85; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-hover: 0.01ms; }
