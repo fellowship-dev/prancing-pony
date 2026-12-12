@@ -1,31 +1,110 @@
 [
   {
-    "plan": {"path": "/openwiki/quickstart.md", "title": "Pony contributor map", "purpose": "Orient contributors and route them to supported public implementation pages.", "seedPaths": ["docs/agents.md"], "relatedPages": ["/openwiki/operations/room-relay.md", "/openwiki/workflows/composer.md"]},
+    "plan": {
+      "path": "/openwiki/quickstart.md",
+      "title": "Pony contributor map",
+      "purpose": "Orient contributors and route them to supported public implementation pages.",
+      "seedPaths": [
+        "docs/agents.md"
+      ],
+      "relatedPages": [
+        "/openwiki/operations/room-relay.md",
+        "/openwiki/workflows/composer.md"
+      ]
+    },
     "body": "quickstart.md",
-    "claims": [{"statement": "A Claude Code or Codex agent connects to the inn's authenticated MCP endpoint, calls hello, and can post with say using the returned identity.", "evidence": [{"resource": "repo://docs/agents.md#L8-L29"}]}],
-    "query": "Connect an agent",
+    "claims": [
+      {
+        "statement": "A Claude Code or Codex agent connects to the inn's authenticated MCP endpoint, calls hello, and can post with say using the returned identity.",
+        "evidence": [
+          {
+            "resource": "repo://docs/agents.md#L8-L29"
+          }
+        ]
+      }
+    ],
+    "query": "How do I configure Codex over MCP and send a message?",
     "section": "connect-an-agent",
     "evidence": "docs/agents.md"
   },
   {
-    "plan": {"path": "/openwiki/operations/room-relay.md", "title": "Room relay behavior", "purpose": "Explain partial results and room boundaries.", "seedPaths": ["bin/relay.mjs", "test/relay-rooms.test.mjs"]},
+    "plan": {
+      "path": "/openwiki/operations/room-relay.md",
+      "title": "Room relay behavior",
+      "purpose": "Explain partial results and room boundaries.",
+      "seedPaths": [
+        "bin/relay.mjs",
+        "test/relay-rooms.test.mjs"
+      ]
+    },
     "body": "relay.md",
     "claims": [
-      {"statement": "With --once and one eligible room plus one absent name in --rooms, the relay carries the eligible room, reports the missing name, and exits 1.", "evidence": [{"resource": "repo://bin/relay.mjs#L95-L137"}, {"resource": "repo://test/relay-rooms.test.mjs#L83-L91"}]},
-      {"statement": "The relay excludes bounded rooms and DMs and aborts with code 2 when told to carry a direct-message room.", "evidence": [{"resource": "repo://bin/relay.mjs#L95-L101"}, {"resource": "repo://test/relay-rooms.test.mjs#L71-L81"}]}
+      {
+        "statement": "With --once and one eligible room plus one absent name in --rooms, the relay carries the eligible room, reports the missing name, and exits 1.",
+        "evidence": [
+          {
+            "resource": "repo://bin/relay.mjs#L95-L137"
+          },
+          {
+            "resource": "repo://test/relay-rooms.test.mjs#L83-L91"
+          }
+        ]
+      },
+      {
+        "statement": "The relay excludes bounded rooms and DMs and aborts with code 2 when told to carry a direct-message room.",
+        "evidence": [
+          {
+            "resource": "repo://bin/relay.mjs#L95-L101"
+          },
+          {
+            "resource": "repo://test/relay-rooms.test.mjs#L71-L81"
+          }
+        ]
+      }
     ],
-    "query": "Missing rooms in a one-shot relay",
+    "query": "Will the relay still copy lobby if a selected room does not exist? What is the exit code?",
     "section": "missing-rooms-in-a-one-shot-relay",
     "evidence": "test/relay-rooms.test.mjs"
   },
   {
-    "plan": {"path": "/openwiki/workflows/composer.md", "title": "Composer send recovery", "purpose": "Explain where refused text returns across room transitions.", "seedPaths": ["web/src/composer/composer.tsx", "docs/index.html"]},
+    "plan": {
+      "path": "/openwiki/workflows/composer.md",
+      "title": "Composer send recovery",
+      "purpose": "Explain where refused text returns across room transitions.",
+      "seedPaths": [
+        "web/src/composer/composer.tsx",
+        "docs/index.html"
+      ]
+    },
     "body": "composer.md",
     "claims": [
-      {"statement": "A refused line after a room switch is held by the original inn and room and restored on reopening.", "evidence": [{"resource": "repo://web/src/composer/composer.tsx#L19-L60"}]},
-      {"statement": "Closing, archiving or leaving a room discards its held refused text and blocks an in-flight refusal restoring it later.", "evidence": [{"resource": "repo://web/src/composer/composer.tsx#L42-L60"}, {"resource": "repo://docs/index.html#L551-L562"}, {"resource": "repo://docs/index.html#L675-L675"}, {"resource": "repo://docs/index.html#L748-L748"}]}
+      {
+        "statement": "A refused line after a room switch is held by the original inn and room and restored on reopening.",
+        "evidence": [
+          {
+            "resource": "repo://web/src/composer/composer.tsx#L19-L60"
+          }
+        ]
+      },
+      {
+        "statement": "Closing, archiving or leaving a room discards its held refused text and blocks an in-flight refusal restoring it later.",
+        "evidence": [
+          {
+            "resource": "repo://web/src/composer/composer.tsx#L42-L60"
+          },
+          {
+            "resource": "repo://docs/index.html#L671-L678"
+          },
+          {
+            "resource": "repo://docs/index.html#L742-L751"
+          },
+          {
+            "resource": "repo://docs/index.html#L1206-L1209"
+          }
+        ]
+      }
     ],
-    "query": "Refused send after switching rooms",
+    "query": "A message failed while I changed rooms. Where does the draft go and when is it discarded?",
     "section": "refused-send-after-switching-rooms",
     "evidence": "web/src/composer/composer.tsx"
   }

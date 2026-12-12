@@ -74,10 +74,16 @@ with subprocess.Popen(
         for page in pages:
             expected = page["plan"]["path"].lstrip("/")
             results = tool("search", root=str(root), query=page["query"], limit=5)
-            assert expected in json.dumps(results), results
+            ref = f"{expected}#{page['section']}"
+            rank = next((i for i, hit in enumerate(results["results"], 1) if ref in hit["refs"]), None)
+            assert rank, results
+            print(f"query rank: {rank} ({ref})", flush=True)
             read = tool("read", root=str(root), page=expected, sections=[page["section"]], includeProvenance=True)
             assert page["evidence"] in json.dumps(read), read
-            searches.append({"query": page["query"], "search": results, "read": read})
+            claims = read["provenance"]["claims"]
+            assert any(page["evidence"] in proof["resource"] and proof["version"]
+                       for claim in claims for proof in claim["evidence"])
+            searches.append({"query": page["query"], "rank": rank, "search": results, "read": read})
 
         wiki = root / "openwiki"
         assert (wiki / ".last-update.json").is_file()
@@ -86,6 +92,17 @@ with subprocess.Popen(
         assert not (wiki / ".run.json").exists()
         shutil.copytree(wiki, output / "openwiki")
         (output / "retrieval.json").write_text(json.dumps(searches, indent=2) + "\n")
+
+        # Exercise source invalidation in the disposable Git checkout.
+        changed = root / "bin/relay.mjs"
+        old_line = "    if (once && onNeitherHost.length) process.exit(1);"
+        source = changed.read_text()
+        assert source.count(old_line) == 1
+        changed.write_text(source.replace(old_line, old_line + " // Report a partial round."))
+        update = tool("begin", root=str(root), mode="update")
+        assert update["claimIssueCount"] == 1, update
+        assert update["claimIssuePages"] == ["/openwiki/operations/room-relay.md"], update
+        (output / "drift.json").write_text(json.dumps(update, indent=2) + "\n")
     finally:
         server.stdin.close()
         server.terminate()
