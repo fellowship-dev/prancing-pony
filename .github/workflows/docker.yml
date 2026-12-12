@@ -36,6 +36,9 @@ jobs:
           as_owner POST /api/invites '{"rooms":["first-round"],"label":"guest","minutes":5,"uses":1}' | grep -q '"link":"http://127.0.0.1:8787/join/'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/rooms)" = 401
+          face="$(curl -sf http://127.0.0.1:8787/ | grep -o '<link rel="preload" href="/app/vendor/[^"]*\.woff2"' | cut -d'"' -f4)"
+          test -n "$face"
+          test "$(curl -sf -o /dev/null -w '%{content_type}' "http://127.0.0.1:8787$face")" = font/woff2
       - name: The inn is the same after a restart
         run: |
           before="$(curl -sf http://127.0.0.1:8787/api/info)"
