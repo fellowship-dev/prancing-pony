@@ -134,7 +134,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { LOGO_TYPES, LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, logoOf, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
+import { LOGO_TYPES, LineText, Link, Notices, archived, archivedWord, bareName, bridge, carryOver, colour, current, dropDoor, el, forgetEveryInn, forgetKept, holdRooms, hostOf, identicon, innAt, innFromPush, innHere, innToOpen, innsKept, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, listRooms, logoOf, logoRefusal, logoUnfit, markRooms, mentioned, nameAt, newMark, newsAt, onTheList, preview, pushScopeOf, roomAt, rooms, sameDoor, seenAt, showRooms, store, tabTitle, tintOf, unmark, unread, upgradeToInns, wearTint } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = window.matchMedia("(pointer: coarse)").matches;
 
@@ -1554,9 +1554,8 @@ function shapeComposer() {
 }
 const sizeOf = (bytes) => (bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1024 / 1024).toFixed(1) + " MB");
 function tileFor(one) {
-  const name = one.file.name || "file", tile = el("div", "tile pending"), what = el("span", "what"), drop = el("button", "drop");
-  const look = one.file.type.startsWith("image/") ? el("img", "look") : el("span", "look", (name.includes(".") ? name.split(".").pop() : "file").slice(0, 4).toUpperCase());
-  if (look.tagName === "IMG") { look.src = one.seen = URL.createObjectURL(one.file); look.alt = ""; }
+  const name = one.file.name || "file", tile = el("div", "tile pending"), what = el("span", "what"), drop = el("button", "drop"), { look, forget } = preview(one.file);
+  one.forget = forget;
   what.append(el("b", null, name), el("small", null, sizeOf(one.file.size) + " · uploading"));
   drop.type = "button"; drop.setAttribute("aria-label", "Remove " + name); drop.append(icon("cross"));
   drop.onclick = () => dropAttached(one);
@@ -1565,7 +1564,7 @@ function tileFor(one) {
 }
 function dropAttached(one) {
   const leaving = one ? [one] : attaching;
-  leaving.forEach((gone) => { if (gone.seen) URL.revokeObjectURL(gone.seen); });
+  leaving.forEach((gone) => gone.forget());
   attaching = attaching.filter((kept) => !leaving.includes(kept));
   showAttached();
 }
@@ -1575,7 +1574,7 @@ function showAttached() {
 }
 
 async function attach(file) {
-  const one = { file, url: "", seen: "" };
+  const one = { file, url: "" };
   one.tile = tileFor(one); attaching.push(one); showAttached();
   const leaving = "/api/files?name=" + encodeURIComponent(file.name || "file") + "&room=" + encodeURIComponent(current.value);
   let url;
