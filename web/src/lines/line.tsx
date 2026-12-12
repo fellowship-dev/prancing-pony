@@ -98,7 +98,16 @@ export function pick(seq: number, anchor: HTMLElement) {
 const ASIDE = ["note", "hide", "show", "remove", "archive", "unarchive"];
 const rows = new Map<number, HTMLElement>();
 export const rowAt = (seq: number) => rows.get(seq) || null;
+function showLine(seq: number): void {
+  const there = rowAt(seq), oldest = Math.min(...rows.keys()), top = rowAt(oldest);
+  if (!there) { if (seq < oldest && top && top.parentElement) top.parentElement.scrollTop = 0; return; }
+  there.scrollIntoView({ block: "center" });
+  there.classList.remove("lit");
+  void there.offsetWidth;
+  there.classList.add("lit");
+}
 export const quoteOf = (line: Line | undefined) => (line ? "↩ " + (line.nick.replace("@", "") + ": " + String(line.body).replace(/\s+/g, " ")).slice(0, 120) : "↩ an earlier line");
+const lineAsked = (event: Event) => { const asked = event.target instanceof Element && event.target.closest("a[data-line]"); if (asked) showLine(Number(asked.getAttribute("data-line"))); };
 const inAControl = (event: Event) => event.target instanceof Element && !!event.target.closest("button, a");
 const isLong = (line: Line) => String(line.body).length > 600 || String(line.body).split("\n").length > 9;
 
@@ -165,8 +174,8 @@ function SaidLine({ said, first, quoted, display, tags, me, mention, work, opene
       <div ref={left} />
       <div>
         {first ? <Head line={line} display={display} tags={tags} when={when} /> : null}
-        {line.re ? <button class="quote" type="button" onClick={(event) => { event.stopPropagation(); const there = rowAt(line.re || 0); if (there) there.scrollIntoView({ block: "center" }); }}>{quoted}</button> : null}
-        <div ref={body} class={long && !opened ? "body clip" : "body"} />
+        {line.re ? <button class="quote" type="button" onClick={(event) => { event.stopPropagation(); showLine(line.re || 0); }}>{quoted}</button> : null}
+        <div ref={body} class={long && !opened ? "body clip" : "body"} onClick={lineAsked} />
         {long ? <button class="more" type="button" onClick={() => unfold(said.key)}>{opened ? "Show less" : "Show more"}</button> : null}
         {said.offers ? <Choices said={said} choosing={choosing} choose={choose} /> : null}
         {seq ? <Reactions reacted={line.reactions || {}} me={me} react={(emoji, on) => react(seq, emoji, on)} /> : null}
