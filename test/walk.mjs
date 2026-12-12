@@ -928,7 +928,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       const inLight = await run(`(() => { const list = document.getElementById('peopleList'), of = (selector, what) => [...new Set([...list.querySelectorAll(selector)].map((node) => getComputedStyle(node)[what]))].join('|'); return { dark: matchMedia('(prefers-color-scheme: dark)').matches, away: of('.row.away', 'opacity'), dots: of('.dot:not(.live)', 'backgroundColor') }; })()`);
       check(size.name, "in the dark theme the people list is dark and its words stand out from it: names of those here at 4.5 to 1 or more; the names under Not here now at 5.5 to 1 or more; Not here now, role tags, the removed tag and Remove at 3 to 1 or more", inDark.dark && inDark.behindTheList < 0.1 && inDark.shown && inDark.kinds.every((kind) => kind.readable), `behind the list ${inDark.behindTheList}; ` + inDark.kinds.map((kind) => `${kind.what} ${kind.n ? kind.lowest : "none"} (needs ${kind.least})`).join("; "));
       check(size.name, "in the dark theme the dots of those not live, here or not, stand out from the people list at 4 to 1 or more", inDark.dark && inDark.dots.here.length > 0 && inDark.dots.away.length > 0 && Math.min(...inDark.dots.here, ...inDark.dots.away) >= 4, `dots of those here and not live ${Math.min(...inDark.dots.here)}; dots of those not here now ${Math.min(...inDark.dots.away)}`);
-      check(size.name, "in the light theme those not here now are still dimmed to six tenths and the dots of those not live still have the colour of the lines", !inLight.dark && inLight.away === "0.6" && inLight.dots === "rgb(228, 228, 231)", JSON.stringify(inLight));
+      check(size.name, "in the light theme those not here now are still dimmed to six tenths and the dots of those not live still have the colour of the lines", !inLight.dark && inLight.away === "0.6" && inLight.dots === "rgb(220, 203, 170)", JSON.stringify(inLight));
 
       await tapRemove(absent.nick);
       const confirmedAbsent = await tapGo();
@@ -1883,6 +1883,10 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     check(size.name, "no address the page asked for, links to or draws from carries the key", requested.length > 0 && carried.addresses.length === 0 && carried.marks === 0, JSON.stringify({ requests: requested.length, ...carried }));
     await sleep(300);
     await shot(`${size.name}-3-talking`);
+    await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+    await sleep(300);
+    await shot(`${size.name}-3-talking-dark`);
+    await cdp("Emulation.setEmulatedMedia", { features: [] });
 
     await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + "0".repeat(32) });
     await sleep(300);
@@ -2131,7 +2135,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "an inn tinted dusk paints the page in the design system's Dusk palette and its badge in Dusk's accent", duskLook.tint === "dusk" && duskLook.page === dusk.page && duskLook.text === dusk.text && duskLook.badges[1] === dusk.accent && duskLook.badges[0] === hallLook.badges[0], JSON.stringify({ hallLook, duskLook }));
       check(size.name, "switching back to an inn in the Great Hall gives the page its own look again, while the dusk inn's badge keeps its tint", backLook.tint === "hall" && backLook.page === hallLook.page && backLook.text === hallLook.text && backLook.badges[0] === hallLook.badges[0] && backLook.badges[1] === dusk.accent, JSON.stringify({ hallLook, backLook }));
       check(size.name, "an inn whose /api/info names a logo shows it on its badge in place of the initial, fetched from that inn without a key; the inn open now and the one passed over both show theirs", duskLook.logos[1] === "drawn" && backLook.logos[1] === "drawn" && duskLook.asked.some((one) => one.second) && duskLook.asked.every((one) => !one.withKey), JSON.stringify({ dusk: duskLook.logos, back: backLook.logos, asked: backLook.asked }));
-      check(size.name, "an inn tinted dusk gives the browser's bar Dusk's page colour, and the Great Hall gives it back its own", duskLook.bars.join() === (["#fbfcfd", "#1a2029"]).join() && hallLook.bars.join() === "#ffffff,#09090b" && backLook.bars.join() === hallLook.bars.join(), JSON.stringify({ hall: hallLook.bars, dusk: duskLook.bars, back: backLook.bars }));
+      check(size.name, "an inn tinted dusk gives the browser's bar Dusk's page colour, and the Great Hall gives it back its own", duskLook.bars.join() === (["#fbfcfd", "#1a2029"]).join() && hallLook.bars.join() === "#f4ecdd,#1d140d" && backLook.bars.join() === hallLook.bars.join(), JSON.stringify({ hall: hallLook.bars, dusk: duskLook.bars, back: backLook.bars }));
       check(size.name, "the gate shown on leaving a dusk inn for an invitation is in the Great Hall, page and bar", gateShown && gateLook.gate && gateLook.tint === "hall" && gateLook.page === hallLook.page && gateLook.bars.join() === hallLook.bars.join(), JSON.stringify({ gateShown, gateLook, hallLook }));
       check(size.name, "a logo the inn answers through a redirect, or over the inn's 1 MB limit, is not drawn; one of exactly 1 MB is", movedLogo === "letter" && bigLogo === "letter" && wholeLogo === "drawn", JSON.stringify({ movedLogo, bigLogo, wholeLogo }));
       check(size.name, "a logo the inn answers as an SVG is not drawn, and the badge keeps its initial", backLook.asked.some((one) => !one.second) && backLook.logos[0] === "letter", JSON.stringify({ back: backLook.logos, asked: backLook.asked }));

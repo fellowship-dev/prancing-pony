@@ -14,7 +14,7 @@
   .field, .primary { height: 44px; }
   .row { min-height: 42px; }
   .icon { width: 40px; height: 40px; }
-  .head { padding: 0 8px; }
+  .head, main > .head { padding: 0 8px; }
   #composer, #archivedBar, #dmShut { margin: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
   .msg { padding: 2px 12px; }
   #peopleList .remove { font-size: 13px; padding: 10px 4px; }
