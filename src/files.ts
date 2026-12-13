@@ -61,7 +61,7 @@ export interface Uploaded {
   room: string;
 }
 
-const begins = (bytes: Uint8Array, at: number, marks: number[]): boolean => marks.every((mark: number, offset: number): boolean => bytes[at + offset] === mark);
+export const begins = (bytes: Uint8Array, at: number, marks: number[]): boolean => marks.every((mark: number, offset: number): boolean => bytes[at + offset] === mark);
 
 const IS_AN_IMAGE_OF_ITS_TYPE: Map<string, (bytes: Uint8Array) => boolean> = new Map([
   ["image/png", (bytes: Uint8Array): boolean => begins(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],

@@ -17,6 +17,8 @@ const NAMES_AN_ARTIFACT = /\.html$/i;
 const VIEW_PATH = /^\/v\/([A-Za-z0-9_-]{40,2000})$/;
 const DOCTYPE_FIRST = /^﻿?\s*<!doctype[\x20-\x3D\x3F-\x7E]*>/i;
 const BYTES_READ_FOR_A_DOCTYPE = 2048;
+const UTF8_MARK = [0xef, 0xbb, 0xbf];
+const MARKS_OF_ANOTHER_ENCODING: [string, number[]][] = [["UTF-32", [0xff, 0xfe, 0x00, 0x00]], ["UTF-32", [0x00, 0x00, 0xfe, 0xff]], ["UTF-16", [0xff, 0xfe]], ["UTF-16", [0xfe, 0xff]]];
 const BYTES_READ_FOR_A_TITLE = 64 * 1024;
 const TITLE = /<title[^>]*>([^<]*)<\/title/i;
 const MOST_A_TITLE_SAYS = 120;
@@ -166,6 +168,13 @@ async function copiesOnceItIsRecorded(env: Env, file: files.FileNamed): Promise<
   return recorded ? copiesKept(env, file.id) : null;
 }
 
+const bytesOf = async (stored: files.StoredFile): Promise<Bytes> => new Uint8Array(await new Response(stored.body).arrayBuffer());
+
+function whyItIsNoPage(artifact: Bytes): string | null {
+  const marked = MARKS_OF_ANOTHER_ENCODING.find(([, marks]: [string, number[]]): boolean => files.begins(artifact, 0, marks));
+  return marked ? `This page is saved as ${marked[0]}. Save it as UTF-8 and leave it again.` : null;
+}
+
 const asGiven = (as: unknown): string | null => (as == null || as === "" ? null : String(as));
 
 export async function leave(env: Env, auth: Auth, request: Request, origin: string): Promise<files.Uploaded> {
@@ -199,7 +208,10 @@ function artifactAsked(env: Env, { url }: Asked): { address: string; file: files
 export async function viewLink(env: Env, auth: Auth, input: Asked, origin: string, request: Request): Promise<{ view: string; expires_in: number }> {
   const { address, file } = artifactAsked(env, input);
   const as: string | null = asGiven(input.as);
-  if (!(await files.readable(env, auth, file.key, as, false))) throw new HttpError(404, NO_SUCH_FILE);
+  const stored: files.StoredFile | null = await files.readable(env, auth, file.key, as);
+  if (!stored) throw new HttpError(404, NO_SUCH_FILE);
+  const noPage: string | null = whyItIsNoPage(await bytesOf(stored));
+  if (noPage) throw new HttpError(400, noPage);
   await copiesOnceItIsRecorded(env, file);
   const link: ViewLink = {
     file: file.key,
@@ -276,7 +288,7 @@ const theInnsScript = (asker: string): string => `<script>${CLOSES_WEBRTC_AND_NE
 
 function withTheInnsScriptFirst(artifact: Bytes, script: string): Bytes {
   const opening = DOCTYPE_FIRST.exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(artifact.subarray(0, BYTES_READ_FOR_A_DOCTYPE)));
-  const at: number = opening ? encoder.encode(opening[0]).length : 0;
+  const at: number = opening ? encoder.encode(opening[0]).length : files.begins(artifact, 0, UTF8_MARK) ? UTF8_MARK.length : 0;
   const added = encoder.encode(script);
   const whole = new Uint8Array(artifact.length + added.length);
   whole.set(artifact.subarray(0, at), 0);
@@ -287,7 +299,7 @@ function withTheInnsScriptFirst(artifact: Bytes, script: string): Bytes {
 
 async function artifactStillOpenTo(env: Env, link: ViewLink, ip: string): Promise<Bytes | null> {
   const stored: files.StoredFile | null = await files.readable(env, await authenticateByHash(env, link.key, ip), link.file, link.as);
-  return stored ? new Uint8Array(await new Response(stored.body).arrayBuffer()) : null;
+  return stored ? bytesOf(stored) : null;
 }
 
 export async function serveAtTheArtifactAddress(request: Request, env: Env): Promise<Response> {
@@ -297,6 +309,8 @@ export async function serveAtTheArtifactAddress(request: Request, env: Env): Pro
     const link: ViewLink | null = await unsealed(env, found[1]);
     const artifact: Bytes | null = link && link.until > Date.now() ? await unlessItIsAnHttpError((): Promise<Bytes | null> => artifactStillOpenTo(env, link, request.headers.get("cf-connecting-ip") || "unknown"), null) : null;
     if (!link || !artifact) return refused(404, NO_LONGER_OPENS);
+    const noPage: string | null = whyItIsNoPage(artifact);
+    if (noPage) return refused(400, noPage);
     return new Response(withTheInnsScriptFirst(artifact, theInnsScript(link.asker)), {
       headers: { ...SAID_ON_EVERY_ANSWER, "content-type": "text/html; charset=utf-8", "content-security-policy": policyFor(link.asker) },
     });

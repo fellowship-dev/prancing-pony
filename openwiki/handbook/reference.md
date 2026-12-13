@@ -530,7 +530,12 @@ curl "$URL/api/files/versions?url=https://<inn>/files/<id>/notes.html" -H "autho
 - `POST /api/files/view` takes `url`, the file's link, and `as` where the
   file's own link needs it (a [direct message](#direct-messages)). It answers
   404 to a key that does not read the file's room, as the file's link does,
-  and 400 for a file that is no artifact. It says and changes nothing in a
+  and 400 for a file that is no artifact. A file that begins with the
+  byte-order mark of UTF-16 or UTF-32 is never opened as a page: the answer
+  is 400, "This page is saved as UTF-16. Save it as UTF-8 and leave it
+  again." (or UTF-32), and a view link to such a file answers 400 with the
+  same words; the file stays a download. A UTF-8 byte-order mark is fine: the
+  inn's script goes after it. It says and changes nothing in a
   room, so a [paused inn](#a-paused-inn) still answers it. A guest at an open
   door gets a link to a public room's artifact, and it stops when the door
   closes.
@@ -652,8 +657,8 @@ Not yet tried in a browser, so not yet known:
 - whether a message from the artifact arrives with `event.origin` `"null"`;
 - whether another port or a host name with a last dot reaches the Worker on
   Cloudflare at all;
-- whether a file in UTF-16, or with a byte-order mark, still runs the inn's
-  script first;
+- whether a file in UTF-16 with no byte-order mark, which the inn cannot
+  tell from UTF-8, still runs the inn's script first;
 - whether anything is kept by the browser on Back or on a reload after the
   60 seconds.
 

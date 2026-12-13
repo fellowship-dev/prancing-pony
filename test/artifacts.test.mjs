@@ -27,7 +27,7 @@ async function innThatKeepsFiles(extra) {
   const pip = await seat("pip-took", "pippin", [], ["vault"]);
   const ask = (method, url, { key, body, type = "application/json", headers = {} } = {}) => worker.fetch(new Request(url, {
     method,
-    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+    body: body === undefined ? undefined : typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body),
     headers: { ...(body === undefined ? {} : { "content-type": type }), ...(key ? { authorization: "Bearer " + key } : {}), ...headers },
   }), env);
   const leave = async (who, room, name, { body = AN_ARTIFACT, type = "text/html" } = {}) => {
@@ -536,4 +536,59 @@ test("the inn's script takes every nested frame out of an artifact, since a fram
   window[0] = {};
   watchers[0].seen();
   assert.deepEqual(removed, ["html"], "a frame the script cannot find, such as one in a closed shadow root, empties the artifact");
+});
+
+const UTF8_MARK = [0xef, 0xbb, 0xbf];
+const withMark = (marks, text, encoding = "utf8") => Buffer.concat([Buffer.from(marks), Buffer.from(text, encoding)]);
+const utf32 = (text, big) => Buffer.concat([...text].map((letter) => { const four = Buffer.alloc(4); four[big ? "writeUInt32BE" : "writeUInt32LE"](letter.codePointAt(0)); return four; }));
+
+test("a file saved as UTF-16 or UTF-32 is never opened as a page: no view link is made, a link already made answers 400, and both say how to mend it", async () => {
+  const { sam, kept, ask, view, leave } = await innThatOpensArtifacts();
+  const leaveBytes = async (name, bytes) => {
+    const sent = await ask("POST", `${INN}/api/files?room=lobby&name=${name}`, { key: sam.key, body: bytes, type: "text/html" });
+    assert.equal(sent.status, 201, `${name} is left, as any file is`);
+    return (await sent.json()).url;
+  };
+  const swapped = Buffer.from(AN_ARTIFACT, "utf16le").swap16();
+  const saved = [
+    ["UTF-16", "little.html", withMark([0xff, 0xfe], AN_ARTIFACT, "utf16le")],
+    ["UTF-16", "big.html", Buffer.concat([Buffer.from([0xfe, 0xff]), swapped])],
+    ["UTF-32", "little32.html", Buffer.concat([Buffer.from([0xff, 0xfe, 0x00, 0x00]), utf32(AN_ARTIFACT, false)])],
+    ["UTF-32", "big32.html", Buffer.concat([Buffer.from([0x00, 0x00, 0xfe, 0xff]), utf32(AN_ARTIFACT, true)])],
+  ];
+  for (const [encoding, name, bytes] of saved) {
+    const said = `This page is saved as ${encoding}. Save it as UTF-8 and leave it again.`;
+    const url = await leaveBytes(name, bytes);
+    const asked = await view(sam, url);
+    assert.deepEqual([asked.status, asked.error, "view" in asked], [400, said, false], `${name}: no view link is made`);
+    const download = await ask("GET", url, { key: sam.key });
+    assert.deepEqual([download.status, Buffer.from(await download.arrayBuffer()).equals(bytes)], [200, true], `${name}: it is still the download it was`);
+
+    const held = (await view(sam, await leave(sam, "lobby", "held-" + name))).view;
+    const key = [...kept.keys()].find((one) => one.endsWith("/held-" + name));
+    kept.get(key).bytes = new Uint8Array(bytes);
+    const opened = await ask("GET", held);
+    assert.deepEqual([opened.status, opened.headers.get("content-type"), await opened.text()], [400, "text/plain; charset=utf-8", said], `${name}: a link to it answers the same words and no HTML`);
+    assert.equal(opened.headers.get("content-security-policy"), "default-src 'none'; sandbox; frame-ancestors 'none'");
+  }
+});
+
+test("a file saved as UTF-8 with a byte-order mark opens, with the inn's script after the mark and after the doctype where there is one", async () => {
+  const { sam, ask, view } = await innThatOpensArtifacts();
+  const opened = async (name, text) => {
+    const sent = await ask("POST", `${INN}/api/files?room=lobby&name=${name}`, { key: sam.key, body: withMark(UTF8_MARK, text), type: "text/html" });
+    assert.equal(sent.status, 201);
+    const answered = await ask("GET", (await view(sam, (await sent.json()).url)).view);
+    assert.equal(answered.status, 200, `${name} opens`);
+    return Buffer.from(await answered.arrayBuffer());
+  };
+  const startsAs = (served, ...parts) => served.subarray(0, Buffer.concat(parts).length).equals(Buffer.concat(parts));
+  const mark = Buffer.from(UTF8_MARK);
+  const withADoctype = await opened("marked.html", AN_ARTIFACT);
+  assert.ok(startsAs(withADoctype, mark, Buffer.from("<!doctype html><script>")), "the mark stays first, then the doctype, then the inn's script");
+  assert.ok(withADoctype.toString("utf8").endsWith(AN_ARTIFACT.slice("<!doctype html>".length)), "and the file follows whole");
+  const without = await opened("bare.html", A_SECOND_ARTIFACT);
+  assert.ok(startsAs(without, mark, Buffer.from("<script>")), "with no doctype the mark still stays first, so it is read as a mark and not as a letter in the page");
+  assert.ok(without.toString("utf8").endsWith("</script>" + A_SECOND_ARTIFACT), "and the file follows whole");
+  assert.equal(without.indexOf(mark, 1), -1, "the mark is there once");
 });
