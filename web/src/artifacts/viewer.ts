@@ -1,0 +1,192 @@
+import { apiAt } from "../api.ts";
+import { el } from "../dom.ts";
+import { glyphOf } from "../shapes.ts";
+import type { Shelf } from "../pictures.ts";
+
+export interface Copy {
+  version: number;
+  url: string;
+  by: string | null;
+  at: number | null;
+  bytes: number | null;
+  title: string | null;
+  removed?: { by: string | null; at: number };
+}
+
+export interface Copies {
+  name: string;
+  room: string;
+  version: number;
+  of: number;
+  versions: Copy[];
+}
+
+interface Session {
+  box: HTMLElement;
+  frame: HTMLIFrameElement | null;
+  ask: HTMLElement;
+  blocked: HTMLElement;
+  pushed: boolean;
+  fading: number;
+}
+
+const UNREACHABLE = "You can no longer open this page: you left the room, or it was removed.";
+const FADES_AFTER_MS = 5000;
+
+export const nameOf = (address: string) => address.split("/").pop() || "";
+export const byWhom = (copy: Copy | undefined) => (copy && copy.by ? copy.by.replace("@", "") : "");
+export const copyOf = (copies: Copies | null): Copy | undefined => (copies ? copies.versions.find((one) => one.version === copies.version) : undefined);
+const hostIn = (address: string) => { try { return new URL(address).host; } catch { return address; } };
+const onTheWeb = (address: unknown): address is string => { try { return typeof address === "string" && /^https?:$/.test(new URL(address).protocol); } catch { return false; } };
+
+function button(className: string | null, text: string, label?: string): HTMLButtonElement {
+  const one = el("button", className, text);
+  one.type = "button";
+  if (label) one.setAttribute("aria-label", label);
+  return one;
+}
+
+export class Viewer {
+  private readonly shelf: Shelf;
+  private now: Session | null = null;
+  private watched: HTMLElement | null = null;
+
+  constructor(shelf: Shelf) {
+    this.shelf = shelf;
+  }
+
+  copiesOf(address: string): Promise<Copies> {
+    return apiAt<Copies>(this.shelf.door(), "GET", this.asked("/api/files/versions?url=" + encodeURIComponent(address)));
+  }
+
+  async open(address: string, known: Copies | null): Promise<void> {
+    const before = this.now, pushed = !!before && before.pushed;
+    if (before) clearTimeout(before.fading);
+    this.now = null;
+    const box = this.shelf.sheetFor("artifact");
+    this.watch(box);
+    const bar = el("div", "bar"), body = el("div", "view"), ask = el("div", "ask"), blocked = el("div", "blocked");
+    const session: Session = { box, frame: null, ask, blocked, pushed, fading: 0 };
+    this.now = session;
+    if (!pushed) { history.pushState({ ...(history.state || {}), artifact: true }, ""); session.pushed = true; }
+    const close = button("icon", "", "Close the page"), named = el("div", "named"), title = el("strong", null, nameOf(address)), about = el("span", "about", "");
+    const wide = button("icon", "", "Full screen"), handle = button("handle", "", "Show the bar");
+    close.append(glyphOf("cross")); wide.append(glyphOf("wide"));
+    close.onclick = () => this.shelf.closeSheet();
+    wide.onclick = () => { box.dataset.full = "1"; handle.focus(); };
+    handle.onclick = () => { delete box.dataset.full; wide.focus(); };
+    named.append(title, about);
+    bar.append(close, named, wide);
+    const safe = el("div", "safe", "It cannot see your key."), older = el("div", "older");
+    older.hidden = true; ask.hidden = true; blocked.hidden = true;
+    blocked.setAttribute("role", "status");
+    ask.setAttribute("role", "alertdialog");
+    body.append(el("span", "spin"));
+    body.setAttribute("aria-busy", "true");
+    box.dataset.state = "opening";
+    box.setAttribute("aria-label", nameOf(address));
+    box.append(handle, bar, safe, older, body, ask, blocked);
+    close.focus();
+    const copies = known || (await this.copiesOf(address).catch(() => null));
+    if (this.now !== session) return;
+    this.describe(copies, { title, about, safe, older });
+    let view: string;
+    try { view = (await apiAt<{ view: string }>(this.shelf.door(), "POST", "/api/files/view", this.asWho({ url: address }))).view; }
+    catch (error) { if (this.now === session) this.refused(session, body, error as Error & { status?: number }); return; }
+    if (this.now !== session) return;
+    const frame = el("iframe");
+    frame.setAttribute("sandbox", "allow-scripts allow-forms");
+    frame.setAttribute("allow", "");
+    frame.referrerPolicy = "no-referrer";
+    frame.title = title.textContent || nameOf(address);
+    frame.onload = () => { if (this.now !== session) return; body.removeAttribute("aria-busy"); box.dataset.state = "open"; body.querySelector(".spin")?.remove(); };
+    frame.src = view;
+    session.frame = frame;
+    body.append(frame);
+  }
+
+  private describe(copies: Copies | null, { title, about, safe, older }: Record<"title" | "about" | "safe" | "older", HTMLElement>): void {
+    const copy = copyOf(copies), by = byWhom(copy);
+    if (copy && copy.title) title.textContent = copy.title;
+    about.textContent = [by ? "by " + by : "", copies ? "v" + copies.version + " of " + copies.of : ""].filter(Boolean).join(" · ");
+    safe.textContent = (by ? "Made by " + by + ". " : "") + "It cannot see your key.";
+    const newest = copies && copies.version < copies.of ? copies.versions.find((one) => !one.removed) : undefined;
+    if (!newest || !copies || newest.version === copies.version) return;
+    const go = button("go", "Open newest");
+    go.onclick = () => void this.open(newest.url, null);
+    older.replaceChildren(el("span", null, "An older copy. Newest: v" + newest.version + (byWhom(newest) ? " by " + byWhom(newest) : "")), go);
+    older.hidden = false;
+  }
+
+  private refused(session: Session, body: HTMLElement, error: Error & { status?: number }): void {
+    session.box.dataset.state = "unreachable";
+    body.removeAttribute("aria-busy");
+    const close = button("go", "Close");
+    close.onclick = () => this.shelf.closeSheet();
+    const said = el("div", "gone");
+    said.append(el("p", null, error.status === 404 ? UNREACHABLE : "This page did not open: " + error.message), close);
+    body.replaceChildren(said);
+    close.focus();
+  }
+
+  private hear(event: MessageEvent): void {
+    const session = this.now, said = event.data as Record<string, unknown> | null;
+    if (!session || !session.frame || event.source !== session.frame.contentWindow || !said || typeof said !== "object" || Object.keys(said).length !== 1) return;
+    if (onTheWeb(said.open)) this.askToOpen(session, said.open);
+    else if (onTheWeb(said.blocked)) this.tellBlocked(session, said.blocked);
+  }
+
+  private askToOpen(session: Session, address: string): void {
+    const stay = button(null, "Stay"), go = button("go", "Open in a new tab"), shown = el("p");
+    shown.append("This page wants to open ", el("strong", null, hostIn(address)), el("span", "address", address));
+    stay.onclick = () => { session.ask.hidden = true; };
+    go.onclick = () => { session.ask.hidden = true; window.open(address, "_blank", "noopener,noreferrer"); };
+    const acts = el("div", "acts");
+    acts.append(stay, go);
+    session.ask.replaceChildren(shown, acts);
+    session.ask.hidden = false;
+    stay.focus();
+  }
+
+  private tellBlocked(session: Session, address: string): void {
+    session.blocked.textContent = "Blocked: this page tried to send to " + hostIn(address) + ". Pages in a room cannot reach the internet.";
+    session.blocked.hidden = false;
+    clearTimeout(session.fading);
+    session.fading = window.setTimeout(() => { session.blocked.hidden = true; }, FADES_AFTER_MS);
+  }
+
+  private watch(box: HTMLElement): void {
+    if (this.watched === box) return;
+    if (!this.watched) {
+      addEventListener("message", (event) => this.hear(event));
+      addEventListener("popstate", () => { if (this.now) { this.now.pushed = false; this.shelf.closeSheet(); } });
+    }
+    this.watched = box;
+    new MutationObserver(() => { if (this.now && this.now.box === box && (box.hidden || box.dataset.kind !== "artifact")) this.end(); }).observe(box, { attributes: true, attributeFilter: ["hidden", "data-kind"] });
+  }
+
+  private end(): void {
+    const was = this.now;
+    if (!was) return;
+    this.now = null;
+    clearTimeout(was.fading);
+    if (was.frame) was.frame.remove();
+    delete was.box.dataset.full;
+    delete was.box.dataset.state;
+    was.box.removeAttribute("aria-label");
+    if (was.pushed && history.state && history.state.artifact) history.back();
+  }
+
+  private asWhom(): string | null {
+    return this.shelf.inADm() ? new URL(this.shelf.withMe("/"), location.href).searchParams.get("as") : null;
+  }
+
+  private asked(path: string): string {
+    return this.shelf.inADm() ? this.shelf.withMe(path) : path;
+  }
+
+  private asWho(body: { url: string }): { url: string; as?: string } {
+    const as = this.asWhom();
+    return as ? { ...body, as } : body;
+  }
+}

@@ -148,6 +148,9 @@ const lineText = new LineText({
   goToRoom: (name) => goToRoom(name),
   showLine: (seq) => showLine(seq),
   note: (text) => note(text),
+  artifactAddress: () => (inn && inn.artifact_address) || null,
+  sheetFor: (kind) => sheetFor(kind),
+  closeSheet: () => closeSheet(),
 });
 const { rich, mentionsMe, forgetKeptFiles } = lineText;
 const notices = new Notices({
@@ -939,13 +942,24 @@ function toggle(id) { const other = id === "rooms" ? "people" : "rooms"; showMen
 const asking = new Map();
 let sheetTurn = 0;
 const turnSheet = () => ++sheetTurn;
-function sheet(title, fields, action, run, whileAsking) {
+function bareSheet(kind) {
   sheetOverSettings = !$("settings").hidden || (sheetOverSettings && !$("sheet").hidden);
   closeDrawers();
   turnSheet();
   const box = $("sheet");
-  box.dataset.kind = "";
-  box.replaceChildren(el("h3", null, title));
+  box.dataset.kind = kind;
+  box.replaceChildren();
+  return box;
+}
+function sheetFor(kind) {
+  const box = bareSheet(kind);
+  box.onkeydown = null;
+  box.hidden = false; syncShade();
+  return box;
+}
+function sheet(title, fields, action, run, whileAsking) {
+  const box = bareSheet("");
+  box.append(el("h3", null, title));
   const inputs = {}, wrongs = {};
   for (const field of fields) {
     if (field.type === "text") { if (field.title) box.append(el("div", "over", field.title)); const input = el("input", "field"); if (field.max) input.maxLength = field.max; input.placeholder = field.label; input.setAttribute("aria-label", field.title || field.label || title); input.value = field.value || ""; input.readOnly = !!field.readOnly; input.autocapitalize = "off"; inputs[field.name] = input; wrongs[field.name] = el("div", "wrong"); wrongs[field.name].setAttribute("role", "alert"); box.append(input, wrongs[field.name]); }
