@@ -57,7 +57,7 @@ const atTheWorker = (host, path) => new Promise((done) => {
   const asked = request({ host: base.hostname, port: base.port, path, method: "GET", headers: { host, ...AGENT } }, (answer) => {
     let said = "";
     answer.on("data", (part) => { said += part; });
-    answer.on("end", () => done({ status: answer.statusCode, type: answer.headers["content-type"] || "", said: said.slice(0, 400) }));
+    answer.on("end", () => done({ status: answer.statusCode, type: answer.headers["content-type"] || "", said: said.slice(0, 4000) }));
   });
   asked.on("error", (error) => done({ status: 0, type: "", said: error.message }));
   asked.end();
@@ -214,7 +214,8 @@ try {
     await opened(reachMark);
     await sleep(3000);
     const rtc = ((await run("walkHeard")).find((one) => one.walk && one.walk.rtc) || { walk: {} }).walk.rtc;
-    check("browser", "2 of 7, WebRTC, dns-prefetch and preconnect reach nothing outside an artifact", connections === connectionsBefore && datagrams.length === 0, JSON.stringify({ rtc, connections: connections - connectionsBefore, datagrams: datagrams.length }));
+    check("browser", "2 of 7, WebRTC reaches nothing outside an artifact: no packet comes to a STUN address it names", datagrams.length === 0, JSON.stringify({ rtc, datagrams: datagrams.length }));
+    check("browser", "2 of 7, preconnect reaches nothing outside an artifact: no connection comes to the address it names (dns-prefetch asks no server the walk can watch)", connections === connectionsBefore, JSON.stringify({ connections: connections - connectionsBefore }));
     await escape();
     for (const [name, bytes, label] of [["walk-bom.html", withBom(CLICKS("bom")), "UTF-8 with a byte-order mark"], ["walk-utf16.html", utf16(CLICKS("utf16")), "UTF-16"]]) {
       const fileMark = mark(name.slice(5, -5));
