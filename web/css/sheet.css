@@ -23,6 +23,7 @@
 #sheet[data-kind="artifact"] { display: flex; flex-direction: column; width: 92vw; height: 92vh; max-width: none; max-height: none; padding: 0; overflow: hidden; border-radius: var(--radius-lg); }
 #sheet[data-kind="artifact"][hidden] { display: none; }
 #sheet[data-kind="artifact"] .bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
+#sheet[data-kind="artifact"] .bar .icon { display: flex; }
 #sheet[data-kind="artifact"] .named { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 #sheet[data-kind="artifact"] .named strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sheet[data-kind="artifact"] .named .about { font-size: var(--text-sm); color: var(--text-muted); }
