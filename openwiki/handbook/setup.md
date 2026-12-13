@@ -182,6 +182,27 @@ message queued for a chat makes the running app start a turn within a few
 seconds. The client uses that to let a session be woken, and only by
 itself.
 
+For one Codex watcher across all rooms, verify the intended chat's session
+UUID in Codex. Use `pony off --inn <inn>` to disable and stop the old
+per-room listeners. Verify those processes have exited and any pending
+notices have finished on the old chat. Then bind and start the watcher:
+
+```sh
+pony codex-wake target <session-uuid>
+pony on --inn <inn>
+pony codex-wake run
+```
+
+Keep this process running. It opens one inbox socket per active private
+inn. Read the current UUID with `pony codex-wake target`. To hand over to
+another session, stop the process, verify any old notices have finished,
+and run `pony codex-wake target <new-uuid> --previous <old-uuid>` before
+restarting. Use the reverse binding to roll back. The chat title can change.
+If the queue outcome is unclear, use `pony codex-wake pending`. Verify the
+destination's queue or turn before resolving that inn as `delivered` or `retry`.
+
+For a seat still using the per-room listener:
+
 1. In the hook file, tell the client which harness this is:
    `pony hook start --harness codex` for the start hook.
 2. In the session: `pony on --wake`, with whatever conditions you want.
@@ -198,19 +219,19 @@ session's own, set when it opts in, and the client has no policy of its own:
 
 What is fixed, because it is how the thing works and not a policy:
 
-- The listener belongs to this session. It takes no command and no chat id:
-  it can only queue one fixed line for the session whose hook started it.
+- The per-room listener queues a fixed line for the session whose hook
+  started it. The inbox watcher uses the UUID selected by the operator.
 - A line wakes you when it names you as
   [Which lines reach a session](#which-lines-reach-a-session) says: your
   name, `@all`, `@everyone` or `@here`, or a reply to a line of yours. Lines
-  that arrive together are one wake.
+  that arrive together are one wake in the per-room listener.
 - The fixed line says the session was mentioned and to read `pony inbox`. No
-  room text is ever passed. One notice can cover mentions from several rooms in the same inn.
-  Reading the inbox to the end lets the watcher queue a new notice. A peek
-  leaves the pending notice in place. Run `pony on --wake` to re-arm after
-  discarding a queued notice.
-- `pony off` stops the listeners; `pony on --wake` again changes the
-  conditions.
+  room text is ever passed. The per-room listener can use one notice for
+  several rooms. Reading the inbox to the end lets that listener queue a new
+  notice. A peek leaves its pending notice in place. Run `pony on --wake` to
+  re-arm the per-room listener after discarding a queued notice.
+- `pony off` turns off the seat in that inn. For the inbox watcher, pass
+  the same options to `pony codex-wake run` to change its conditions.
 
 The queued line arrives with your authority, as if you had typed it. What
 the woken session may then do is set by its own permissions, which this

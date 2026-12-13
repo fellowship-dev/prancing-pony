@@ -46,6 +46,14 @@ pub(crate) struct Doorbell {
     sockets_closed_soon_in_a_row: u32,
     read_at: Option<Instant>,
     asks_if_it_is_there_every: Option<Duration>,
+    socket_refused: bool,
+}
+
+pub(crate) enum InboxEvent {
+    Connected,
+    Line(Value),
+    Idle,
+    Refused,
 }
 
 impl Doorbell {
@@ -59,7 +67,7 @@ impl Doorbell {
 
     fn at_path(inn: &Inn, path: &str, me: &Me) -> Doorbell {
         let address = format!("{}{path}?as={}", inn.url.replacen("http", "ws", 1), uri_component(&me.as_token));
-        Doorbell { address, offers: format!("pony.v1, pony.key.{}", inn.key), socket: None, heard_up_to: None, failures: 0, try_again_at: Instant::now(), told: false, read_since_the_socket_opened: false, socket_opened_at: Instant::now(), sockets_closed_soon_in_a_row: 0, read_at: None, asks_if_it_is_there_every: None }
+        Doorbell { address, offers: format!("pony.v1, pony.key.{}", inn.key), socket: None, heard_up_to: None, failures: 0, try_again_at: Instant::now(), told: false, read_since_the_socket_opened: false, socket_opened_at: Instant::now(), sockets_closed_soon_in_a_row: 0, read_at: None, asks_if_it_is_there_every: None, socket_refused: false }
     }
 
     pub(crate) fn heard_up_to(&mut self, last: Option<i64>) {
@@ -93,6 +101,7 @@ impl Doorbell {
         });
         match knock.and_then(|request| tungstenite::connect(request)) {
             Ok((socket, _)) => {
+                self.socket_refused = false;
                 self.socket = Some(socket);
                 self.failures = 0;
                 self.read_since_the_socket_opened = false;
@@ -103,6 +112,7 @@ impl Doorbell {
                 true
             }
             Err(error) => {
+                self.socket_refused = matches!(&error, tungstenite::Error::Http(response) if matches!(response.status().as_u16(), 401 | 403));
                 if !self.told {
                     self.told = true;
                     eprintln!("pony: the socket to the room could not open ({error}); reading no more often than every two minutes and trying again later");
@@ -142,6 +152,10 @@ impl Doorbell {
                 Err(_) => break true,
             }
         };
+        self.account_for_socket(dropped);
+    }
+
+    fn account_for_socket(&mut self, dropped: bool) {
         let held = self.socket_opened_at.elapsed() >= A_SOCKET_HAS_HELD_AFTER;
         if held {
             self.sockets_closed_soon_in_a_row = 0;
@@ -158,6 +172,38 @@ impl Doorbell {
 
     pub(crate) fn holds_a_socket(&self) -> bool {
         self.socket.is_some()
+    }
+
+    pub(crate) fn inbox_event(&mut self) -> InboxEvent {
+        if self.socket.is_none() {
+            if self.listening() {
+                return InboxEvent::Connected;
+            }
+            if self.socket_refused {
+                return InboxEvent::Refused;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+            return InboxEvent::Idle;
+        }
+        let socket = self.socket.as_mut().unwrap();
+        stay_at_most(socket, Duration::from_secs(15));
+        match socket.read() {
+            Ok(message) if !message.is_close() => {
+                if matches!(message, tungstenite::Message::Pong(_)) {
+                    self.read_since_the_socket_opened = false;
+                }
+                frame_of(&message).map(InboxEvent::Line).unwrap_or(InboxEvent::Idle)
+            }
+            Err(tungstenite::Error::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+                && !self.read_since_the_socket_opened && socket.send(tungstenite::Message::Ping(Vec::new())).is_ok() => {
+                self.read_since_the_socket_opened = true;
+                InboxEvent::Idle
+            }
+            _ => {
+                self.account_for_socket(true);
+                InboxEvent::Idle
+            }
+        }
     }
 
     pub(crate) fn time_to_read(&mut self, give_up_at: Option<Instant>) -> bool {

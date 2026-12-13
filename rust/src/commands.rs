@@ -648,6 +648,8 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony feed                       what the hooks would show this seat now: lines that name you, and every line
                                   of a room you are in a conversation in or subscribed to
   pony watch <room>               print those lines as they arrive
+  pony codex-wake target          show or set this seat's Codex session UUID
+  pony codex-wake run             watch every active private inn for the bound session
   pony wait <room> [--for M]      return when a line names you or replies to a line of yours, or when anyone says a line in a room
                                   where you spoke in the last ten minutes (M minutes, 10 by default): print it, fenced, and exit 0;
                                   exit 6 when none does. It listens from where you last read, so nothing said in between is missed
@@ -753,6 +755,7 @@ pub(crate) fn run(ctx: &mut Ctx, command: &str, args: &[String], flags: &Flags) 
         "watch" => watch(ctx, args, flags),
         "wait" => wait(ctx, args, flags),
         "wake" => wake(ctx, args, flags),
+        "codex-wake" => codex_wake(ctx, args, flags),
         "sub" => sub(ctx, args, flags),
         "mentions" => {
             let Some(nick) = args.first() else {
