@@ -103,6 +103,8 @@ test("a line named by its number is a link that shows that line, and nothing els
   assert.equal(inner(drawn("line 98, 3 people agreed")), `<p>${LINE(98, "line 98")}, 3 people agreed</p>`);
   assert.equal(inner(drawn("line 98 and 99")), `<p>${LINE(98, "line 98")} and ${LINE(99, "99")}</p>`);
   assert.equal(inner(drawn("line 5, 2026 was")), `<p>${LINE(5, "line 5")}, 2026 was</p>`);
+  assert.equal(inner(drawn("line 42 of the room and line 7 in it.")), `<p>${LINE(42, "line 42")} of the room and ${LINE(7, "line 7")} in it.</p>`);
+  for (const body of ["error on line 42 of app.rb", "line 42 in src/x.ts", "lines 3 and 4 of lib/a", "lines 3-4 in a.ts", "line 9 in ./start"]) assert.equal(inner(drawn(body)).includes("data-line"), false, body);
   for (const body of ["headline 3", "`line 98`", "#98", "line #98", "lines98", "line 98x", "```\nline 98\n```", "see line 1,234", "lines 2026-12-12", "https://x.com/line 5", "@line 5", "a.line 5"]) assert.equal(inner(drawn(body)).includes("data-line"), false, body);
   let stayed = false;
   shown.length = 0;
