@@ -1,4 +1,5 @@
 import { effect, signal } from "@preact/signals";
+import { ON_A_PHONE } from "../dom.ts";
 
 export interface OnTheMenus {
   shade(wanted: boolean): void;
@@ -6,7 +7,6 @@ export interface OnTheMenus {
 }
 
 const MENUS = ["youMenu", "roomMenu", "settings"];
-export const ON_A_PHONE = "(max-width: 760px)";
 const GAP = 4, EDGE = 8;
 
 const shown = signal<string | null>(null);
