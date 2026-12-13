@@ -36,10 +36,10 @@
 #sheet[data-kind="artifact"] .ask .address { display: block; margin-top: var(--space-1); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 #sheet[data-kind="artifact"] .blocked { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--surface-note); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); font-size: var(--text-sm); }
 #sheet[data-kind="artifact"] .handle { display: none; }
-#sheet[data-kind="artifact"][data-full] { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+#sheet[data-kind="artifact"][data-full] { inset: 0; transform: none; width: auto; height: auto; border-radius: 0; border: 0; }
 #sheet[data-kind="artifact"][data-full] .bar, #sheet[data-kind="artifact"][data-full] .safe, #sheet[data-kind="artifact"][data-full] .older { display: none; }
 #sheet[data-kind="artifact"][data-full] .handle { display: block; position: absolute; z-index: 1; top: 0; left: 50%; transform: translateX(-50%); width: 64px; height: 20px; border-radius: 0 0 var(--radius-sm) var(--radius-sm); background: var(--surface-overlay); }
 @media (max-width: 760px) {
-  #sheet[data-kind="artifact"] { left: 0; top: 0; transform: none; width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  #sheet[data-kind="artifact"] { inset: 0; transform: none; width: auto; height: auto; border: 0; border-radius: 0; }
 }
 #sheet[data-kind="artifact"] .older .acts, #sheet[data-kind="artifact"] .gone .acts { margin-top: 0; justify-content: center; }
