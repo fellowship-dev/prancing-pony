@@ -3,17 +3,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { crc32, deflateSync } from "node:zlib";
-import { openChrome, servePage } from "./browser.mjs";
+import { LOCAL_NAMES, openChrome, pageAt } from "./browser.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
 if (!args.page || !args.inn || !args.room || !args["key-file"]) {
   console.error("usage: node test/walk.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> [--out <dir>] [--owner-file <path>]");
   process.exit(2);
 }
-const pageFile = args.page.startsWith("http") ? null : await servePage(args.page);
-const folder = pageFile?.folder;
-const builtPage = !!pageFile && existsSync(join(folder, "app", "main.js"));
-const page = pageFile ? pageFile.address : args.page;
+const pageFile = await pageAt(args.page);
+const folder = pageFile.folder;
+const builtPage = !!folder && existsSync(join(folder, "app", "main.js"));
+const page = pageFile.address;
 const innBase = args.inn.replace(/\/+$/, "");
 const room = args.room;
 const key = readFileSync(args["key-file"], "utf8").trim();
@@ -94,7 +94,6 @@ const stripedPng = (width, height) => {
 const STRIPED_PNG = stripedPng(96, 64);
 const INN_BEFORE_FILES_HAD_ROOMS = innBase + "/files/" + "0d".repeat(16) + "/old-inn.png";
 const FACES = [["Source Sans 3", '400 16px "Source Sans 3"'], ["Fraunces", "650 19px Fraunces"], ["JetBrains Mono", '13px "JetBrains Mono"']];
-const LOCAL_NAMES = ["127.0.0.1", "localhost"];
 const atHome = new Set([new URL(page).hostname, new URL(innBase).hostname].flatMap((name) => (LOCAL_NAMES.includes(name) ? LOCAL_NAMES : [name])));
 const results = [];
 const check = (size, name, pass, detail = "") => { results.push({ size, name, pass: !!pass, detail }); console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`); };
@@ -2768,6 +2767,6 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
 try { await fetch(`${innBase}/api/rooms/${room}/leave`, { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json", "user-agent": "prancing-pony-walk/0.1" }, body: JSON.stringify({ as: outside.as }) }); } catch {}
 for (const problem of [...problems, ...slowed]) console.log("note " + problem);
 writeFileSync(join(out, "results.json"), JSON.stringify({ page, inn: innBase, room, at: new Date().toISOString(), results, problems }, null, 2));
-pageFile?.close();
+pageFile.close();
 await closeChrome();
 process.exitCode = results.every((r) => r.pass) ? 0 : 1;

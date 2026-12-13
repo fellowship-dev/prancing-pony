@@ -21,6 +21,13 @@ export async function servePage(pagePath) {
   return { folder, address: `http://127.0.0.1:${server.address().port}/${basename(pagePath)}`, close: () => { server.close(); server.closeAllConnections(); } };
 }
 
+export const LOCAL_NAMES = ["127.0.0.1", "localhost"];
+
+export async function pageAt(page) {
+  if (/^https?:\/\//.test(page)) return { folder: null, address: page, close: () => {} };
+  return servePage(page);
+}
+
 export async function openChrome(heard = () => {}) {
   const profile = mkdtempSync(join(tmpdir(), "pony-chrome-"));
   const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });

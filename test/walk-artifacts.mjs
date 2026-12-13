@@ -3,11 +3,11 @@ import { createSocket } from "node:dgram";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join, resolve } from "node:path";
-import { openChrome, servePage } from "./browser.mjs";
+import { LOCAL_NAMES, openChrome, pageAt } from "./browser.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
 if (!args.page || !args.inn || !args.room || !args["key-file"]) {
-  console.error("usage: node test/walk-artifacts.mjs --page <page file> --inn <inn address> --room <room> --key-file <path> [--out <dir>]");
+  console.error("usage: node test/walk-artifacts.mjs --page <address or file> --inn <inn address> --room <room> --key-file <path> [--out <dir>]");
   process.exit(2);
 }
 const innBase = args.inn.replace(/\/+$/, "");
@@ -19,6 +19,8 @@ const AGENT = { "user-agent": "prancing-pony-walk/0.1" };
 const asWalk = { ...AGENT, authorization: "Bearer " + key, "content-type": "application/json" };
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const results = [];
+const skipped = [];
+const skip = (size, name, why) => { skipped.push({ size, name, why }); console.log(`skip ${size} ${name}: ${why}`); };
 const check = (size, name, pass, detail = "") => { results.push({ size, name, pass: !!pass, detail }); console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`); };
 
 const info = await (await fetch(innBase + "/api/info", { headers: AGENT })).json();
@@ -74,7 +76,7 @@ const CLICKS = (n) => `<!doctype html><html><head><title>Walk ${n}</title></head
 const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]);
 const withBom = (text) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, "utf8")]);
 
-const served = await servePage(args.page);
+const served = await pageAt(args.page);
 const minted = [];
 const { cdp, close } = await openChrome((message) => {
   if (message.method === "Network.requestWillBeSent") minted.push({ address: message.params.request.url, method: message.params.request.method });
@@ -296,16 +298,19 @@ try {
     const tabKept = await run("window.walkKept || null");
     check("browser", "3 of 7, localStorage, cookies and serviceWorker.register fail in a tab of its own as they do in the frame", !!tabKept && !!framedKept && [tabKept, framedKept].every((kept) => !kept.storage && !kept.cookie && !kept.worker), JSON.stringify({ tab: tabKept, frame: framedKept }));
 
-    const viewToken = new URL(await viewOf(first)).pathname;
-    const host = new URL(artifactAt).host, innHost = new URL(innBase).host;
-    const [lastDot, capitals, asInn, innAsked, elsewhere] = await Promise.all([
-      atTheWorker(host.replace(/(:\d+)?$/, ".$1"), viewToken),
-      atTheWorker(host.toUpperCase(), viewToken),
-      atTheWorker(host.replace(/(:\d+)?$/, ".$1"), "/api/info"),
-      atTheWorker(innHost, viewToken),
-      atTheWorker(new URL(artifactAt).hostname + ":1", "/api/info"),
-    ]);
-    check("browser", "5 of 7, the artifact address with a last dot or in capitals reaches the Worker as the artifact address and never as the inn; the same host name on a port the setting does not name is the inn (the walk's local inn; Cloudflare's edge is not asked here)", lastDot.status === 200 && lastDot.said.includes("Walk notes 1") && capitals.status === 200 && asInn.status === 404 && !innAsked.said.includes("Walk notes") && elsewhere.status === 200 && elsewhere.type.includes("json"), JSON.stringify({ lastDot: lastDot.status, capitals: capitals.status, asInn: asInn.status, innAsked: innAsked.status, elsewhere: elsewhere.status }));
+    const FIVE = "5 of 7, the artifact address with a last dot or in capitals reaches the Worker as the artifact address and never as the inn; the same host name on a port the setting does not name is the inn";
+    if (LOCAL_NAMES.includes(new URL(innBase).hostname)) {
+      const viewToken = new URL(await viewOf(first)).pathname;
+      const host = new URL(artifactAt).host, innHost = new URL(innBase).host;
+      const [lastDot, capitals, asInn, innAsked, elsewhere] = await Promise.all([
+        atTheWorker(host.replace(/(:\d+)?$/, ".$1"), viewToken),
+        atTheWorker(host.toUpperCase(), viewToken),
+        atTheWorker(host.replace(/(:\d+)?$/, ".$1"), "/api/info"),
+        atTheWorker(innHost, viewToken),
+        atTheWorker(new URL(artifactAt).hostname + ":1", "/api/info"),
+      ]);
+      check("browser", FIVE, lastDot.status === 200 && lastDot.said.includes("Walk notes 1") && capitals.status === 200 && asInn.status === 404 && !innAsked.said.includes("Walk notes") && elsewhere.status === 200 && elsewhere.type.includes("json"), JSON.stringify({ lastDot: lastDot.status, capitals: capitals.status, asInn: asInn.status, innAsked: innAsked.status, elsewhere: elsewhere.status }));
+    } else skip("browser", FIVE, "NOT RUN against a live inn: it asks with plain HTTP and a hand-made Host header, which only a local inn answers; at a live inn Cloudflare's edge answers 301 to HTTPS before the Worker sees the host");
 
     await cdp("Page.navigate", { url: served.address });
     await until("document.readyState === 'complete'", "the page again");
@@ -333,7 +338,7 @@ try {
   try { await shot("failed"); } catch {}
 }
 
-writeFileSync(join(out, "results.json"), JSON.stringify({ page: served.address, inn: innBase, artifacts: artifactAt, room, at: new Date().toISOString(), results }, null, 2));
+writeFileSync(join(out, "results.json"), JSON.stringify({ page: served.address, inn: innBase, artifacts: artifactAt, room, at: new Date().toISOString(), results, skipped }, null, 2));
 served.close();
 outside.close();
 udp.close();
