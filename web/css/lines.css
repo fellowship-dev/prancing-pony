@@ -112,9 +112,9 @@ main.archived .chip { cursor: default; }
 #cancel:active { background: var(--surface-selected); }
 #heard { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 #heard .rec { width: 8px; height: 8px; flex: none; border-radius: var(--radius-round); background: var(--negative); }
-#heard .spin { width: 16px; height: 16px; flex: none; border: 2px solid var(--border); border-top-color: var(--text); border-radius: var(--radius-round); animation: turn 1s linear infinite; }
+#heard .spin, #sheet .view .spin { width: 16px; height: 16px; flex: none; border: 2px solid var(--border); border-top-color: var(--text); border-radius: var(--radius-round); animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #heard .spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #heard .spin, #sheet .view .spin { animation: none; } }
 #attached { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-1) var(--space-1); }
 #attached .tile { position: relative; display: flex; align-items: center; gap: var(--space-2); width: 220px; max-width: calc(100% - 8px); padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-page); }
 #attached .look { width: 40px; height: 40px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text-muted); font: 600 10px var(--font-mono); object-fit: cover; }
@@ -124,6 +124,17 @@ main.archived .chip { cursor: default; }
 #attached .drop { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-round); background: var(--text); color: var(--surface-page); }
 #attached .drop svg { width: 14px; height: 14px; }
 .unshown { display: block; color: var(--text-muted); font-size: 13px; margin: 4px 0; }
+.artifact { display: flex; align-items: stretch; width: min(320px, 100%); margin: var(--space-1) 0; border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); text-decoration: none; cursor: pointer; overflow: hidden; }
+.artifact:hover { border-color: var(--border-strong); }
+.artifact:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.artifact .band { display: flex; align-items: center; justify-content: center; flex: none; width: 56px; background: var(--accent-soft); color: var(--accent-edge); }
+.artifact .band svg { width: 24px; height: 24px; }
+.artifact .words { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--space-2) var(--space-3); }
+.artifact .title { font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact .about, .artifact .hint { font-size: var(--text-sm); color: var(--text-muted); }
+.artifact .about:empty, .artifact .hint:empty { display: none; }
+.artifact.removed { opacity: .6; cursor: default; }
+.artifact.removed .title { white-space: normal; font-weight: normal; }
 .shot { display: block; height: 180px; max-width: 100%; object-fit: contain; object-position: left; border-radius: var(--radius-md); margin: 4px 0; }
 .msg.lit { animation: lit var(--dur-lit) var(--ease-default); }
 @keyframes lit { from, 40% { background: var(--accent-soft); } }
