@@ -151,6 +151,7 @@ const lineText = new LineText({
   artifactAddress: () => (inn && inn.artifact_address) || null,
   sheetFor: (kind) => sheetFor(kind),
   closeSheet: () => closeSheet(),
+  guest: () => guest,
 });
 const { rich, mentionsMe, forgetKeptFiles } = lineText;
 const notices = new Notices({

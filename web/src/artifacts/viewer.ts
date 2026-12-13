@@ -142,12 +142,12 @@ export class Viewer {
 
   private offerMore(session: Session, address: string, from: HTMLElement): void {
     if (this.now !== session) return;
-    this.more.show(session.box, from, {
+    this.more.show(from, {
       address,
       copy: session.copy,
-      confirm: session.ask,
       viewLink: () => this.viewLink(address),
       refusal: refusalOf,
+      confirm: (said, keep, act, go, kept) => { if (this.now === session) this.confirm(session, el("p", null, said), keep, act, go, kept); },
       removed: () => { if (this.now === session) this.shelf.closeSheet(); void this.copiesOf(address).catch(() => {}); },
     });
   }
@@ -187,20 +187,27 @@ export class Viewer {
     const session = this.now, said = event.data as Record<string, unknown> | null;
     if (!session || !session.frame || event.source !== session.frame.contentWindow || !said || typeof said !== "object" || Object.keys(said).length !== 1) return;
     if (said.escape === true) this.shelf.closeSheet();
-    else if (onTheWeb(said.open)) this.askToOpen(session, said.open);
+    else if (onTheWeb(said.open) && session.ask.hidden) this.askToOpen(session, said.open);
     else if (onTheWeb(said.blocked)) this.tellBlocked(session, said.blocked);
   }
 
   private askToOpen(session: Session, address: string): void {
-    const stay = button(null, "Stay"), go = button("go", "Open in a new tab"), shown = el("p");
+    const shown = el("p");
     shown.append("This page wants to open ", el("strong", null, hostIn(address)), el("span", "address", address));
-    stay.onclick = () => { session.ask.hidden = true; };
-    go.onclick = () => { session.ask.hidden = true; window.open(address, "_blank", "noopener,noreferrer"); };
-    const acts = el("div", "acts");
-    acts.append(stay, go);
+    this.confirm(session, shown, "Stay", "Open in a new tab", () => { window.open(address, "_blank", "noopener,noreferrer"); });
+  }
+
+  private confirm(session: Session, shown: HTMLElement, keepWord: string, actWord: string, go: () => unknown, kept: () => void = () => {}): void {
+    const keep = button(null, keepWord), act = button("go", actWord), acts = el("div", "acts");
+    keep.onclick = () => { session.ask.hidden = true; kept(); };
+    act.onclick = async () => {
+      act.disabled = keep.disabled = true;
+      try { await go(); } finally { session.ask.hidden = true; }
+    };
+    acts.append(keep, act);
     session.ask.replaceChildren(shown, acts);
     session.ask.hidden = false;
-    stay.focus();
+    keep.focus();
   }
 
   private tellBlocked(session: Session, address: string): void {
@@ -224,6 +231,7 @@ export class Viewer {
     const was = this.now;
     if (!was) return;
     this.now = null;
+    this.more.close();
     clearTimeout(was.fading);
     if (was.frame) was.frame.remove();
     delete was.box.dataset.full;
