@@ -134,6 +134,11 @@ try {
     check(size.name, "a line that carries an .html file shows a card in place of the link: the page's title, its version and size, Tap to open, a button and no link to the file", cards[1].title === "Walk notes 2" && /v2 · \d+ B/.test(cards[1].about) && cards[1].text.includes("Tap to open") && cards[1].href === null && cards[1].focusable && cards[1].role === "button" && cards[1].w <= 320, JSON.stringify(cards[1]));
     check(size.name, "an older copy's card says which copy it is of how many: v1 of 2", cards[0].title === "Walk notes 1" && cards[0].about.includes("v1 of 2"), JSON.stringify(cards[0]));
     await shot(`${size.name}-1-card`);
+    await run("window.walkSeen = 0; visualViewport.addEventListener('resize', () => { walkSeen = innerHeight; })");
+    for (const tall of [size.height - 336, size.height]) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: tall, deviceScaleFactor: 2, mobile: size.mobile });
+      await until(`walkSeen === ${tall}`, "the page seeing the screen " + tall + " tall");
+    }
 
     const viewsBefore = views();
     const opening = await run(`(() => { ${cardWith(secondMark)}.click(); return ${WINDOW}; })()`);
@@ -142,7 +147,7 @@ try {
     const fills = size.mobile ? open.w === open.vw && open.h === open.vh : Math.abs(open.w - Math.round(open.vw * 0.92)) <= 2 && Math.abs(open.h - Math.round(open.vh * 0.92)) <= 2;
     check(size.name, "tapping the card opens the window at once with a spinner while the inn makes a view link", opening.shown && opening.state === "opening" && opening.spin && opening.src === "", JSON.stringify(opening));
     check(size.name, "the page then runs in a frame from the artifact address, sandboxed with scripts and forms only and nothing allowed, and the spinner goes", open.src.startsWith(artifactAt + "/v/") && open.sandbox === "allow-scripts allow-forms" && open.allow === "" && open.referrer === "no-referrer" && !open.spin && views() === viewsBefore + 1, JSON.stringify({ src: open.src.slice(0, 60), sandbox: open.sandbox, allow: open.allow, referrer: open.referrer, spin: open.spin, views: views() - viewsBefore }));
-    check(size.name, size.mobile ? "on a phone the window is the whole screen" : "on a desktop the window is 92% of the page with the room dimmed behind", fills && (await run("!document.getElementById('shade').hidden")), JSON.stringify({ w: open.w, h: open.h, vw: open.vw, vh: open.vh }));
+    check(size.name, size.mobile ? "on a phone the window is the whole screen, also after the keyboard came and went" : "on a desktop the window is 92% of the page with the room dimmed behind, also after the page was made shorter and tall again", fills && (await run("!document.getElementById('shade').hidden")), JSON.stringify({ w: open.w, h: open.h, vw: open.vw, vh: open.vh }));
     check(size.name, "the bar names the page and its copy, v2 of 2, and a line under it says it cannot see your key", open.bar.includes("Walk notes 2") && open.bar.includes("v2 of 2") && open.safe.includes("It cannot see your key.") && !open.older, JSON.stringify({ bar: open.bar, safe: open.safe, older: open.older }));
     await shot(`${size.name}-2-open`);
     await run("document.querySelector('#sheet .bar [aria-label=\"Full screen\"]').click()");
