@@ -1858,6 +1858,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     const offeredChoices = await run(`(() => { const row = [...document.querySelectorAll('#log .msg')].find((m) => m.textContent.includes(${JSON.stringify(question)})); const buttons = [...row.querySelectorAll('.choices button')]; buttons[1].click(); return { labels: buttons.map((b) => b.textContent), off: buttons.every((b) => b.disabled) }; })()`);
     await until(`[...document.querySelectorAll('#log .msg:not(.pending) .body')].some((b) => b.textContent === ${chosen})`, "the tapped choice is said as a line");
     check(size.name, "a question with choices shows buttons, and a tap says the choice as one ordinary line", offeredChoices.labels.join() === "yes,not yet " + question && offeredChoices.off && (await run(`[...document.querySelectorAll('#log .body')].filter((b) => b.textContent === ${chosen}).length`)) === 1, JSON.stringify(offeredChoices));
+    await soon("!document.querySelector('#log .note.unsent')");
     const afterChoice = await run(`({ off: ${choiceButtons}.every((b) => b.disabled), unsent: document.querySelectorAll('#log .note.unsent').length, box: document.getElementById('text').value })`);
     await run("document.getElementById('text').value = ''");
     check(size.name, "a choice once said keeps its buttons off, takes the offline notice away and leaves the line being written in the box", afterChoice.off && afterChoice.unsent === 0 && afterChoice.box === "half a line", JSON.stringify(afterChoice));
