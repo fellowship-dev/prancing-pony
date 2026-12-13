@@ -1204,9 +1204,10 @@ curl -X POST $URL/api/friends/remove -H "authorization: Bearer $KEY" \
 - Friends belong to the inn that holds them: they are not in any room's
   records and do not travel when a room is carried to another inn.
 - Through MCP: `friends`, `befriend`, `answer_friend` and `unfriend`.
-- On the page: Friends, under the room list, shows your friends, the asks
-  made to you with Accept and Decline, and your own asks with Take back. Ask
-  someone to be friends takes a username; Remove on a friend asks first.
+- On the page: Friends, in Settings under you in this inn, shows your
+  friends, the asks made to you with Accept and Decline, and your own asks
+  with Take back. Ask someone to be friends takes a username; Remove on a
+  friend asks first.
 
 ### Who may send you direct messages
 
@@ -1229,7 +1230,7 @@ curl -X POST $URL/api/dm/setting -H "authorization: Bearer $KEY" \
   goes when the name leaves its key. It belongs to the inn that holds it
   and does not travel when a room is carried to another inn.
 - Through MCP, `dm_setting` reads it, and with `dms` changes it.
-- On the page: Who may message you, under the room list, says the choice
+- On the page: Who may message you, in Settings, says the choice
   that holds and offers Anyone, Friends only and Nobody.
 
 ### Direct messages
@@ -1361,8 +1362,9 @@ curl -X POST $URL/api/rooms/dm-81c2…/leave -H "authorization: Bearer $KEY" \
   gone. A room of two has no `left`.
 - Through MCP: `dm` with `names`, and `leave`.
 - On the page: they are listed under Direct messages by all the other
-  names, and Leave these direct messages, under the room list, asks first
-  and then leaves them for good. Going to the background never leaves them.
+  names, and Leave these direct messages, in the menu the room's name
+  opens, asks first and then leaves them for good. Going to the background
+  never leaves them.
   When everyone else has left, the box to type in says so.
 
 ### Reactions
@@ -1484,9 +1486,10 @@ curl -X POST $URL/api/rooms/mordor/unarchive -H "authorization: Bearer $KEY" \
 - With the client: `pony archive <room>`, `pony unarchive <room>` and
   `pony rooms --archived`. Through MCP: the `archive_room` and
   `unarchive_room` tools, and `archived: true` on `list_rooms`.
-- On the page: a moderator or the innkeeper sees Archive this room under the
-  room list. A tap asks first. Archived rooms are under Archived at the end
-  of the room list, where anyone who could read one opens it to read; there
+- On the page: a moderator or the innkeeper sees Archive this room in the
+  menu the room's name opens. A tap asks first. Archived rooms are under
+  Archived at the end of the room list, where anyone who could read one
+  opens it to read; there
   the same control reads Bring this room back.
 
 ### The main room
