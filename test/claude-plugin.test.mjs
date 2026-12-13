@@ -146,9 +146,10 @@ test("the wake hook starts nothing in a project with no seat, on a machine with 
     clientSays(older);
     assert.deepEqual(runs(), [0, "", ""], `a client that says "${older}" is not run as a hook: before 0.3.8 pony hook wake would print the seat's feed`);
   }
-  for (const newer of ["pony 0.3.8", "pony 0.3.10", "pony 0.4.0", "pony 1.0.0"]) {
+  const clientVersion = read("rust/Cargo.toml").match(/^version = "([^"]+)"$/m)?.[1];
+  assert.ok(clientVersion, "the client declares a version");
+  for (const newer of new Set(["pony 0.3.8", "pony 0.3.10", "pony 0.4.0", "pony 1.0.0", `pony ${clientVersion}`])) {
     clientSays(newer);
     assert.deepEqual(runs(), [2, "", `hook wake ${project}/.pony\n`], `"${newer}" answers for itself, so its exit code 2 reaches Claude Code`);
   }
-  assert.match(read("rust/Cargo.toml"), /^version = "0\.3\.8"$/m, "the client in this repository is the first that has it");
 });
