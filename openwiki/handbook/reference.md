@@ -583,16 +583,19 @@ content-security-policy: sandbox allow-scripts allow-forms; default-src 'none';
   script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
   style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:;
   img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none';
-  base-uri 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block';
+  base-uri 'none'; frame-src 'none'; child-src 'none'; worker-src 'none';
   frame-ancestors <the page that asked>
 permissions-policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
 referrer-policy: no-referrer
 x-content-type-options: nosniff
 cross-origin-opener-policy: same-origin
-cache-control: private, no-store
+cache-control: private, no-store, no-transform
 x-dns-prefetch-control: off
 ```
 
+- `no-transform` is there because Cloudflare otherwise adds its Web Analytics
+  beacon, a third-party script, to HTML it serves for a zone that has it on;
+  it is on every answer at the artifact address, refusals too.
 - So an artifact runs its own scripts, and cannot fetch, send a form, load
   an outside image, keep anything in storage, read a cookie, open a pop-up,
   or start a worker.
@@ -627,7 +630,8 @@ x-dns-prefetch-control: off
   room already holds.
 - The inn puts one short script of its own at the top of the artifact, after
   the doctype, so it runs before any script of the artifact. It takes WebRTC
-  away, since browsers do not obey `webrtc 'block'`: every name on the window
+  away, since no browser's policy does (Chrome reads `webrtc 'block'` as an
+  unknown directive, so the policy does not say it): every name on the window
   that begins `RTC`, `webkitRTC` or `mozRTC`, such as `RTCPeerConnection`, is
   made undefined and cannot be written, defined or deleted again. It also
   takes out each `<iframe>` and `<frame>` it finds, since a frame, even an

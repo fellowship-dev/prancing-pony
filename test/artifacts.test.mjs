@@ -8,7 +8,7 @@ const ARTIFACTS = "https://artifacts.pony.test";
 const AN_ARTIFACT = "<!doctype html>\n<html><head><title>Release notes &amp; fixes</title></head><body><script>document.title = 1</script><a href=\"https://brightwater.example/release\">out</a></body></html>";
 const OLD_ANSWER_FOR_A_FILE = "default-src 'none'; sandbox";
 const A_SECOND_ARTIFACT = "<title>\n  The   second plan\u200b </title><p>two</p>";
-const POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; frame-ancestors ";
+const POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; frame-ancestors ";
 
 async function innThatKeepsFiles(extra) {
   const env = makeEnv(extra);
@@ -107,13 +107,13 @@ test("a view link opens the artifact at the artifact address with the headers th
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
       "cross-origin-opener-policy": "same-origin",
-      "cache-control": "private, no-store",
+      "cache-control": "private, no-store, no-transform",
       "x-dns-prefetch-control": "off",
     },
   );
   const policy = opened.headers.get("content-security-policy");
   assert.equal(policy.split(";")[0], "sandbox allow-scripts allow-forms", "the sandbox gives scripts and forms and nothing else: no same origin, so no storage and no cookie");
-  for (const never of ["allow-same-origin", "allow-popups", "allow-top-navigation", "allow-modals", "allow-downloads", "*", "'unsafe-eval'"]) assert.equal(policy.includes(never), false, `the policy never says ${never}`);
+  for (const never of ["webrtc", "allow-same-origin", "allow-popups", "allow-top-navigation", "allow-modals", "allow-downloads", "*", "'unsafe-eval'"]) assert.equal(policy.includes(never), false, `the policy never says ${never}`);
   assert.equal(opened.headers.get("set-cookie"), null, "no cookie is set");
   assert.equal(opened.headers.get("access-control-allow-origin"), null, "no other site reads the artifact with a script");
   assert.equal(opened.headers.get("content-disposition"), null);
@@ -165,6 +165,7 @@ test("a view link stops after 60 seconds, and one that was changed or made by an
   t.mock.timers.tick(1_000);
   const late = await ask("GET", link);
   assert.equal(late.status, 404, "60 seconds on, it does not");
+  assert.equal(late.headers.get("cache-control"), "private, no-store, no-transform", "a refusal is no-transform too, so Cloudflare adds no script of its own to anything the artifact address answers");
   assert.equal((late.headers.get("content-type") || "").includes("html"), false);
   t.mock.timers.tick(3_600_000);
   assert.equal((await ask("GET", link)).status, 404);

@@ -265,7 +265,6 @@ const policyFor = (asker: string): string => [
   "frame-src 'none'",
   "child-src 'none'",
   "worker-src 'none'",
-  "webrtc 'block'",
   `frame-ancestors ${asker}`,
 ].join("; ");
 
@@ -274,7 +273,7 @@ const SAID_ON_EVERY_ANSWER: Record<string, string> = {
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "cross-origin-opener-policy": "same-origin",
-  "cache-control": "private, no-store",
+  "cache-control": "private, no-store, no-transform",
   "x-dns-prefetch-control": "off",
 };
 
