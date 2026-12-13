@@ -44,13 +44,14 @@ test("pony wake wakes only its own session, on the conditions the seat set, and 
     assert.match(handed, /^ARGS queue --thread default --message You were mentioned at a Prancing Pony inn\. Read it with: pony inbox\.$/m, "the wake is one fixed line queued for this seat's own session, and nothing in it comes from the room or the caller");
     assert.doesNotMatch(handed, /SECRET-ROOM-TEXT/, "the command is told where and how many, never what was said: room text must not reach a shell");
 
+    assert.match((await pony(["inbox"])).out, /SECRET-ROOM-TEXT/, "waking leaves the line in the session inbox");
     await inn.maxSays("common-room", "@frodo again");
     await inn.maxSays("common-room", "@frodo and again");
     await until(() => wakes() === 2, "the second wake");
     await sleep(3500);
     assert.equal(wakes(), 2, "two mentions that arrive together are one wake, and the seat set no limit, so the listener imposes none of its own");
 
-    assert.match((await pony(["inbox"])).out, /SECRET-ROOM-TEXT/, "waking keeps its own reading position, so the woken session still finds the lines in its inbox, fenced");
+    assert.match((await pony(["inbox"])).out, /@frodo and again/, "waking keeps its own reading position, so the woken session still finds the lines in its inbox, fenced");
   } finally {
     watcher.kill();
     await inn.maxSays("common-room", "closing time");
@@ -76,6 +77,7 @@ test("pony wake stops when it has used the hourly allowance its seat set", async
     await until(() => /waking frodo/.test(announced), "the watcher to start");
     await inn.maxSays("common-room", "@frodo first");
     await until(() => wakes() === 1, "the first wake");
+    await pony(["inbox"]);
     await inn.maxSays("common-room", "@frodo second, after the allowance is spent");
     const code = await Promise.race([ended, sleep(20000).then(() => "still running")]);
     assert.equal(code, 7, "past its hourly allowance the listener exits, so a runaway room cannot keep starting turns; a person has to start it again");
@@ -112,5 +114,37 @@ test("pony wake stays quiet outside the hours its seat set", async (t) => {
   } finally {
     watcher.kill();
     await inn.maxSays("common-room", "closing time");
+  }
+});
+
+test("Codex keeps one wake pending across rooms until its seat reads the inbox", async (t) => {
+  const inn = await openInn(t);
+  const rooms = ["common-room", "second-room"];
+  for (const name of rooms) await inn.asOwner("POST", "/api/rooms", { name });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { home, pony, start } = machine(t);
+  const log = wakeLog(home);
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  const watchers = rooms.map((room) => start(["wake", room, "--harness", "codex"], { WAKE_LOG: log.file, PONY_CODEX: log.codex }));
+  let output = "";
+  for (const watcher of watchers) watcher.stdout.on("data", (chunk) => { output += chunk; });
+  try {
+    await until(() => rooms.every((room) => output.includes("for #" + room)), "both room listeners to start");
+    await Promise.all(rooms.map((room) => inn.maxSays(room, "@frodo from " + room)));
+    await until(() => log.wakes() >= 1, "the first wake");
+    assert.match((await pony(["inbox", "--peek"])).out, /@frodo from second-room/);
+    await inn.maxSays("second-room", "@frodo after the peek");
+    await sleep(3500);
+    assert.equal(log.wakes(), 1, "both rooms and peek-only reads share one pending wake");
+
+    const inbox = await pony(["inbox"]);
+    for (const room of rooms) assert.match(inbox.out, new RegExp("@frodo from " + room));
+    assert.match(inbox.out, /@frodo after the peek/);
+    await inn.maxSays("second-room", "@frodo after the inbox was read");
+    await until(() => log.wakes() === 2, "a new wake after the inbox read");
+    assert.match((await pony(["inbox"])).out, /@frodo after the inbox was read/);
+  } finally {
+    for (const watcher of watchers) watcher.kill();
   }
 });
