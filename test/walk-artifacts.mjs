@@ -149,9 +149,22 @@ try {
     await escape();
     await sleep(300);
     const closed = await run(WINDOW);
+    const focusBack = await run(`document.activeElement === ${cardWith(secondMark)}`);
+    check(size.name, "closing the window gives focus back to the card that opened it", focusBack);
     check(size.name, "Escape closes the window: the frame is gone, so the page stops running, and the back entry it added is taken away", !closed.shown && closed.src === "" && !(await run("!!document.querySelector('#sheet iframe')")) && !closed.backEntry, JSON.stringify(closed));
     const again = await opened(secondMark);
     check(size.name, "opening the card again asks the inn for a new view link, never the one that has run out", again.src.startsWith(artifactAt + "/v/") && again.src !== open.src && views() === viewsBefore + 2, JSON.stringify({ views: views() - viewsBefore, same: again.src === open.src }));
+    const box = await run("(() => { const r = document.querySelector('#sheet iframe').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", clickCount: 1 });
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 });
+    const inFrame = await run("document.activeElement && document.activeElement.tagName === 'IFRAME'");
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    const escapedFromFrame = await soon("document.getElementById('sheet').hidden", 3000);
+    check(size.name, "Escape pressed with the focus inside the page still closes the window (the inn's script tells the room { escape: true })", inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
+    if (!escapedFromFrame) await escape();
+    await sleep(300);
+    await opened(secondMark);
     await run("history.back()");
     const gestured = await soon("document.getElementById('sheet').hidden && !document.querySelector('#sheet iframe')", 5000);
     check(size.name, "the back gesture closes the window and stays in the room", gestured && (await run(`ponyWalk.current === ${JSON.stringify(room)} && !document.getElementById('app').hidden`)), JSON.stringify({ gestured }));
@@ -162,6 +175,13 @@ try {
     await until("document.getElementById('sheet').dataset.state === 'open' && document.querySelector('#sheet .bar').textContent.includes('v2 of 2')", "the newest copy", 20000);
     const newest = await run(WINDOW);
     check(size.name, "Open newest shows the newest copy in the same window and leaves one back entry", newest.bar.includes("Walk notes 2") && !newest.older && newest.src !== older.src && newest.backEntry && (await run("history.length")) >= 2, JSON.stringify({ bar: newest.bar, older: newest.older }));
+    await escape();
+    await sleep(300);
+    await leave(notes, QUIET(3));
+    const third = await opened(secondMark);
+    await soon(`${cardWith(firstMark)}.textContent.includes('v1 of 3') && ${cardWith(secondMark)}.textContent.includes('v2 of 3')`, 5000);
+    const refreshed = await run(`[${cardWith(firstMark)}, ${cardWith(secondMark)}].map((card) => card.querySelector('.about').textContent)`);
+    check(size.name, "a copy left after the cards were drawn is seen when one is opened: the window names the newest, v3, and every card of that name says it is one of 3", third.older.includes("Newest: v3") && third.bar.includes("v2 of 3") && refreshed[0].includes("v1 of 3") && refreshed[1].includes("v2 of 3"), JSON.stringify({ older: third.older, bar: third.bar, refreshed }));
     await escape();
     await sleep(300);
 
@@ -198,6 +218,28 @@ try {
     await shot(`${size.name}-4-unreachable`);
     await run("document.querySelector('#sheet .gone button').click()");
     check(size.name, "Close puts you back in the room", await soon("document.getElementById('sheet').hidden && document.getElementById('shade').hidden", 3000));
+    const goneCard = await run(`({ text: ${cardWith(goneMark)}.textContent, removed: ${cardWith(goneMark)}.classList.contains('removed') })`);
+    check(size.name, "the card of a removed page is dimmed and says which copy was removed, and a tap opens nothing", goneCard.removed && goneCard.text.includes(`walk-gone-${size.name}.html v1 was removed`), JSON.stringify(goneCard));
+
+    const diesMark = mark("dies"), dies = await leave(`walk-dies-${size.name}.html`, QUIET("dies"));
+    await sayCard(diesMark, dies);
+    await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { const answer = await real(asked, how); if (!String(asked).endsWith('/api/files/view')) return answer; window.fetch = real; await real(${JSON.stringify(innBase + "/api/files/remove")}, { method: 'POST', headers: { authorization: 'Bearer ' + ponyWalk.key, 'content-type': 'application/json' }, body: JSON.stringify({ url: ${JSON.stringify(dies)} }) }); return answer; }; })()`);
+    await run(`${cardWith(diesMark)}.click()`);
+    const died = await soon("document.getElementById('sheet').dataset.state === 'unreachable'", 15000);
+    const diedSays = await run(WINDOW);
+    check(size.name, "a view link that stops working between being made and loading is not shown as the page: the window says it can no longer be opened", died && diedSays.gone.includes("You can no longer open this page") && !(await run("!!document.querySelector('#sheet iframe')")), JSON.stringify({ died, gone: diedSays.gone, state: diedSays.state }));
+    await escape();
+    await sleep(300);
+
+    for (const [said, wrong] of [["javascript:", "javascript:alert(1)"], ["data:", "data:text/html,<p>x</p>"], ["the page's own address", served.address.replace(/[^/]*$/, "v/x")]]) {
+      await run(`(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (!String(asked).endsWith('/api/files/view')) return real(asked, how); window.fetch = real; return new Response(JSON.stringify({ view: ${JSON.stringify(wrong)}, expires_in: 60 }), { status: 200, headers: { 'content-type': 'application/json' } }); }; })()`);
+      await run(`${cardWith(secondMark)}.click()`);
+      const kept = await soon("document.getElementById('sheet').dataset.state === 'unreachable'", 8000);
+      const shown = await run(WINDOW);
+      check(size.name, `a view link that is not on the artifact address (${said}) is refused, and no frame is made`, kept && shown.gone.includes("not on its artifact address") && shown.src === "" && !(await run("!!document.querySelector('#sheet iframe')")), JSON.stringify({ kept, gone: shown.gone }));
+      await escape();
+      await sleep(300);
+    }
 
     if (size.name !== "desktop") continue;
     const keepsMark = mark("keeps");
@@ -214,23 +256,36 @@ try {
     await opened(reachMark);
     await sleep(3000);
     const rtc = ((await run("walkHeard")).find((one) => one.walk && one.walk.rtc) || { walk: {} }).walk.rtc;
-    check("browser", "2 of 7, WebRTC reaches nothing outside an artifact: no packet comes to a STUN address it names", datagrams.length === 0, JSON.stringify({ rtc, datagrams: datagrams.length }));
-    check("browser", "2 of 7, preconnect reaches nothing outside an artifact: no connection comes to the address it names (dns-prefetch asks no server the walk can watch)", connections === connectionsBefore, JSON.stringify({ connections: connections - connectionsBefore }));
+    check("browser", "2 of 7, WebRTC reaches nothing outside an artifact: the page ran, and no packet comes to a STUN address it names", rtc !== undefined && datagrams.length === 0, JSON.stringify({ rtc, datagrams: datagrams.length }));
+    console.log(`note browser 2 of 7, preconnect is an accepted gap (Burr, room line 2163): ${connections - connectionsBefore} connection(s) came to the address an artifact preconnects to; dns-prefetch asks no server the walk can watch`);
     await escape();
-    for (const [name, bytes, label] of [["walk-bom.html", withBom(CLICKS("bom")), "UTF-8 with a byte-order mark"], ["walk-utf16.html", utf16(CLICKS("utf16")), "UTF-16"]]) {
-      const fileMark = mark(name.slice(5, -5));
-      await sayCard(fileMark, await leave(name, bytes, "text/html"));
-      await opened(fileMark);
-      const caught = await soon(`!document.querySelector('#sheet .ask').hidden && document.querySelector('#sheet .ask').textContent.includes(${JSON.stringify(OUTSIDE + "/" + name.slice(5, -5))})`, 6000);
-      check("browser", `6 of 7, a file in ${label} still runs the inn's script first: its link is caught and asked about`, caught && !reached.includes("/" + name.slice(5, -5)), JSON.stringify({ caught, reached }));
+    const bomMark = mark("bom");
+    await sayCard(bomMark, await leave("walk-bom.html", withBom(CLICKS("bom")), "text/html"));
+    await opened(bomMark);
+    const bomCaught = await soon(`!document.querySelector('#sheet .ask').hidden && document.querySelector('#sheet .ask').textContent.includes(${JSON.stringify(OUTSIDE + "/bom")})`, 6000);
+    check("browser", "6 of 7, a file in UTF-8 with a byte-order mark still runs the inn's script first: its link is caught and asked about", bomCaught && !reached.includes("/bom"), JSON.stringify({ bomCaught, reached }));
+    await escape();
+    await sleep(300);
+    const utf16Left = await fetch(`${innBase}/api/files?name=walk-utf16.html&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": "text/html" }, body: utf16(CLICKS("utf16")) });
+    const utf16Said = utf16Left.ok ? "" : String((await utf16Left.json().catch(() => ({}))).error || "");
+    let utf16Window = "";
+    if (utf16Left.ok) {
+      const utf16Mark = mark("utf16");
+      await sayCard(utf16Mark, innBase + new URL((await utf16Left.json()).url).pathname);
+      await run(`${cardWith(utf16Mark)}.click()`);
+      await soon("document.getElementById('sheet').dataset.state === 'unreachable'", 8000);
+      utf16Window = (await run(WINDOW)).gone;
       await escape();
+      await sleep(300);
     }
+    check("browser", "6 of 7, a file in UTF-16 is refused by the inn in plain words that ask for UTF-8, and the window shows that refusal", (!!utf16Said && utf16Said.includes("UTF-8")) || utf16Window.includes("UTF-8"), JSON.stringify({ upload: utf16Left.status, utf16Said, utf16Window, reached }));
 
     const fence = (await fetch(innBase + "/", { headers: { ...AGENT, accept: "text/html" } })).headers.get("content-security-policy") || "";
     await cdp("Page.navigate", { url: innBase + "/" });
     await until("document.readyState === 'complete'", "the inn's own page");
     for (const [name, body, path] of [["walk-moves.html", MOVES, "/moved"], ["walk-refreshes.html", REFRESHES, "/refreshed"]]) {
       const view = await viewOf(await leave(name, body), innBase);
+      if (!view) { check("browser", `1 of 7, the inn makes a view link for ${name} to frame on its own page`, false); continue; }
       await run(`(() => { const frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-forms'); frame.setAttribute('allow', ''); frame.src = ${JSON.stringify(view)}; document.body.append(frame); })()`);
       await sleep(2500);
       check("browser", `1 of 7, the inn's own page's frame-src stops an artifact moving its frame away with ${path === "/moved" ? "location =" : "a <meta http-equiv=\"refresh\">"} (Chrome; Safari and Firefox are not walked here)`, fence.includes(`frame-src ${artifactAt}`) && !reached.includes(path), JSON.stringify({ fence, reached }));
@@ -267,6 +322,13 @@ try {
     const keptNothing = (seen) => seen.at === lateLink.view && !seen.title.includes("Walk notes") && !seen.words.includes("Notes late");
     check("browser", "7 of 7, after the 60 seconds a view link opened in a tab shows nothing on Back or on a reload", lateLink.shownFirst === "Walk notes late" && !!lateEntry && keptNothing(onBack) && keptNothing(onReload), JSON.stringify({ shownFirst: lateLink.shownFirst, onBack, onReload }));
   }
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
+  await cdp("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: "(() => { const real = window.fetch; window.fetch = async (asked, how) => { const answer = await real(asked, how); if (!String(asked).endsWith('/api/info')) return answer; const info = await answer.json(); delete info.artifact_address; return new Response(JSON.stringify(info), { status: answer.status, headers: { 'content-type': 'application/json' } }); }; })()" });
+  await cdp("Page.navigate", { url: served.address });
+  await until(`!document.getElementById('app').hidden && ponyWalk.current === ${JSON.stringify(room)} && !!document.querySelector('#log .artifact')`, "the room on an inn that names no artifact address", 20000);
+  const saved = await run("(async () => { const card = document.querySelector('#log .artifact'), got = { hint: card.querySelector('.hint').textContent, about: card.querySelector('.about').textContent }; const real = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { got.saved = { name: this.download, from: this.href.split(':')[0] }; }; card.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); for (let i = 0; i < 40 && !got.saved; i++) await new Promise((later) => setTimeout(later, 150)); HTMLAnchorElement.prototype.click = real; got.window = !document.getElementById('sheet').hidden; return got; })()");
+  check("desktop", "on an inn that names no artifact address the card says Download to view, and a tap saves the file under its name instead of opening a window", saved.hint === "Download to view" && !!saved.saved && /\.html$/.test(saved.saved.name) && saved.saved.from === "blob" && !saved.window, JSON.stringify(saved));
 } catch (error) {
   check("walk", "the artifacts walk completed", false, error.message);
   try { await shot("failed"); } catch {}
