@@ -476,7 +476,7 @@ test("a key taken out of a private room, and not ended, gets no view link, no ve
 const OPENS_A_PEER_CONNECTION = ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCDataChannel", "RTCSessionDescription", "RTCIceCandidate", "RTCIceTransport", "RTCRtpSender"];
 const NAMED_IN_THE_INNS_SCRIPT = ["window", "document", "parent", "Document", "Element", "MutationObserver", "addEventListener"];
 
-async function aWindowAfterTheInnsScript() {
+async function aWindowAfterTheInnsScript({ framed = false } = {}) {
   const { sam, ask, leave, view } = await innThatOpensArtifacts();
   const served = await (await ask("GET", (await view(sam, await leave(sam, "lobby", "notes.html"))).view)).text();
   const script = /^<!doctype html><script>([\s\S]*?)<\/script>/.exec(served);
@@ -499,9 +499,12 @@ async function aWindowAfterTheInnsScript() {
   const window = { Robot() {} };
   for (const name of OPENS_A_PEER_CONNECTION) window[name] = function () {};
   const document = new Document();
-  const world = { window, document, parent: window, Document, Element, MutationObserver, addEventListener() {} };
+  const posted = [];
+  const listeners = [];
+  const parent = framed ? { postMessage: (said, to) => { posted.push([said, to]); } } : window;
+  const world = { window, document, parent, Document, Element, MutationObserver, addEventListener: (...listener) => { listeners.push(listener); } };
   new Function(...NAMED_IN_THE_INNS_SCRIPT, script[1])(...NAMED_IN_THE_INNS_SCRIPT.map((name) => world[name]));
-  return { window, document, Element, removed, watchers };
+  return { window, document, Element, removed, watchers, posted, listeners };
 }
 
 test("the inn's script takes WebRTC away before any script of the artifact runs, and the artifact cannot put it back", async () => {
@@ -591,4 +594,20 @@ test("a file saved as UTF-8 with a byte-order mark opens, with the inn's script 
   assert.ok(startsAs(without, mark, Buffer.from("<script>")), "with no doctype the mark still stays first, so it is read as a mark and not as a letter in the page");
   assert.ok(without.toString("utf8").endsWith("</script>" + A_SECOND_ARTIFACT), "and the file follows whole");
   assert.equal(without.indexOf(mark, 1), -1, "the mark is there once");
+});
+
+test("Escape pressed inside a framed artifact is told to the page that asked, and to no other, and the artifact still hears the key itself", async () => {
+  const { posted, listeners } = await aWindowAfterTheInnsScript({ framed: true });
+  const onKeydown = listeners.filter(([kind]) => kind === "keydown");
+  assert.equal(onKeydown.length, 1);
+  assert.equal(onKeydown[0][2], true, "it listens in the capture phase, before the artifact's own handlers");
+  const stopped = [];
+  const press = (key) => onKeydown[0][1]({ key, preventDefault: () => stopped.push("preventDefault"), stopPropagation: () => stopped.push("stopPropagation"), stopImmediatePropagation: () => stopped.push("stopImmediatePropagation") });
+  press("a");
+  press("Enter");
+  assert.deepEqual(posted, [], "no other key is told");
+  press("Escape");
+  assert.deepEqual(posted, [[{ escape: true }, INN]], "the message has one field, and goes to the page that asked only");
+  assert.deepEqual(stopped, [], "the key is neither stopped nor prevented");
+  assert.deepEqual((await aWindowAfterTheInnsScript()).listeners, [], "in a tab of its own the script listens for nothing");
 });

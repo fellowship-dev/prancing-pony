@@ -628,8 +628,12 @@ x-dns-prefetch-control: off
   the page that asked a message when a
   link is tapped, `{ "open": "<address>" }`, and when the browser refuses the
   artifact something, `{ "blocked": "<address>" }`, and stops the link itself
-  from opening. An artifact may forge either message, so they are shown, not
-  obeyed. Opened in a tab of its own, the script does nothing.
+  from opening. When Escape is pressed with the focus inside the artifact it
+  posts `{ "escape": true }`, so the page that asked can close its window
+  from the keyboard; the artifact still hears the key itself. An artifact
+  may forge any of the three: the first two are shown, not obeyed, and the
+  third only closes the artifact's own window. Opened in a tab of its own,
+  the script posts nothing.
 - The inn's own address goes on handing every `.html` file over as a
   download that runs nothing.
 - The two host names must differ. A request that arrives at the artifact
