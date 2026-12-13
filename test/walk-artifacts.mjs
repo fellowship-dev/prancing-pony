@@ -114,9 +114,13 @@ const opened = async (mark) => { await run(`${cardWith(mark)}.click()`); await u
 const escape = () => run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
 const views = () => minted.filter((one) => one.method === "POST" && one.address.endsWith("/api/files/view")).length;
 const mark = (what) => `artifact-${what}-${Date.now().toString(36)}`;
-const MORE_ROWS = "[...document.querySelectorAll('#sheet .more [role=menuitem]')]";
-const moreRows = async () => { await run("document.querySelector('#sheet .bar [aria-label=\"More\"]')?.click()"); await soon("!!document.querySelector('#sheet .more')", 3000); return run(`${MORE_ROWS}.map((row) => row.textContent)`); };
+const MORE_ROWS = "[...document.querySelectorAll('.more-layer [role=menuitem]')]";
+const moreRows = async () => { await run("document.querySelector('#sheet .bar [aria-label=\"More\"]')?.click()"); await soon("!!document.querySelector('.more-layer')", 3000); return run(`${MORE_ROWS}.map((row) => row.textContent)`); };
 const rowNamed = (text) => `${MORE_ROWS}.find((row) => row.textContent.startsWith(${JSON.stringify(text)}))`;
+const tapped = async (text) => (await cdp("Runtime.evaluate", { expression: `(() => { const row = ${rowNamed(text)}; if (row) row.click(); return !!row; })()`, userGesture: true, returnByValue: true })).result.value;
+const newTabs = async (before) => (await tabs()).filter((one) => one.type === "page" && !before.includes(one.id));
+const noted = (text) => `document.getElementById('log').textContent.split(${JSON.stringify(text)}).length - 1`;
+const VIEW_ANSWERED = (how) => `(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (!String(asked).endsWith('/api/files/view')) return real(asked, how); window.fetch = real; ${how} }; })()`;
 const pick = (text) => run(`(() => { const row = ${rowNamed(text)}; if (row) row.click(); return !!row; })()`);
 const sayCard = async (what, url) => { await say(`${what} ${url} (test line)`); await until(`!!${cardWith(what)}`, "the card for " + what); };
 const lateLink = { url: await leave("walk-late.html", QUIET("late")) };
@@ -208,7 +212,7 @@ try {
 
     await opened(secondMark);
     const theirRows = await moreRows();
-    const savedFromMenu = await run(`(async () => { const got = {}; const real = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { got.saved = { name: this.download, from: this.href.split(':')[0] }; }; const row = ${rowNamed("Download")}; if (row) row.click(); for (let i = 0; row && i < 40 && !got.saved; i++) await new Promise((later) => setTimeout(later, 150)); HTMLAnchorElement.prototype.click = real; got.menu = !!document.querySelector('#sheet .more'); got.state = document.getElementById('sheet').dataset.state; return got; })()`);
+    const savedFromMenu = await run(`(async () => { const got = {}; const real = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { got.saved = { name: this.download, from: this.href.split(':')[0] }; }; const row = ${rowNamed("Download")}; if (row) row.click(); for (let i = 0; row && i < 40 && !got.saved; i++) await new Promise((later) => setTimeout(later, 150)); HTMLAnchorElement.prototype.click = real; got.menu = !!document.querySelector('.more-layer'); got.state = document.getElementById('sheet').dataset.state; return got; })()`);
     check(size.name, "More, Download saves this copy under its file name, as today's save does, and the page stays open", theirRows[0] === "Download " + named(notes) && !!savedFromMenu.saved && savedFromMenu.saved.name === named(notes) && savedFromMenu.saved.from === "blob" && !savedFromMenu.menu && savedFromMenu.state === "open", JSON.stringify({ rows: theirRows, ...savedFromMenu }));
     await moreRows();
     const viewsBeforeCopy = views();
@@ -218,15 +222,41 @@ try {
     const copied = await run("window.walkCopied");
     check(size.name, "More, Copy link copies the file's link the line carries, which opens only for people who read the room, never a view link", copyOffered && copied === second && !copied.startsWith(artifactAt) && !copied.includes("/v/") && views() === viewsBeforeCopy, JSON.stringify({ copyOffered, copied, views: views() - viewsBeforeCopy }));
     await moreRows();
+    await run("document.querySelector('.more-layer .menu')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await sleep(300);
+    const afterEscape = await run("({ menu: !!document.querySelector('.more-layer'), shown: !document.getElementById('sheet').hidden, state: document.getElementById('sheet').dataset.state, focus: document.activeElement ? document.activeElement.getAttribute('aria-label') : '' })");
+    check(size.name, "Escape pressed in the More menu closes only the menu: the window stays open and the focus goes back to More", !afterEscape.menu && afterEscape.shown && afterEscape.state === "open" && afterEscape.focus === "More", JSON.stringify(afterEscape));
+    await moreRows();
+    const viewsBeforeBlocked = views(), notedBlocked = await run(noted("This browser blocked the new tab."));
+    await run("window.walkOpen = window.open; window.open = () => null");
+    const blockedOffered = await pick("Open in its own tab");
+    const blockedSaid = await soon(`${noted("This browser blocked the new tab.")} > ${notedBlocked}`, 3000);
+    await sleep(500);
+    await run("window.open = window.walkOpen");
+    check(size.name, "More, Open in its own tab in a browser that blocks the tab says so and asks the inn for no view link", blockedOffered && blockedSaid && views() === viewsBeforeBlocked, JSON.stringify({ blockedOffered, blockedSaid, views: views() - viewsBeforeBlocked }));
+    await moreRows();
+    const tabsBeforeRefusal = (await tabs()).map((one) => one.id), notedRefusal = await run(noted("You can no longer open this page"));
+    await run(VIEW_ANSWERED("return new Response(JSON.stringify({ error: 'no such file' }), { status: 404, headers: { 'content-type': 'application/json' } });"));
+    const refusalOffered = await tapped("Open in its own tab");
+    const refusalSaid = await soon(`${noted("You can no longer open this page")} > ${notedRefusal}`, 4000);
+    await sleep(1000);
+    const leftOpen = await newTabs(tabsBeforeRefusal);
+    for (const one of leftOpen) await fetch(`http://127.0.0.1:${chromePort}/json/close/${one.id}`);
+    check(size.name, "More, Open in its own tab when the inn refuses the view link closes the blank tab it opened and says why in the room", refusalOffered && refusalSaid && leftOpen.length === 0, JSON.stringify({ refusalOffered, refusalSaid, leftOpen: leftOpen.map((one) => one.url) }));
+    await moreRows();
     const framed = await run("document.querySelector('#sheet iframe').src");
     const viewsBeforeTab = views(), tabsBefore = (await tabs()).map((one) => one.id);
-    const tabOffered = (await cdp("Runtime.evaluate", { expression: `(() => { const row = ${rowNamed("Open in its own tab")}; if (row) row.click(); return !!row; })()`, userGesture: true, returnByValue: true })).result.value;
+    await run(VIEW_ANSWERED("await new Promise((go) => { window.walkRelease = go; }); return real(asked, how);"));
+    const tabOffered = await tapped("Open in its own tab");
+    let blank = null;
+    for (let i = 0; tabOffered && i < 25 && !blank; i++) { await sleep(200); blank = (await newTabs(tabsBefore))[0] || null; }
+    const blankCut = blank ? await askTab(blank, "window.opener === null") : null;
+    await run("window.walkRelease && window.walkRelease()");
     let ownTab = null;
-    for (let i = 0; tabOffered && i < 50 && !ownTab; i++) { await sleep(200); ownTab = (await tabs()).find((one) => one.type === "page" && !tabsBefore.includes(one.id) && one.url.startsWith(artifactAt + "/v/") && one.title === "Walk notes 2"); }
-    const inTab = ownTab ? await askTab(ownTab, "({ opener: window.opener === null, title: document.title })") : null;
-    if (ownTab) await fetch(`http://127.0.0.1:${chromePort}/json/close/${ownTab.id}`);
+    for (let i = 0; blank && i < 50 && !ownTab; i++) { await sleep(200); ownTab = (await tabs()).find((one) => one.id === blank.id && one.url.startsWith(artifactAt + "/v/") && one.title === "Walk notes 2"); }
+    for (const one of await newTabs(tabsBefore)) await fetch(`http://127.0.0.1:${chromePort}/json/close/${one.id}`);
     const stillOpen = await run("document.getElementById('sheet').dataset.state === 'open'");
-    check(size.name, "More, Open in its own tab opens this copy in a new tab by a view link made at the tap, not the one the window holds, and the tab has no way back to the room's page", tabOffered && !!ownTab && ownTab.url !== framed && views() === viewsBeforeTab + 1 && !!inTab && inTab.opener && inTab.title === "Walk notes 2" && stillOpen, JSON.stringify({ tabOffered, tab: ownTab ? ownTab.url.slice(0, 60) : null, same: ownTab ? ownTab.url === framed : null, views: views() - viewsBeforeTab, inTab, stillOpen }));
+    check(size.name, "More, Open in its own tab opens a tab cut from the room's page before any view link is asked for, then shows this copy there by a view link made at the tap, not the one the window holds", tabOffered && blankCut === true && !!ownTab && ownTab.url !== framed && views() === viewsBeforeTab + 1 && stillOpen, JSON.stringify({ tabOffered, blankCut, tab: ownTab ? ownTab.url.slice(0, 60) : null, same: ownTab ? ownTab.url === framed : null, views: views() - viewsBeforeTab, stillOpen }));
     await escape();
     await sleep(300);
     const meNow = await run("ponyWalk.me"), keeper = meNow.nick.startsWith("@");
@@ -237,20 +267,30 @@ try {
     const notMine = await moreRows();
     await escape();
     await sleep(300);
+    check(size.name, "More offers no Remove on a copy another name left, to a name that is not the innkeeper", !keeper && notMine.length > 0 && !notMine.some((row) => row.startsWith("Remove")), JSON.stringify({ keeper, nick: meNow.nick, notMine, why: keeper ? "the walk's key must not be the innkeeper's: give it a key the innkeeper made" : "" }));
     const mine = await leave(mineFile, QUIET("mine"), "text/html", meNow.as);
     await sayCard(mineMark, mine);
     await soon(`${cardWith(mineMark)}.querySelector('.about').textContent.includes('v1')`, 8000);
     await opened(mineMark);
+    await run("ponyWalk.guest = true");
+    const asGuest = await moreRows();
+    await run("document.querySelector('.more-layer .menu')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await run("ponyWalk.guest = false");
+    check(size.name, "a guest is never offered Remove this copy, even on a copy left under its name, since the inn refuses every guest", asGuest.length > 0 && !asGuest.some((row) => row.startsWith("Remove")), JSON.stringify(asGuest));
     const mineRows = await moreRows();
     const removeOffered = await pick("Remove this copy");
     const confirming = removeOffered && (await soon("!document.querySelector('#sheet .ask').hidden", 3000));
     const confirmSaid = await run("document.querySelector('#sheet .ask').textContent");
-    if (confirming) await run("[...document.querySelectorAll('#sheet .ask button')].find((one) => one.textContent === 'Remove').click()");
+    if (confirming) await run("window.dispatchEvent(new MessageEvent('message', { data: { open: 'https://brightwater.example/forged' }, source: document.querySelector('#sheet iframe').contentWindow }))");
+    await sleep(300);
+    const askedAfterForged = await run("document.querySelector('#sheet .ask').textContent");
+    check(size.name, "a page that asks to open a link while Remove this copy is being asked does not change the question under it", confirming && askedAfterForged === confirmSaid && !askedAfterForged.includes("forged"), JSON.stringify({ confirming, confirmSaid, askedAfterForged }));
+    if (confirming) await run("[...document.querySelectorAll('#sheet .ask button')].find((one) => one.textContent === 'Remove')?.click()");
     const shut = confirming && (await soon("document.getElementById('sheet').hidden", 5000));
     const dimmed = shut && (await soon(`${cardWith(mineMark)}.classList.contains('removed')`, 8000));
     const mineCard = await run(`${cardWith(mineMark)}.textContent`);
     const listedMine = await (await fetch(`${innBase}/api/files/versions?url=${encodeURIComponent(mine)}`, { headers: asWalk })).json();
-    check(size.name, "More offers Remove this copy only to the name that left it and the innkeeper: not on a copy another name left; on your own it asks first, then the inn removes it, the window closes and the card says who removed it", (keeper || !notMine.some((row) => row.startsWith("Remove"))) && mineRows.includes("Remove this copy") && confirmSaid.includes(`Remove ${named(mineFile)} v1?`) && shut && dimmed && mineCard.includes(`${named(mineFile)} v1 was removed by ${meNow.nick.replace("@", "")}`) && !!(listedMine.versions && listedMine.versions[0] && listedMine.versions[0].removed), JSON.stringify({ keeper, notMine, mineRows, confirmSaid, shut, dimmed, mineCard, removed: listedMine.versions && listedMine.versions[0] && listedMine.versions[0].removed }));
+    check(size.name, "More offers Remove this copy on a copy your name left; it asks first, then the inn removes it, the window closes and the card says who removed it", mineRows.includes("Remove this copy") && confirmSaid.includes(`Remove ${named(mineFile)} v1?`) && shut && dimmed && mineCard.includes(`${named(mineFile)} v1 was removed by ${meNow.nick.replace("@", "")}`) && !!(listedMine.versions && listedMine.versions[0] && listedMine.versions[0].removed), JSON.stringify({ mineRows, confirmSaid, shut, dimmed, mineCard, removed: listedMine.versions && listedMine.versions[0] && listedMine.versions[0].removed }));
     if (!shut) { await escape(); await sleep(300); }
 
     const asksMark = mark("asks");

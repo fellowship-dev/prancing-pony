@@ -1,5 +1,5 @@
 import { apiAt } from "../api.ts";
-import { copyOut, el, ON_A_PHONE } from "../dom.ts";
+import { copyOut, el, place } from "../dom.ts";
 import type { Shelf } from "../pictures.ts";
 import { glyphOf, type Shape } from "../shapes.ts";
 import { nameOf, type Copy } from "./viewer.ts";
@@ -7,13 +7,14 @@ import { nameOf, type Copy } from "./viewer.ts";
 export interface Asked {
   address: string;
   copy: Copy | undefined;
-  confirm: HTMLElement;
   viewLink(): Promise<string>;
   refusal(error: unknown): string;
+  confirm(said: string, keep: string, act: string, go: () => Promise<void>, kept: () => void): void;
   removed(): void;
 }
 
 const COPIED = "Link copied. It opens only for people who read this room.";
+const TAB_BLOCKED = "This browser blocked the new tab. Allow pop-ups for this page and try again.";
 
 function row(shape: Shape, text: string, act: () => void): HTMLButtonElement {
   const one = el("button", "row"), glyph = el("span", "glyph");
@@ -27,6 +28,7 @@ function row(shape: Shape, text: string, act: () => void): HTMLButtonElement {
 export class More {
   private readonly shelf: Shelf;
   private readonly save: (address: string) => void;
+  private layer: HTMLElement | null = null;
 
   constructor(shelf: Shelf, save: (address: string) => void) {
     this.shelf = shelf;
@@ -35,16 +37,21 @@ export class More {
 
   private mayRemove(copy: Copy | undefined): boolean {
     const me = this.shelf.me();
-    return !!me && !!copy && !copy.removed && (me.nick.startsWith("@") || copy.by === me.nick);
+    return !!me && !this.shelf.guest() && !!copy && !copy.removed && (me.nick.startsWith("@") || copy.by === me.nick);
   }
 
-  show(box: HTMLElement, from: HTMLElement, asked: Asked): void {
-    box.querySelector(".more")?.remove();
-    const layer = el("div", "more"), list = el("div", "menu");
+  close(): void {
+    if (this.layer) this.layer.remove();
+    this.layer = null;
+  }
+
+  show(from: HTMLElement, asked: Asked): void {
+    this.close();
+    const layer = el("div", "more-layer"), list = el("div", "menu");
+    this.layer = layer;
     list.setAttribute("role", "menu");
     list.setAttribute("aria-label", "More");
-    list.dataset.placement = matchMedia(ON_A_PHONE).matches ? "sheet" : "popover";
-    const close = () => { layer.remove(); from.setAttribute("aria-expanded", "false"); };
+    const close = () => { if (this.layer === layer) this.close(); from.setAttribute("aria-expanded", "false"); };
     const then = (act: () => void) => () => { close(); act(); };
     list.append(
       row("down", "Download " + nameOf(asked.address), then(() => this.save(asked.address))),
@@ -60,7 +67,8 @@ export class More {
     layer.onclick = (event) => { if (event.target === layer) { close(); from.focus(); } };
     layer.onkeydown = (event) => { if (event.key === "Escape") { event.stopPropagation(); close(); from.focus(); } };
     layer.append(list);
-    box.append(layer);
+    document.body.append(layer);
+    layer.dataset.placement = place(list, from) ? "sheet" : "popover";
     from.setAttribute("aria-expanded", "true");
     (list.firstElementChild as HTMLElement).focus();
   }
@@ -71,35 +79,27 @@ export class More {
 
   private async ownTab(asked: Asked): Promise<void> {
     const tab = window.open("", "_blank");
-    if (tab) tab.opener = null;
+    if (!tab) return this.shelf.note(TAB_BLOCKED);
+    tab.opener = null;
     let view = "";
     try { view = await asked.viewLink(); }
     catch (error) {
-      if (tab) tab.close();
+      tab.close();
       return this.shelf.note(asked.refusal(error));
     }
-    if (tab) tab.location.replace(view);
-    else window.open(view, "_blank", "noopener,noreferrer");
+    tab.location.replace(view);
   }
 
   private askToRemove(from: HTMLElement, asked: Asked): void {
-    const keep = el("button", null, "Keep it"), go = el("button", "go", "Remove"), acts = el("div", "acts");
     const copy = asked.copy, which = nameOf(asked.address) + (copy ? " v" + copy.version : "");
-    keep.type = go.type = "button";
-    keep.onclick = () => { asked.confirm.hidden = true; from.focus(); };
-    go.onclick = async () => {
-      go.disabled = true;
+    asked.confirm("Remove " + which + "? Nobody in the room can open this copy again.", "Keep it", "Remove", async () => {
       const me = this.shelf.me();
       try { await apiAt(this.shelf.door(), "POST", "/api/files/remove", me ? { url: asked.address, as: me.as } : { url: asked.address }); }
       catch (error) {
-        asked.confirm.hidden = true;
-        return this.shelf.note("Not removed: " + (error as Error).message);
+        this.shelf.note("Not removed: " + (error as Error).message);
+        return from.focus();
       }
       asked.removed();
-    };
-    acts.append(keep, go);
-    asked.confirm.replaceChildren(el("p", null, "Remove " + which + "? Nobody in the room can open this copy again."), acts);
-    asked.confirm.hidden = false;
-    keep.focus();
+    }, () => from.focus());
   }
 }

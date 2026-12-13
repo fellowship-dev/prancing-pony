@@ -5,6 +5,7 @@ import { Artifacts, namesAnArtifact } from "./artifacts/card.ts";
 export interface Shelf {
   door(): Door;
   me(): { nick: string; as: string } | null;
+  guest(): boolean;
   inADm(): boolean;
   withMe(path: string): string;
   note(text: string): void;

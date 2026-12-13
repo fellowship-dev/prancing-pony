@@ -1,5 +1,5 @@
 import { effect, signal } from "@preact/signals";
-import { ON_A_PHONE } from "../dom.ts";
+import { place } from "../dom.ts";
 
 export interface OnTheMenus {
   shade(wanted: boolean): void;
@@ -7,7 +7,6 @@ export interface OnTheMenus {
 }
 
 const MENUS = ["youMenu", "roomMenu", "settings"];
-const GAP = 4, EDGE = 8;
 
 const shown = signal<string | null>(null);
 const offered = signal<Record<string, boolean>>({});
@@ -25,18 +24,6 @@ const stopsIn = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("but
 export function showMenu(id: string | null) {
   const box = id && id !== shown.peek() ? at(id) : null;
   shown.value = box && (id === "settings" || rowsOf(box).length) ? id : null;
-}
-
-function place(box: HTMLElement, anchor: HTMLElement | null) {
-  box.style.left = box.style.top = box.style.bottom = "";
-  const sheet = matchMedia(ON_A_PHONE).matches || !anchor;
-  box.dataset.placement = sheet ? "sheet" : "popover";
-  if (sheet || !anchor) return sheet;
-  const from = anchor.getBoundingClientRect(), wide = box.getBoundingClientRect().width;
-  box.style.left = Math.max(EDGE, Math.min(from.left, innerWidth - wide - EDGE)) + "px";
-  if (from.top > innerHeight / 2) box.style.bottom = innerHeight - from.top + GAP + "px";
-  else box.style.top = from.bottom + GAP + "px";
-  return false;
 }
 
 function fillSettings(page: HTMLElement) {

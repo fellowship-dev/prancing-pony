@@ -17,7 +17,20 @@ export function wearTint(tint: string): void {
   metas.forEach((meta) => { meta.content = (page && page[/dark/.test(meta.media) ? 2 : 1]) || hallColours.get(meta) || meta.content; });
 }
 
-export const ON_A_PHONE = "(max-width: 760px)";
+const ON_A_PHONE = "(max-width: 760px)";
+const GAP = 4, EDGE = 8;
+
+export function place(box: HTMLElement, anchor: HTMLElement | null) {
+  box.style.left = box.style.top = box.style.bottom = "";
+  const sheet = matchMedia(ON_A_PHONE).matches || !anchor;
+  box.dataset.placement = sheet ? "sheet" : "popover";
+  if (sheet || !anchor) return sheet;
+  const from = anchor.getBoundingClientRect(), wide = box.getBoundingClientRect().width;
+  box.style.left = Math.max(EDGE, Math.min(from.left, innerWidth - wide - EDGE)) + "px";
+  if (from.top > innerHeight / 2) box.style.bottom = innerHeight - from.top + GAP + "px";
+  else box.style.top = from.bottom + GAP + "px";
+  return false;
+}
 
 export const pointsByTouch = () => matchMedia("(pointer: coarse)").matches;
 
