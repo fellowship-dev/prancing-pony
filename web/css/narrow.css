@@ -24,6 +24,8 @@
   #friendList .act { font-size: 13px; padding: 10px 4px; }
   #sheet .work .acts:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
   #sheet .work .acts:has(> :nth-child(4)) button { text-align: center; white-space: nowrap; padding: 0 6px; }
+  #settings { inset: 0; transform: none; width: auto; max-height: none; border: 0; border-radius: 0; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
+  #youBtn { min-height: var(--row-h); }
 }
 @media (max-width: 760px) {
   #inns { position: fixed; z-index: 26; top: 0; left: 0; width: min(300px, 85vw); height: 64px; flex-direction: row; padding: 0 14px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); transform: translateX(-100%); transition: transform var(--dur-panel); }

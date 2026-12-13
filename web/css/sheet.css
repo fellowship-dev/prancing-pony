@@ -11,3 +11,12 @@
 #friendList .act:hover, #friendList button.name:hover { color: var(--text); }
 #peopleList [role="button"] { cursor: pointer; }
 #sheet .choice { margin-bottom: 4px; }
+.menu { position: fixed; z-index: 28; min-width: 240px; max-width: calc(100vw - 16px); max-height: 80vh; overflow-y: auto; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-1); box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+.menu[data-placement="sheet"] { left: 0; right: 0; bottom: 0; max-width: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; border-width: 1px 0 0; padding: var(--space-2) var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom)); }
+.menu .row, #settings .row { color: var(--text); }
+#settings { position: fixed; z-index: 28; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 32px)); max-height: 86vh; display: flex; flex-direction: column; background: var(--surface-page); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+#settings .top { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+#settings .top h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-display); letter-spacing: var(--tracking-display); }
+#settingsBack { display: flex; }
+#settings .group + .group { margin-top: var(--space-3); }
+#settings h3.label { margin: 0; }
