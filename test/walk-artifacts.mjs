@@ -224,7 +224,7 @@ try {
     await moreRows();
     await run("document.querySelector('.more-layer .menu')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     await sleep(300);
-    const afterEscape = await run("({ menu: !!document.querySelector('.more-layer'), shown: !document.getElementById('sheet').hidden, state: document.getElementById('sheet').dataset.state, focus: document.activeElement ? document.activeElement.getAttribute('aria-label') : '' })");
+    const afterEscape = await run("({ menu: !!document.querySelector('.more-layer'), shown: !document.getElementById('sheet').hidden, state: document.getElementById('sheet').dataset.state, focus: document.activeElement ? document.activeElement.getAttribute('aria-label') || document.activeElement.tagName + '.' + document.activeElement.className : '' })");
     check(size.name, "Escape pressed in the More menu closes only the menu: the window stays open and the focus goes back to More", !afterEscape.menu && afterEscape.shown && afterEscape.state === "open" && afterEscape.focus === "More", JSON.stringify(afterEscape));
     await moreRows();
     const viewsBeforeBlocked = views(), notedBlocked = await run(noted("This browser blocked the new tab."));

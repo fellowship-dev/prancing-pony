@@ -64,8 +64,8 @@ export class More {
       list.append(remove);
     }
     for (const one of list.children) one.setAttribute("role", "menuitem");
-    layer.onclick = (event) => { if (event.target === layer) { close(); from.focus(); } };
-    layer.onkeydown = (event) => { if (event.key === "Escape") { event.stopPropagation(); close(); from.focus(); } };
+    layer.onclick = (event) => { if (event.target === layer) { from.focus(); close(); } };
+    layer.onkeydown = (event) => { if (event.key === "Escape") { event.stopPropagation(); from.focus(); close(); } };
     layer.append(list);
     document.body.append(layer);
     layer.dataset.placement = place(list, from) ? "sheet" : "popover";
