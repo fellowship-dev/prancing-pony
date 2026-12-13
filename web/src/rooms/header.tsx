@@ -8,12 +8,13 @@ const headed = signal<Room | null>(null);
 export const headRoom = (room: Room | null) => { headed.value = room; };
 
 function Title({ room, shut }: { room: Room | null; shut: boolean }) {
+  if (!room) return shut ? <span class="pill">archived</span> : null;
   return (
-    <>
-      {room ? <RoomGlyph room={room} /> : null}
-      {room ? <span class="name">{answer.label(room)}</span> : null}
+    <button type="button" class="title" aria-controls="roomMenu" onClick={() => answer.openMenu()}>
+      <RoomGlyph room={room} />
+      <span class="name">{answer.label(room)}</span>
       {shut ? <span class="pill">archived</span> : null}
-    </>
+    </button>
   );
 }
 

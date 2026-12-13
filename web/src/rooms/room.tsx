@@ -5,6 +5,7 @@ export interface OnTheRooms {
   open(name: string): void;
   label(room: Room): string;
   openNote(): void;
+  openMenu(): void;
   loadArchived(): Promise<void>;
 }
 
@@ -15,7 +16,7 @@ export interface Marked {
 }
 
 const nothing = () => {};
-export let answer: OnTheRooms = { open: nothing, label: (room) => room.name, openNote: nothing, loadArchived: async () => {} };
+export let answer: OnTheRooms = { open: nothing, label: (room) => room.name, openNote: nothing, openMenu: nothing, loadArchived: async () => {} };
 export const answerInTheRooms = (given: OnTheRooms) => { answer = given; };
 
 export const RoomGlyph = ({ room }: { room: Room }) => <Glyph shape={room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"} />;

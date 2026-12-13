@@ -35,25 +35,10 @@
       <div id="dmsAndFriends" hidden>
         <div class="label">Direct messages</div>
         <div id="dmList"></div>
-        <div class="label">Friends</div>
-        <div id="friendList"></div>
-        <button class="row" id="askFriend" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="name">Ask someone to be friends</span></button>
       </div>
     </div>
     <div class="foot">
-      <button class="row" id="meBtn" title="Edit your username, display name and status"><span class="dot live"></span><span class="name" id="me"></span><span class="hint">Edit</span></button>
-      <button class="row" id="notifyBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notify me of mentions</span></button>
-      <button class="row" id="dmsBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="name">Who may message you</span><span class="hint"></span></button>
-      <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
-      <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
-      <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
-      <button class="row" id="logoBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></span><span class="name">Inn logo</span></button>
-      <button class="row" id="unlogoBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Remove logo</span></button>
-      <button class="row" id="archiveBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg></span><span class="name">Archive this room</span></button>
-      <button class="row" id="leaveDmBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave these direct messages</span></button>
-      <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
-      <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
-      <button class="row" id="logoutBtn" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Log out on this device</span><span class="hint">all inns</span></button>
+      <button class="panel" id="youBtn" type="button" aria-controls="youMenu" aria-expanded="false"><span class="face" id="meFace"></span><span class="who"><span class="display" id="meDisplay" hidden></span><span class="nick"><span id="meAt"></span><span id="me"></span></span><span class="doing" id="meStatus" hidden></span></span></button>
     </div>
   </nav>
   <nav id="inns" aria-label="Your inns"></nav>
@@ -88,10 +73,47 @@
 </div>
 
 <div id="shade" hidden></div>
+<div id="youMenu" class="menu" hidden aria-label="You" data-flow-state="settings.user_menu">
+  <button class="row" id="meBtn" type="button" title="Edit your username, display name and status"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="name">Edit profile</span></button>
+  <button class="row" id="notifyBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></span><span class="name">Notify me of mentions</span></button>
+  <button class="row" id="settingsBtn" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><span class="name">Settings</span></button>
+  <button class="row" id="logoutBtn" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Log out on this device</span><span class="hint">all inns</span></button>
+</div>
+<div id="roomMenu" class="menu" hidden aria-label="This room" data-flow-state="settings.room_menu">
+  <button class="row" id="noteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z"/></svg></span><span class="name">Room note</span></button>
+  <button class="row" id="archiveBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/></svg></span><span class="name">Archive this room</span></button>
+  <button class="row" id="leaveDmBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave these direct messages</span></button>
+  <button class="row" id="closeBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Close this room</span></button>
+</div>
+<div id="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle" data-flow-state="settings.page">
+  <div class="top"><button class="icon" id="settingsBack" type="button" aria-label="Back to the room"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><h2 id="settingsTitle">Settings</h2></div>
+  <div class="scroll">
+    <section class="group" aria-labelledby="youHere">
+      <h3 class="label" id="youHere">You in this inn</h3>
+      <button class="row" id="dmsBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="name">Who may message you</span><span class="hint"></span></button>
+      <div id="friends" hidden>
+        <div class="label">Friends</div>
+        <div id="friendList"></div>
+        <button class="row" id="askFriend" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="name">Ask someone to be friends</span></button>
+      </div>
+      <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
+    </section>
+    <section class="group" aria-labelledby="keeperHere">
+      <h3 class="label" id="keeperHere">Keeper</h3>
+      <button class="row" id="inviteBtn" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span class="name">Invite someone</span></button>
+      <button class="row" id="logoBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></span><span class="name">Inn logo</span></button>
+      <button class="row" id="unlogoBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="name">Remove logo</span></button>
+    </section>
+    <section class="group" aria-labelledby="deviceHere">
+      <h3 class="label" id="deviceHere">This device</h3>
+      <button class="row" id="keyBtn"><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg></span><span class="name">Save your key</span></button>
+    </section>
+  </div>
+</div>
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, copyOut, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, heard, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLine, showLines, showRooms, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint, welcomeKeeper } from "/app/main.js";
+import { answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheMenus, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, copyOut, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, heard, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLine, showLines, showMe, showMenu, showRooms, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint, welcomeKeeper } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -246,6 +268,7 @@ async function open(known, landIn = []) {
   $("innName").title = inn.inn + (inn.checked ? " (signature checked)" : " (signature not checked by this browser)");
   $("innName").dataset.checked = inn.checked ? "yes" : "no";
   $("me").textContent = me.nick;
+  drawMe();
   await loadRooms();
   if (stale()) return;
   keepHere();
@@ -263,6 +286,8 @@ async function open(known, landIn = []) {
   timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS), setInterval(checkInns, INNS_CHECKED_EVERY_MS));
   checkUnread(); checkInns();
 }
+
+function drawMe() { showMe(me ? me.nick : "", keptOfMe.display, keptOfMe.status); }
 
 function keepHere() { keepInn({ base, key }, slot, { name: inn.name, inn: inn.inn, nick: me.nick, tint: inn.tint, logo: inn.logo }); }
 
@@ -300,7 +325,7 @@ function leaveInnHere() {
   if (current.value && me) stepOut();
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); if (!$("find").hidden) closeFind();
-  listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" };
+  listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" }; drawMe();
   forgetKeptFiles(); clearComposer(); present = [];
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
@@ -632,7 +657,7 @@ async function loadPeople() {
     if (turn !== innTurn) return;
     present = data.here;
     const meHere = data.here.find((person) => person.nick === me.nick);
-    if (meHere) keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) };
+    if (meHere) { keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) }; drawMe(); }
     const tags = { ...people.value.tags }, shownAs = { ...people.value.display };
     for (const person of data.here) if (Array.isArray(person.tags)) tags[person.nick] = person.tags.map(String);
     for (const person of data.here) { if (person.display) shownAs[person.nick] = String(person.display).slice(0, 40); else delete shownAs[person.nick]; }
@@ -817,7 +842,7 @@ async function loadFriends() {
 function showFriends(kept) {
   const changed = kept !== keepsFriends;
   keepsFriends = kept;
-  $("dmsAndFriends").hidden = !kept; $("dmsBtn").hidden = !kept;
+  $("dmsAndFriends").hidden = !kept; $("friends").hidden = !kept; $("dmsBtn").hidden = !kept;
   if (kept) { drawFriends(); drawDmSetting(); }
   if (changed) drawPeople();
 }
@@ -895,9 +920,10 @@ $("dmsBtn").onclick = () => {
   }
 };
 
-function closeDrawers() { $("rooms").classList.remove("open"); $("people").classList.remove("open"); syncShade(); }
-function syncShade() { $("shade").hidden = $("sheet").hidden && !$("rooms").classList.contains("open") && !$("people").classList.contains("open"); }
-function toggle(id) { const other = id === "rooms" ? "people" : "rooms"; $(other).classList.remove("open"); $(id).classList.toggle("open"); syncShade(); }
+let shadedByMenu = false;
+function closeDrawers() { $("rooms").classList.remove("open"); $("people").classList.remove("open"); showMenu(null); syncShade(); }
+function syncShade() { $("shade").hidden = $("sheet").hidden && !shadedByMenu && !$("rooms").classList.contains("open") && !$("people").classList.contains("open"); }
+function toggle(id) { const other = id === "rooms" ? "people" : "rooms"; showMenu(null); $(other).classList.remove("open"); $(id).classList.toggle("open"); syncShade(); }
 
 const asking = new Map();
 let sheetTurn = 0;
@@ -1160,6 +1186,7 @@ $("meBtn").onclick = () => {
       keepName(slot, name);
       $("me").textContent = me.nick;
       keptOfMe = { display: "", status: "" };
+      drawMe();
       if (current.value) connect(current.value);
       notices.renewPush();
       loadFriends();
@@ -1167,6 +1194,7 @@ $("meBtn").onclick = () => {
     if (!guest) {
       await sendIfChanged("display", display !== keptOfMe.display, async () => { await api("POST", "/api/display", { as: me.as, display }); keptOfMe.display = display; });
       await sendIfChanged("status", status !== keptOfMe.status, async () => { await api("POST", "/api/status", { as: me.as, status }); keptOfMe.status = status; });
+      drawMe();
     }
     await loadPeople();
     if (Object.keys(under).length) throw Object.assign(new Error("The inn refused what is marked."), { under });
@@ -1292,7 +1320,8 @@ keepComposerAndSheetAboveKeyboard();
 
 function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
 
-answerInTheRooms({ open: (name) => openRoom(name), label: roomLabel, openNote, loadArchived });
+answerInTheRooms({ open: (name) => openRoom(name), label: roomLabel, openNote, openMenu: () => showMenu("roomMenu"), loadArchived });
+answerInTheMenus({ shade: (wanted) => { shadedByMenu = wanted; syncShade(); }, closeDrawers });
 const drawnInTheLog = answerInTheLog({
   me: () => me,
   guest: () => guest,
