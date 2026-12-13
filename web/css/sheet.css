@@ -27,22 +27,19 @@
 #sheet[data-kind="artifact"] .named strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sheet[data-kind="artifact"] .named .about { font-size: var(--text-sm); color: var(--text-muted); }
 #sheet[data-kind="artifact"] .safe { padding: var(--space-1) var(--space-3); font-size: var(--text-xs); color: var(--text-muted); background: var(--surface-sunken); }
-#sheet[data-kind="artifact"] .older { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--surface-note); font-size: var(--text-sm); }
+#sheet[data-kind="artifact"] .older { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--surface-note); font-size: var(--text-sm); }
 #sheet[data-kind="artifact"] .older[hidden], #sheet[data-kind="artifact"] .ask[hidden], #sheet[data-kind="artifact"] .blocked[hidden] { display: none; }
 #sheet[data-kind="artifact"] .view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--surface-raised); }
-#sheet[data-kind="artifact"] .view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+#sheet[data-kind="artifact"] .view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--surface-raised); }
 #sheet[data-kind="artifact"] .gone { max-width: 360px; padding: var(--space-4); text-align: center; }
 #sheet[data-kind="artifact"] .ask { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100% - 32px)); padding: var(--space-4); background: var(--surface-page); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); box-shadow: var(--elevation-2) var(--shadow-tint); }
 #sheet[data-kind="artifact"] .ask .address { display: block; margin-top: var(--space-1); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 #sheet[data-kind="artifact"] .blocked { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--surface-note); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); font-size: var(--text-sm); }
 #sheet[data-kind="artifact"] .handle { display: none; }
-#sheet[data-kind="artifact"] .older button, #sheet[data-kind="artifact"] .gone button { height: 36px; padding: 0 14px; border-radius: var(--radius-md); border: var(--line-hair) solid var(--accent); background: var(--accent); color: var(--text-on-accent); font-weight: 500; }
-#sheet[data-kind="artifact"] .ask .acts button { height: 36px; padding: 0 14px; border-radius: var(--radius-md); border: var(--line-hair) solid var(--border); font-weight: 500; }
-#sheet[data-kind="artifact"] .ask .acts .go { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
-#sheet[data-kind="artifact"] .ask .acts { display: flex; gap: var(--space-2); justify-content: flex-end; }
-#sheet[data-kind="artifact"][data-full] { width: 100vw; height: 100vh; border-radius: 0; border: 0; }
+#sheet[data-kind="artifact"][data-full] { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
 #sheet[data-kind="artifact"][data-full] .bar, #sheet[data-kind="artifact"][data-full] .safe, #sheet[data-kind="artifact"][data-full] .older { display: none; }
 #sheet[data-kind="artifact"][data-full] .handle { display: block; position: absolute; z-index: 1; top: 0; left: 50%; transform: translateX(-50%); width: 64px; height: 20px; border-radius: 0 0 var(--radius-sm) var(--radius-sm); background: var(--surface-overlay); }
 @media (max-width: 760px) {
-  #sheet[data-kind="artifact"] { left: 0; top: 0; transform: none; width: 100vw; height: 100%; border: 0; border-radius: 0; }
+  #sheet[data-kind="artifact"] { left: 0; top: 0; transform: none; width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
 }
+#sheet[data-kind="artifact"] .older .acts, #sheet[data-kind="artifact"] .gone .acts { margin-top: 0; justify-content: center; }
