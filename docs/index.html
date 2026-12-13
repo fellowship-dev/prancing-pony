@@ -443,7 +443,7 @@ async function openRoom(name) {
   headRoom(room);
   $("workBtn").hidden = !!room.dm; $("leaveDmBtn").hidden = !isGroupDm(room);
   $("closeBtn").hidden = !owner;
-  noteAnswer.value = null; replyTo(null); showWhetherArchived(); loadNote(name);
+  noteAnswer.value = null; noteUnread = false; noteReadIn = null; replyTo(null); showWhetherArchived(); loadNote(name);
   if (!$("find").hidden) closeFind();
   clearLog(); forgetKeptFiles(); clearComposer(slot, name);
   closeDrawers();
@@ -594,14 +594,36 @@ function replyTo(seq, label) {
 }
 $("replyOff").onclick = () => replyTo(null);
 
-async function loadNote(room) {
-  let kept = null;
-  try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); } catch (error) {}
-  if (room !== current.value) return;
-  keepPinned(() => { noteAnswer.value = kept; offerNote(); });
+let noteUnread = false, noteReadIn = null, noteReading = Promise.resolve();
+function loadNote(room) {
+  noteReading = (async () => {
+    let kept = null, unread = false;
+    try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); } catch (error) { unread = true; }
+    if (room !== current.value) return;
+    noteUnread = unread; noteReadIn = room;
+    keepPinned(() => { noteAnswer.value = kept; offerNote(); });
+  })();
+  return noteReading;
 }
 function openNote() {
   if (!current.value) return;
+  if (noteReadIn !== current.value) {
+    const room = current.value;
+    sheet("Room note", [{ type: "note", label: "Reading the room's note…" }]);
+    $("sheet").dataset.kind = "note";
+    noteReading.then(() => { if (sheetShows("note") && current.value === room && noteReadIn === room) openNote(); });
+    return;
+  }
+  if (noteUnread) {
+    sheet("Room note", [{ type: "note", label: "The room's note could not be read." }], "Try again", async () => {
+      await loadNote(current.value);
+      if (noteUnread) throw new Error("It still could not be read.");
+      openNote();
+      return false;
+    }, "Reading…");
+    $("sheet").dataset.kind = "note";
+    return;
+  }
   const kept = noteAnswer.value, said = kept && kept.note ? kept.note : "", by = kept && kept.by ? kept.by.replace("@", "") : "";
   if (!mayWriteNote()) sheet("Room note", [{ type: "note", label: said || "This room has no note." }]);
   else sheet("Room note", [{ type: "note", label: (said ? "By " + by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: said }], "Save", async ({ note: words }) => {
