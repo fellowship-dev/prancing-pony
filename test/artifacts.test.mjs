@@ -8,7 +8,7 @@ const ARTIFACTS = "https://artifacts.pony.test";
 const AN_ARTIFACT = "<!doctype html>\n<html><head><title>Release notes &amp; fixes</title></head><body><script>document.title = 1</script><a href=\"https://brightwater.example/release\">out</a></body></html>";
 const OLD_ANSWER_FOR_A_FILE = "default-src 'none'; sandbox";
 const A_SECOND_ARTIFACT = "<title>\n  The   second plan\u200b </title><p>two</p>";
-const POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; webrtc 'block'; frame-ancestors ";
+const POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block'; frame-ancestors ";
 
 async function innThatKeepsFiles(extra) {
   const env = makeEnv(extra);
@@ -99,7 +99,7 @@ test("a view link opens the artifact at the artifact address with the headers th
   const opened = await ask("GET", made.view);
   assert.equal(opened.status, 200);
   assert.deepEqual(
-    Object.fromEntries(["content-type", "content-security-policy", "permissions-policy", "referrer-policy", "x-content-type-options", "cross-origin-opener-policy", "cache-control"].map((name) => [name, opened.headers.get(name)])),
+    Object.fromEntries(["content-type", "content-security-policy", "permissions-policy", "referrer-policy", "x-content-type-options", "cross-origin-opener-policy", "cache-control", "x-dns-prefetch-control"].map((name) => [name, opened.headers.get(name)])),
     {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": POLICY + INN,
@@ -108,6 +108,7 @@ test("a view link opens the artifact at the artifact address with the headers th
       "x-content-type-options": "nosniff",
       "cross-origin-opener-policy": "same-origin",
       "cache-control": "private, no-store",
+      "x-dns-prefetch-control": "off",
     },
   );
   const policy = opened.headers.get("content-security-policy");
@@ -470,4 +471,69 @@ test("a key taken out of a private room, and not ended, gets no view link, no ve
   assert.equal((await view(pip, url)).status, 404, "no new link is made");
   assert.equal((await versions(pip, url)).status, 404, "and no versions are listed");
   assert.equal((await ask("GET", url, { key: pip.key })).status, 404, "as the file's own link answers");
+});
+
+const OPENS_A_PEER_CONNECTION = ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCDataChannel", "RTCSessionDescription", "RTCIceCandidate", "RTCIceTransport", "RTCRtpSender"];
+const NAMED_IN_THE_INNS_SCRIPT = ["window", "document", "parent", "Document", "Element", "MutationObserver", "addEventListener"];
+
+async function aWindowAfterTheInnsScript() {
+  const { sam, ask, leave, view } = await innThatOpensArtifacts();
+  const served = await (await ask("GET", (await view(sam, await leave(sam, "lobby", "notes.html"))).view)).text();
+  const script = /^<!doctype html><script>([\s\S]*?)<\/script>/.exec(served);
+  assert.ok(script, "the inn's script is the first thing after the doctype");
+  const removed = [];
+  const watchers = [];
+  class MutationObserver {
+    constructor(seen) { this.seen = seen; this.watched = []; watchers.push(this); }
+    observe(what, how) { this.watched.push([what, how]); }
+  }
+  class Document {
+    found = {};
+    querySelectorAll(asked) { return this.found[asked] || []; }
+  }
+  class Element {
+    constructor(name) { this.name = name; }
+    remove() { removed.push(this.name); }
+    attachShadow(how) { return { shadowOf: this.name, how }; }
+  }
+  const window = { Robot() {} };
+  for (const name of OPENS_A_PEER_CONNECTION) window[name] = function () {};
+  const document = new Document();
+  const world = { window, document, parent: window, Document, Element, MutationObserver, addEventListener() {} };
+  new Function(...NAMED_IN_THE_INNS_SCRIPT, script[1])(...NAMED_IN_THE_INNS_SCRIPT.map((name) => world[name]));
+  return { window, document, Element, removed, watchers };
+}
+
+test("the inn's script takes WebRTC away before any script of the artifact runs, and the artifact cannot put it back", async () => {
+  const { window } = await aWindowAfterTheInnsScript();
+  const again = function () {};
+  for (const name of OPENS_A_PEER_CONNECTION) {
+    assert.equal(window[name], undefined, `${name} is gone`);
+    assert.throws(() => { window[name] = again; }, TypeError, `${name} cannot be written`);
+    assert.throws(() => Object.defineProperty(window, name, { value: again, configurable: true, writable: true }), TypeError, `${name} cannot be defined again`);
+    assert.throws(() => { delete window[name]; }, TypeError, `${name} cannot be deleted and made anew`);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(window, name), { value: undefined, writable: false, enumerable: true, configurable: false }, `${name} is undefined for good`);
+  }
+  assert.equal(typeof window.Robot, "function", "nothing else is taken away");
+});
+
+test("the inn's script takes every nested frame out of an artifact, since a frame has a window of its own with WebRTC in it", async () => {
+  const { window, document, Element, removed, watchers } = await aWindowAfterTheInnsScript();
+  assert.equal(watchers.length, 1);
+  assert.deepEqual(watchers[0].watched, [[document, { childList: true, subtree: true }]], "the whole document is watched from the start");
+  const remove = Element.prototype.remove;
+  Element.prototype.remove = () => {};
+  document.querySelectorAll = () => [];
+  document.found["iframe,frame"] = [new Element("iframe"), new Element("frame")];
+  watchers[0].seen();
+  assert.deepEqual(removed, ["iframe", "frame"], "an iframe or a frame is removed when it is put in, whatever the artifact has since done to the functions the script uses");
+  Element.prototype.remove = remove;
+  const shadow = new Element("host").attachShadow({ mode: "closed" });
+  assert.deepEqual(shadow, { shadowOf: "host", how: { mode: "closed" } }, "a shadow root is made as asked");
+  assert.equal(watchers[0].watched[1][0], shadow, "and watched as the document is");
+  removed.length = 0;
+  document.found = { ":root": [new Element("html")] };
+  window[0] = {};
+  watchers[0].seen();
+  assert.deepEqual(removed, ["html"], "a frame the script cannot find, such as one in a closed shadow root, empties the artifact");
 });

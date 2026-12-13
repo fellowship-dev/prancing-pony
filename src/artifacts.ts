@@ -251,6 +251,8 @@ const policyFor = (asker: string): string => [
   "form-action 'none'",
   "base-uri 'none'",
   "frame-src 'none'",
+  "child-src 'none'",
+  "worker-src 'none'",
   "webrtc 'block'",
   `frame-ancestors ${asker}`,
 ].join("; ");
@@ -261,11 +263,16 @@ const SAID_ON_EVERY_ANSWER: Record<string, string> = {
   "x-content-type-options": "nosniff",
   "cross-origin-opener-policy": "same-origin",
   "cache-control": "private, no-store",
+  "x-dns-prefetch-control": "off",
 };
 
 const refused = (status: number, said: string): Response => new Response(said, { status, headers: { ...SAID_ON_EVERY_ANSWER, "content-type": "text/plain; charset=utf-8", "content-security-policy": "default-src 'none'; sandbox; frame-ancestors 'none'" } });
 
-const tellsTheRoomOfLinksAndRefusals = (asker: string): string => `<script>(()=>{if(parent===window)return;const room=${JSON.stringify(asker)};const tell=(said)=>{try{parent.postMessage(said,room)}catch{}};addEventListener("click",(tap)=>{const link=tap.target&&tap.target.closest&&tap.target.closest("a[href],area[href]");if(!link)return;const written=link.getAttribute("href")||"";if(written.startsWith("#"))return;tap.preventDefault();try{const to=new URL(written,document.baseURI);if(to.protocol==="http:"||to.protocol==="https:")tell({open:to.href})}catch{}},true);addEventListener("securitypolicyviolation",(refusal)=>{if(/^(https?|wss?):/.test(refusal.blockedURI))tell({blocked:refusal.blockedURI})})})()</script>`;
+const CLOSES_WEBRTC_AND_NESTED_FRAMES = `(()=>{try{const apply=Reflect.apply,page=document;for(const name of Object.getOwnPropertyNames(window))if(/^(webkit|moz)?RTC/.test(name))try{Object.defineProperty(window,name,{value:undefined,writable:false,configurable:false})}catch{delete window[name]}const all=Document.prototype.querySelectorAll,remove=Element.prototype.remove,attach=Element.prototype.attachShadow,observe=MutationObserver.prototype.observe,whole={childList:true,subtree:true};const sweep=()=>{const frames=apply(all,page,["iframe,frame"]);for(let at=0;frames[at];at++)apply(remove,frames[at],[]);if(window[0])apply(remove,apply(all,page,[":root"])[0],[])};const watcher=new MutationObserver(sweep);apply(observe,watcher,[page,whole]);Element.prototype.attachShadow=function(...how){const root=apply(attach,this,how);apply(observe,watcher,[root,whole]);return root}}catch{}})();`;
+
+const tellsTheRoomOfLinksAndRefusals = (asker: string): string => `(()=>{if(parent===window)return;const room=${JSON.stringify(asker)};const tell=(said)=>{try{parent.postMessage(said,room)}catch{}};addEventListener("click",(tap)=>{const link=tap.target&&tap.target.closest&&tap.target.closest("a[href],area[href]");if(!link)return;const written=link.getAttribute("href")||"";if(written.startsWith("#"))return;tap.preventDefault();try{const to=new URL(written,document.baseURI);if(to.protocol==="http:"||to.protocol==="https:")tell({open:to.href})}catch{}},true);addEventListener("securitypolicyviolation",(refusal)=>{if(/^(https?|wss?):/.test(refusal.blockedURI))tell({blocked:refusal.blockedURI})})})();`;
+
+const theInnsScript = (asker: string): string => `<script>${CLOSES_WEBRTC_AND_NESTED_FRAMES}${tellsTheRoomOfLinksAndRefusals(asker)}</script>`;
 
 function withTheInnsScriptFirst(artifact: Bytes, script: string): Bytes {
   const opening = DOCTYPE_FIRST.exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(artifact.subarray(0, BYTES_READ_FOR_A_DOCTYPE)));
@@ -290,7 +297,7 @@ export async function serveAtTheArtifactAddress(request: Request, env: Env): Pro
     const link: ViewLink | null = await unsealed(env, found[1]);
     const artifact: Bytes | null = link && link.until > Date.now() ? await unlessItIsAnHttpError((): Promise<Bytes | null> => artifactStillOpenTo(env, link, request.headers.get("cf-connecting-ip") || "unknown"), null) : null;
     if (!link || !artifact) return refused(404, NO_LONGER_OPENS);
-    return new Response(withTheInnsScriptFirst(artifact, tellsTheRoomOfLinksAndRefusals(link.asker)), {
+    return new Response(withTheInnsScriptFirst(artifact, theInnsScript(link.asker)), {
       headers: { ...SAID_ON_EVERY_ANSWER, "content-type": "text/html; charset=utf-8", "content-security-policy": policyFor(link.asker) },
     });
   } catch (error) {

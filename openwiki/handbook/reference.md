@@ -578,17 +578,23 @@ content-security-policy: sandbox allow-scripts allow-forms; default-src 'none';
   script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
   style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:;
   img-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none';
-  base-uri 'none'; frame-src 'none'; webrtc 'block'; frame-ancestors <the page that asked>
+  base-uri 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; webrtc 'block';
+  frame-ancestors <the page that asked>
 permissions-policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
 referrer-policy: no-referrer
 x-content-type-options: nosniff
 cross-origin-opener-policy: same-origin
 cache-control: private, no-store
+x-dns-prefetch-control: off
 ```
 
 - So an artifact runs its own scripts, and cannot fetch, send a form, load
-  an outside image, keep anything in storage, read a cookie, open a pop-up
-  or frame another site.
+  an outside image, keep anything in storage, read a cookie, open a pop-up,
+  start a worker, hold a frame of any kind or open a WebRTC connection.
+- **Known limit:** A page can make a reader's browser open a connection to a
+  host the page names. That shows the reader's network address and that they
+  opened the page. It cannot read the room. `<link rel="preconnect">` does
+  it: no header stops it in Chrome, and the inn does not rewrite the file.
 - **What it may still load from outside:** scripts from
   `cdnjs.cloudflare.com` and `cdn.jsdelivr.net`, style sheets from
   `fonts.googleapis.com` and fonts from `fonts.gstatic.com`. Those four hosts
@@ -606,7 +612,15 @@ cache-control: private, no-store
   the file holds and what a person typed into it: it holds only what its
   room already holds.
 - The inn puts one short script of its own at the top of the artifact, after
-  the doctype. Inside a frame it posts the page that asked a message when a
+  the doctype, so it runs before any script of the artifact. It takes WebRTC
+  away, since browsers do not obey `webrtc 'block'`: every name on the window
+  that begins `RTC`, `webkitRTC` or `mozRTC`, such as `RTCPeerConnection`, is
+  made undefined and cannot be written, defined or deleted again. It also
+  takes out every `<iframe>` and `<frame>` as soon as one is put in, since a
+  frame, even an empty one or one written with `srcdoc`, has a window of its
+  own with WebRTC in it and `frame-src` does not stop those; an artifact that
+  holds a frame the script cannot find is emptied. Inside a frame it posts
+  the page that asked a message when a
   link is tapped, `{ "open": "<address>" }`, and when the browser refuses the
   artifact something, `{ "blocked": "<address>" }`, and stops the link itself
   from opening. An artifact may forge either message, so they are shown, not
@@ -631,8 +645,8 @@ Not yet tried in a browser, so not yet known:
 - whether the `frame-src` of the inn's page stops an artifact moving its
   frame with `location =` or a `<meta http-equiv="refresh">`, in Chrome,
   Safari and Firefox;
-- whether WebRTC, `dns-prefetch` or `preconnect` reach outside from an
-  artifact;
+- whether an artifact still reaches WebRTC past the inn's script, through a
+  frame it makes and uses before the script takes it out;
 - whether `localStorage`, cookies and `serviceWorker.register` fail in a tab
   of its own as they do in the frame;
 - whether a message from the artifact arrives with `event.origin` `"null"`;
