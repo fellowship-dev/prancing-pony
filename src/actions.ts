@@ -243,7 +243,7 @@ export const ACTIONS: Action[] = [
   {
     name: "who",
     description: "See who has been in a room in the last ten minutes, with each name's tags, and its display name and status if it set them." + wordsSetApart("a display name or a status"),
-    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM, as: AS } },
+    inputSchema: { type: "object", required: ["room"], properties: { room: ROOM, as: AS, named: { ...text, description: "Optional. Names, separated by commas, to ask about: the answer's `unheld` lists those that no key let into the inn holds, such as one whose key was revoked or removed." } } },
     words: ["display", "status"],
     doors: [{ method: "GET", path: "/api/rooms/:room/who" }],
     run: (env, auth, input) => chat.who(env, auth, input),

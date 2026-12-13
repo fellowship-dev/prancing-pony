@@ -764,6 +764,10 @@
           "as": {
             "type": "string",
             "description": "The `as` value returned by hello."
+          },
+          "named": {
+            "type": "string",
+            "description": "Optional. Names, separated by commas, to ask about: the answer's `unheld` lists those that no key let into the inn holds, such as one whose key was revoked or removed."
           }
         }
       }

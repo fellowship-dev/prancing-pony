@@ -7,13 +7,18 @@ type Granted = { [nick: string]: string[] };
 type Here = { nick: string; [field: string]: unknown };
 type TagBody = { name?: string; tag?: string };
 
-export async function who(env: Env, auth: Auth, { room, as }: { room?: string; as?: unknown } = {}) {
+const MOST_NAMES_ASKED_ABOUT = 200;
+
+const namesAskedAbout = (named: unknown): string[] => [...new Set((Array.isArray(named) ? named : String(named ?? "").split(",")).map((name) => String(name).trim()).filter((name) => name && !isInnkeeperName(name)))].slice(0, MOST_NAMES_ASKED_ABOUT);
+
+export async function who(env: Env, auth: Auth, { room, as, named }: { room?: string; as?: unknown; named?: unknown } = {}) {
   const found = await findRoom(env, auth, room, as);
   const { here } = await roomStub(env, found.name).who();
   const granted = await directory(env).tagsByNick();
   const statuses = await directory(env).statusesByNick();
   const displayNames = await directory(env).displayNamesByNick();
-  return { here: (here as Here[]).map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(displayNames[person.nick] ? { display: displayNames[person.nick] } : {}), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
+  const asked = namesAskedAbout(named);
+  return { here: (here as Here[]).map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(displayNames[person.nick] ? { display: displayNames[person.nick] } : {}), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })), ...(asked.length ? { unheld: await directory(env).heldByNobodyLetIn(asked) } : {}) };
 }
 
 const MAX_STATUS = 80;

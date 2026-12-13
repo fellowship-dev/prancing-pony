@@ -1030,6 +1030,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await shot(`${size.name}-remove-done`);
       check(size.name, "Remove with the name removes them: the box closes, the room says who removed whom in a quiet line, the inn refuses their key at once, and what they said is still there", confirmed.tapped && confirmed.off && confirmed.reads === "Removing…" && shutAfter && toldInRoom && inThePage.quiet && inThePage.earlier && atTheInn.key === 401 && atTheInn.speaks === 401 && atTheInn.earlier && atTheInn.told === view.me && !atTheInn.here, JSON.stringify({ confirmed, shutAfter, toldInRoom, inThePage, atTheInn }));
       check(size.name, "the people list then shows them as not here and removed, with no Remove left to tap", !!inThePage.row && inThePage.row.away && !inThePage.row.live && inThePage.row.pills.includes("removed") && !inThePage.row.remove, JSON.stringify(inThePage.row));
+      const fadedLabel = `faded-${size.name}-${made}`, faded = await seat(fadedLabel, `faded-${made}`);
+      const fadedSaid = `said by ${faded.nick}, whose key then ended (test line)`;
+      await speaks(faded, fadedSaid);
+      await soon(inLog(fadedSaid));
+      await knock(faded.key, `/api/rooms/${room}/leave`, { as: faded.as });
+      const revoked = (await knock(ownerKey, "/api/keys/revoke", { label: fadedLabel })).status;
+      await run("ponyWalk.loadPeople()");
+      const offeredFor = (typed) => run(`(() => { const box = document.getElementById('text'); box.focus(); box.value = ${JSON.stringify("@" + typed)}; box.selectionStart = box.selectionEnd = box.value.length; box.dispatchEvent(new Event('input')); const names = [...document.querySelectorAll('#suggest .name')].map((n) => n.textContent.slice(1)); box.value = ''; box.dispatchEvent(new Event('input')); return names; })()`);
+      const mentioned = { revoked, faded: await offeredFor(faded.nick), goner: await offeredFor(goner.nick), absent: await offeredFor(absent.nick), listed: await run(`ponyWalk.roomPeople().map((one) => one.nick).filter((nick) => [${JSON.stringify(faded.nick)}, ${JSON.stringify(goner.nick)}].includes(nick))`) };
+      check(size.name, "typing @ offers no name that nobody holds: not one whose key was revoked nor one removed from the inn, though their lines stay; someone who only left is still offered", mentioned.revoked === 200 && mentioned.faded.length === 0 && mentioned.goner.length === 0 && mentioned.absent.includes(absent.nick) && mentioned.listed.length === 2, JSON.stringify(mentioned));
 
       await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
       if (size.mobile && !(await run("document.getElementById('people').classList.contains('open')"))) await run("document.getElementById('peopleBtn').click()");

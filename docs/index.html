@@ -97,7 +97,7 @@ const touch = pointsByTouch();
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let lastSeq = 0;
-let seen = {}, timers = [], shown = [], present = [], listed = new Set();
+let seen = {}, timers = [], shown = [], present = [], listed = new Set(), unheld = new Set();
 let palette = [], currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
@@ -301,7 +301,7 @@ function leaveInnHere() {
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); if (!$("find").hidden) closeFind();
   listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" };
-  forgetKeptFiles(); clearComposer(); present = [];
+  forgetKeptFiles(); clearComposer(); present = []; unheld = new Set();
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
@@ -437,7 +437,7 @@ function showWhetherArchived() {
 
 async function openRoom(name) {
   const turn = innTurn;
-  current.value = name; lastSeq = 0; wire.heardTo = 0; shown = []; present = []; sending.length = 0; wire.catching = null;
+  current.value = name; lastSeq = 0; wire.heardTo = 0; shown = []; present = []; unheld = new Set(); sending.length = 0; wire.catching = null;
   const room = rooms.value.find((r) => r.name === name) || archived.value.find((r) => r.name === name) || { name, topic: "" };
   archivedHere.value = !!room.archived; dmShut = whyDmTakesNothing(room);
   headRoom(room);
@@ -616,9 +616,11 @@ async function loadPeople() {
   if (!current.value) return;
   const turn = innTurn;
   try {
-    const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(current.value) + "/who"));
+    const away = roomPeople().filter((person) => person.away).map((person) => person.nick);
+    const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(current.value) + "/who" + (away.length ? "?named=" + encodeURIComponent(away.join(",")) : "")));
     if (turn !== innTurn) return;
     present = data.here;
+    unheld = new Set((data.unheld || []).map(bareName));
     const meHere = data.here.find((person) => person.nick === me.nick);
     if (meHere) keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) };
     const tags = { ...people.value.tags }, shownAs = { ...people.value.display };
@@ -1305,7 +1307,7 @@ answerInTheComposer({
   },
   wire,
   inADm,
-  mentionable: () => roomPeople().map((person) => person.nick.replace("@", "")).filter((name) => name !== me.nick.replace("@", "")),
+  mentionable: () => roomPeople().map((person) => bareName(person.nick)).filter((name) => name !== bareName(me.nick) && !unheld.has(name)),
 });
 bridge(nameTheTab);
 

@@ -1048,6 +1048,13 @@ export class Directory extends DurableObject {
     return row ? row.holder : null;
   }
 
+  heldByNobodyLetIn(names: string[]): string[] {
+    return names.filter((name) => {
+      const holder: string | null = this.holderOf(name);
+      return !holder || !!this.removalOf(holder);
+    });
+  }
+
   grantTag({ holder, tag, by }) {
     this.sql.exec("INSERT OR IGNORE INTO tags (holder, tag, granted_by, ts) VALUES (?, ?, ?, ?)", holder, tag, by, Date.now());
   }
