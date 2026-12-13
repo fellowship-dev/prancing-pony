@@ -20,7 +20,7 @@
 #settingsBack { display: flex; }
 #settings .group + .group { margin-top: var(--space-3); }
 #settings h3.label { margin: 0; }
-#sheet[data-kind="artifact"] { display: flex; flex-direction: column; width: 92vw; height: 92vh; max-width: none; padding: 0; overflow: hidden; border-radius: var(--radius-lg); }
+#sheet[data-kind="artifact"] { display: flex; flex-direction: column; width: 92vw; height: 92vh; max-width: none; max-height: none; padding: 0; overflow: hidden; border-radius: var(--radius-lg); }
 #sheet[data-kind="artifact"][hidden] { display: none; }
 #sheet[data-kind="artifact"] .bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
 #sheet[data-kind="artifact"] .named { display: flex; flex-direction: column; min-width: 0; flex: 1; }
