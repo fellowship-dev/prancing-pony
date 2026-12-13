@@ -23,7 +23,7 @@ desktop (Max, room line 1785; wiki L-376).
 | Recording | The mic becomes a red Stop; the button row says Listening with the time; Cancel takes the plus's place at the left, and stays there from Asking for the microphone through Writing it down; send steps aside |
 | Writing it down | After Stop, or after 50 seconds, a turning loader says Writing it down; the words are then added after what is in the box, to read and edit before sending |
 | Cancelled | Cancel, while recording or while the words are written down, throws the recording away: nothing is written down, the microphone is let go, the text already typed stays as it was, the focus goes back to the box, and the plus is back |
-| With a file | A tile above the text: the picture or the file's kind, its name and size, dimmed while it uploads, and an × that takes it away. Send is lit with no words; the file's link joins the line after the words when it is sent |
+| With a file | A tile above the text: the picture or the file's kind, its name and size, dimmed while it uploads, and an × that takes it away. An `.html` file shows a page icon and "A page: it opens in the room" after its size. Send is lit with no words; the file's link joins the line after the words when it is sent |
 | A room that takes nothing new | No composer; the archived or shut bar says why |
 
 Opening another room or another inn drops a dictation under way: the

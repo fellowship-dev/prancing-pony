@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import { namesAnArtifact } from "../artifacts/card.ts";
 import { Glyph } from "../glyph.tsx";
 import { tell } from "../lines/log.tsx";
 import { preview, type Look } from "../pictures.ts";
@@ -39,11 +40,11 @@ export async function attach(file: File) {
 export const uploading = (list: Attached[]) => list.some((one) => !one.url);
 
 function Tile({ one }: { one: Attached }) {
-  const name = one.file.name || "file";
+  const name = one.file.name || "file", page = namesAnArtifact(name);
   return (
     <div class={"tile" + (one.url ? "" : " pending")}>
-      {one.look.src ? <img class="look" src={one.look.src} alt="" /> : <span class="look">{one.look.kind}</span>}
-      <span class="what"><b>{name}</b><small>{sizeOf(one.file.size) + (one.url ? "" : " · uploading")}</small></span>
+      {one.look.src ? <img class="look" src={one.look.src} alt="" /> : page ? <span class="look page"><Glyph shape="page" /></span> : <span class="look">{one.look.kind}</span>}
+      <span class="what"><b>{name}</b><small>{sizeOf(one.file.size) + (page ? " · A page: it opens in the room" : "") + (one.url ? "" : " · uploading")}</small></span>
       <button class="drop" type="button" aria-label={"Remove " + name} onClick={() => { dropAttached(one); focusBox(); }}><Glyph shape="cross" /></button>
     </div>
   );
