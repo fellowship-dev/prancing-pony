@@ -58,5 +58,5 @@ export async function openChrome(heard = () => {}) {
     await new Promise((done) => setTimeout(done, 300));
     rmSync(profile, { recursive: true, force: true });
   };
-  return { cdp, close };
+  return { cdp, close, port };
 }

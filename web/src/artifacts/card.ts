@@ -24,9 +24,9 @@ export class Artifacts {
   private asking = new Map<string, Promise<Copies>>();
   private cards = new Map<string, Set<Card>>();
 
-  constructor(shelf: Shelf) {
+  constructor(shelf: Shelf, save: (address: string) => void) {
     this.shelf = shelf;
-    this.viewer = new Viewer(shelf, (address) => this.copies(address));
+    this.viewer = new Viewer(shelf, (address) => this.copies(address), save);
   }
 
   copies(address: string): Promise<Copies> {

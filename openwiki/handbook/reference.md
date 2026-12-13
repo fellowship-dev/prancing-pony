@@ -567,6 +567,14 @@ A page in a browser shows the view in a frame:
   allow="" referrerpolicy="no-referrer"></iframe>
 ```
 
+The inn's own web page shows it so, in a window whose bar has More:
+Download saves the file, as a file in a line is saved; Copy link copies the
+file's link, which opens only for a key that reads the room, never a view
+link; Open in its own tab asks the inn for a new view link at the tap and
+opens it in a tab that has no way back to the page; and Remove this copy,
+shown to the name that left it and to the innkeeper, asks first and then
+removes it with `POST /api/files/remove`, and the card says who removed it.
+
 What the artifact address answers, and to whom:
 
 - Only `GET /v/<token>`. Every other path and method on that host name

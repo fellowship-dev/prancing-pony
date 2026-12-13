@@ -6,7 +6,7 @@ export interface OnTheMenus {
 }
 
 const MENUS = ["youMenu", "roomMenu", "settings"];
-const ON_A_PHONE = "(max-width: 760px)";
+export const ON_A_PHONE = "(max-width: 760px)";
 const GAP = 4, EDGE = 8;
 
 const shown = signal<string | null>(null);

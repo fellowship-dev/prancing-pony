@@ -4,6 +4,7 @@ import { Artifacts, namesAnArtifact } from "./artifacts/card.ts";
 
 export interface Shelf {
   door(): Door;
+  me(): { nick: string; as: string } | null;
   inADm(): boolean;
   withMe(path: string): string;
   note(text: string): void;
@@ -34,7 +35,7 @@ export class Pictures {
 
   constructor(shelf: Shelf) {
     this.shelf = shelf;
-    this.artifacts = new Artifacts(shelf);
+    this.artifacts = new Artifacts(shelf, (address) => void this.save(address));
     this.toCome = new IntersectionObserver((seen) => {
       for (const one of seen) if (one.isIntersecting) { this.toCome.unobserve(one.target); void this.fetchers.get(one.target)?.(); }
     }, { rootMargin: "300px" });
