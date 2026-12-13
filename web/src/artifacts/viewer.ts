@@ -2,6 +2,7 @@ import { apiAt } from "../api.ts";
 import { el } from "../dom.ts";
 import { glyphOf } from "../shapes.ts";
 import type { Shelf } from "../pictures.ts";
+import { More } from "./menu.ts";
 
 export interface Copy {
   version: number;
@@ -29,10 +30,11 @@ interface Session {
   blocked: HTMLElement;
   pushed: boolean;
   fading: number;
+  copy: Copy | undefined;
 }
 
 const UNREACHABLE = "You can no longer open this page: you left the room, or it was removed.";
-const NOT_ITS_ADDRESS = "This page did not open: the inn gave a view link that is not on its artifact address.";
+const NOT_ITS_ADDRESS = "the inn gave a view link that is not on its artifact address.";
 const FADES_AFTER_MS = 5000;
 const A_VIEW_LINK_LASTS_MS = 60000;
 
@@ -41,6 +43,7 @@ export const byWhom = (copy: Copy | undefined) => (copy && copy.by ? copy.by.rep
 export const copyOf = (copies: Copies | null): Copy | undefined => (copies ? copies.versions.find((one) => one.version === copies.version) : undefined);
 const hostIn = (address: string) => { try { return new URL(address).host; } catch { return address; } };
 const onTheWeb = (address: unknown): address is string => { try { return typeof address === "string" && /^https?:$/.test(new URL(address).protocol); } catch { return false; } };
+const refusalOf = (error: unknown) => { const refusal = error as Error & { status?: number }; return refusal.status === 404 ? UNREACHABLE : refusal.status ? refusal.message : "This page did not open: " + refusal.message; };
 
 function button(className: string | null, text: string, label?: string): HTMLButtonElement {
   const one = el("button", className, text);
@@ -54,10 +57,12 @@ export class Viewer {
   private now: Session | null = null;
   private watched: HTMLElement | null = null;
   private readonly copiesOf: (address: string) => Promise<Copies>;
+  private readonly more: More;
 
-  constructor(shelf: Shelf, copiesOf: (address: string) => Promise<Copies>) {
+  constructor(shelf: Shelf, copiesOf: (address: string) => Promise<Copies>, save: (address: string) => void) {
     this.shelf = shelf;
     this.copiesOf = copiesOf;
+    this.more = new More(shelf, save);
   }
 
   async open(address: string, opener: HTMLElement | null): Promise<void> {
@@ -67,17 +72,19 @@ export class Viewer {
     const box = this.shelf.sheetFor("artifact");
     this.watch(box);
     const bar = el("div", "bar"), body = el("div", "view"), ask = el("div", "ask"), blocked = el("div", "blocked");
-    const session: Session = { box, opener: before ? before.opener : opener, frame: null, ask, blocked, pushed, fading: 0 };
+    const session: Session = { box, opener: before ? before.opener : opener, frame: null, ask, blocked, pushed, fading: 0, copy: undefined };
     this.now = session;
     if (!pushed) { history.pushState({ ...(history.state || {}), artifact: true }, ""); session.pushed = true; }
     const close = button("icon", "", "Close the page"), named = el("div", "named"), title = el("strong", null, nameOf(address)), about = el("span", "about", "");
-    const wide = button("icon", "", "Full screen"), handle = button("handle", "", "Show the bar");
-    close.append(glyphOf("cross")); wide.append(glyphOf("wide"));
+    const wide = button("icon", "", "Full screen"), handle = button("handle", "", "Show the bar"), more = button("icon", "", "More");
+    close.append(glyphOf("cross")); wide.append(glyphOf("wide")); more.append(glyphOf("more"));
+    more.setAttribute("aria-haspopup", "menu");
+    more.onclick = () => this.offerMore(session, address, more);
     close.onclick = () => this.shelf.closeSheet();
     wide.onclick = () => { box.dataset.full = "1"; handle.focus(); };
     handle.onclick = () => { delete box.dataset.full; wide.focus(); };
     named.append(title, about);
-    bar.append(close, named, wide);
+    bar.append(close, named, wide, more);
     const safe = el("div", "safe", "It cannot see your key."), older = el("div", "older");
     older.hidden = true; ask.hidden = true; blocked.hidden = true;
     blocked.setAttribute("role", "status");
@@ -90,6 +97,7 @@ export class Viewer {
     close.focus();
     const copies = await this.copiesOf(address).catch(() => null);
     if (this.now !== session) return;
+    session.copy = copyOf(copies);
     this.describe(copies, { title, about, safe, older });
     let view = await this.mint(session, body, address);
     if (!view) return;
@@ -120,18 +128,28 @@ export class Viewer {
   }
 
   private async mint(session: Session, body: HTMLElement, address: string): Promise<string> {
-    let view = "";
-    try { view = String((await apiAt<{ view: unknown }>(this.shelf.door(), "POST", "/api/files/view", this.asWho({ url: address }))).view || ""); }
-    catch (error) {
-      const refusal = error as Error & { status?: number };
-      if (this.now === session) this.refused(session, body, refusal.status === 404 ? UNREACHABLE : refusal.status ? refusal.message : "This page did not open: " + refusal.message);
-      return "";
-    }
-    if (this.now !== session) return "";
+    try { const view = await this.viewLink(address); if (this.now === session) return view; }
+    catch (error) { if (this.now === session) this.refused(session, body, refusalOf(error)); }
+    return "";
+  }
+
+  private async viewLink(address: string): Promise<string> {
+    const view = String((await apiAt<{ view: unknown }>(this.shelf.door(), "POST", "/api/files/view", this.asWho({ url: address }))).view || "");
     const at = this.shelf.artifactAddress();
     if (at && view.startsWith(at + "/v/")) return view;
-    this.refused(session, body, NOT_ITS_ADDRESS);
-    return "";
+    throw new Error(NOT_ITS_ADDRESS);
+  }
+
+  private offerMore(session: Session, address: string, from: HTMLElement): void {
+    if (this.now !== session) return;
+    this.more.show(session.box, from, {
+      address,
+      copy: session.copy,
+      confirm: session.ask,
+      viewLink: () => this.viewLink(address),
+      refusal: refusalOf,
+      removed: () => { if (this.now === session) this.shelf.closeSheet(); void this.copiesOf(address).catch(() => {}); },
+    });
   }
 
   private async stillOpens(address: string): Promise<boolean> {

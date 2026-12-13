@@ -43,3 +43,7 @@
   #sheet[data-kind="artifact"] { inset: 0; transform: none; width: auto; height: auto; border: 0; border-radius: 0; }
 }
 #sheet[data-kind="artifact"] .older .acts, #sheet[data-kind="artifact"] .gone .acts { margin-top: 0; justify-content: center; }
+#sheet[data-kind="artifact"] .more { position: absolute; inset: 0; z-index: 2; }
+#sheet[data-kind="artifact"] .more .menu[data-placement="popover"] { top: 52px; right: var(--space-3); }
+#sheet[data-kind="artifact"] .more:has([data-placement="sheet"]) { background: var(--surface-overlay); }
+#sheet[data-kind="artifact"] .more .row[data-kind="danger"] { color: var(--negative); }

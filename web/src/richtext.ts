@@ -5,7 +5,6 @@ import { Pictures, type Shelf } from "./pictures.ts";
 export type JobNamed = number | string;
 
 export interface Reader extends Shelf {
-  me(): { nick: string } | null;
   current(): string | null;
   hasRoom(name: string): boolean;
   openWork(named: JobNamed): void;

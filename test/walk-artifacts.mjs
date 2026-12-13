@@ -45,8 +45,8 @@ const UDP_PORT = udp.address().port;
 
 const RUN = Date.now().toString(36);
 const named = (name) => name.replace(/\.html$/, `-${RUN}.html`);
-const leave = async (name, body, type = "text/html") => {
-  const answer = await fetch(`${innBase}/api/files?name=${encodeURIComponent(named(name))}&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body });
+const leave = async (name, body, type = "text/html", as = "") => {
+  const answer = await fetch(`${innBase}/api/files?name=${encodeURIComponent(named(name))}&room=${room}${as ? "&as=" + encodeURIComponent(as) : ""}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body });
   if (!answer.ok) throw new Error(`leaving ${name} answered ${answer.status}`);
   return innBase + new URL((await answer.json()).url).pathname;
 };
@@ -80,7 +80,7 @@ const withBom = (text) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer
 
 const served = await pageAt(args.page);
 const minted = [];
-const { cdp, close } = await openChrome((message) => {
+const { cdp, close, port: chromePort } = await openChrome((message) => {
   if (message.method === "Network.requestWillBeSent") minted.push({ address: message.params.request.url, method: message.params.request.method });
 });
 const run = async (expression) => {
@@ -94,6 +94,14 @@ const until = async (expression, what, ms = 15000) => {
   throw new Error("timed out waiting for: " + what);
 };
 const soon = async (expression, ms = 6000) => { try { await until(expression, "", ms); return true; } catch { return false; } };
+const tabs = async () => (await fetch(`http://127.0.0.1:${chromePort}/json`)).json();
+const askTab = (tab, expression) => new Promise((done) => {
+  const socket = new WebSocket(tab.webSocketDebuggerUrl);
+  const timer = setTimeout(() => { socket.close(); done(null); }, 5000);
+  socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } }));
+  socket.onmessage = (event) => { const message = JSON.parse(event.data); if (message.id !== 1) return; clearTimeout(timer); socket.close(); done(message.result?.result?.value ?? null); };
+  socket.onerror = () => { clearTimeout(timer); done(null); };
+});
 const shot = async (name) => { const { data } = await cdp("Page.captureScreenshot", { format: "png" }); writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64")); };
 await cdp("Page.enable");
 await cdp("Runtime.enable");
@@ -106,6 +114,10 @@ const opened = async (mark) => { await run(`${cardWith(mark)}.click()`); await u
 const escape = () => run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
 const views = () => minted.filter((one) => one.method === "POST" && one.address.endsWith("/api/files/view")).length;
 const mark = (what) => `artifact-${what}-${Date.now().toString(36)}`;
+const MORE_ROWS = "[...document.querySelectorAll('#sheet .more [role=menuitem]')]";
+const moreRows = async () => { await run("document.querySelector('#sheet .bar [aria-label=\"More\"]')?.click()"); await soon("!!document.querySelector('#sheet .more')", 3000); return run(`${MORE_ROWS}.map((row) => row.textContent)`); };
+const rowNamed = (text) => `${MORE_ROWS}.find((row) => row.textContent.startsWith(${JSON.stringify(text)}))`;
+const pick = (text) => run(`(() => { const row = ${rowNamed(text)}; if (row) row.click(); return !!row; })()`);
 const sayCard = async (what, url) => { await say(`${what} ${url} (test line)`); await until(`!!${cardWith(what)}`, "the card for " + what); };
 const lateLink = { url: await leave("walk-late.html", QUIET("late")) };
 lateLink.view = await viewOf(lateLink.url);
@@ -193,6 +205,53 @@ try {
     check(size.name, "a copy left after the cards were drawn is seen when one is opened: the window names the newest, v3, and every card of that name says it is one of 3", third.older.includes("Newest: v3") && third.bar.includes("v2 of 3") && refreshed[0].includes("v1 of 3") && refreshed[1].includes("v2 of 3"), JSON.stringify({ older: third.older, bar: third.bar, refreshed }));
     await escape();
     await sleep(300);
+
+    await opened(secondMark);
+    const theirRows = await moreRows();
+    const savedFromMenu = await run(`(async () => { const got = {}; const real = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { got.saved = { name: this.download, from: this.href.split(':')[0] }; }; const row = ${rowNamed("Download")}; if (row) row.click(); for (let i = 0; row && i < 40 && !got.saved; i++) await new Promise((later) => setTimeout(later, 150)); HTMLAnchorElement.prototype.click = real; got.menu = !!document.querySelector('#sheet .more'); got.state = document.getElementById('sheet').dataset.state; return got; })()`);
+    check(size.name, "More, Download saves this copy under its file name, as today's save does, and the page stays open", theirRows[0] === "Download " + named(notes) && !!savedFromMenu.saved && savedFromMenu.saved.name === named(notes) && savedFromMenu.saved.from === "blob" && !savedFromMenu.menu && savedFromMenu.state === "open", JSON.stringify({ rows: theirRows, ...savedFromMenu }));
+    await moreRows();
+    const viewsBeforeCopy = views();
+    await run("window.walkCopied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.walkCopied = text; } } })");
+    const copyOffered = await pick("Copy link");
+    await soon("!!window.walkCopied", 3000);
+    const copied = await run("window.walkCopied");
+    check(size.name, "More, Copy link copies the file's link the line carries, which opens only for people who read the room, never a view link", copyOffered && copied === second && !copied.startsWith(artifactAt) && !copied.includes("/v/") && views() === viewsBeforeCopy, JSON.stringify({ copyOffered, copied, views: views() - viewsBeforeCopy }));
+    await moreRows();
+    const framed = await run("document.querySelector('#sheet iframe').src");
+    const viewsBeforeTab = views(), tabsBefore = (await tabs()).map((one) => one.id);
+    const tabOffered = (await cdp("Runtime.evaluate", { expression: `(() => { const row = ${rowNamed("Open in its own tab")}; if (row) row.click(); return !!row; })()`, userGesture: true, returnByValue: true })).result.value;
+    let ownTab = null;
+    for (let i = 0; tabOffered && i < 50 && !ownTab; i++) { await sleep(200); ownTab = (await tabs()).find((one) => one.type === "page" && !tabsBefore.includes(one.id) && one.url.startsWith(artifactAt + "/v/") && one.title === "Walk notes 2"); }
+    const inTab = ownTab ? await askTab(ownTab, "({ opener: window.opener === null, title: document.title })") : null;
+    if (ownTab) await fetch(`http://127.0.0.1:${chromePort}/json/close/${ownTab.id}`);
+    const stillOpen = await run("document.getElementById('sheet').dataset.state === 'open'");
+    check(size.name, "More, Open in its own tab opens this copy in a new tab by a view link made at the tap, not the one the window holds, and the tab has no way back to the room's page", tabOffered && !!ownTab && ownTab.url !== framed && views() === viewsBeforeTab + 1 && !!inTab && inTab.opener && inTab.title === "Walk notes 2" && stillOpen, JSON.stringify({ tabOffered, tab: ownTab ? ownTab.url.slice(0, 60) : null, same: ownTab ? ownTab.url === framed : null, views: views() - viewsBeforeTab, inTab, stillOpen }));
+    await escape();
+    await sleep(300);
+    const meNow = await run("ponyWalk.me"), keeper = meNow.nick.startsWith("@");
+    const theirsMark = mark("theirs"), mineMark = mark("mine"), mineFile = `walk-mine-${size.name}.html`;
+    await sayCard(theirsMark, await leave(`walk-theirs-${size.name}.html`, QUIET("theirs"), "text/html", speaker.as));
+    await soon(`${cardWith(theirsMark)}.querySelector('.about').textContent.includes('walk-artifact-left')`, 8000);
+    await opened(theirsMark);
+    const notMine = await moreRows();
+    await escape();
+    await sleep(300);
+    const mine = await leave(mineFile, QUIET("mine"), "text/html", meNow.as);
+    await sayCard(mineMark, mine);
+    await soon(`${cardWith(mineMark)}.querySelector('.about').textContent.includes('v1')`, 8000);
+    await opened(mineMark);
+    const mineRows = await moreRows();
+    const removeOffered = await pick("Remove this copy");
+    const confirming = removeOffered && (await soon("!document.querySelector('#sheet .ask').hidden", 3000));
+    const confirmSaid = await run("document.querySelector('#sheet .ask').textContent");
+    if (confirming) await run("[...document.querySelectorAll('#sheet .ask button')].find((one) => one.textContent === 'Remove').click()");
+    const shut = confirming && (await soon("document.getElementById('sheet').hidden", 5000));
+    const dimmed = shut && (await soon(`${cardWith(mineMark)}.classList.contains('removed')`, 8000));
+    const mineCard = await run(`${cardWith(mineMark)}.textContent`);
+    const listedMine = await (await fetch(`${innBase}/api/files/versions?url=${encodeURIComponent(mine)}`, { headers: asWalk })).json();
+    check(size.name, "More offers Remove this copy only to the name that left it and the innkeeper: not on a copy another name left; on your own it asks first, then the inn removes it, the window closes and the card says who removed it", (keeper || !notMine.some((row) => row.startsWith("Remove"))) && mineRows.includes("Remove this copy") && confirmSaid.includes(`Remove ${named(mineFile)} v1?`) && shut && dimmed && mineCard.includes(`${named(mineFile)} v1 was removed by ${meNow.nick.replace("@", "")}`) && !!(listedMine.versions && listedMine.versions[0] && listedMine.versions[0].removed), JSON.stringify({ keeper, notMine, mineRows, confirmSaid, shut, dimmed, mineCard, removed: listedMine.versions && listedMine.versions[0] && listedMine.versions[0].removed }));
+    if (!shut) { await escape(); await sleep(300); }
 
     const asksMark = mark("asks");
     await sayCard(asksMark, await leave(`walk-asks-${size.name}.html`, ASKS));
