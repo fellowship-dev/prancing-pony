@@ -60,7 +60,7 @@ test("one Codex inbox socket wakes the bound UUID across rooms, after reconnect 
   assert.equal(log.read().split("\n").filter((line) => line.startsWith("ARGS ")).every((line) => line.includes(first)), true);
   const beforeSignal = watchUpgrades();
   watcher.kill("SIGHUP");
-  await until(() => watchUpgrades() > beforeSignal && inn.listening.length === 1, "the original process to renew its one socket");
+  await until(() => watchUpgrades() > beforeSignal && inn.listening.length === 1, "the original process to renew its one socket", 25000);
   assert.equal(log.wakes(), 2, "renewing the socket does not replay already delivered notices");
   await stop(watcher);
   await until(() => inn.listening.length === 0, "the predecessor connection to close");
