@@ -11,15 +11,10 @@ const sizeOf = (bytes: number) => (bytes < 1024 ? bytes + " B" : bytes < 1024 * 
 
 export class Artifacts {
   readonly viewer: Viewer;
-  private readonly toCome: IntersectionObserver;
-  private readonly fillers = new WeakMap<Element, () => Promise<void>>();
   private kept = new Map<string, Promise<Copies>>();
 
   constructor(shelf: Shelf) {
     this.viewer = new Viewer(shelf);
-    this.toCome = new IntersectionObserver((seen) => {
-      for (const one of seen) if (one.isIntersecting) { this.toCome.unobserve(one.target); void this.fillers.get(one.target)?.(); }
-    }, { rootMargin: "300px" });
   }
 
   copies(address: string): Promise<Copies> {
@@ -33,7 +28,6 @@ export class Artifacts {
 
   forget(): void {
     this.kept = new Map();
-    this.toCome.disconnect();
   }
 
   card(link: HTMLAnchorElement, address: string): void {
@@ -56,7 +50,7 @@ export class Artifacts {
     };
     link.onclick = open;
     link.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") open(event); };
-    this.fillers.set(link, async () => {
+    void (async () => {
       let got: Copies;
       try { got = await this.copies(address); } catch { return; }
       copies = got;
@@ -71,7 +65,6 @@ export class Artifacts {
         return;
       }
       about.textContent = [by ? "by " + by : "", "v" + copy.version + (got.version < got.of ? " of " + got.of : ""), copy.bytes ? sizeOf(copy.bytes) : ""].filter(Boolean).join(" · ");
-    });
-    this.toCome.observe(link);
+    })();
   }
 }
