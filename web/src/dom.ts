@@ -17,6 +17,8 @@ export function wearTint(tint: string): void {
   metas.forEach((meta) => { meta.content = (page && page[/dark/.test(meta.media) ? 2 : 1]) || hallColours.get(meta) || meta.content; });
 }
 
+export const ON_A_PHONE = "(max-width: 760px)";
+
 export const pointsByTouch = () => matchMedia("(pointer: coarse)").matches;
 
 export function selectAll(shown: HTMLElement) {

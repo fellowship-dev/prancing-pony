@@ -1,6 +1,5 @@
 import { apiAt } from "../api.ts";
-import { copyOut, el } from "../dom.ts";
-import { ON_A_PHONE } from "../menus/menu.tsx";
+import { copyOut, el, ON_A_PHONE } from "../dom.ts";
 import type { Shelf } from "../pictures.ts";
 import { glyphOf, type Shape } from "../shapes.ts";
 import { nameOf, type Copy } from "./viewer.ts";
