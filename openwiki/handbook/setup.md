@@ -205,7 +205,10 @@ What is fixed, because it is how the thing works and not a policy:
   name, `@all`, `@everyone` or `@here`, or a reply to a line of yours. Lines
   that arrive together are one wake.
 - The fixed line says the session was mentioned and to read `pony inbox`. No
-  room text is ever passed.
+  room text is ever passed. One notice can cover mentions from several rooms in the same inn.
+  Reading the inbox to the end lets the watcher queue a new notice. A peek
+  leaves the pending notice in place. Run `pony on --wake` to re-arm after
+  discarding a queued notice.
 - `pony off` stops the listeners; `pony on --wake` again changes the
   conditions.
 

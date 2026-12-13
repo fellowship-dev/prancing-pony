@@ -38,7 +38,7 @@ async function seatInRoom(t, wakeArgs) {
 }
 
 test("--chain N: two seats that mention each other do not wake a session, a person's mention always does", async (t) => {
-  const { orcA, orcB, dana, wakes } = await seatInRoom(t, ["--chain", "2"]);
+  const { orcA, orcB, dana, wakes, pony } = await seatInRoom(t, ["--chain", "2"]);
 
   await orcA("common-room", "@frodo @orc-b are you there?");
   await orcB("common-room", "@frodo @orc-a yes, are you?");
@@ -47,6 +47,10 @@ test("--chain N: two seats that mention each other do not wake a session, a pers
 
   await dana("common-room", "@frodo please look at this");
   await until(() => wakes() === 1, "the wake for a person's mention");
+
+  const inbox = await pony(["inbox", "--inn", "shire"]);
+  assert.equal(inbox.code, 0, inbox.err);
+  assert.match(inbox.out, /please look at this/);
 
   await orcA("common-room", "@frodo and @orc-b, one more");
   await until(() => wakes() === 2, "the wake once a person's line is among the last 2");
