@@ -52,7 +52,7 @@ export class More {
     list.setAttribute("role", "menu");
     list.setAttribute("aria-label", "More");
     const close = () => { if (this.layer === layer) this.close(); from.setAttribute("aria-expanded", "false"); };
-    const then = (act: () => void) => () => { close(); act(); };
+    const then = (act: () => void) => () => { from.focus(); close(); act(); };
     list.append(
       row("down", "Download " + nameOf(asked.address), then(() => this.save(asked.address))),
       row("link", "Copy link", then(() => void this.copyLink(asked.address))),
