@@ -1,11 +1,15 @@
 import type { Door } from "./api.ts";
 import { el } from "./dom.ts";
+import { Artifacts, namesAnArtifact } from "./artifacts/card.ts";
 
 export interface Shelf {
   door(): Door;
   inADm(): boolean;
   withMe(path: string): string;
   note(text: string): void;
+  artifactAddress(): string | null;
+  sheetFor(kind: string): HTMLElement;
+  closeSheet(): void;
 }
 
 const FILE_KEPT_BY_THE_INN = /^\/files\/[0-9a-f]{32}\/[A-Za-z0-9._-]{1,80}$/;
@@ -24,11 +28,13 @@ const reasonOf = (error: unknown) => (error as Error).message;
 export class Pictures {
   readonly shelf: Shelf;
   readonly toCome: IntersectionObserver;
+  readonly artifacts: Artifacts;
   private readonly fetchers = new WeakMap<Element, () => Promise<void>>();
   private kept = new Map<string, Promise<string>>();
 
   constructor(shelf: Shelf) {
     this.shelf = shelf;
+    this.artifacts = new Artifacts(shelf);
     this.toCome = new IntersectionObserver((seen) => {
       for (const one of seen) if (one.isIntersecting) { this.toCome.unobserve(one.target); void this.fetchers.get(one.target)?.(); }
     }, { rootMargin: "300px" });
@@ -38,6 +44,7 @@ export class Pictures {
     if (url.origin !== (this.shelf.door().base || location.origin) || !FILE_KEPT_BY_THE_INN.test(url.pathname)) return;
     const address = url.origin + url.pathname;
     if (pictureType(address)) this.show(link, address);
+    else if (namesAnArtifact(address) && this.shelf.artifactAddress()) this.artifacts.card(link, address);
     else link.onclick = (event) => { event.preventDefault(); void this.save(address); };
   }
 
@@ -63,6 +70,7 @@ export class Pictures {
     for (const fetched of this.kept.values()) fetched.then((held) => URL.revokeObjectURL(held), () => {});
     this.kept = new Map();
     this.toCome.disconnect();
+    this.artifacts.forget();
   };
 
   show(link: HTMLAnchorElement, address: string): void {
