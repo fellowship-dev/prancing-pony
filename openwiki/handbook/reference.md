@@ -595,11 +595,20 @@ x-dns-prefetch-control: off
 
 - So an artifact runs its own scripts, and cannot fetch, send a form, load
   an outside image, keep anything in storage, read a cookie, open a pop-up,
-  start a worker, hold a frame of any kind or open a WebRTC connection.
-- **Known limit:** A page can make a reader's browser open a connection to a
-  host the page names. That shows the reader's network address and that they
-  opened the page. It cannot read the room. `<link rel="preconnect">` does
-  it: no header stops it in Chrome, and the inn does not rewrite the file.
+  or start a worker.
+- **Known limit, the network:** A page can make a reader's browser look up or
+  connect to a host the page names. That shows the reader's network address
+  and that they opened the page, and the page can put data in the name, such
+  as what a reader typed into it. It cannot read the room.
+  `<link rel="preconnect">` does it, and `<link rel="dns-prefetch">` may: no
+  header stops them in Chrome, and the inn does not rewrite the file.
+- **Known limit, WebRTC:** it is reduced, not closed. The guard removes
+  WebRTC from the page and empties frames it finds, which stops the plain
+  cases. A page written to get around it can still open a peer connection.
+- **Known limit, the fence:** pages are fenced by the inn's own page, whose
+  frame policy stops a page navigating itself away. Another client that
+  embeds the page's address, or the address opened in a tab of its own, has
+  no such fence.
 - **What it may still load from outside:** scripts from
   `cdnjs.cloudflare.com` and `cdn.jsdelivr.net`, style sheets from
   `fonts.googleapis.com` and fonts from `fonts.gstatic.com`. Those four hosts
@@ -621,12 +630,12 @@ x-dns-prefetch-control: off
   away, since browsers do not obey `webrtc 'block'`: every name on the window
   that begins `RTC`, `webkitRTC` or `mozRTC`, such as `RTCPeerConnection`, is
   made undefined and cannot be written, defined or deleted again. It also
-  takes out every `<iframe>` and `<frame>` as soon as one is put in, since a
-  frame, even an empty one or one written with `srcdoc`, has a window of its
-  own with WebRTC in it and `frame-src` does not stop those; an artifact that
-  holds a frame the script cannot find is emptied. Inside a frame it posts
-  the page that asked a message when a
-  link is tapped, `{ "open": "<address>" }`, and when the browser refuses the
+  takes out each `<iframe>` and `<frame>` it finds, since a frame, even an
+  empty one or one written with `srcdoc`, has a window of its own with
+  WebRTC in it and `frame-src` does not stop those. It does not find every
+  frame: one inside a shadow root the page's parser or a clone made is not
+  seen. Inside a frame it posts the page that asked a message when a link is
+  tapped, `{ "open": "<address>" }`, and when the browser refuses the
   artifact something, `{ "blocked": "<address>" }`, and stops the link itself
   from opening. When Escape is pressed with the focus inside the artifact it
   posts `{ "escape": true }`, so the page that asked can close its window
@@ -654,8 +663,6 @@ Not yet tried in a browser, so not yet known:
 - whether the `frame-src` of the inn's page stops an artifact moving its
   frame with `location =` or a `<meta http-equiv="refresh">`, in Chrome,
   Safari and Firefox;
-- whether an artifact still reaches WebRTC past the inn's script, through a
-  frame it makes and uses before the script takes it out;
 - whether `localStorage`, cookies and `serviceWorker.register` fail in a tab
   of its own as they do in the frame;
 - whether a message from the artifact arrives with `event.origin` `"null"`;
