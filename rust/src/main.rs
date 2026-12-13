@@ -34,7 +34,7 @@ use wake::*;
 use work::*;
 
 const AGENT: &str = "prancing-pony-cli/0.1";
-const VERSION: &str = "0.3.8";
+const VERSION: &str = "0.3.9";
 const INTERNAL: i32 = 1;
 const DEFAULT_SEAT: &str = "default";
 const REFUSED_FOR_WANT_OF_A_TAG: i32 = 8;
