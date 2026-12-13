@@ -2,7 +2,7 @@
 #sheet .wrong { color: var(--negative); font-size: 13px; margin: -6px 0 10px; overflow-wrap: anywhere; }
 #sheet .wrong:empty { display: none; }
 #sheet .acts button:disabled { opacity: .55; cursor: default; }
-#sheet { max-height: 86dvh; overflow-y: auto; }
+#sheet { max-height: var(--sheet-most); overflow-y: auto; }
 .work { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 8px; }
 .work h4 { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
 .work .top { display: flex; gap: 8px; align-items: baseline; }

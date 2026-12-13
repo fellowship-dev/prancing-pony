@@ -1341,7 +1341,7 @@ document.addEventListener("visibilitychange", () => {
 function keepComposerAndSheetAboveKeyboard() {
   const left = window.visualViewport;
   if (!left) return;
-  const centreSheet = () => { $("sheet").style.top = left.offsetTop + left.height / 2 + "px"; $("sheet").style.maxHeight = left.height * 0.86 + "px"; };
+  const centreSheet = () => { $("sheet").style.setProperty("--sheet-middle", left.offsetTop + left.height / 2 + "px"); $("sheet").style.setProperty("--sheet-most", left.height * 0.86 + "px"); };
   left.addEventListener("scroll", centreSheet);
   left.addEventListener("resize", () => {
     keepPinned(() => { $("app").style.height = left.height + "px"; centreSheet(); });
