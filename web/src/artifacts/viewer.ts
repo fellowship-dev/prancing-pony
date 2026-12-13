@@ -124,7 +124,7 @@ export class Viewer {
     try { view = String((await apiAt<{ view: unknown }>(this.shelf.door(), "POST", "/api/files/view", this.asWho({ url: address }))).view || ""); }
     catch (error) {
       const refusal = error as Error & { status?: number };
-      if (this.now === session) this.refused(session, body, refusal.status === 404 ? UNREACHABLE : "This page did not open: " + refusal.message);
+      if (this.now === session) this.refused(session, body, refusal.status === 404 ? UNREACHABLE : refusal.status ? refusal.message : "This page did not open: " + refusal.message);
       return "";
     }
     if (this.now !== session) return "";
