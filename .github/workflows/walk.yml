@@ -87,3 +87,40 @@ jobs:
           path: site
           include-hidden-files: true
           if-no-files-found: error
+
+  artifacts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:page
+      # The same inn as the walk's, given a second host name for artifacts.
+      # Chrome sends every name under .localhost to this machine, so the
+      # artifacts open from a site apart from the page's and the inn's.
+      - name: Open an inn on this machine that opens artifacts at artifacts.localhost
+        run: |
+          printf 'OWNER_TOKEN=walk-owner\nINN_KEY=%s\nARTIFACT_ADDRESS=http://artifacts.localhost:8787\n' "$(openssl rand -hex 32)" > .dev.vars
+          sed 's|^  "name": "prancing-pony",$|&\n  "r2_buckets": [{ "binding": "FILES", "bucket_name": "walk-files" }],|' wrangler.jsonc > wrangler.walk.jsonc
+          npx wrangler dev --config wrangler.walk.jsonc --port 8787 --ip 127.0.0.1 > inn.log 2>&1 &
+          for attempt in $(seq 1 90); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/api/info | grep -q '"artifact_address":"http://artifacts.localhost:8787"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'host: artifacts.localhost:8787' http://127.0.0.1:8787/api/info)" = 404
+      - name: A room and a key for the artifacts walk
+        run: |
+          curl -sf -X POST http://127.0.0.1:8787/api/rooms -H "authorization: Bearer walk-owner" -H "content-type: application/json" -d '{"name":"artifacts-walk"}' > /dev/null
+          curl -sf -X POST http://127.0.0.1:8787/api/keys -H "authorization: Bearer walk-owner" -H "content-type: application/json" -d '{"label":"walk"}' | node -e 'let all = ""; process.stdin.on("data", (part) => { all += part; }).on("end", () => require("node:fs").writeFileSync("walk.key", JSON.parse(all).key));'
+      - name: Walk the card, the window and the design's seven browser checks
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here && chmod +x chrome-here
+          CHROME="$PWD/chrome-here" node test/walk-artifacts.mjs --page site/index.html --inn http://127.0.0.1:8787 --room artifacts-walk --key-file walk.key --out walk-artifacts-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk-artifacts
+          path: |
+            walk-artifacts-out
+            inn.log

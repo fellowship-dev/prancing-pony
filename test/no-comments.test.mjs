@@ -13,6 +13,7 @@ const COVERED = [
   "test/walk.mjs",
   "test/browser.mjs",
   "test/same-look.mjs",
+  "test/walk-artifacts.mjs",
   "test/no-comments.test.mjs",
   "test/design-tokens.test.mjs",
   "design/index.html",

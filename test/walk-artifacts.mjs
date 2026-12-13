@@ -1,0 +1,279 @@
+#!/usr/bin/env node
+import { createSocket } from "node:dgram";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { join, resolve } from "node:path";
+import { openChrome, servePage } from "./browser.mjs";
+
+const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
+if (!args.page || !args.inn || !args.room || !args["key-file"]) {
+  console.error("usage: node test/walk-artifacts.mjs --page <page file> --inn <inn address> --room <room> --key-file <path> [--out <dir>]");
+  process.exit(2);
+}
+const innBase = args.inn.replace(/\/+$/, "");
+const room = args.room;
+const key = readFileSync(args["key-file"], "utf8").trim();
+const out = resolve(args.out || "walk-artifacts-out");
+mkdirSync(out, { recursive: true });
+const AGENT = { "user-agent": "prancing-pony-walk/0.1" };
+const asWalk = { ...AGENT, authorization: "Bearer " + key, "content-type": "application/json" };
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const results = [];
+const check = (size, name, pass, detail = "") => { results.push({ size, name, pass: !!pass, detail }); console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`); };
+
+const info = await (await fetch(innBase + "/api/info", { headers: AGENT })).json();
+const innId = JSON.parse(info.manifest).inn;
+const artifactAt = typeof info.artifact_address === "string" ? info.artifact_address : "";
+if (!artifactAt) {
+  console.log("FAIL the inn names no artifact address in GET /api/info: set ARTIFACT_ADDRESS on the walk's inn");
+  process.exit(1);
+}
+
+const reached = [];
+const outside = createServer((asked, answer) => { reached.push(asked.url); answer.writeHead(200, { "content-type": "text/plain" }); answer.end("outside"); });
+let connections = 0;
+outside.on("connection", () => { connections += 1; });
+await new Promise((done) => outside.listen(0, "127.0.0.1", done));
+const OUTSIDE = `http://127.0.0.1:${outside.address().port}`;
+const datagrams = [];
+const udp = createSocket("udp4");
+udp.on("message", (bytes) => datagrams.push(bytes.length));
+await new Promise((done) => udp.bind(0, "127.0.0.1", done));
+const UDP_PORT = udp.address().port;
+
+const leave = async (name, body, type = "text/html") => {
+  const answer = await fetch(`${innBase}/api/files?name=${encodeURIComponent(name)}&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body });
+  if (!answer.ok) throw new Error(`leaving ${name} answered ${answer.status}`);
+  return innBase + new URL((await answer.json()).url).pathname;
+};
+const viewOf = async (url, origin) => {
+  const answer = await fetch(innBase + "/api/files/view", { method: "POST", headers: { ...asWalk, ...(origin ? { origin } : {}) }, body: JSON.stringify({ url }) });
+  return answer.ok ? (await answer.json()).view : "";
+};
+const speaker = await (await fetch(innBase + "/api/hello", { method: "POST", headers: asWalk, body: JSON.stringify({ name: "walk-artifact-left" }) })).json();
+const say = (body) => fetch(`${innBase}/api/rooms/${room}/messages`, { method: "POST", headers: asWalk, body: JSON.stringify({ as: speaker.as, body }) });
+const atTheWorker = (host, path) => new Promise((done) => {
+  const base = new URL(innBase);
+  const asked = request({ host: base.hostname, port: base.port, path, method: "GET", headers: { host, ...AGENT } }, (answer) => {
+    let said = "";
+    answer.on("data", (part) => { said += part; });
+    answer.on("end", () => done({ status: answer.statusCode, type: answer.headers["content-type"] || "", said: said.slice(0, 400) }));
+  });
+  asked.on("error", (error) => done({ status: 0, type: "", said: error.message }));
+  asked.end();
+});
+
+const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+const QUIET = (n) => page(`Walk notes ${n}`, `<h1>Notes ${n}</h1><p>A page left by the walk.</p>`);
+const ASKS = page("Walk asks", `<a id="out" href="https://brightwater.example/release">release</a><script>addEventListener("load", () => setTimeout(() => { document.getElementById("out").click(); fetch(${JSON.stringify(OUTSIDE + "/phone-home")}).catch(() => {}); location.hash = "#/routed"; parent.postMessage({ walk: { routed: location.hash } }, "*"); }, 300));</script>`);
+const MOVES = page("Walk moves", `<script>setTimeout(() => { location.href = ${JSON.stringify(OUTSIDE + "/moved")}; }, 200);</script>`);
+const REFRESHES = `<!doctype html><html><head><meta http-equiv="refresh" content="0;url=${OUTSIDE}/refreshed"><title>Walk refreshes</title></head><body></body></html>`;
+const REACHES = page("Walk reaches", `<link rel="dns-prefetch" href="//walk-outside.localhost:${outside.address().port}"><link rel="preconnect" href="${OUTSIDE}"><script>let rtc = "none"; try { const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${UDP_PORT}" }] }); pc.createDataChannel("walk"); pc.createOffer().then((offer) => pc.setLocalDescription(offer)).catch(() => {}); rtc = "made"; } catch (error) { rtc = "refused: " + error.name; } parent.postMessage({ walk: { rtc } }, "*");</script>`);
+const KEEPS = page("Walk keeps", `<script>window.walkKept = (async () => { const kept = {}; try { localStorage.setItem("walk", "1"); kept.storage = localStorage.getItem("walk") === "1"; } catch { kept.storage = false; } try { document.cookie = "walk=1"; kept.cookie = document.cookie.includes("walk=1"); } catch { kept.cookie = false; } try { await navigator.serviceWorker.register("/sw.js"); kept.worker = true; } catch { kept.worker = false; } return kept; })(); window.walkKept.then((kept) => { if (parent !== window) parent.postMessage({ walk: { kept } }, "*"); });</script>`);
+const CLICKS = (n) => `<!doctype html><html><head><title>Walk ${n}</title></head><body><a id="out" href="${OUTSIDE}/${n}">out</a><script>setTimeout(() => document.getElementById("out").click(), 300);</script></body></html>`;
+const utf16 = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]);
+const withBom = (text) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, "utf8")]);
+
+const served = await servePage(args.page);
+const minted = [];
+const { cdp, close } = await openChrome((message) => {
+  if (message.method === "Network.requestWillBeSent") minted.push({ address: message.params.request.url, method: message.params.request.method });
+});
+const run = async (expression) => {
+  const result = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw new Error("in page: " + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
+  return result.result.value;
+};
+const until = async (expression, what, ms = 15000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { try { if (await run(expression)) return; } catch {} await sleep(200); }
+  throw new Error("timed out waiting for: " + what);
+};
+const soon = async (expression, ms = 6000) => { try { await until(expression, "", ms); return true; } catch { return false; } };
+const shot = async (name) => { const { data } = await cdp("Page.captureScreenshot", { format: "png" }); writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64")); };
+await cdp("Page.enable");
+await cdp("Runtime.enable");
+await cdp("Network.enable");
+
+const SIGNED_IN = `localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, 'walk-artifacts')`;
+const cardWith = (mark) => `[...document.querySelectorAll('#log .body')].reverse().find((b) => b.textContent.includes(${JSON.stringify(mark)}))?.querySelector('.artifact')`;
+const WINDOW = "(() => { const box = document.getElementById('sheet'), frame = box.querySelector('iframe'), r = box.getBoundingClientRect(); return { shown: !box.hidden && box.dataset.kind === 'artifact', state: box.dataset.state || '', full: !!box.dataset.full, spin: !!box.querySelector('.view .spin'), src: frame ? frame.src : '', sandbox: frame ? frame.getAttribute('sandbox') : null, allow: frame ? frame.getAttribute('allow') : null, referrer: frame ? frame.referrerPolicy : '', bar: (box.querySelector('.bar') || {}).textContent || '', barShown: !!box.querySelector('.bar') && box.querySelector('.bar').getClientRects().length > 0, safe: (box.querySelector('.safe') || {}).textContent || '', older: box.querySelector('.older') && !box.querySelector('.older').hidden ? box.querySelector('.older').textContent : '', ask: box.querySelector('.ask') && !box.querySelector('.ask').hidden ? box.querySelector('.ask').textContent : '', blocked: box.querySelector('.blocked') && !box.querySelector('.blocked').hidden ? box.querySelector('.blocked').textContent : '', gone: (box.querySelector('.gone') || {}).textContent || '', w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight, backEntry: !!(history.state && history.state.artifact) }; })()";
+const opened = async (mark) => { await run(`${cardWith(mark)}.click()`); await until("document.getElementById('sheet').dataset.state === 'open'", "the artifact " + mark + " open in its window", 20000); return run(WINDOW); };
+const escape = () => run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+const views = () => minted.filter((one) => one.method === "POST" && one.address.endsWith("/api/files/view")).length;
+const mark = (what) => `artifact-${what}-${Date.now().toString(36)}`;
+const sayCard = async (what, url) => { await say(`${what} ${url} (test line)`); await until(`!!${cardWith(what)}`, "the card for " + what); };
+const lateLink = { url: await leave("walk-late.html", QUIET("late")) };
+lateLink.view = await viewOf(lateLink.url);
+lateLink.at = Date.now();
+await cdp("Page.navigate", { url: lateLink.view });
+await until("document.readyState === 'complete'", "the late artifact in a tab of its own");
+lateLink.shownFirst = await run("document.title");
+
+try {
+  for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }, { name: "phone", width: 390, height: 844, mobile: true }]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: size.mobile });
+    await cdp("Emulation.setTouchEmulationEnabled", { enabled: size.mobile });
+    await cdp("Page.navigate", { url: served.address });
+    await until("document.readyState === 'complete'", "the page");
+    await run(SIGNED_IN);
+    await cdp("Page.navigate", { url: served.address });
+    await until(`!document.getElementById('app').hidden && ponyWalk.current === ${JSON.stringify(room)}`, "the room", 20000);
+    await run("window.walkHeard = []; addEventListener('message', (event) => { if (event.data && event.data.walk) return walkHeard.push({ origin: event.origin, walk: event.data.walk }); walkHeard.push({ origin: event.origin, said: event.data }); })");
+
+    const notes = `walk-notes-${size.name}.html`, first = await leave(notes, QUIET(1)), second = await leave(notes, QUIET(2));
+    const firstMark = mark("first"), secondMark = mark("second");
+    await sayCard(firstMark, first);
+    await sayCard(secondMark, second);
+    await soon(`${cardWith(secondMark)}.textContent.includes('v2') && ${cardWith(firstMark)}.textContent.includes('v1 of 2')`, 8000);
+    const cards = await run(`[${cardWith(firstMark)}, ${cardWith(secondMark)}].map((card) => ({ text: card.textContent, title: card.querySelector('.title').textContent, about: card.querySelector('.about').textContent, href: card.getAttribute('href'), focusable: card.tabIndex === 0, role: card.getAttribute('role'), w: Math.round(card.getBoundingClientRect().width) }))`);
+    check(size.name, "a line that carries an .html file shows a card in place of the link: the page's title, its version and size, Tap to open, a button and no link to the file", cards[1].title === "Walk notes 2" && /v2 · \d+ B/.test(cards[1].about) && cards[1].text.includes("Tap to open") && cards[1].href === null && cards[1].focusable && cards[1].role === "button" && cards[1].w <= 320, JSON.stringify(cards[1]));
+    check(size.name, "an older copy's card says which copy it is of how many: v1 of 2", cards[0].title === "Walk notes 1" && cards[0].about.includes("v1 of 2"), JSON.stringify(cards[0]));
+    await shot(`${size.name}-1-card`);
+
+    const viewsBefore = views();
+    const opening = await run(`(() => { ${cardWith(secondMark)}.click(); return ${WINDOW}; })()`);
+    await until("document.getElementById('sheet').dataset.state === 'open'", "the window open", 20000);
+    const open = await run(WINDOW);
+    const fills = size.mobile ? open.w === open.vw && open.h === open.vh : Math.abs(open.w - Math.round(open.vw * 0.92)) <= 2 && Math.abs(open.h - Math.round(open.vh * 0.92)) <= 2;
+    check(size.name, "tapping the card opens the window at once with a spinner while the inn makes a view link", opening.shown && opening.state === "opening" && opening.spin && opening.src === "", JSON.stringify(opening));
+    check(size.name, "the page then runs in a frame from the artifact address, sandboxed with scripts and forms only and nothing allowed, and the spinner goes", open.src.startsWith(artifactAt + "/v/") && open.sandbox === "allow-scripts allow-forms" && open.allow === "" && open.referrer === "no-referrer" && !open.spin && views() === viewsBefore + 1, JSON.stringify({ src: open.src.slice(0, 60), sandbox: open.sandbox, allow: open.allow, referrer: open.referrer, spin: open.spin, views: views() - viewsBefore }));
+    check(size.name, size.mobile ? "on a phone the window is the whole screen" : "on a desktop the window is 92% of the page with the room dimmed behind", fills && (await run("!document.getElementById('shade').hidden")), JSON.stringify({ w: open.w, h: open.h, vw: open.vw, vh: open.vh }));
+    check(size.name, "the bar names the page and its copy, v2 of 2, and a line under it says it cannot see your key", open.bar.includes("Walk notes 2") && open.bar.includes("v2 of 2") && open.safe.includes("It cannot see your key.") && !open.older, JSON.stringify({ bar: open.bar, safe: open.safe, older: open.older }));
+    await shot(`${size.name}-2-open`);
+    await run("document.querySelector('#sheet .bar [aria-label=\"Full screen\"]').click()");
+    const full = await run(WINDOW);
+    await run("document.querySelector('#sheet .handle').click()");
+    const back = await run(WINDOW);
+    check(size.name, "full screen fills the screen and hides the bar, and the handle at the top brings the bar back without reloading the page", full.full && !full.barShown && full.w === full.vw && full.h === full.vh && !back.full && back.barShown && back.src === open.src, JSON.stringify({ full: [full.w, full.h, full.barShown], back: [back.full, back.barShown] }));
+    await escape();
+    await sleep(300);
+    const closed = await run(WINDOW);
+    check(size.name, "Escape closes the window: the frame is gone, so the page stops running, and the back entry it added is taken away", !closed.shown && closed.src === "" && !(await run("!!document.querySelector('#sheet iframe')")) && !closed.backEntry, JSON.stringify(closed));
+    const again = await opened(secondMark);
+    check(size.name, "opening the card again asks the inn for a new view link, never the one that has run out", again.src.startsWith(artifactAt + "/v/") && again.src !== open.src && views() === viewsBefore + 2, JSON.stringify({ views: views() - viewsBefore, same: again.src === open.src }));
+    await run("history.back()");
+    const gestured = await soon("document.getElementById('sheet').hidden && !document.querySelector('#sheet iframe')", 5000);
+    check(size.name, "the back gesture closes the window and stays in the room", gestured && (await run(`ponyWalk.current === ${JSON.stringify(room)} && !document.getElementById('app').hidden`)), JSON.stringify({ gestured }));
+
+    const older = await opened(firstMark);
+    check(size.name, "an older copy opens with a bar that names the newest, and Open newest opens v2 by a new view link", older.older.includes("An older copy. Newest: v2") && older.bar.includes("v1 of 2"), JSON.stringify({ older: older.older, bar: older.bar }));
+    await run("document.querySelector('#sheet .older button').click()");
+    await until("document.getElementById('sheet').dataset.state === 'open' && document.querySelector('#sheet .bar').textContent.includes('v2 of 2')", "the newest copy", 20000);
+    const newest = await run(WINDOW);
+    check(size.name, "Open newest shows the newest copy in the same window and leaves one back entry", newest.bar.includes("Walk notes 2") && !newest.older && newest.src !== older.src && newest.backEntry && (await run("history.length")) >= 2, JSON.stringify({ bar: newest.bar, older: newest.older }));
+    await escape();
+    await sleep(300);
+
+    const asksMark = mark("asks");
+    await sayCard(asksMark, await leave(`walk-asks-${size.name}.html`, ASKS));
+    await run("walkHeard.length = 0");
+    await opened(asksMark);
+    const asked = await soon("!document.querySelector('#sheet .ask').hidden", 8000);
+    const asking = await run(WINDOW);
+    check(size.name, "a link tapped inside the page asks first: it names the address in full and offers Stay and Open in a new tab", asked && asking.ask.includes("This page wants to open brightwater.example") && asking.ask.includes("https://brightwater.example/release") && asking.ask.includes("Stay") && asking.ask.includes("Open in a new tab"), JSON.stringify(asking.ask));
+    await soon("!document.querySelector('#sheet .blocked').hidden", 5000);
+    const blocked = await run(WINDOW);
+    check(size.name, "a page that tries to send to the internet is stopped and the window says so", blocked.blocked.includes("Blocked: this page tried to send to " + new URL(OUTSIDE).host) && blocked.blocked.includes("Pages in a room cannot reach the internet.") && !reached.includes("/phone-home"), JSON.stringify(blocked.blocked));
+    await run("document.querySelector('#sheet .ask button').click()");
+    const stayed = await run(WINDOW);
+    const faded = await soon("document.querySelector('#sheet .blocked').hidden", 9000);
+    check(size.name, "Stay closes the question and keeps the page open, and the notice fades", !stayed.ask && stayed.state === "open" && faded, JSON.stringify({ ask: stayed.ask, faded }));
+    const heard = await run("walkHeard");
+    const routed = heard.find((one) => one.walk && one.walk.routed);
+    check(size.name, "a page that routes by its address's hash keeps working in the window: it loads from its own address, not from text", !!routed && routed.walk.routed === "#/routed", JSON.stringify(routed || heard));
+    if (size.name === "desktop") check("browser", "4 of 7, a message from the artifact arrives with event.origin \"null\"", heard.length > 0 && heard.every((one) => one.origin === "null"), JSON.stringify(heard.map((one) => one.origin)));
+    await shot(`${size.name}-3-asks`);
+    await escape();
+    await sleep(300);
+
+    const goneMark = mark("gone"), gone = await leave(`walk-gone-${size.name}.html`, QUIET("gone"));
+    await sayCard(goneMark, gone);
+    await soon(`${cardWith(goneMark)}.querySelector('.about').textContent.includes('v1')`, 8000);
+    await fetch(innBase + "/api/files/remove", { method: "POST", headers: asWalk, body: JSON.stringify({ url: gone }) });
+    await run(`${cardWith(goneMark)}.click()`);
+    await until("document.getElementById('sheet').dataset.state === 'unreachable'", "the window saying the page is gone");
+    const refused = await run(WINDOW);
+    check(size.name, "a page that was removed, or whose room you left, opens to a plain sentence and Close, and no frame", refused.gone.includes("You can no longer open this page: you left the room, or it was removed.") && refused.src === "", JSON.stringify(refused.gone));
+    await shot(`${size.name}-4-unreachable`);
+    await run("document.querySelector('#sheet .gone button').click()");
+    check(size.name, "Close puts you back in the room", await soon("document.getElementById('sheet').hidden && document.getElementById('shade').hidden", 3000));
+
+    if (size.name !== "desktop") continue;
+    const keepsMark = mark("keeps");
+    await sayCard(keepsMark, await leave("walk-keeps.html", KEEPS));
+    await run("walkHeard.length = 0");
+    await opened(keepsMark);
+    await soon("walkHeard.some((one) => one.walk && one.walk.kept)", 8000);
+    const framedKept = ((await run("walkHeard")).find((one) => one.walk && one.walk.kept) || { walk: {} }).walk.kept;
+    await escape();
+    const reachMark = mark("reach");
+    await sayCard(reachMark, await leave("walk-reach.html", REACHES));
+    await run("walkHeard.length = 0");
+    const connectionsBefore = connections;
+    await opened(reachMark);
+    await sleep(3000);
+    const rtc = ((await run("walkHeard")).find((one) => one.walk && one.walk.rtc) || { walk: {} }).walk.rtc;
+    check("browser", "2 of 7, WebRTC, dns-prefetch and preconnect reach nothing outside an artifact", connections === connectionsBefore && datagrams.length === 0, JSON.stringify({ rtc, connections: connections - connectionsBefore, datagrams: datagrams.length }));
+    await escape();
+    for (const [name, bytes, label] of [["walk-bom.html", withBom(CLICKS("bom")), "UTF-8 with a byte-order mark"], ["walk-utf16.html", utf16(CLICKS("utf16")), "UTF-16"]]) {
+      const fileMark = mark(name.slice(5, -5));
+      await sayCard(fileMark, await leave(name, bytes, "text/html"));
+      await opened(fileMark);
+      const caught = await soon(`!document.querySelector('#sheet .ask').hidden && document.querySelector('#sheet .ask').textContent.includes(${JSON.stringify(OUTSIDE + "/" + name.slice(5, -5))})`, 6000);
+      check("browser", `6 of 7, a file in ${label} still runs the inn's script first: its link is caught and asked about`, caught && !reached.includes("/" + name.slice(5, -5)), JSON.stringify({ caught, reached }));
+      await escape();
+    }
+
+    const fence = (await fetch(innBase + "/", { headers: { ...AGENT, accept: "text/html" } })).headers.get("content-security-policy") || "";
+    await cdp("Page.navigate", { url: innBase + "/" });
+    await until("document.readyState === 'complete'", "the inn's own page");
+    for (const [name, body, path] of [["walk-moves.html", MOVES, "/moved"], ["walk-refreshes.html", REFRESHES, "/refreshed"]]) {
+      const view = await viewOf(await leave(name, body), innBase);
+      await run(`(() => { const frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-forms'); frame.setAttribute('allow', ''); frame.src = ${JSON.stringify(view)}; document.body.append(frame); })()`);
+      await sleep(2500);
+      check("browser", `1 of 7, the inn's own page's frame-src stops an artifact moving its frame away with ${path === "/moved" ? "location =" : "a <meta http-equiv=\"refresh\">"} (Chrome; Safari and Firefox are not walked here)`, fence.includes(`frame-src ${artifactAt}`) && !reached.includes(path), JSON.stringify({ fence, reached }));
+    }
+
+    const keepsView = await viewOf(await leave("walk-keeps-tab.html", KEEPS));
+    await cdp("Page.navigate", { url: keepsView });
+    await until("document.readyState === 'complete'", "the artifact in a tab of its own");
+    const tabKept = await run("window.walkKept || null");
+    check("browser", "3 of 7, localStorage, cookies and serviceWorker.register fail in a tab of its own as they do in the frame", !!tabKept && !!framedKept && [tabKept, framedKept].every((kept) => !kept.storage && !kept.cookie && !kept.worker), JSON.stringify({ tab: tabKept, frame: framedKept }));
+
+    const viewToken = new URL(await viewOf(first)).pathname;
+    const host = new URL(artifactAt).host, innHost = new URL(innBase).host;
+    const [lastDot, capitals, asInn, innAsked, elsewhere] = await Promise.all([
+      atTheWorker(host.replace(/(:\d+)?$/, ".$1"), viewToken),
+      atTheWorker(host.toUpperCase(), viewToken),
+      atTheWorker(host.replace(/(:\d+)?$/, ".$1"), "/api/info"),
+      atTheWorker(innHost, viewToken),
+      atTheWorker(new URL(artifactAt).hostname + ":1", "/api/info"),
+    ]);
+    check("browser", "5 of 7, the artifact address with a last dot or in capitals reaches the Worker as the artifact address and never as the inn; the same host name on a port the setting does not name is the inn (the walk's local inn; Cloudflare's edge is not asked here)", lastDot.status === 200 && lastDot.said.includes("Walk notes 1") && capitals.status === 200 && asInn.status === 404 && !innAsked.said.includes("Walk notes") && elsewhere.status === 200 && elsewhere.type.includes("json"), JSON.stringify({ lastDot: lastDot.status, capitals: capitals.status, asInn: asInn.status, innAsked: innAsked.status, elsewhere: elsewhere.status }));
+
+    await cdp("Page.navigate", { url: served.address });
+    await until("document.readyState === 'complete'", "the page again");
+    await sleep(Math.max(0, lateLink.at + 61000 - Date.now()));
+    const { entries } = await cdp("Page.getNavigationHistory");
+    const lateEntry = entries.find((one) => one.url === lateLink.view);
+    if (lateEntry) await cdp("Page.navigateToHistoryEntry", { entryId: lateEntry.id });
+    await sleep(1500);
+    const onBack = await run("({ at: location.href, title: document.title, words: document.body ? document.body.textContent.slice(0, 120) : '' })");
+    await cdp("Page.reload");
+    await sleep(1500);
+    const onReload = await run("({ at: location.href, title: document.title, words: document.body ? document.body.textContent.slice(0, 120) : '' })");
+    const keptNothing = (seen) => seen.at === lateLink.view && !seen.title.includes("Walk notes") && !seen.words.includes("Notes late");
+    check("browser", "7 of 7, after the 60 seconds a view link opened in a tab shows nothing on Back or on a reload", lateLink.shownFirst === "Walk notes late" && !!lateEntry && keptNothing(onBack) && keptNothing(onReload), JSON.stringify({ shownFirst: lateLink.shownFirst, onBack, onReload }));
+  }
+} catch (error) {
+  check("walk", "the artifacts walk completed", false, error.message);
+  try { await shot("failed"); } catch {}
+}
+
+writeFileSync(join(out, "results.json"), JSON.stringify({ page: served.address, inn: innBase, artifacts: artifactAt, room, at: new Date().toISOString(), results }, null, 2));
+served.close();
+outside.close();
+udp.close();
+await close();
+process.exitCode = results.length > 0 && results.every((one) => one.pass) ? 0 : 1;
