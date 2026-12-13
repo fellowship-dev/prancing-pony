@@ -161,7 +161,7 @@ try {
     await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     const escapedFromFrame = await soon("document.getElementById('sheet').hidden", 3000);
-    check(size.name, "Escape pressed with the focus inside the page still closes the window (the inn's script tells the room { escape: true })", inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
+    check(size.name, "Escape pressed with the focus inside the page still closes the window: the inn's script tells the room { escape: true }", inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
     if (!escapedFromFrame) await escape();
     await sleep(300);
     await opened(secondMark);
@@ -266,19 +266,18 @@ try {
     check("browser", "6 of 7, a file in UTF-8 with a byte-order mark still runs the inn's script first: its link is caught and asked about", bomCaught && !reached.includes("/bom"), JSON.stringify({ bomCaught, reached }));
     await escape();
     await sleep(300);
-    const utf16Left = await fetch(`${innBase}/api/files?name=walk-utf16.html&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": "text/html" }, body: utf16(CLICKS("utf16")) });
-    const utf16Said = utf16Left.ok ? "" : String((await utf16Left.json().catch(() => ({}))).error || "");
-    let utf16Window = "";
-    if (utf16Left.ok) {
-      const utf16Mark = mark("utf16");
-      await sayCard(utf16Mark, innBase + new URL((await utf16Left.json()).url).pathname);
-      await run(`${cardWith(utf16Mark)}.click()`);
-      await soon("document.getElementById('sheet').dataset.state === 'unreachable'", 8000);
-      utf16Window = (await run(WINDOW)).gone;
-      await escape();
-      await sleep(300);
-    }
-    check("browser", "6 of 7, a file in UTF-16 is refused by the inn in plain words that ask for UTF-8, and the window shows that refusal", (!!utf16Said && utf16Said.includes("UTF-8")) || utf16Window.includes("UTF-8"), JSON.stringify({ upload: utf16Left.status, utf16Said, utf16Window, reached }));
+    const UTF16_REFUSED = "This page is saved as UTF-16. Save it as UTF-8 and leave it again.";
+    const utf16Url = await leave("walk-utf16.html", utf16(CLICKS("utf16")));
+    const utf16Asked = await fetch(innBase + "/api/files/view", { method: "POST", headers: asWalk, body: JSON.stringify({ url: utf16Url }) });
+    const utf16Said = String((await utf16Asked.json().catch(() => ({}))).error || "");
+    const utf16Mark = mark("utf16");
+    await sayCard(utf16Mark, utf16Url);
+    await run(`${cardWith(utf16Mark)}.click()`);
+    await soon("document.getElementById('sheet').dataset.state === 'unreachable'", 8000);
+    const utf16Window = await run("(document.querySelector('#sheet .gone p') || {}).textContent || ''");
+    check("browser", "6 of 7, a file in UTF-16 is never opened as a page: its view link is refused, 400, with the sentence that asks for UTF-8, and the window shows that sentence as the inn wrote it", utf16Asked.status === 400 && utf16Said === UTF16_REFUSED && utf16Window === UTF16_REFUSED && !(await run("!!document.querySelector('#sheet iframe')")) && !reached.includes("/utf16"), JSON.stringify({ status: utf16Asked.status, utf16Said, utf16Window }));
+    await escape();
+    await sleep(300);
 
     const fence = (await fetch(innBase + "/", { headers: { ...AGENT, accept: "text/html" } })).headers.get("content-security-policy") || "";
     await cdp("Page.navigate", { url: innBase + "/" });
