@@ -134,6 +134,22 @@ pub(crate) fn clear_codex_wake(ctx: &Ctx, inn: &Inn) -> Outcome<()> {
     Ok(())
 }
 
+fn queue_status(command: &mut Command) -> std::io::Result<std::process::ExitStatus> {
+    let mut child = command.spawn()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            child.wait()?;
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 pub(crate) fn alive(pid: i64) -> bool {
     unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
 }
@@ -252,7 +268,7 @@ pub(crate) fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
                 owed += wakers(unseen(false)?).len();
             }
             let _lock = codex_wake_lock(ctx)?;
-            let pending: bool = ctx.db.query_row("SELECT EXISTS(SELECT 1 FROM codex_wake_pending WHERE seat = ?)", params![ctx.seat], |row| row.get(0))?;
+            let pending: bool = ctx.db.query_row("SELECT EXISTS(SELECT 1 FROM codex_wake_pending WHERE seat = ? AND inn = ?)", params![ctx.seat, inn.name], |row| row.get(0))?;
             if pending {
                 return Ok(());
             }
@@ -268,21 +284,20 @@ pub(crate) fn wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
             if waking.has_spent_its_hour()? {
                 over_limit()?;
             }
-            let status = Command::new(&command[0])
+            let status = queue_status(Command::new(&command[0])
                 .args(&command[1..])
                 .env("PONY_ROOM", &room)
                 .env("PONY_INN", &inn.name)
                 .env("PONY_LINES", owed.to_string())
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+                .stderr(Stdio::null()));
             if status.as_ref().is_ok_and(std::process::ExitStatus::success) {
                 ctx.db.execute("INSERT INTO codex_wake_pending (seat, inn) VALUES (?, ?)", params![ctx.seat, inn.name])?;
                 waking.note_a_wake()?;
             }
             let code = status.map(|status| status.code().map(|code| code.to_string()).unwrap_or_else(|| "null".to_string()))
-                .unwrap_or_else(|_| "127".to_string());
+                .unwrap_or_else(|error| if error.kind() == std::io::ErrorKind::TimedOut { "124" } else { "127" }.to_string());
             println!("{} woke for {owed} line{}; command exit {code}", iso(now_ms()), if owed == 1 { "" } else { "s" });
             Ok(())
         })();
