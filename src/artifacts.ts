@@ -284,7 +284,9 @@ const CLOSES_WEBRTC_AND_NESTED_FRAMES = `(()=>{try{const apply=Reflect.apply,pag
 
 const tellsTheRoomOfLinksRefusalsAndEscape = (asker: string): string => `(()=>{if(parent===window)return;const room=${JSON.stringify(asker)};const tell=(said)=>{try{parent.postMessage(said,room)}catch{}};addEventListener("click",(tap)=>{const link=tap.target&&tap.target.closest&&tap.target.closest("a[href],area[href]");if(!link)return;const written=link.getAttribute("href")||"";if(written.startsWith("#"))return;tap.preventDefault();try{const to=new URL(written,document.baseURI);if(to.protocol==="http:"||to.protocol==="https:")tell({open:to.href})}catch{}},true);addEventListener("securitypolicyviolation",(refusal)=>{if(/^(https?|wss?):/.test(refusal.blockedURI))tell({blocked:refusal.blockedURI})});addEventListener("keydown",(pressed)=>{if(pressed.key==="Escape")tell({escape:true})},true)})();`;
 
-const theInnsScript = (asker: string): string => `<script>${CLOSES_WEBRTC_AND_NESTED_FRAMES}${tellsTheRoomOfLinksRefusalsAndEscape(asker)}</script>`;
+const ASKS_AGAIN_WHEN_SHOWN_FROM_THE_BROWSERS_KEPT_COPY = `(()=>{try{const apply=Reflect.apply,page=document,place=location,empty=Document.prototype.replaceChildren,persisted=Object.getOwnPropertyDescriptor(PageTransitionEvent.prototype,"persisted").get;addEventListener("pageshow",(shown)=>{if(apply(persisted,shown,[])){apply(empty,page,[]);place.reload()}},true)}catch{}})();`;
+
+const theInnsScript = (asker: string): string => `<script>${ASKS_AGAIN_WHEN_SHOWN_FROM_THE_BROWSERS_KEPT_COPY}${CLOSES_WEBRTC_AND_NESTED_FRAMES}${tellsTheRoomOfLinksRefusalsAndEscape(asker)}</script>`;
 
 function withTheInnsScriptFirst(artifact: Bytes, script: string): Bytes {
   const opening = DOCTYPE_FIRST.exec(new TextDecoder("utf-8", { ignoreBOM: true }).decode(artifact.subarray(0, BYTES_READ_FOR_A_DOCTYPE)));

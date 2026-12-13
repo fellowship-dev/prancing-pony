@@ -642,7 +642,10 @@ x-dns-prefetch-control: off
   from the keyboard; the artifact still hears the key itself. An artifact
   may forge any of the three: the first two are shown, not obeyed, and the
   third only closes the artifact's own window. Opened in a tab of its own,
-  the script posts nothing.
+  the script posts nothing. When the browser shows an artifact again from
+  the copy it kept, as Chrome does on Back despite `no-store`, the script
+  empties it and asks the inn for it again, so a view link past its 60
+  seconds answers the refusal; no header refuses that copy.
 - The inn's own address goes on handing every `.html` file over as a
   download that runs nothing.
 - The two host names must differ. A request that arrives at the artifact
@@ -670,7 +673,7 @@ Not yet tried in a browser, so not yet known:
   Cloudflare at all;
 - whether a file in UTF-16 with no byte-order mark, which the inn cannot
   tell from UTF-8, still runs the inn's script first;
-- whether anything is kept by the browser on Back or on a reload after the
+- whether Safari and Firefox keep anything on Back or on a reload after the
   60 seconds.
 
 ## Speaking a message

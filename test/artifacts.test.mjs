@@ -474,7 +474,7 @@ test("a key taken out of a private room, and not ended, gets no view link, no ve
 });
 
 const OPENS_A_PEER_CONNECTION = ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCDataChannel", "RTCSessionDescription", "RTCIceCandidate", "RTCIceTransport", "RTCRtpSender"];
-const NAMED_IN_THE_INNS_SCRIPT = ["window", "document", "parent", "Document", "Element", "MutationObserver", "addEventListener"];
+const NAMED_IN_THE_INNS_SCRIPT = ["window", "document", "parent", "Document", "Element", "MutationObserver", "addEventListener", "location", "PageTransitionEvent"];
 
 async function aWindowAfterTheInnsScript({ framed = false } = {}) {
   const { sam, ask, leave, view } = await innThatOpensArtifacts();
@@ -490,6 +490,7 @@ async function aWindowAfterTheInnsScript({ framed = false } = {}) {
   class Document {
     found = {};
     querySelectorAll(asked) { return this.found[asked] || []; }
+    replaceChildren() { removed.push("everything"); }
   }
   class Element {
     constructor(name) { this.name = name; }
@@ -502,9 +503,16 @@ async function aWindowAfterTheInnsScript({ framed = false } = {}) {
   const posted = [];
   const listeners = [];
   const parent = framed ? { postMessage: (said, to) => { posted.push([said, to]); } } : window;
-  const world = { window, document, parent, Document, Element, MutationObserver, addEventListener: (...listener) => { listeners.push(listener); } };
+  const reloads = [];
+  const location = { reload: () => { reloads.push(removed.slice()); } };
+  class PageTransitionEvent {
+    #persisted;
+    constructor(persisted) { this.#persisted = persisted; }
+    get persisted() { return this.#persisted; }
+  }
+  const world = { window, document, parent, Document, Element, MutationObserver, addEventListener: (...listener) => { listeners.push(listener); }, location, PageTransitionEvent };
   new Function(...NAMED_IN_THE_INNS_SCRIPT, script[1])(...NAMED_IN_THE_INNS_SCRIPT.map((name) => world[name]));
-  return { window, document, Element, removed, watchers, posted, listeners };
+  return { window, document, Element, removed, watchers, posted, listeners, reloads, PageTransitionEvent };
 }
 
 test("the inn's script takes WebRTC away before any script of the artifact runs, and the artifact cannot put it back", async () => {
@@ -609,5 +617,21 @@ test("Escape pressed inside a framed artifact is told to the page that asked, an
   press("Escape");
   assert.deepEqual(posted, [[{ escape: true }, INN]], "the message has one field, and goes to the page that asked only");
   assert.deepEqual(stopped, [], "the key is neither stopped nor prevented");
-  assert.deepEqual((await aWindowAfterTheInnsScript()).listeners, [], "in a tab of its own the script listens for nothing");
+  assert.deepEqual((await aWindowAfterTheInnsScript()).listeners.map(([kind]) => kind), ["pageshow"], "in a tab of its own the script listens for no key and no tap");
+});
+
+test("an artifact the browser shows again from the copy it kept, as on Back, is emptied and asked for again, so a view link past its 60 seconds shows the inn's refusal", async () => {
+  for (const framed of [false, true]) {
+    const { document, listeners, reloads, PageTransitionEvent } = await aWindowAfterTheInnsScript({ framed });
+    const onPageshow = listeners.filter(([kind]) => kind === "pageshow");
+    assert.equal(onPageshow.length, 1, "it listens in a tab of its own and in a frame");
+    assert.equal(listeners[0], onPageshow[0], "before anything else the script does");
+    assert.equal(onPageshow[0][2], true);
+    onPageshow[0][1](new PageTransitionEvent(false));
+    assert.deepEqual(reloads, [], "a page loaded afresh, as after the reload itself, is not asked for again, so it cannot go round");
+    Object.defineProperty(PageTransitionEvent.prototype, "persisted", { get: () => false });
+    document.replaceChildren = () => {};
+    onPageshow[0][1](new PageTransitionEvent(true));
+    assert.deepEqual(reloads, [["everything"]], "a kept copy is emptied and then asked for again, whatever the artifact did to the event or the document");
+  }
 });
