@@ -44,7 +44,7 @@ export class Pictures {
     if (url.origin !== (this.shelf.door().base || location.origin) || !FILE_KEPT_BY_THE_INN.test(url.pathname)) return;
     const address = url.origin + url.pathname;
     if (pictureType(address)) this.show(link, address);
-    else if (namesAnArtifact(address) && this.shelf.artifactAddress()) this.artifacts.card(link, address);
+    else if (namesAnArtifact(address)) this.artifacts.card(link, address, this.shelf.artifactAddress() ? null : () => void this.save(address));
     else link.onclick = (event) => { event.preventDefault(); void this.save(address); };
   }
 

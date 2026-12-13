@@ -23,6 +23,7 @@ export interface Copies {
 
 interface Session {
   box: HTMLElement;
+  opener: HTMLElement | null;
   frame: HTMLIFrameElement | null;
   ask: HTMLElement;
   blocked: HTMLElement;
@@ -31,7 +32,9 @@ interface Session {
 }
 
 const UNREACHABLE = "You can no longer open this page: you left the room, or it was removed.";
+const NOT_ITS_ADDRESS = "This page did not open: the inn gave a view link that is not on its artifact address.";
 const FADES_AFTER_MS = 5000;
+const A_VIEW_LINK_LASTS_MS = 60000;
 
 export const nameOf = (address: string) => address.split("/").pop() || "";
 export const byWhom = (copy: Copy | undefined) => (copy && copy.by ? copy.by.replace("@", "") : "");
@@ -50,23 +53,21 @@ export class Viewer {
   private readonly shelf: Shelf;
   private now: Session | null = null;
   private watched: HTMLElement | null = null;
+  private readonly copiesOf: (address: string) => Promise<Copies>;
 
-  constructor(shelf: Shelf) {
+  constructor(shelf: Shelf, copiesOf: (address: string) => Promise<Copies>) {
     this.shelf = shelf;
+    this.copiesOf = copiesOf;
   }
 
-  copiesOf(address: string): Promise<Copies> {
-    return apiAt<Copies>(this.shelf.door(), "GET", this.asked("/api/files/versions?url=" + encodeURIComponent(address)));
-  }
-
-  async open(address: string, known: Copies | null): Promise<void> {
+  async open(address: string, opener: HTMLElement | null): Promise<void> {
     const before = this.now, pushed = !!before && before.pushed;
     if (before) clearTimeout(before.fading);
     this.now = null;
     const box = this.shelf.sheetFor("artifact");
     this.watch(box);
     const bar = el("div", "bar"), body = el("div", "view"), ask = el("div", "ask"), blocked = el("div", "blocked");
-    const session: Session = { box, frame: null, ask, blocked, pushed, fading: 0 };
+    const session: Session = { box, opener: before ? before.opener : opener, frame: null, ask, blocked, pushed, fading: 0 };
     this.now = session;
     if (!pushed) { history.pushState({ ...(history.state || {}), artifact: true }, ""); session.pushed = true; }
     const close = button("icon", "", "Close the page"), named = el("div", "named"), title = el("strong", null, nameOf(address)), about = el("span", "about", "");
@@ -87,22 +88,55 @@ export class Viewer {
     box.setAttribute("aria-label", nameOf(address));
     box.append(handle, bar, safe, older, body, ask, blocked);
     close.focus();
-    const copies = known || (await this.copiesOf(address).catch(() => null));
+    const copies = await this.copiesOf(address).catch(() => null);
     if (this.now !== session) return;
     this.describe(copies, { title, about, safe, older });
-    let view: string;
-    try { view = (await apiAt<{ view: string }>(this.shelf.door(), "POST", "/api/files/view", this.asWho({ url: address }))).view; }
-    catch (error) { if (this.now === session) this.refused(session, body, error as Error & { status?: number }); return; }
-    if (this.now !== session) return;
+    let view = await this.mint(session, body, address);
+    if (!view) return;
     const frame = el("iframe");
+    let minted = Date.now(), reminted = false;
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     frame.setAttribute("allow", "");
     frame.referrerPolicy = "no-referrer";
     frame.title = title.textContent || nameOf(address);
-    frame.onload = () => { if (this.now !== session) return; body.removeAttribute("aria-busy"); box.dataset.state = "open"; body.querySelector(".spin")?.remove(); };
+    frame.onload = async () => {
+      if (this.now !== session) return;
+      if (Date.now() - minted > A_VIEW_LINK_LASTS_MS && !reminted) {
+        reminted = true;
+        view = await this.mint(session, body, address);
+        if (view) { minted = Date.now(); frame.src = view; }
+        return;
+      }
+      const opens = await this.stillOpens(address);
+      if (this.now !== session) return;
+      if (!opens) return this.refused(session, body, UNREACHABLE);
+      body.removeAttribute("aria-busy");
+      box.dataset.state = "open";
+      body.querySelector(".spin")?.remove();
+    };
     frame.src = view;
     session.frame = frame;
     body.append(frame);
+  }
+
+  private async mint(session: Session, body: HTMLElement, address: string): Promise<string> {
+    let view = "";
+    try { view = String((await apiAt<{ view: unknown }>(this.shelf.door(), "POST", "/api/files/view", this.asWho({ url: address }))).view || ""); }
+    catch (error) {
+      const refusal = error as Error & { status?: number };
+      if (this.now === session) this.refused(session, body, refusal.status === 404 ? UNREACHABLE : "This page did not open: " + refusal.message);
+      return "";
+    }
+    if (this.now !== session) return "";
+    const at = this.shelf.artifactAddress();
+    if (at && view.startsWith(at + "/v/")) return view;
+    this.refused(session, body, NOT_ITS_ADDRESS);
+    return "";
+  }
+
+  private async stillOpens(address: string): Promise<boolean> {
+    try { const copy = copyOf(await this.copiesOf(address)); return !copy || !copy.removed; }
+    catch (error) { return (error as { status?: number }).status !== 404; }
   }
 
   private describe(copies: Copies | null, { title, about, safe, older }: Record<"title" | "about" | "safe" | "older", HTMLElement>): void {
@@ -112,27 +146,30 @@ export class Viewer {
     safe.textContent = (by ? "Made by " + by + ". " : "") + "It cannot see your key.";
     const newest = copies && copies.version < copies.of ? copies.versions.find((one) => !one.removed) : undefined;
     if (!newest || !copies || newest.version === copies.version) return;
-    const go = button("go", "Open newest");
+    const go = button("go", "Open newest"), acts = el("div", "acts");
     go.onclick = () => void this.open(newest.url, null);
-    older.replaceChildren(el("span", null, "An older copy. Newest: v" + newest.version + (byWhom(newest) ? " by " + byWhom(newest) : "")), go);
+    acts.append(go);
+    older.replaceChildren(el("span", null, "An older copy. Newest: v" + newest.version + (byWhom(newest) ? " by " + byWhom(newest) : "")), acts);
     older.hidden = false;
   }
 
-  private refused(session: Session, body: HTMLElement, error: Error & { status?: number }): void {
+  private refused(session: Session, body: HTMLElement, said: string): void {
     session.box.dataset.state = "unreachable";
+    session.frame = null;
     body.removeAttribute("aria-busy");
-    const close = button("go", "Close");
+    const close = button("go", "Close"), acts = el("div", "acts"), gone = el("div", "gone");
     close.onclick = () => this.shelf.closeSheet();
-    const said = el("div", "gone");
-    said.append(el("p", null, error.status === 404 ? UNREACHABLE : "This page did not open: " + error.message), close);
-    body.replaceChildren(said);
+    acts.append(close);
+    gone.append(el("p", null, said), acts);
+    body.replaceChildren(gone);
     close.focus();
   }
 
   private hear(event: MessageEvent): void {
     const session = this.now, said = event.data as Record<string, unknown> | null;
     if (!session || !session.frame || event.source !== session.frame.contentWindow || !said || typeof said !== "object" || Object.keys(said).length !== 1) return;
-    if (onTheWeb(said.open)) this.askToOpen(session, said.open);
+    if (said.escape === true) this.shelf.closeSheet();
+    else if (onTheWeb(said.open)) this.askToOpen(session, said.open);
     else if (onTheWeb(said.blocked)) this.tellBlocked(session, said.blocked);
   }
 
@@ -174,15 +211,13 @@ export class Viewer {
     delete was.box.dataset.full;
     delete was.box.dataset.state;
     was.box.removeAttribute("aria-label");
+    const at = document.activeElement;
+    if (was.opener && was.opener.isConnected && (!at || at === document.body || was.box.contains(at))) was.opener.focus({ preventScroll: true });
     if (was.pushed && history.state && history.state.artifact) history.back();
   }
 
   private asWhom(): string | null {
     return this.shelf.inADm() ? new URL(this.shelf.withMe("/"), location.href).searchParams.get("as") : null;
-  }
-
-  private asked(path: string): string {
-    return this.shelf.inADm() ? this.shelf.withMe(path) : path;
   }
 
   private asWho(body: { url: string }): { url: string; as?: string } {
