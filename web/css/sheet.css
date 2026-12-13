@@ -47,3 +47,5 @@
 .more-layer { position: fixed; inset: 0; z-index: 31; }
 .more-layer[data-placement="sheet"] { background: var(--surface-overlay); }
 .more-layer .row[data-kind="danger"] { color: var(--negative); }
+#sheet[data-kind="artifact"] .named .copies { font-size: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+#sheet[data-kind="artifact"] .named .copies:hover { color: var(--text); }

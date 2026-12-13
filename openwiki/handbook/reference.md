@@ -574,6 +574,10 @@ link; Open in its own tab asks the inn for a new view link at the tap and
 opens it in a tab that has no way back to the page; and Remove this copy,
 shown to the name that left it and to the innkeeper, asks first and then
 removes it with `POST /api/files/remove`, and the card says who removed it.
+When there is more than one copy, the bar's "v2 of 3" opens a sheet of
+every copy `GET /api/files/versions` lists, newest first, with who left it
+and when, the open one marked; choosing an older copy opens it with a bar
+that names the newest and Open newest.
 
 What the artifact address answers, and to whom:
 

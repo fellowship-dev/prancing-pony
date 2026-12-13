@@ -204,11 +204,24 @@ try {
     check(size.name, "Open newest shows the newest copy in the same window and leaves one back entry", newest.bar.includes("Walk notes 2") && !newest.older && newest.src !== older.src && newest.backEntry && (await run("history.length")) >= 2, JSON.stringify({ bar: newest.bar, older: newest.older }));
     await escape();
     await sleep(300);
-    await leave(notes, QUIET(3));
+    await leave(notes, QUIET(3), "text/html", speaker.as);
     const third = await opened(secondMark);
     await soon(`${cardWith(firstMark)}.textContent.includes('v1 of 3') && ${cardWith(secondMark)}.textContent.includes('v2 of 3')`, 5000);
     const refreshed = await run(`[${cardWith(firstMark)}, ${cardWith(secondMark)}].map((card) => card.querySelector('.about').textContent)`);
     check(size.name, "a copy left after the cards were drawn is seen when one is opened: the window names the newest, v3, and every card of that name says it is one of 3", third.older.includes("Newest: v3") && third.bar.includes("v2 of 3") && refreshed[0].includes("v1 of 3") && refreshed[1].includes("v2 of 3"), JSON.stringify({ older: third.older, bar: third.bar, refreshed }));
+    await run("document.querySelector('#sheet .bar .copies')?.click()");
+    const listed = (await soon("!!document.querySelector('.more-layer [role=menuitemradio]')", 3000)) && (await run(`(() => { const layer = document.querySelector('.more-layer'); return { placement: layer.dataset.placement, label: layer.querySelector('.menu').getAttribute('aria-label'), rows: [...layer.querySelectorAll('[role=menuitemradio]')].map((row) => ({ name: row.querySelector('.name').textContent, when: (row.querySelector('.hint') || {}).textContent || '', marked: row.getAttribute('aria-checked') === 'true' && row.classList.contains('on'), focused: document.activeElement === row })) }; })()`));
+    check(size.name, "v2 of 3 in the bar opens a sheet of every copy, " + (size.mobile ? "from the foot of a phone's screen" : "beside the words on a desktop"), !!listed && listed.rows.length === 3 && listed.placement === (size.mobile ? "sheet" : "popover"), JSON.stringify(listed));
+    const inn = await (await fetch(`${innBase}/api/files/versions?url=${encodeURIComponent(second)}`, { headers: asWalk })).json();
+    const said = (inn.versions || []).map((one) => "v" + one.version + (one.by ? " · by " + one.by.replace("@", "") : ""));
+    check(size.name, "the sheet lists the copies newest first, each with who left it and when, as GET /api/files/versions says", !!listed && listed.rows.map((one) => one.name).join() === said.join() && said.map((one) => one.split(" ")[0]).join() === "v3,v2,v1" && said[0] === "v3 · by walk-artifact-left" && listed.rows.every((one) => one.when !== ""), JSON.stringify({ rows: listed && listed.rows, said }));
+    check(size.name, "the copy that is open, v2, is the one marked, and the focus starts on it", !!listed && listed.rows.filter((one) => one.marked).map((one) => one.name.split(" ")[0]).join() === "v2" && listed.rows[1].focused, JSON.stringify(listed && listed.rows));
+    const viewsBeforeChoice = views();
+    await run("[...document.querySelectorAll('.more-layer [role=menuitemradio]')].find((row) => /^v1( |$)/.test(row.querySelector('.name').textContent))?.click()");
+    await until("document.getElementById('sheet').dataset.state === 'open' && document.querySelector('#sheet .bar').textContent.includes('v1 of 3')", "the older copy chosen from the sheet", 20000);
+    const chosen = await run(WINDOW);
+    check(size.name, "choosing an older copy in the sheet opens it in the same window by a new view link, with the bar that names the newest, v3 by who left it, and Open newest", chosen.bar.includes("Walk notes 1") && chosen.older.includes("An older copy. Newest: v3 by walk-artifact-left") && chosen.older.includes("Open newest") && !(await run("!!document.querySelector('.more-layer')")) && views() === viewsBeforeChoice + 1, JSON.stringify({ bar: chosen.bar, older: chosen.older, views: views() - viewsBeforeChoice }));
+    await shot(`${size.name}-2-older-from-the-sheet`);
     await escape();
     await sleep(300);
 

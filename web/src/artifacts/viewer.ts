@@ -98,7 +98,7 @@ export class Viewer {
     const copies = await this.copiesOf(address).catch(() => null);
     if (this.now !== session) return;
     session.copy = copyOf(copies);
-    this.describe(copies, { title, about, safe, older });
+    this.describe(session, copies, { title, about, safe, older });
     let view = await this.mint(session, body, address);
     if (!view) return;
     const frame = el("iframe");
@@ -157,10 +157,16 @@ export class Viewer {
     catch (error) { return (error as { status?: number }).status !== 404; }
   }
 
-  private describe(copies: Copies | null, { title, about, safe, older }: Record<"title" | "about" | "safe" | "older", HTMLElement>): void {
-    const copy = copyOf(copies), by = byWhom(copy);
+  private describe(session: Session, copies: Copies | null, { title, about, safe, older }: Record<"title" | "about" | "safe" | "older", HTMLElement>): void {
+    const copy = copyOf(copies), by = byWhom(copy), which = copies ? "v" + copies.version + " of " + copies.of : "";
     if (copy && copy.title) title.textContent = copy.title;
-    about.textContent = [by ? "by " + by : "", copies ? "v" + copies.version + " of " + copies.of : ""].filter(Boolean).join(" · ");
+    about.textContent = by ? "by " + by + (which ? " · " : "") : "";
+    if (copies && copies.of > 1) {
+      const every = button("copies", which);
+      every.setAttribute("aria-haspopup", "menu");
+      every.onclick = () => { if (this.now === session) this.more.showCopies(every, copies, (chosen) => void this.open(chosen.url, null)); };
+      about.append(every);
+    } else about.append(which);
     safe.textContent = (by ? "Made by " + by + ". " : "") + "It cannot see your key.";
     const newest = copies && copies.version < copies.of ? copies.versions.find((one) => !one.removed) : undefined;
     if (!newest || !copies || newest.version === copies.version) return;
