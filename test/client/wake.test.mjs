@@ -134,12 +134,14 @@ test("Codex keeps one wake pending across rooms until its seat reads the inbox",
     await Promise.all(rooms.map((room) => inn.maxSays(room, "@frodo from " + room)));
     await until(() => log.wakes() >= 1, "the first wake");
     assert.match((await pony(["inbox", "--peek"])).out, /@frodo from second-room/);
+    const partial = await pony(["inbox", "--limit", "1"]);
+    assert.match(partial.out, /There is more/);
     await inn.maxSays("second-room", "@frodo after the peek");
     await sleep(3500);
-    assert.equal(log.wakes(), 1, "both rooms and peek-only reads share one pending wake");
+    assert.equal(log.wakes(), 1, "both rooms, peeks and partial reads share one pending wake");
 
     const inbox = await pony(["inbox"]);
-    for (const room of rooms) assert.match(inbox.out, new RegExp("@frodo from " + room));
+    for (const room of rooms) assert.match(partial.out + inbox.out, new RegExp("@frodo from " + room));
     assert.match(inbox.out, /@frodo after the peek/);
     await inn.maxSays("second-room", "@frodo after the inbox was read");
     await until(() => log.wakes() === 2, "a new wake after the inbox read");

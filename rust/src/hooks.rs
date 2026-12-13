@@ -49,6 +49,7 @@ pub(crate) fn feed(ctx: &Ctx, only_on: bool, as_data: bool, with_notes: bool) ->
 }
 
 pub(crate) fn inbox(ctx: &Ctx, flags: &Flags) -> Outcome<String> {
+    let _wake_lock = (!flags.on("peek")).then(|| codex_wake_lock(ctx)).transpose()?;
     let inns = if flags.filled("inn").is_some() { vec![pick_inn(ctx, flags)?] } else { private_inns(ctx)? };
     let mut told = Vec::new();
     let mut data = Vec::new();
@@ -67,6 +68,9 @@ pub(crate) fn inbox(ctx: &Ctx, flags: &Flags) -> Outcome<String> {
             }
             let answer = ask(&inn, "GET", &format!("/api/inbox?{query}"), None)?;
             let more = truthy(answer.get("more"));
+            if !flags.on("peek") && !more {
+                clear_codex_wake(ctx, &inn)?;
+            }
             let mut blocks: Vec<Block> = Vec::new();
             for line in answer.get("messages").and_then(Value::as_array).cloned().unwrap_or_default() {
                 let room = text_of(&line, "room");
@@ -137,7 +141,9 @@ pub(crate) fn on(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
         let harness: Option<String> = ctx.db.query_row("SELECT harness FROM sessions WHERE seat = ?", params![ctx.seat], |row| row.get(0)).optional()?;
         wake_command(ctx, harness.as_deref())?;
         let terms = keep_wake_terms(ctx, flags)?;
+        let _wake_lock = codex_wake_lock(ctx)?;
         stop_listeners(ctx, &inn.name)?;
+        clear_codex_wake(ctx, &inn)?;
         start_listeners(ctx, &inn, &rooms)?;
         woken = format!(" {}", conditions_in_words(&terms));
     }
@@ -155,7 +161,9 @@ pub(crate) fn off(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
     ctx.db.execute("UPDATE seats SET active = 0 WHERE inn = ? AND seat = ?", params![inn.name, ctx.seat])?;
     ctx.db.execute("UPDATE sessions SET wake = 0 WHERE seat = ?", params![ctx.seat])?;
     ctx.db.execute("DELETE FROM claude_sessions WHERE seat = ?", params![ctx.seat])?;
+    let _wake_lock = codex_wake_lock(ctx)?;
     stop_listeners(ctx, &inn.name)?;
+    clear_codex_wake(ctx, &inn)?;
     Ok(format!("This session no longer sees new lines from \"{}\", and nothing will wake it.", inn.name))
 }
 
