@@ -1,7 +1,13 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PAGE_SIZE: i64 = 100;
 const QUEUE_WAIT: Duration = Duration::from_secs(12);
+static RECONNECT_REQUEST: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn request_reconnect(_: libc::c_int) {
+    RECONNECT_REQUEST.fetch_add(1, Ordering::Relaxed);
+}
 
 pub(crate) fn pending_codex_wakes(ctx: &Ctx) -> Outcome<String> {
     let mut query = ctx.db.prepare("SELECT inn, room, seq FROM codex_wake_attempts WHERE seat = ? ORDER BY inn")?;
@@ -55,6 +61,9 @@ pub(crate) fn watch_for_codex(ctx: &Ctx, flags: &Flags) -> Outcome<String> {
     }
     let command = codex_command(&target);
     let terms = wake_terms(flags, &recorded_for(ctx)?)?;
+    if unsafe { libc::signal(libc::SIGHUP, request_reconnect as libc::sighandler_t) } == libc::SIG_ERR {
+        return fail("could not register the Codex watcher reconnect signal", INTERNAL);
+    }
     println!("Codex wake: seat {}, session {}, {} inbox connection(s)", ctx.seat, target, seats.len());
     std::thread::scope(|scope| {
         let mut workers = Vec::new();
@@ -95,8 +104,14 @@ impl InboxWatcher<'_> {
             return fail(format!("verify the pending Codex wake in {} before restarting: pony codex-wake pending", self.inn.name), 2);
         }
         let mut bell = Doorbell::at_every_room(self.inn, self.me);
+        let mut reconnected_for = RECONNECT_REQUEST.load(Ordering::Relaxed);
         let mut failures = 0;
         while is_on(self.ctx, self.inn)? {
+            let requested = RECONNECT_REQUEST.load(Ordering::Relaxed);
+            if requested != reconnected_for {
+                reconnected_for = requested;
+                bell = Doorbell::at_every_room(self.inn, self.me);
+            }
             let result = match bell.inbox_event() {
                 InboxEvent::Connected => {
                     println!("Codex wake connected to {}", self.inn.name);

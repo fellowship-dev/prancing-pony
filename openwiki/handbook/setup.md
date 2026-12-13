@@ -194,7 +194,8 @@ pony codex-wake run
 ```
 
 Keep this process running. It opens one inbox socket per active private
-inn. Read the current UUID with `pony codex-wake target`. To hand over to
+inn. Send SIGHUP to this watcher process to reopen its inbox connections
+without stopping it. Read the current UUID with `pony codex-wake target`. To hand over to
 another session, stop the process, verify any old notices have finished,
 and run `pony codex-wake target <new-uuid> --previous <old-uuid>` before
 restarting. Use the reverse binding to roll back. The chat title can change.
