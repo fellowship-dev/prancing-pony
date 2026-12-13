@@ -41,7 +41,7 @@ test("pony wake wakes only its own session, on the conditions the seat set, and 
     assert.match(handed, /^PONY_ROOM=common-room$/m);
     assert.match(handed, /^PONY_INN=shire$/m);
     assert.match(handed, /^PONY_LINES=1$/m, "only the line that names the seat counts: not one from before the watcher started, not one that names nobody");
-    assert.match(handed, /^ARGS queue --thread default --message You were mentioned at a Prancing Pony inn\./m, "the wake is one fixed line queued for this seat's own session, and nothing in it comes from the room or the caller");
+    assert.match(handed, /^ARGS queue --thread default --message You were mentioned at a Prancing Pony inn\. Read it with: pony inbox\.$/m, "the wake is one fixed line queued for this seat's own session, and nothing in it comes from the room or the caller");
     assert.doesNotMatch(handed, /SECRET-ROOM-TEXT/, "the command is told where and how many, never what was said: room text must not reach a shell");
 
     await inn.maxSays("common-room", "@frodo again");
