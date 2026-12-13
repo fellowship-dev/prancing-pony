@@ -43,8 +43,10 @@ udp.on("message", (bytes) => datagrams.push(bytes.length));
 await new Promise((done) => udp.bind(0, "127.0.0.1", done));
 const UDP_PORT = udp.address().port;
 
+const RUN = Date.now().toString(36);
+const named = (name) => name.replace(/\.html$/, `-${RUN}.html`);
 const leave = async (name, body, type = "text/html") => {
-  const answer = await fetch(`${innBase}/api/files?name=${encodeURIComponent(name)}&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body });
+  const answer = await fetch(`${innBase}/api/files?name=${encodeURIComponent(named(name))}&room=${room}`, { method: "POST", headers: { ...asWalk, "content-type": type }, body });
   if (!answer.ok) throw new Error(`leaving ${name} answered ${answer.status}`);
   return innBase + new URL((await answer.json()).url).pathname;
 };
@@ -221,7 +223,7 @@ try {
     await run("document.querySelector('#sheet .gone button').click()");
     check(size.name, "Close puts you back in the room", await soon("document.getElementById('sheet').hidden && document.getElementById('shade').hidden", 3000));
     const goneCard = await run(`({ text: ${cardWith(goneMark)}.textContent, removed: ${cardWith(goneMark)}.classList.contains('removed') })`);
-    check(size.name, "the card of a removed page is dimmed and says which copy was removed, and a tap opens nothing", goneCard.removed && goneCard.text.includes(`walk-gone-${size.name}.html v1 was removed`), JSON.stringify(goneCard));
+    check(size.name, "the card of a removed page is dimmed and says which copy was removed, and a tap opens nothing", goneCard.removed && goneCard.text.includes(`${named(`walk-gone-${size.name}.html`)} v1 was removed`), JSON.stringify(goneCard));
 
     const diesMark = mark("dies"), dies = await leave(`walk-dies-${size.name}.html`, QUIET("dies"));
     await sayCard(diesMark, dies);
