@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { OWNER, makeEnv, seatsAt, serverOn, worker } from "./inn.mjs";
 
 const INN = "https://pony.test";
@@ -87,6 +88,24 @@ test("an artifact address needs a files bucket and a host name, or the inn opens
   }
 });
 
+test("a view crosses gzipped by the inn itself when the browser takes gzip, since no-transform stops Cloudflare doing it, and whole when it does not", async () => {
+  const { sam, ask, leave, view } = await innThatOpensArtifacts();
+  const url = await leave(sam, "lobby", "notes.html");
+  const link = (await view(sam, url)).view;
+  const whole = await ask("GET", link);
+  assert.deepEqual([whole.status, whole.headers.get("content-encoding"), whole.headers.get("vary")], [200, null, "accept-encoding"], "a browser that names no encoding gets the page as it is");
+  const page = await whole.text();
+  for (const taken of ["gzip", "br, GZIP;q=0.8", "gzip, deflate, br, zstd"]) {
+    const pressed = await ask("GET", link, { headers: { "accept-encoding": taken } });
+    assert.deepEqual([pressed.status, pressed.headers.get("content-encoding"), pressed.headers.get("vary"), pressed.headers.get("cache-control")], [200, "gzip", "accept-encoding", "private, no-store, no-transform"], taken);
+    assert.equal(gunzipSync(Buffer.from(await pressed.arrayBuffer())).toString("utf8"), page, `${taken}: unpressed, it is the same page`);
+  }
+  for (const refused of ["identity", "br", "gzip;q=0", "gzip; q=0.0, br"]) {
+    const plain = await ask("GET", link, { headers: { "accept-encoding": refused } });
+    assert.deepEqual([plain.headers.get("content-encoding"), await plain.text()], [null, page], refused);
+  }
+});
+
 test("a view link opens the artifact at the artifact address with the headers that stop fetch, forms, storage and framing, and sets no cookie", async () => {
   const { sam, ask, leave, view } = await innThatOpensArtifacts();
   const url = await leave(sam, "lobby", "notes.html");
@@ -140,7 +159,7 @@ test("a view link carries no key, and the artifact address reads none: a key sen
   const withAKey = await ask("GET", link, { key: sam.key, headers: { cookie: "key=" + sam.key } });
   const without = await ask("GET", link);
   assert.equal(await withAKey.text(), await without.text(), "a key or a cookie sent with the link changes nothing");
-  assert.equal(withAKey.headers.get("vary"), null);
+  assert.equal(withAKey.headers.get("vary"), "accept-encoding", "the answer varies by encoding only, never by a key");
 
   const path = new URL(url).pathname;
   const knocks = [["GET", "/"], ["GET", "/api/info"], ["GET", "/api/rooms"], ["POST", "/api/rooms"], ["GET", path], ["POST", "/api/files/view"], ["POST", "/mcp"], ["GET", "/join/abc"], ["GET", "/v/"], ["GET", "/v/" + "A".repeat(60)], ["POST", new URL(link).pathname], ["HEAD", new URL(link).pathname], ["OPTIONS", "/api/rooms"], ["GET", "/v/x/.." + path], ["GET", new URL(link).pathname + "/"]];

@@ -303,6 +303,13 @@ async function artifactStillOpenTo(env: Env, link: ViewLink, ip: string): Promis
   return stored ? bytesOf(stored) : null;
 }
 
+// A Worker's own accept-encoding header is rewritten by Cloudflare; what the browser sent is in cf.clientAcceptEncoding.
+function takesGzip(request: Request): boolean {
+  const asked: unknown = (request as { cf?: { clientAcceptEncoding?: unknown } }).cf?.clientAcceptEncoding;
+  const said: string = typeof asked === "string" ? asked : request.headers.get("accept-encoding") || "";
+  return said.split(",").some((one: string): boolean => { const [name, ...rest] = one.trim().toLowerCase().split(";"); return name.trim() === "gzip" && !rest.some((q: string): boolean => /^\s*q\s*=\s*0(\.0*)?\s*$/.test(q)); });
+}
+
 export async function serveAtTheArtifactAddress(request: Request, env: Env): Promise<Response> {
   try {
     const found = request.method === "GET" ? VIEW_PATH.exec(new URL(request.url).pathname) : null;
@@ -312,9 +319,11 @@ export async function serveAtTheArtifactAddress(request: Request, env: Env): Pro
     if (!link || !artifact) return refused(404, NO_LONGER_OPENS);
     const noPage: string | null = whyItIsNoPage(artifact);
     if (noPage) return refused(400, noPage);
-    return new Response(withTheInnsScriptFirst(artifact, theInnsScript(link.asker)), {
-      headers: { ...SAID_ON_EVERY_ANSWER, "content-type": "text/html; charset=utf-8", "content-security-policy": policyFor(link.asker) },
-    });
+    const page: Bytes = withTheInnsScriptFirst(artifact, theInnsScript(link.asker));
+    const headers: Record<string, string> = { ...SAID_ON_EVERY_ANSWER, "content-type": "text/html; charset=utf-8", "content-security-policy": policyFor(link.asker), vary: "accept-encoding" };
+    if (!takesGzip(request)) return new Response(page, { headers });
+    // no-transform stops Cloudflare compressing the page as well as adding to it, so the inn does it; "manual" says the bytes are already encoded.
+    return new Response(new Blob([page]).stream().pipeThrough(new CompressionStream("gzip")), { headers: { ...headers, "content-encoding": "gzip" }, encodeBody: "manual" } as ResponseInit);
   } catch (error) {
     logFault(error, request.method, "/v");
     return refused(500, "server error");

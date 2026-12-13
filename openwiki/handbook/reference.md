@@ -608,6 +608,9 @@ x-dns-prefetch-control: off
 - `no-transform` is there because Cloudflare otherwise adds its Web Analytics
   beacon, a third-party script, to HTML it serves for a zone that has it on;
   it is on every answer at the artifact address, refusals too.
+- `no-transform` also stops Cloudflare compressing the answer, so the inn
+  gzips an opened page itself (`content-encoding: gzip`, `vary:
+  accept-encoding`) for a browser that takes gzip.
 - So an artifact runs its own scripts, and cannot fetch, send a form, load
   an outside image, keep anything in storage, read a cookie, open a pop-up,
   or start a worker.
