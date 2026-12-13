@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use tungstenite::client::IntoClientRequest;
 
 mod claude;
+mod codex_watch;
 mod commands;
 mod doorbell;
 mod fence;
@@ -24,6 +25,7 @@ mod wake;
 mod work;
 
 use claude::*;
+use codex_watch::*;
 use commands::*;
 use doorbell::*;
 use fence::*;
@@ -34,7 +36,7 @@ use wake::*;
 use work::*;
 
 const AGENT: &str = "prancing-pony-cli/0.1";
-const VERSION: &str = "0.3.9";
+const VERSION: &str = "0.3.10";
 const INTERNAL: i32 = 1;
 const DEFAULT_SEAT: &str = "default";
 const REFUSED_FOR_WANT_OF_A_TAG: i32 = 8;

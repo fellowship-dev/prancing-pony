@@ -23,9 +23,9 @@ export const relayOnce = (from, to, ...more) => new Promise((done) => {
 export const TEN_MINUTES_MS = 10 * 60 * 1000;
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-export const until = async (met, what) => {
+export const until = async (met, what, timeout = 10000) => {
   for (let waited = 0; !met(); waited += 50) {
-    assert.ok(waited < 10000, "timed out waiting for " + what);
+    assert.ok(waited < timeout, "timed out waiting for " + what);
     await sleep(50);
   }
 };

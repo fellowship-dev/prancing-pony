@@ -4,12 +4,72 @@ use std::os::fd::AsRawFd;
 pub(crate) const NOTICE: &str = "You were mentioned at a Prancing Pony inn. Read it with: pony inbox.";
 pub(crate) const CODEX_IN_APP: &str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
 
+pub(crate) fn codex_command(destination: &str) -> Vec<String> {
+    let codex = std::env::var("PONY_CODEX").ok().filter(|path| !path.is_empty()).unwrap_or_else(|| if std::path::Path::new(CODEX_IN_APP).exists() { CODEX_IN_APP.to_string() } else { "codex".to_string() });
+    vec![codex, "queue".into(), "--thread".into(), destination.into(), "--message".into(), NOTICE.into()]
+}
+
+pub(crate) fn codex_target(ctx: &Ctx) -> Outcome<Option<String>> {
+    Ok(ctx.db.query_row("SELECT session FROM codex_wake_targets WHERE seat = ?", params![ctx.seat], |row| row.get(0)).optional()?)
+}
+
+fn valid_session_id(id: &str) -> bool {
+    id.len() == 36 && id.bytes().enumerate().all(|(at, ch)| match at {
+        8 | 13 | 18 | 23 => ch == b'-',
+        _ => ch.is_ascii_hexdigit(),
+    }) && id != "00000000-0000-0000-0000-000000000000"
+}
+
+pub(crate) fn codex_wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
+    let (destination, clearing) = match args {
+        [verb] if verb == "run" => return watch_for_codex(ctx, flags),
+        [verb] if verb == "pending" => return pending_codex_wakes(ctx),
+        [verb, inn, outcome] if verb == "resolve" => return resolve_codex_wake(ctx, inn, outcome),
+        [verb] if verb == "target" && !flags.on("clear") => return Ok(codex_target(ctx)?.unwrap_or_else(|| "no Codex wake target".into())),
+        [verb] if verb == "target" => (None, true),
+        [verb, id] if verb == "target" && valid_session_id(id) && !flags.on("clear") => (Some(id.to_ascii_lowercase()), false),
+        _ => return fail("usage: pony codex-wake target [<session UUID> | --clear] [--previous <session UUID>], run, pending, or resolve <inn> delivered|retry", 2),
+    };
+    let lock = lock_codex_watcher(ctx)?;
+    let transaction = ctx.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if transaction.query_row("SELECT 1 FROM codex_wake_attempts WHERE seat = ? LIMIT 1", params![ctx.seat], |_| Ok(())).optional()?.is_some() {
+        return fail("verify pending Codex wakes before changing the target: pony codex-wake pending", 2);
+    }
+    let previous: Option<String> = transaction.query_row("SELECT session FROM codex_wake_targets WHERE seat = ?", params![ctx.seat], |row| row.get(0)).optional()?;
+    let waking: bool = transaction.query_row("SELECT wake <> 0 FROM sessions WHERE seat = ?", params![ctx.seat], |row| row.get(0)).optional()?.unwrap_or(false);
+    if waking {
+        return fail("stop wake delivery before changing its Codex target", 2);
+    }
+    if previous == destination && !clearing {
+        return Ok(previous.unwrap_or_default());
+    }
+    if previous.as_deref() != flags.filled("previous") {
+        return fail("the current Codex target does not match --previous; read it back before changing it", 2);
+    }
+    if let Some(destination) = &destination {
+        transaction.execute("INSERT INTO codex_wake_targets (seat, session) VALUES (?, ?) ON CONFLICT(seat) DO UPDATE SET session = excluded.session", params![ctx.seat, destination])?;
+    } else {
+        transaction.execute("DELETE FROM codex_wake_targets WHERE seat = ?", params![ctx.seat])?;
+    }
+    transaction.commit()?;
+    drop(lock);
+    Ok(destination.unwrap_or_else(|| "no Codex wake target".into()))
+}
+
+pub(crate) fn lock_codex_watcher(ctx: &Ctx) -> Outcome<std::fs::File> {
+    let lock = std::fs::OpenOptions::new().create(true).append(true).open(ctx.home.join(format!("codex-agent-wake-{}.lock", uri_component(&ctx.seat))))
+        .map_err(|error| Fail { message: format!("Codex wake lock: {error}"), code: INTERNAL })?;
+    use std::os::fd::AsRawFd;
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return fail("this seat already has a Codex wake watcher or a target change in progress", 2);
+    }
+    Ok(lock)
+}
+
 pub(crate) fn wake_command(ctx: &Ctx, harness: Option<&str>) -> Outcome<Vec<String>> {
     match harness.filter(|harness| !harness.is_empty()) {
-        Some("codex") => {
-            let codex = std::env::var("PONY_CODEX").ok().filter(|path| !path.is_empty()).unwrap_or_else(|| if std::path::Path::new(CODEX_IN_APP).exists() { CODEX_IN_APP.to_string() } else { "codex".to_string() });
-            Ok(vec![codex, "queue".into(), "--thread".into(), ctx.seat.clone(), "--message".into(), NOTICE.into()])
-        }
+        Some("codex") if codex_target(ctx)?.is_some() => fail("this seat has an explicit Codex target; use pony codex-wake run", 2),
+        Some("codex") => Ok(codex_command(&ctx.seat)),
         Some("claude") => fail("a Claude Code session is woken through its own hooks, not by pony wake: turn it on from that session with pony on --wake --harness claude", 2),
         Some(harness) => fail(format!("a {harness} session cannot be woken from outside; have it watch: pony watch <room>"), 2),
         None => fail("this session's harness is not known, so it cannot be woken. Its start hook records it: pony hook start --harness codex", 2),
@@ -33,6 +93,7 @@ pub(crate) fn recorded_for(ctx: &Ctx) -> Outcome<Recorded> {
         .unwrap_or_default())
 }
 
+#[derive(Clone)]
 pub(crate) struct WakeTerms {
     pub(crate) from: Vec<String>,
     pub(crate) per_hour: f64,

@@ -2,6 +2,86 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openInn, machine, wakeLog, until, sleep } from "../client-helpers.mjs";
 
+test("Codex wake target persists a UUID and refuses a stale handoff", async (t) => {
+  const { pony } = machine(t);
+  const first = "11111111-1111-7111-8111-111111111111";
+  const second = "22222222-2222-7222-8222-222222222222";
+
+  assert.equal((await pony(["codex-wake", "target", "goldberry"])).code, 2);
+  assert.equal((await pony(["codex-wake", "target", first])).code, 0);
+  assert.equal((await pony(["codex-wake", "target"])).out.trim(), first);
+  assert.equal((await pony(["codex-wake", "target", second, "--previous", first])).code, 0);
+  assert.equal((await pony(["codex-wake", "target", first, "--previous", first])).code, 2);
+  assert.equal((await pony(["codex-wake", "target"])).out.trim(), second);
+});
+
+test("one Codex inbox socket wakes the bound UUID across rooms, after reconnect and after a manual transfer", async (t) => {
+  const inn = await openInn(t);
+  for (const name of ["kitchen", "parlour"]) await inn.asOwner("POST", "/api/rooms", { name });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { home, pony, start } = machine(t);
+  const log = wakeLog(home);
+  const first = "11111111-1111-7111-8111-111111111111";
+  const second = "22222222-2222-7222-8222-222222222222";
+  const watchUpgrades = () => inn.asked.filter((request) => request.startsWith("UPGRADE /api/watch")).length;
+  const finishedWakes = new WeakMap();
+  const waitForQueued = (child, count) => until(() => (finishedWakes.get(child).match(/^Codex wake queued/mg) ?? []).length >= count, "the watcher to record the accepted wake");
+  const startWatcher = async () => {
+    const before = watchUpgrades();
+    const child = start(["codex-wake", "run"], { WAKE_LOG: log.file, PONY_CODEX: log.codex });
+    finishedWakes.set(child, "");
+    child.stdout.on("data", (chunk) => finishedWakes.set(child, finishedWakes.get(child) + chunk));
+    t.after(() => child.kill());
+    await until(() => watchUpgrades() > before && inn.listening.length === 1, "one Codex inbox connection");
+    return child;
+  };
+  const stop = (child) => new Promise((done) => {
+    if (child.exitCode !== null || child.signalCode !== null) { done(); return; }
+    child.once("close", done);
+    child.kill();
+  });
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  assert.equal((await pony(["on", "--inn", "shire"])).code, 0);
+  assert.equal((await pony(["codex-wake", "target", first])).code, 0);
+  const watcher = await startWatcher();
+  assert.equal((await pony(["codex-wake", "run"])).code, 2, "a second process cannot take the same seat");
+  assert.equal((await pony(["codex-wake", "target", second, "--previous", first])).code, 2, "an active watcher prevents a binding change");
+  await inn.maxSays("kitchen", "ordinary control");
+  await inn.maxSays("kitchen", "@frodo first mention");
+  await until(() => log.wakes() === 1, "the first wake");
+  assert.equal(watchUpgrades(), 1);
+  const drop = inn.listening[0];
+  drop.drop();
+  await until(() => watchUpgrades() > 1 && inn.listening.length === 1, "the one socket to reconnect");
+  await inn.maxSays("parlour", "@frodo mention after reconnect");
+  await until(() => log.wakes() === 2, "a mention after reconnect");
+  await waitForQueued(watcher, 2);
+  assert.equal(log.read().split("\n").filter((line) => line.startsWith("ARGS ")).every((line) => line.includes(first)), true);
+  const beforeSignal = watchUpgrades();
+  watcher.kill("SIGHUP");
+  await until(() => watchUpgrades() > beforeSignal && inn.listening.length === 1, "the original process to renew its one socket", 25000);
+  assert.equal(log.wakes(), 2, "renewing the socket does not replay already delivered notices");
+  await stop(watcher);
+  await until(() => inn.listening.length === 0, "the predecessor connection to close");
+  assert.equal((await pony(["codex-wake", "target", second, "--previous", first])).code, 0);
+  const successor = await startWatcher();
+  await inn.maxSays("parlour", "@frodo mention after transfer");
+  await until(() => log.wakes() === 3, "the successor wake");
+  await waitForQueued(successor, 1);
+  assert.ok(log.read().split("\n").filter((line) => line.startsWith("ARGS ")).at(-1).includes(second));
+  await stop(successor);
+  assert.equal((await pony(["codex-wake", "target", first, "--previous", second])).code, 0);
+  await until(() => inn.listening.length === 0, "the successor connection to close");
+  const restored = await startWatcher();
+  await inn.maxSays("kitchen", "@frodo mention after rollback");
+  await until(() => log.wakes() === 4, "the restored wake");
+  await waitForQueued(restored, 1);
+  assert.ok(log.read().split("\n").filter((line) => line.startsWith("ARGS ")).at(-1).includes(first));
+  assert.match((await pony(["inbox", "--peek"])).out, /mention after reconnect/);
+  await stop(restored);
+});
+
 test("pony wake wakes only its own session, on the conditions the seat set, and never hands over room text", async (t) => {
   const inn = await openInn(t);
   await inn.asOwner("POST", "/api/rooms", { name: "common-room" });

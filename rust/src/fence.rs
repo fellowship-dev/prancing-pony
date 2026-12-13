@@ -44,15 +44,20 @@ pub(crate) fn mentions_or_replies_to(line: &Value, nick: &str) -> bool {
 }
 
 pub(crate) fn mentions(body: &str, nick: &str) -> bool {
+    mentions_name(body, nick, true)
+}
+
+pub(crate) fn mentions_name(body: &str, nick: &str, broadcasts: bool) -> bool {
     let body = body.to_ascii_lowercase();
     let name = nick.strip_prefix('@').unwrap_or(nick).to_ascii_lowercase();
     let called = [name.as_str(), "all", "everyone", "here"];
+    let called = &called[..if broadcasts { 4 } else { 1 }];
     for (at, _) in body.match_indices('@') {
         if body[..at].chars().next_back().map(in_a_name).unwrap_or(false) {
             continue;
         }
         let rest = &body[at + 1..];
-        for candidate in called {
+        for &candidate in called {
             if candidate.is_empty() || !rest.starts_with(candidate) {
                 continue;
             }
