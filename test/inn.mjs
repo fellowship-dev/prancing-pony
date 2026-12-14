@@ -25,8 +25,19 @@ function makeCtx() {
   const deleteAll = async () => {
     for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) db.exec(`DROP TABLE "${name}"`);
   };
+  const transactionSync = (step) => {
+    db.exec("BEGIN");
+    try {
+      const result = step();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  };
   const sockets = [];
-  return { storage: { sql, deleteAll }, sockets, getWebSockets: () => sockets, acceptWebSocket: (socket) => sockets.push(socket), waitUntil: (work) => background.push(work) };
+  return { storage: { sql, deleteAll, transactionSync }, sockets, getWebSockets: () => sockets, acceptWebSocket: (socket) => sockets.push(socket), waitUntil: (work) => background.push(work) };
 }
 
 function namespace(Class, env) {

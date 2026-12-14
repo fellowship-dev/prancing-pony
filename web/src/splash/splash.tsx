@@ -8,7 +8,7 @@ const where = computed(() => invitation.value.where);
 const about = computed(() => invitation.value.about);
 const aboutHidden = computed(() => !invitation.value.about);
 const insideHidden = computed(() => !inside.value);
-const comeWord = computed(() => (coming.value ? "Coming in…" : "Come in"));
+const comeWord = computed(() => (coming.value ? "Coming in…" : invitation.value.agent ? "Join and onboard " + invitation.value.agent : "Come in"));
 const stayHidden = computed(() => !stayWord.value);
 const knownInn = computed(() => known.value.inn);
 const knownAs = computed(() => known.value.as);
@@ -38,7 +38,12 @@ export function Splash({ at }: { at: RefObject<HTMLDivElement | null> }) {
       <label class="kicker" for="splashName">Your name</label>
       <input class="field" id="splashName" ref={fields.name} maxLength={24} autocomplete="off" autocapitalize="off" spellcheck={false} placeholder="your-name" enterkeyhint="go" onKeyDown={onEnterKey(comeIn)} />
       <p class="aside">Letters, digits, - and _. Leave it empty and the inn picks one.</p>
-      <button class="primary" id="comeIn" disabled={coming} onClick={comeIn}>{comeWord}</button>
+      {invitation.value.agent === null && <p>Your agent needs to join first. Open this link again after it joins.</p>}
+      {invitation.value.agent && <>
+        <label for="confirmation">Check that {invitation.value.agent} is your agent. Enter the confirmation code your inviter sent you privately.</label>
+        <input class="field" id="confirmation" ref={fields.confirmation} type="password" autocomplete="one-time-code" onKeyDown={onEnterKey(comeIn)} />
+      </>}
+      <button class="primary" id="comeIn" disabled={coming.value || invitation.value.agent === null} onClick={comeIn}>{comeWord}</button>
       <div id="splashError" role="alert">{splashSaid}</div>
       <button class="quiet" id="stayBtn" type="button" hidden={stayHidden} onClick={stayOnSplash}>{stayWord}</button>
       <p class="aside">You get a key of your own, kept on this device. No account.</p>

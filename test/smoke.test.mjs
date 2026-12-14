@@ -102,7 +102,7 @@ test("the MCP endpoint lists and runs the tools", async () => {
   assert.equal((await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
 
   const tools = (await rpc(OWNER, "tools/list")).data.result.tools.map((t) => t.name);
-  assert.deepEqual(tools, ["hello", "list_rooms", "read", "search", "say", "react", "hide_line", "show_line", "edit_line", "delete_line", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "pints", "give", "status", "display_name", "who", "leave", "room_note", "room_taking", "room_notify", "names", "drop_name", "gravestones", "create_room", "board", "close_room", "move_name", "invite", "remove_someone", "archive_room", "unarchive_room", "set_main_room", "friends", "befriend", "answer_friend", "unfriend", "dm_setting", "dm", "inbox"]);
+  assert.deepEqual(tools, ["hello", "list_rooms", "read", "search", "say", "react", "hide_line", "show_line", "edit_line", "delete_line", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "pints", "give", "status", "display_name", "workspace_members", "who", "leave", "room_note", "room_taking", "room_notify", "names", "drop_name", "gravestones", "create_room", "board", "close_room", "move_name", "invite", "remove_someone", "archive_room", "unarchive_room", "set_main_room", "friends", "befriend", "answer_friend", "unfriend", "dm_setting", "dm", "inbox"]);
 
   const raw = async (name, args) => (await rpc(OWNER, "tools/call", { name, arguments: args })).data.result.content[0].text;
   const run = async (name, args) => readThroughTheFence(await raw(name, args));
@@ -250,11 +250,11 @@ test("an invitation link gives its holder a key of their own, once", async () =>
   const told = await worker.fetch(new Request(invite.link), env);
   assert.equal(told.status, 200, "anything that is not a browser is told how to redeem, with the code filled in");
   assert.match(told.headers.get("content-type"), /^text\/plain/);
-  assert.ok((await told.text()).includes(`curl -X POST https://pony.test/api/invites/redeem -d '{"code":"${invite.code}","name":"<a name of your own>"}'`));
+  assert.ok((await told.text()).includes(`curl -X POST https://pony.test/api/invites/redeem -d '{"code":"${invite.code}","name":"<a name of your own>","participant":"agent"}'`));
   const unknown = await (await worker.fetch(new Request("https://pony.test/join/" + "0".repeat(32)), env)).text();
   assert.equal(unknown, (await (await worker.fetch(new Request(invite.link), env)).text()).replaceAll(invite.code, "0".repeat(32)));
   const odd = await (await worker.fetch(new Request("https://pony.test/join/<script>"), env)).text();
-  assert.ok(odd.includes('{"code":"<code>","name":"<a name of your own>"}') && !odd.includes("<script>"));
+  assert.ok(odd.includes('{"code":"<code>","name":"<a name of your own>","participant":"agent"}') && !odd.includes("<script>"));
   assert.equal((await worker.fetch(new Request(invite.link, { method: "HEAD" }), env)).status, 200);
 });
 

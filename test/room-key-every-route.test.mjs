@@ -170,6 +170,7 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "GET /api/rooms/:room/ws": { triedAbove: "the socket of every other room is tried with the routes that name another room" },
   "GET /api/watch": { triedElsewhere: "watch.test.mjs: a pass hears over its watch only the room it came with" },
   "POST /api/hello": { at: () => "/api/hello", send: () => ({ name: "ana-two" }), status: 200 },
+  "GET /api/workspace/members": { at: () => "/api/workspace/members", status: 403, says: /only workspace members/ },
   "GET /api/names": { at: () => "/api/names", status: 200 },
   "POST /api/names/drop": { at: () => "/api/names/drop", send: () => ({ name: "samwise" }), status: 404, says: /your key holds no such name/ },
   "GET /api/rooms": { at: () => "/api/rooms", status: 200 },
@@ -276,6 +277,7 @@ const ofTheFriend = (w) => ({ as: w.as, name: "samwise" });
 
 const WHAT_A_PASS_MEETS_IN_EACH_TOOL = {
   hello: answers(() => ({ name: "ana-two" })),
+  workspace_members: refusedBecause(() => ({}), /only workspace members/),
   list_rooms: answers(() => ({})),
   names: answers(() => ({})),
   drop_name: refusedBecause(() => ({ name: "samwise" }), /your key holds no such name/),

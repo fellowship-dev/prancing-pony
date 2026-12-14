@@ -19,12 +19,15 @@ interface RoomSeen {
 }
 
 interface Look {
+  agent_first?: boolean;
+  agent?: string | null;
   by?: { name: string; display?: string } | null;
   about?: string | null;
   rooms: RoomSeen[];
 }
 
 interface Invitation {
+  agent: string | null | undefined;
   by: string;
   inn: string;
   where: string;
@@ -57,14 +60,14 @@ export const said = signal("");
 export const entering = signal(false);
 export const byKey = signal(false);
 export const guestDoor = signal(false);
-export const invitation = signal<Invitation>({ by: "", inn: "", where: "", about: "", rooms: [] });
+export const invitation = signal<Invitation>({ agent: undefined, by: "", inn: "", where: "", about: "", rooms: [] });
 export const inside = signal("");
 export const splashSaid = signal("");
 export const coming = signal(false);
 export const stayWord = signal("");
 export const known = signal<Known>({ inn: "", as: "", open: "", stay: "" });
 export const opening = signal(false);
-export const fields = { invite: createRef<HTMLInputElement>(), address: createRef<HTMLInputElement>(), key: createRef<HTMLInputElement>(), name: createRef<HTMLInputElement>() };
+export const fields = { confirmation: createRef<HTMLInputElement>(), invite: createRef<HTMLInputElement>(), address: createRef<HTMLInputElement>(), key: createRef<HTMLInputElement>(), name: createRef<HTMLInputElement>() };
 
 const nothing = () => {};
 let entry: { enter(asked: Asked): void; guest(): void } = { enter: nothing, guest: nothing };
@@ -127,7 +130,7 @@ export async function showInvitation<Met extends { name: Facts["name"]; open?: u
   const [met, look] = await Promise.all([meeting, lookAt(base, code)]);
   batch(() => {
     shown.value = true;
-    invitation.value = { by: look && look.by ? look.by.display || bareName(look.by.name) : "", inn: met.name, where: new URL(base || location.origin).host, about: (look && look.about) || "", rooms: look ? look.rooms : [] };
+    invitation.value = { agent: look?.agent_first ? look.agent || null : undefined, by: look && look.by ? look.by.display || bareName(look.by.name) : "", inn: met.name, where: new URL(base || location.origin).host, about: (look && look.about) || "", rooms: look ? look.rooms : [] };
     inside.value = "";
   });
   if (met.open) countInside(base);
@@ -170,12 +173,13 @@ export const openAsKnown = () => { if (!opening.value) onKnown.open(); };
 export const joinAsNew = () => onKnown.join();
 export const stayAsKnown = () => onKnown.stay();
 
-export function splashed<T>(held: boolean, stayAs: string | null, redeem: (name: string) => Promise<T>): Promise<T | null> {
+export function splashed<T>(held: boolean, stayAs: string | null, redeem: (name: string, confirmation: string) => Promise<T>): Promise<T | null> {
   batch(() => {
     card.value = "splash";
     splashSaid.value = "";
     stayWord.value = held ? "Back" : stayAs == null ? "" : stayAs ? "Stay as " + stayAs : "Stay where you were";
   });
+  if (fields.confirmation.current) fields.confirmation.current.value = "";
   if (fields.name.current) {
     fields.name.current.value = "";
     if (!pointsByTouch()) fields.name.current.focus();
@@ -185,18 +189,34 @@ export function splashed<T>(held: boolean, stayAs: string | null, redeem: (name:
       stay: () => (held ? cameIn(null) : turnedAway(new Error(STAYED))),
       come: async () => {
         const name = valueOf(fields.name).trim();
+        const agent = invitation.value.agent;
+        const confirmation = agent ? valueOf(fields.confirmation).trim() : "";
+        if (agent === null) return;
+        if (agent && !confirmation) {
+          splashSaid.value = "Enter the code your inviter sent you privately.";
+          fields.confirmation.current?.focus();
+          return;
+        }
         batch(() => {
           splashSaid.value = "";
           coming.value = true;
         });
-        try { cameIn(await redeem(name)); }
+        try { cameIn(await redeem(name, confirmation)); }
         catch (error) {
+          if (agent && statusOf(error) === 401) {
+            coming.value = false;
+            splashSaid.value = "That confirmation code didn’t match. Try again.";
+            fields.confirmation.current?.select();
+            return;
+          }
           if (!name || !NAME_REFUSED_BEFORE_USE.includes(statusOf(error))) return turnedAway(error);
           batch(() => {
             coming.value = false;
             splashSaid.value = error instanceof Error ? error.message : String(error);
           });
           if (fields.name.current) fields.name.current.focus();
+        } finally {
+          if (fields.confirmation.current) fields.confirmation.current.value = "";
         }
       },
     };

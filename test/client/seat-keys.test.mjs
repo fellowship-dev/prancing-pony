@@ -2,6 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openInn, machine } from "../client-helpers.mjs";
 
+test("pony join takes the agent seat and keeps it after the person joins", async (t) => {
+  const inn = await openInn(t, { AGENT_FIRST_INVITES: "true" });
+  await inn.asOwner("POST", "/api/rooms", { name: "common-room" });
+  const { link, code, confirmation_code } = await inn.asOwner("POST", "/api/invites", { agent_first: true });
+  const { pony } = machine(t);
+  const joined = await pony(["join", link, "--name", "robin"]);
+  assert.equal(joined.code, 0, joined.err);
+  const roster = await pony(["who", "--workspace", "--json"]);
+  assert.equal(roster.code, 0, roster.err);
+  assert.equal(JSON.parse(roster.out).find(({ nick }) => nick === "robin").agent, "unclaimed");
+  assert.equal((await pony(["say", "common-room", "before"])).code, 0);
+  const person = await fetch(inn.url + "/api/invites/redeem", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, participant: "person", name: "sam", password: confirmation_code }),
+  });
+  assert.equal(person.status, 201);
+  assert.equal((await person.json()).onboarded_agent, "robin");
+  assert.equal((await pony(["say", "common-room", "after"])).code, 0);
+  const history = await inn.asOwner("GET", "/api/rooms/common-room/messages");
+  assert.deepEqual(history.messages.map(({ nick, body }) => [nick, body]), [["robin", "before"], ["robin", "after"]]);
+});
+
 const redeemable = async (inn, link) => (await fetch(inn.url + "/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: link.split("/join/")[1] }) })).ok;
 
 test("two seats join one inn on one machine, each with a key of its own, and both still speak under their own names", async (t) => {

@@ -119,7 +119,7 @@ const touch = pointsByTouch();
 
 let base = "", key = "", inn = null, me = null, owner = false, guest = false;
 let lastSeq = 0;
-let seen = {}, timers = [], shown = [], present = [], listed = new Set();
+let seen = {}, timers = [], shown = [], present = [], listed = new Set(), workspaceMembers = [], workspaceWide = false, agentFirstInvites = false;
 let palette = [], currency = null, moderatorsJudge = false, replyingTo = null;
 let keptOfMe = { display: "", status: "" };
 let keepsFriends = false, friendsNow = { friends: [], asked_you: [], you_asked: [] }, dmsNow = "", dmShut = "";
@@ -169,7 +169,7 @@ const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 async function enterWith(value, keep, byKey = null, asKeeper = null) {
   value = String(value || "").trim();
   busy(true);
-  let met = null, landIn = [], openedAs = false, keeperIn = false, turnedAway = null;
+  let met = null, landIn = [], openedAs = false, keeperIn = false, turnedAway = null, onboarded = null;
   try {
     if (value.includes("/join/")) {
       const at = innAt(value);
@@ -184,7 +184,7 @@ async function enterWith(value, keep, byKey = null, asKeeper = null) {
       const invitationRooms = taken && taken.look ? taken.look.rooms.map((one) => one.name) : [];
       if (taken && taken.held) { base = taken.held.base; key = taken.held.key; landIn = invitationRooms; openedAs = true; }
       else if (taken) {
-        met = taken.invited; keeperIn = !!asKeeper && (taken.redeemed.tags || []).includes("moderator");
+        met = taken.invited; onboarded = taken.redeemed.onboarded_agent; keeperIn = !!asKeeper && (taken.redeemed.tags || []).includes("moderator");
         keepRedeemed({ base, key });
         landIn = [taken.redeemed.only, ...(taken.redeemed.rooms || []), ...invitationRooms, met.main_room].filter(Boolean);
       }
@@ -197,6 +197,7 @@ async function enterWith(value, keep, byKey = null, asKeeper = null) {
     }
     await open(met, landIn);
     if (keeperIn) welcomeTheKeeper();
+    if (typeof onboarded === "string" && onboarded) note("You onboarded " + onboarded + ".");
     if (turnedAway) note(turnedAway.message + " You are in " + inn.name + " as before.");
     if (openedAs) note("Opened " + inn.name + " as " + bareName(me.nick) + ". The invitation is still unused.");
   } catch (error) {
@@ -207,13 +208,13 @@ async function enterWith(value, keep, byKey = null, asKeeper = null) {
   busy(false);
 }
 
-async function redeem(code, name) {
-  let password = "";
+async function redeem(code, name, password = "") {
   for (;;) {
-    const response = await fetch(base + "/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(name ? { code, password, name } : { code, password }) });
+    const response = await fetch(base + "/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password, participant: "person", ...(name ? { name } : {}) }) });
     const data = await response.json().catch(() => ({}));
     if (response.ok) { key = data.key; return data; }
     if (response.status !== 401) throw Object.assign(new Error(response.status === 410 ? "This invitation was already used or has expired. Ask for a new one." : data.error || "This invitation did not work."), { status: response.status });
+    if (data.reason === "confirmation_required") throw Object.assign(new Error("Open the invitation again to confirm your agent."), { status: 401 });
     password = prompt("This invitation needs a password") || "";
     if (!password) throw new Error("This invitation needs a password.");
   }
@@ -243,7 +244,7 @@ async function invitedIn(code, back, stayAs, asKeeper) {
   const held = heldFor(invited.inn, back);
   for (;;) {
     if (held && !(await recognise(held, invited.inn, back))) return { held, look };
-    const redeemed = await splashed(!!held, stayAs, (name) => redeem(code, name));
+    const redeemed = await splashed(!!held, stayAs, (name, confirmation) => redeem(code, name, confirmation));
     if (redeemed) return { invited, redeemed, look };
   }
 }
@@ -252,6 +253,7 @@ async function open(known, landIn = []) {
   const turn = innTurn, stale = () => turn !== innTurn;
   const met = known || (await meetInn());
   if (stale()) return;
+  workspaceMembers = [];
   inn = met;
   const kept = innHere({ base, key });
   slot = kept ? kept.id : newMark();
@@ -331,7 +333,7 @@ function leaveInnHere() {
   timers.forEach(clearInterval); timers = []; current.value = null; wire.startOver();
   closeDrawers(); if (!$("find").hidden) closeFind();
   listRooms([]); archived.value = []; archivedWord.value = ""; seen = {}; people.value = { display: {}, tags: {} }; keptOfMe = { display: "", status: "" }; drawMe();
-  forgetKeptFiles(); clearComposer(); present = [];
+  forgetKeptFiles(); clearComposer(); present = []; workspaceMembers = []; workspaceWide = false; agentFirstInvites = false;
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
@@ -413,7 +415,7 @@ async function loadRooms() {
   const turn = innTurn;
   const data = await api("GET", withMe("/api/rooms"));
   if (turn !== innTurn) return;
-  owner = data.owner; guest = data.guest; holdRooms(); listRooms(data.rooms);
+  owner = data.owner; guest = data.guest; workspaceWide = !guest && !data.only; agentFirstInvites = data.agent_first_invites === true; holdRooms(); listRooms(data.rooms);
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   offerTools(!guest && !!data.files, !guest && !!data.speech);
@@ -666,10 +668,14 @@ $("noteBtn").onclick = openNote;
 
 async function loadPeople() {
   if (!current.value) return;
-  const turn = innTurn;
+  const turn = innTurn, room = current.value;
   try {
-    const data = await api("GET", withMe("/api/rooms/" + encodeURIComponent(current.value) + "/who"));
-    if (turn !== innTurn) return;
+    const [data, roster] = await Promise.all([
+      api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/who")),
+      !$("people").hidden && workspaceWide ? api("GET", "/api/workspace/members").catch(() => null) : null,
+    ]);
+    if (turn !== innTurn || room !== current.value) return;
+    workspaceMembers = roster?.members || [];
     present = data.here;
     const meHere = data.here.find((person) => person.nick === me.nick);
     if (meHere) { keptOfMe = { display: String(meHere.display || "").slice(0, 40), status: String(meHere.status || "").slice(0, 80) }; drawMe(); }
@@ -754,16 +760,21 @@ $("archiveBtn").onclick = askToArchive;
 $("bringBack").onclick = askToArchive;
 
 function drawPeople() {
-  const everyone = roomPeople(), removed = removedNames(), mayRemove = !guest && moderates();
+  const inRoom = roomPeople(), roomNames = new Set(inRoom.map((person) => person.nick));
+  const members = new Map(workspaceMembers.map((person) => [person.nick, person]));
+  const everyone = [...inRoom.map((person) => ({ ...members.get(person.nick), ...person })),
+    ...workspaceMembers.filter((person) => !roomNames.has(person.nick)).map((person) => ({ ...person, away: true }))];
+  const removed = removedNames(), mayRemove = !guest && moderates();
   listed = new Set(everyone.map((person) => bareName(person.nick)));
   const rows = everyone.map((person) => {
     const row = el("div", "row" + (person.away ? " away" : ""));
     const mine = person.nick === me.nick, plain = bareName(person.nick), gone = !!person.away && removed.has(plain);
     const tags = person.tags || people.value.tags[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
-    const shownAs = people.value.display[person.nick];
+    const shownAs = person.display || people.value.display[person.nick];
     const name = el("span", "name", shownAs ? null : plain + (mine ? " (you)" : ""));
     if (shownAs) name.append(el("span", "display", shownAs), el("span", "handle", "@" + plain), mine ? " (you)" : "");
     for (const tag of tags) name.append(el("span", "pill", String(tag).slice(0, 16)));
+    if (person.agent) name.append(el("span", "pill", person.agent === "unclaimed" ? "Unclaimed agent" : "Agent · " + person.managed_by));
     if (gone) name.append(el("span", "pill", "removed"));
     if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
     if (!mine && !gone && keepsFriends && !noPersons.has(plain)) offerPerson(name, plain);
@@ -776,7 +787,8 @@ function drawPeople() {
     }
     return row;
   });
-  const firstAway = everyone.findIndex((person) => person.away);
+  if (everyone.length > inRoom.length) rows.splice(inRoom.length, 0, el("div", "label", "Other workspace members"));
+  const firstAway = inRoom.findIndex((person) => person.away);
   if (firstAway >= 0) rows.splice(firstAway, 0, el("div", "label", "Not here now"));
   $("peopleList").replaceChildren(...rows);
   if (!everyone.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
@@ -1277,11 +1289,17 @@ function welcomeTheKeeper() {
 
 $("inviteBtn").onclick = () => {
   const room = rooms.value.find((r) => r.name === current.value);
-  const grants = room && room.visibility === "private" ? [current.value] : [];
-  sheet("Invite someone", [{ type: "note", label: grants.length ? "They will get their own key for #" + current.value + " and every public room." : "They will get their own key for every public room." }, { type: "text", name: "label", label: "Who is it for? (optional)" }], "Create link", async ({ label }) => {
-    const made = await makeInvitation({ rooms: grants, label: label || "guest", minutes: 24 * 60, uses: 1 });
+  const grants = room?.visibility === "private" ? [room.name] : [];
+  const fields = [{ type: "note", label: grants.length ? "A standard invitation opens #" + room.name + " and every public room." : "A workspace invitation opens every public room here." }, { type: "text", name: "label", label: "Who is it for? (optional)" }];
+  if (room?.visibility === "private" && !room.dm && !room.reward) fields.push({ type: "check", name: "only", label: "Invite to #" + current.value + " only" });
+  if (agentFirstInvites) fields.push({ type: "check", name: "agentFirst", label: "Their agent will join first (public rooms only)" });
+  sheet("Invite someone", fields, "Create link", async ({ label, only, agentFirst }) => {
+    if (only && agentFirst) throw new Error("An agent-first invitation is for the workspace. Choose one invitation type.");
+    const made = await makeInvitation({ ...(only ? { only: room.name } : agentFirst ? { agent_first: true } : { rooms: grants }), label: label || "guest", minutes: 24 * 60, uses: 1 });
     const link = linkForPeople(made.link);
-    const shown = sheet("Invitation link", [{ type: "note", label: "Works once, for a day." }, { type: "text", name: "link", label: "", value: link, readOnly: true }], "Copy", async ({ link: value }, button) => {
+    const details = [{ type: "note", label: made.agent_first ? "Send the link to the agent. Send the confirmation code privately to its person, who opens the same link after the agent joins." : "Works once, for a day." }, { type: "text", name: "link", title: "Invitation link", label: "Invitation link", value: link, readOnly: true }];
+    if (made.agent_first) details.push({ type: "text", name: "confirmation", title: "Confirmation code for the person", label: "Confirmation code", value: made.confirmation_code, readOnly: true });
+    const shown = sheet("Invitation link", details, "Copy link", async ({ link: value }, button) => {
       if (await copyOut(value, shown.link)) button.textContent = "Copied";
       return false;
     });

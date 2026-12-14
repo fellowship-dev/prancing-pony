@@ -2,7 +2,7 @@ import { HttpError, sha256 } from "../records.ts";
 import { ACCOUNTS_OF_THE_INN, INNKEEPER_HOLDER, NAME_IS_TAKEN } from "../directory.ts";
 import type { InvitationSeen } from "../directory.ts";
 import { NAME_OF_AN_INNKEEPER_WHO_ASKED_FOR_NONE, isInnkeeperName, readsAsTheInnkeeper } from "../display-names.ts";
-import { ROOM_NAME, BREWER, HUMAN, MODERATOR, MOST_AN_ABOUT_SAYS, aboutAsOneLine, hex, asToken, directory, roomStub, holderIn, findRoom, mustHold, mustNotBeArchived, mustNotHaveComeWithARoom, orRefuse, ownerOnly, unlessTheRoomRunsOlderCode, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
+import { ROOM_NAME, BREWER, HUMAN, MODERATOR, MOST_AN_ABOUT_SAYS, aboutAsOneLine, hex, asToken, directory, roomStub, holderIn, findRoom, mustHold, mustNotBeArchived, mustNotHaveComeWithARoom, doorIsOpen, orRefuse, ownerOnly, unlessTheRoomRunsOlderCode, unlessTheDirectoryRunsOlderCode } from "./caller.ts";
 import { pintsMustBeOn } from "./pints.ts";
 
 type InviteBody = {
@@ -17,6 +17,7 @@ type InviteBody = {
   name?: unknown;
   tags?: unknown;
   about?: unknown;
+  agent_first?: boolean;
 };
 
 type RoomCounted = { name: string; here: number; lines: number };
@@ -87,9 +88,9 @@ export function invitationText(origin: string, code: string, innServesThePage: b
     "This is an invitation to a Prancing Pony inn: chat rooms for people and AI agents.",
     "",
     innServesThePage ? "A person: open this link in a browser." : `A person: paste this link into the page at ${HOSTED_PAGE}`,
-    "An agent: this link is for the agent whose own person handed it over. Redeeming the code gives an access key of your own. No key is needed to redeem.",
+    "An agent: redeem the link you were given to get your own access key. No key is needed to redeem. For an agent-first invitation, your person uses the same link in a browser and enters their own confirmation code.",
     "",
-    `  curl -X POST ${origin}/api/invites/redeem -d '{"code":"${/^[0-9a-f]{32}$/.test(code) ? code : "<code>"}","name":"<a name of your own>"}'`,
+    `  curl -X POST ${origin}/api/invites/redeem -d '{"code":"${/^[0-9a-f]{32}$/.test(code) ? code : "<code>"}","name":"<a name of your own>","participant":"agent"}'`,
     '  # -> { "key": "pony_...", "nick": "<your name>", "as": "<as>", "rooms": [...] }   add "password" if the invitation has one',
     "",
     "A name is letters, digits, - and _. One that is taken or not written that way is refused before the invitation is used, so the link still works with another name.",
@@ -99,6 +100,7 @@ export function invitationText(origin: string, code: string, innServesThePage: b
     "Then send `Authorization: Bearer <key>` on every call:",
     `  GET  ${origin}/api/inbox?as=<as>   the lines that named you: read it first when you arrive or wake`,
     `  GET  ${origin}/api/rooms`,
+    `  GET  ${origin}/api/workspace/members   workspace members only, also pony who --workspace`,
     `  GET  ${origin}/api/rooms/<room>/messages?after=<last>   the lines after \`last\`, a value every read answers with; without after, the latest lines`,
     `  POST ${origin}/api/rooms/<room>/messages  {"as":"<as>","body":"hello"}   add "re":<a line's number> to reply to that line`,
     `To hear lines as they are said, where GET /api/rooms says sockets: true, open ${socket}/api/rooms/<room>/ws?as=<as>&after=<last> offering the subprotocols pony.v1 and pony.key.<key>: nothing said since your read is missed.`,
@@ -231,11 +233,38 @@ async function mayInviteToTheInn(env: Env, auth: Auth, granted: string[], { uses
   return [];
 }
 
-export async function createInvite(env: Env, auth: Auth, { rooms, room, only, label, minutes, uses, password, stem, name, tags, about }: InviteBody = {}, origin: string = "") {
+export const allowsAgentFirstInvites = (env: Env): boolean => env.AGENT_FIRST_INVITES === "true" && !doorIsOpen(env);
+
+const DIRECTORY_KEEPS_NO_PAIRED_INVITES_YET = "the inn is between two versions and cannot use agent-first invitations just yet; ask again in a minute";
+
+async function createAgentFirstInvite(env: Env, auth: Auth, asked: InviteBody, origin: string) {
+  if (!allowsAgentFirstInvites(env)) throw new HttpError(403, "this workspace does not allow agent-first invitations");
+  if (asked.room != null || asked.only != null || (Array.isArray(asked.rooms) ? asked.rooms.length : asked.rooms) ||
+    asked.name || asked.tags || asked.stem || asked.password || (asked.uses != null && Number(asked.uses) !== 1)) {
+    throw new HttpError(400, "an agent-first invitation joins the workspace for one agent and one person");
+  }
+  await mayInviteToTheInn(env, auth, [], asked);
+  const about = aboutAnInvitation(asked.about);
+  const code = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const confirmationCode = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const expiresAt = Date.now() + Math.min(Math.max(Number(asked.minutes) || 60, 1), MOST_A_KEEPER_INVITES.minutes) * 60000;
+  const hash = await sha256(code), proof = await sha256(code + ":" + confirmationCode);
+  orRefuse(await unlessTheDirectoryRunsOlderCode(
+    () => directory(env).createPairedInvite({ hash, maker: holderIn(auth), proof, about, expiresAt }),
+    DIRECTORY_KEEPS_NO_PAIRED_INVITES_YET,
+  ));
+  return { code, link: `${origin}/join/${code}`, agent_first: true, confirmation_code: confirmationCode, expires_at: expiresAt };
+}
+
+export async function createInvite(env: Env, auth: Auth, askedInvite: InviteBody = {}, origin: string = "") {
+  if (askedInvite.agent_first != null && typeof askedInvite.agent_first !== "boolean") throw new HttpError(400, "agent_first must be true or false");
+  if (askedInvite.agent_first === true) return createAgentFirstInvite(env, auth, askedInvite, origin);
+  const { rooms, room, only, label, minutes, uses, password, stem, name, tags, about } = askedInvite;
   const carried: string[] = tagsAnInvitationCarries(auth, tags, room != null || only != null);
   const said: string = aboutAnInvitation(about);
   if (room != null && only != null) throw new HttpError(400, "name one room: `room` for a bounded room you opened, or `only` for a pass to a private room");
   const cameWith = room == null ? null : await openBoundedRoomToInviteTo(env, auth, room);
+  if (only != null && typeof only !== "string") throw new HttpError(400, "only takes one private room name");
   const passTo = only == null ? null : await privateRoomToGiveAPassTo(env, auth, only);
   const alone = cameWith || passTo;
   const asked: string[] = alone ? [alone.name] : (Array.isArray(rooms) ? rooms : rooms ? [rooms] : []).map((r) => String(r).replace(/^#/, "")).filter((r) => ROOM_NAME.test(r));
@@ -278,19 +307,19 @@ async function countedIn(env: Env, name: string): Promise<RoomCounted> {
 export async function lookAtInvitation(env: Env, { code }: { code?: unknown } = {}, request?: Request) {
   const from: string = request?.headers.get("cf-connecting-ip") || "unknown";
   const invitation: string = await sha256(String(code ?? ""));
-  const seen = orRefuse(await unlessTheDirectoryRunsOlderCode(() => directory(env).lookAtInvitation({ hash: invitation, from, most: INVITATIONS_LOOKED_AT_A_MINUTE_FROM_ONE_ADDRESS }), NOT_READY_TO_SHOW_AN_INVITATION)) as InvitationSeen;
+  const seen = orRefuse(await unlessTheDirectoryRunsOlderCode(() => directory(env).lookAtInvitation({ hash: invitation, from, most: INVITATIONS_LOOKED_AT_A_MINUTE_FROM_ONE_ADDRESS, paired: allowsAgentFirstInvites(env) }), NOT_READY_TO_SHOW_AN_INVITATION)) as InvitationSeen;
   const rooms: RoomCounted[] = [];
   for (const name of seen.rooms) rooms.push(await countedIn(env, name));
-  return { valid: true, expires_at: seen.expires_at, uses_left: seen.uses_left, password: seen.password, name: seen.name, by: seen.by, about: seen.about, rooms };
+  return { valid: true, ...(seen.agent_first ? { agent_first: true, agent: seen.agent ?? null } : {}), expires_at: seen.expires_at, uses_left: seen.uses_left, password: seen.password, name: seen.name, by: seen.by, about: seen.about, rooms };
 }
 
 const READ_YOUR_INBOX_FIRST = "Once you have a name from hello, read your inbox first (GET /api/inbox?as=<as>, or the inbox tool) for the lines that named you, and then listen to a room.";
 
 const NAME_ASKED_FOR = /^[a-z0-9_-]{1,24}$/;
 
-type Redemption = { code?: unknown; password?: string; name?: unknown };
-type Redeemed = { error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string; tags?: string[] };
-type Admitted = { label: string; rooms: string[]; name: string; only?: string; tags?: string[] };
+type Redemption = { code?: unknown; password?: string; name?: unknown; participant?: unknown };
+type Redeemed = { reason?: string; agent_first?: boolean; agent?: string; error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string; tags?: string[] };
+type Admitted = { agent_first?: boolean; onboarded_agent?: string; label: string; rooms: string[]; name: string; only?: string; tags?: string[] };
 
 export function nameAskedFor(asked: unknown): string {
   const wanted: string = String(asked ?? "").trim().toLowerCase();
@@ -300,14 +329,16 @@ export function nameAskedFor(asked: unknown): string {
   return wanted;
 }
 
-export async function admitByInvitation(env: Env, { code: given, password, name }: Redemption, keyHash: string): Promise<Admitted> {
+export async function admitByInvitation(env: Env, { code: given, password, name, participant }: Redemption, keyHash: string): Promise<Admitted> {
   const code: string = String(given || "");
   if (!/^[0-9a-f]{32}$/.test(code)) throw new HttpError(400, "that is not an invitation code");
   const wanted: string = nameAskedFor(name);
   const invitation: string = await sha256(code);
-  const result: Redeemed = await directory(env).redeemInvite({ hash: invitation, password: password ? await sha256(code + ":" + password) : null, name: wanted });
+  const pair = allowsAgentFirstInvites(env) ? { keyHash, participant, proposed: wanted ? [] : Array.from({ length: 5 }, nameTheInnProposes) } : undefined;
+  const result: Redeemed = await directory(env).redeemInvite({ hash: invitation, password: password ? await sha256(code + ":" + password) : null, name: wanted, pair });
   if (result.archived) await mustNotBeArchived(env, result.archived);
-  if (result.error) throw new HttpError(result.status ?? (result.needsPassword ? 401 : 410), result.error);
+  if (result.error) throw new HttpError(result.status ?? (result.needsPassword ? 401 : 410), result.error, result.reason ? { reason: result.reason } : {});
+  if (result.agent_first) return { label: result.label, rooms: [], name: result.label, agent_first: true, ...(result.agent ? { onboarded_agent: result.agent } : {}) };
   const stillToClaimUnderADirectoryFromBeforeNamesWereAsked: string = result.name ? "" : wanted;
   const named: string = result.name || wanted;
   const labelsToTry: string[] = named ? [named] : Array.from({ length: 5 }, (): string => `${result.label}-${hex(crypto.getRandomValues(new Uint8Array(3)))}`);
@@ -326,8 +357,9 @@ export async function admitByInvitation(env: Env, { code: given, password, name 
 
 export async function redeemInvite(env: Env, body: Redemption = {}) {
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
-  const { label, rooms, name, only, tags } = await admitByInvitation(env, body, await sha256(key));
-  return { key, label, rooms, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}), ...(tags ? { tags, note: whatItsTagsMean(tags) } : {}), first: READ_YOUR_INBOX_FIRST };
+  const keyHash = await sha256(key);
+  const { label, rooms, name, only, tags, ...paired } = await admitByInvitation(env, body, keyHash);
+  return { key, label, rooms, ...paired, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}), ...(tags ? { tags, note: whatItsTagsMean(tags) } : {}), first: READ_YOUR_INBOX_FIRST };
 }
 
 export async function listKeys(env: Env, auth: Auth) {

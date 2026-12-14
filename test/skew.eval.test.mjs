@@ -16,6 +16,29 @@ const older = OLDER ? await import(pathToFileURL(olderDoors).href) : null;
 const withoutOlder = older ? false : "NOT RUN: PONY_OLDER names no checkout of an older commit, so no door here was tried against the rooms and the directory of older code";
 const NEWER = { Room, Directory };
 
+test("ordinary invitations work during an agent-first rollout and keep their scope across the upgrade", { skip: withoutOlder }, async () => {
+  const env = makeEnv({ AGENT_FIRST_INVITES: "true" }, { Directory: older.Directory });
+  const call = serverOn(env);
+  const invite = (body) => call("POST", "/api/invites", OWNER, body);
+  const redeem = (code, name, participant) => call("POST", "/api/invites/redeem", null, { code, name, participant });
+  const ordinary = await invite({ uses: 2 });
+  const first = await redeem(ordinary.data.code, "sam", "agent");
+  assert.equal(first.status, 201);
+  if (!older.Directory.prototype.createPairedInvite) {
+    const refused = await invite({ agent_first: true });
+    assert.equal(refused.status, 503);
+    assert.equal(refused.data.link, undefined);
+  }
+  env.DIRECTORY.wakesAs(Directory);
+  const second = await redeem(ordinary.data.code, "pip", "person");
+  assert.equal(second.status, 201);
+  const roster = await call("GET", "/api/workspace/members", first.data.key);
+  assert.deepEqual(roster.data.members.map(({ nick }) => nick), ["pip", "sam"]);
+  const pair = await invite({ agent_first: true });
+  assert.equal(pair.status, 201);
+  assert.equal((await redeem(pair.data.code, "robin", "agent")).status, 201);
+});
+
 function innOf({ classes = NEWER, doors = worker, side = "" } = {}) {
   const env = makeEnv({ PINTS: "true" }, classes);
   const inn = { env, doors, side, answers: [], seats: {}, jobs: {} };
