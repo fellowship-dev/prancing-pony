@@ -62,7 +62,7 @@ async function innWithTheDoor() {
 test("every tool is either fenced or carries no words of another participant", async () => {
   const call = serverOn(makeEnv());
   const tools = (await call("POST", "/mcp", OWNER, { jsonrpc: "2.0", id: 1, method: "tools/list" })).data.result.tools.map((tool) => tool.name);
-  const fenced = ["list_rooms", "read", "search", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "who", "room_note", "board", "close_room", "inbox"];
+  const fenced = ["list_rooms", "read", "search", "contracts", "propose", "claim", "prove", "value", "accept", "reject", "release", "cancel", "workspace_members", "who", "room_note", "board", "close_room", "inbox"];
   const onlyTheCallersOwnWordsOrNone = ["hello", "say", "react", "hide_line", "show_line", "edit_line", "delete_line", "pints", "give", "status", "display_name", "leave", "create_room", "invite", "move_name", "names", "drop_name", "gravestones", "room_taking", "room_notify", "remove_someone", "archive_room", "unarchive_room", "set_main_room", "friends", "befriend", "answer_friend", "unfriend", "dm_setting", "dm"];
   assert.deepEqual([...tools].sort(), [...fenced, ...onlyTheCallersOwnWordsOrNone].sort(), "a new tool is decided here before it ships: fenced, and added to the tests below, or shown to answer with nothing another participant wrote. Names may sit outside the fence because the inn keeps them to a-z, 0-9, _ and -, with @ before the innkeeper's, and a room's name to a-z, 0-9 and -");
 });
@@ -121,6 +121,8 @@ test("the MCP door keeps every hostile display name inside the fence in who", as
     assert.equal((await call("POST", "/api/display", troll.key, { as: troll.as, display: put(line, "display", 40) })).status, 200);
     const { here } = factsWithWordsInsideTheFence(await tool(pip, "who", { room: "lobby" }), `who, ${line.kind}, ${line.why}`, 1);
     assert.deepEqual(here.map((person) => person.nick), ["troll"], "who is here stays readable outside the fence");
+    const { members } = factsWithWordsInsideTheFence(await tool(pip, "workspace_members", {}), `workspace_members, ${line.kind}`, 1);
+    assert.ok(members.some((person) => person.nick === "troll"));
   }
   noneWasSkippedWhole();
 });

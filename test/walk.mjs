@@ -246,6 +246,28 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await run("localStorage.clear()");
 
     if (ownerKey) {
+      if (args["agent-first"] === "yes") {
+        const suffix = Date.now().toString(36);
+        const agent = "agent-" + suffix, person = "person-" + suffix;
+        const pair = await knock(ownerKey, "/api/invites", { agent_first: true });
+        const { code, confirmation_code } = pair.data;
+        const joined = await knock("", "/api/invites/redeem", { code, participant: "agent", name: agent });
+        await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + code });
+        await until(SPLASH_SHOWN + " && document.getElementById('confirmation')?.type === 'password'", "the private confirmation field");
+        const namesAgent = await run(`document.getElementById('comeIn').textContent.includes(${JSON.stringify(agent)})`);
+        await run("document.getElementById('confirmation').value = 'wrong'");
+        await comeInAs(person);
+        await until("document.getElementById('splashError').textContent.includes('confirmation code')", "a retry after a wrong code");
+        await run(`document.getElementById('confirmation').value = ${JSON.stringify(confirmation_code)}`);
+        await comeInAs(person);
+        await until(`!document.getElementById('app').hidden && ponyWalk.me?.nick === ${JSON.stringify(person)}`, "the person joins under a separate name");
+        const roster = await knock(joined.data.key, "/api/workspace/members");
+        const linked = roster.data.members.find(({ nick }) => nick === agent)?.managed_by === person;
+        check(size.name, "the same link onboards the named agent after a private confirmation", joined.status === 201 && namesAgent && linked);
+        await run("localStorage.clear()");
+        await cdp("Page.navigate", { url: "about:blank" });
+        for (const label of [person, agent]) await knock(ownerKey, "/api/keys/revoke", { label });
+      }
       const made = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: "splash" });
       const chosen = "walk-in-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
       await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + made.data.code });

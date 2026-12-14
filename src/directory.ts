@@ -97,7 +97,7 @@ const hashNobodyHolds = (): string => [...crypto.getRandomValues(new Uint8Array(
 const hostOf = (address: string): string => (URL.canParse(address) ? new URL(address).host : address);
 const inOrder = (one: string, other: string): [string, string] => (one < other ? [one, other] : [other, one]);
 export type InvitationMaker = { name: string; display: string | null };
-export type InvitationSeen = { expires_at: number; uses_left: number; password: boolean; name: string | null; by: InvitationMaker | null; about: string | null; rooms: string[] };
+export type InvitationSeen = { agent_first?: boolean; agent?: string; expires_at: number; uses_left: number; password: boolean; name: string | null; by: InvitationMaker | null; about: string | null; rooms: string[] };
 const NO_SUCH_INVITATION = "no such invitation: it is wrong, used up or over";
 const LOOKED_AT_TOO_OFTEN = "too many invitations looked at from this address in a minute; wait a minute and look again";
 
@@ -126,6 +126,19 @@ export interface ArtifactLeft {
   title: string;
   at?: number;
 }
+
+type PairedInvite = {
+  hash: string;
+  maker: string;
+  proof: string;
+  about: string;
+  expires_at: number;
+  agent: string | null;
+  person: string | null;
+};
+
+type PairRequest = { keyHash: string; participant: unknown; proposed: string[] };
+type PairedRedemption = { error?: string; reason?: string; status?: number; label?: string; agent_first?: boolean; agent?: string };
 
 export interface ArtifactCopy {
   id: string;
@@ -165,6 +178,10 @@ export class Directory extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_makers (hash TEXT PRIMARY KEY, holder TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_tags (hash TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (hash, tag))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invite_abouts (hash TEXT PRIMARY KEY, about TEXT NOT NULL)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS paired_invites (
+      hash TEXT PRIMARY KEY, maker TEXT NOT NULL, proof TEXT NOT NULL, about TEXT NOT NULL,
+      expires_at INTEGER NOT NULL, agent TEXT, person TEXT)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS agent_managers (agent TEXT PRIMARY KEY, person TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_keys (label TEXT PRIMARY KEY, room TEXT NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
@@ -707,8 +724,74 @@ export class Directory extends DurableObject {
     return { tags: carried, about };
   }
 
-  lookAtInvitation({ hash, from, most, now = Date.now() }: { hash: string; from: string; most: number; now?: number }): InvitationSeen | Refusable {
+  createPairedInvite({ hash, maker, proof, about, expiresAt }: { hash: string; maker: string; proof: string; about: string; expiresAt: number }): Refusable {
+    if (!this.keyIsAlive(maker)) return { error: "this inviter is no longer a member", status: 403 };
+    this.sql.exec("DELETE FROM paired_invites WHERE expires_at <= ? OR person IS NOT NULL", Date.now());
+    this.sql.exec("INSERT INTO paired_invites (hash, maker, proof, about, expires_at) VALUES (?, ?, ?, ?, ?)", hash, maker, proof, about, expiresAt);
+    return {};
+  }
+
+  pairedInvite(hash: string): PairedInvite | undefined {
+    return this.sql.exec("SELECT * FROM paired_invites WHERE hash = ?", hash).toArray()[0];
+  }
+
+  pairedInviteIsLive(invite: PairedInvite, now: number): boolean {
+    return !invite.person && invite.expires_at > now && this.keyIsAlive(invite.maker) && (!invite.agent || (this.keyIsAlive(invite.agent) && this.holderOf(invite.agent) === invite.agent));
+  }
+
+  redeemPairedInvite(hash: string, proof: string | null, name: string, { keyHash, participant, proposed }: PairRequest): PairedRedemption {
+    return this.ctx.storage.transactionSync(() => {
+      const invite = this.pairedInvite(hash);
+      if (!invite || !this.pairedInviteIsLive(invite, Date.now())) return { error: "this invitation is not valid any more", status: 410 };
+      if (participant !== "agent" && participant !== "person") return { error: "choose whether you join as the agent or its person", status: 400 };
+      const asPerson = participant === "person";
+      if (!asPerson && invite.agent) return { error: "the agent already joined; only its person can still use this invitation", status: 410 };
+      if (asPerson && invite.proof !== proof) return { error: "this invitation needs the person's confirmation code", status: 401, reason: "confirmation_required" };
+      if (asPerson && !invite.agent) return { error: "the agent must join before its person", status: 409 };
+      const nick = name || this.nameFreeForANewKey("", proposed);
+      if (!nick) return { error: NO_FREE_NAME, status: 503 };
+      if (this.isRefusedToANewKeyThatWouldBeLabelledWithIt(nick) || !this.createKey({ hash: keyHash, label: nick, rooms: [] })) return { error: NAME_IS_TAKEN, status: 409 };
+      if (!this.claimNick(nick, nick)) throw new Error(NAME_IS_TAKEN);
+      if (!asPerson) {
+        this.sql.exec("INSERT INTO agent_managers (agent) VALUES (?)", nick);
+        this.sql.exec("UPDATE paired_invites SET agent = ? WHERE hash = ?", nick, hash);
+        return { label: nick, agent_first: true };
+      }
+      this.sql.exec("UPDATE agent_managers SET person = ? WHERE agent = ?", nick, invite.agent);
+      this.sql.exec("UPDATE paired_invites SET person = ? WHERE hash = ?", nick, hash);
+      return { label: nick, agent: invite.agent, agent_first: true };
+    });
+  }
+
+  workspaceMembers(): { nick: string; agent?: "unclaimed" | "claimed"; managed_by?: string }[] {
+    return this.sql.exec(`
+      SELECT nicks.nick, nicks.holder, agent_managers.person, agent_managers.agent
+      FROM nicks
+      LEFT JOIN keys ON keys.label = nicks.holder
+      LEFT JOIN room_keys ON room_keys.label = nicks.holder
+      LEFT JOIN removed ON removed.holder = nicks.holder
+      LEFT JOIN hooks ON hooks.label = nicks.holder
+      LEFT JOIN oauth_grants ON oauth_grants.label = nicks.holder
+      LEFT JOIN keys AS sponsor ON sponsor.label = oauth_grants.under
+      LEFT JOIN removed AS former ON former.holder = oauth_grants.under
+      LEFT JOIN agent_managers ON agent_managers.agent = nicks.holder
+      WHERE room_keys.label IS NULL AND removed.holder IS NULL AND hooks.label IS NULL
+        AND (keys.label IS NOT NULL OR nicks.holder = ?)
+        AND (oauth_grants.label IS NULL OR (oauth_grants.access_expires_at > ?
+          AND (oauth_grants.under IN (?, ?) OR (sponsor.label IS NOT NULL AND former.holder IS NULL))))
+      ORDER BY nicks.nick`, INNKEEPER_HOLDER, Date.now(), UNDER_NOBODY, INNKEEPER_HOLDER).toArray().map(({ nick, holder, person, agent }) => ({
+        nick: holder === INNKEEPER_HOLDER ? "@" + nick : nick,
+        ...(person && this.keyIsAlive(person) && this.holderOf(person) === person ? { agent: "claimed", managed_by: person } : agent ? { agent: "unclaimed" } : {}),
+      }));
+  }
+
+  lookAtInvitation({ hash, from, most, now = Date.now(), paired = false }: { hash: string; from: string; most: number; now?: number; paired?: boolean }): InvitationSeen | Refusable {
     if (isOverALimitOfAMinute(this.invitationLooksCounted, from, most, now)) return { error: LOOKED_AT_TOO_OFTEN, status: 429 };
+    const pair = paired ? this.pairedInvite(hash) : null;
+    if (pair) {
+      if (!this.pairedInviteIsLive(pair, now)) return { error: NO_SUCH_INVITATION, status: 404 };
+      return { agent_first: true, ...(pair.agent ? { agent: pair.agent } : {}), expires_at: pair.expires_at, uses_left: 1, password: true, name: null, by: this.makerOfAnInvitation(pair.maker), about: pair.about || null, rooms: [] };
+    }
     const row = this.sql.exec("SELECT rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
     const made = this.sql.exec("SELECT holder FROM invite_makers WHERE hash = ?", hash).toArray()[0];
     const cameWith = this.sql.exec("SELECT room FROM room_invites WHERE hash = ?", hash).toArray()[0];
@@ -745,8 +828,9 @@ export class Directory extends DurableObject {
     return this.labelWasEverGiven(name) || this.isKeptFrom(name, name) || readsAsTheInnkeeper(name);
   }
 
-  redeemInvite({ hash, password, name = "" }: { hash: string; password: string | null; name?: string }) {
+  redeemInvite({ hash, password, name = "", pair }: { hash: string; password: string | null; name?: string; pair?: PairRequest }) {
     const row = this.sql.exec("SELECT label, rooms, password, uses_left, expires_at FROM invites WHERE hash = ?", hash).toArray()[0];
+    if (!row && pair) return this.redeemPairedInvite(hash, password, name, pair);
     if (!row || row.uses_left < 1 || row.expires_at < Date.now()) return { error: "this invitation is not valid any more" };
     const made = this.sql.exec("SELECT holder FROM invite_makers WHERE hash = ?", hash).toArray()[0];
     if (made && !this.keyIsAlive(made.holder)) return { error: "this invitation is not valid any more" };

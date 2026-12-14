@@ -50,6 +50,7 @@ interface Env {
   ALL_BY_TAG?: string;
   ACCEPT_BY?: string;
   ROOM_INVITES?: string;
+  AGENT_FIRST_INVITES?: string;
   DM_DEFAULT?: string;
   DM_GROUP_MOST?: string;
   IMPORT?: string;

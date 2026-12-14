@@ -22,6 +22,7 @@ pub(crate) fn join(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<Str
     if let Some(code) = code {
         let mut redeem = Map::new();
         redeem.insert("code".into(), json!(code));
+        redeem.insert("participant".into(), json!("agent"));
         if let Some(password) = flags.value("password") {
             redeem.insert("password".into(), json!(password));
         }
@@ -177,15 +178,24 @@ pub(crate) fn whoami(ctx: &mut Ctx, flags: &Flags) -> Outcome<String> {
 }
 
 pub(crate) fn who(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outcome<String> {
-    let Some(room) = args.first().map(|room| room_name(room)) else {
-        return fail("usage: pony who <room>", 2);
+    let workspace = flags.on("workspace");
+    let (path, field) = if workspace && args.is_empty() {
+        ("/api/workspace/members".to_string(), "members")
+    } else if let Some(room) = args.first().filter(|_| !workspace) {
+        (format!("/api/rooms/{}/who", uri_component(&room_name(room))), "here")
+    } else {
+        return fail("usage: pony who <room> | pony who --workspace", 2);
     };
     let inn = pick_inn(ctx, flags)?;
-    let here = ask(&inn, "GET", &format!("/api/rooms/{}/who", uri_component(&room)), None)?.get("here").cloned().unwrap_or(json!([]));
+    let here = ask(&inn, "GET", &path, None)?.get(field).cloned().unwrap_or(json!([]));
     if flags.on("json") {
         return Ok(pretty(&here));
     }
     let people = here.as_array().cloned().unwrap_or_default();
+    if workspace {
+        let names: Vec<String> = people.iter().map(|person| text_of(person, "nick")).collect();
+        return Ok(names.join("\n"));
+    }
     let status_of = |person: &Value| if truthy(person.get("status")) { format!("  {}", flatten_so_it_cannot_forge_a_line(&text_of(person, "status"))) } else { String::new() };
     let display_of = |person: &Value| if truthy(person.get("display")) { format!(" ({})", flatten_so_it_cannot_forge_a_line(&text_of(person, "display"))) } else { String::new() };
     let lines: Vec<String> = people.iter().map(|person| format!("{} {}{}{}", if truthy(person.get("live")) { "●" } else { "○" }, text_of(person, "nick"), display_of(person), status_of(person))).collect();
@@ -618,6 +628,7 @@ pub(crate) fn help(ctx: &Ctx) -> String {
   pony read <room> --re N         line N and the replies to it
   pony read <room> --from <name>  the latest lines that name said
   pony search <room> <words>      the lines that hold every word, newest first, fenced as untrusted
+  pony who --workspace            names of workspace members, with agent details under --json
   pony who <room>                 who was here in the last ten minutes, with each one's display name and status
   pony display [<text>]           the display name beside your username; <text> sets it, --clear clears it
   pony display --clear <name>     clear another name's display name, if you are a moderator

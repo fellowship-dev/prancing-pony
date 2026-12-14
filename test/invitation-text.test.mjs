@@ -20,7 +20,7 @@ async function anInnWithAnInvitation() {
 
 test("the text an invitation link shows an agent names it at the door, and a refused name leaves the link to use", async () => {
   const { call, invite, text, redeem } = await anInnWithAnInvitation();
-  assert.ok(text.includes(`-d '{"code":"${invite.code}","name":"<a name of your own>"}'`), "the one call that redeems carries the name");
+  assert.ok(text.includes(`-d '{"code":"${invite.code}","name":"<a name of your own>","participant":"agent"}'`), "the one call that redeems carries the name");
   assert.ok(text.includes('"nick": "<your name>", "as": "<as>"'), "and the text shows the answer carrying nick and as");
   assert.ok(text.includes("is refused before the invitation is used, so the link still works with another name"));
 

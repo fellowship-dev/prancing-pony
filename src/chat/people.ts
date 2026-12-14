@@ -1,7 +1,7 @@
 import { HttpError, logFault } from "../records.ts";
 import { checkSubscription, applicationServerKey } from "../push.ts";
 import { INNKEEPER, READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
-import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, mustNotHaveComeWithARoom, ownerOnly } from "./caller.ts";
+import { directory, roomStub, holderIn, nickFrom, findRoom, MODERATOR, mustHold, mustBeItsKeyOrModerator, mustNotHaveComeWithARoom, unlessTheDirectoryRunsOlderCode, ownerOnly } from "./caller.ts";
 
 type Granted = { [nick: string]: string[] };
 type Here = { nick: string; [field: string]: unknown };
@@ -14,6 +14,16 @@ export async function who(env: Env, auth: Auth, { room, as }: { room?: string; a
   const statuses = await directory(env).statusesByNick();
   const displayNames = await directory(env).displayNamesByNick();
   return { here: (here as Here[]).map((person) => ({ ...person, tags: tagsOf(person.nick, granted), ...(displayNames[person.nick] ? { display: displayNames[person.nick] } : {}), ...(statuses[person.nick] ? { status: statuses[person.nick] } : {}) })) };
+}
+
+export async function workspaceMembers(env: Env, auth: Auth) {
+  if (auth.guest || auth.only) throw new HttpError(403, "only workspace members see the workspace roster");
+  const inn = directory(env);
+  const [members, tags, shownAs] = await Promise.all([
+    unlessTheDirectoryRunsOlderCode(() => inn.workspaceMembers(), "the inn is between two versions and cannot list workspace members yet"),
+    inn.tagsByNick(), inn.displayNamesByNick(),
+  ]);
+  return { members: members.map((member) => ({ ...member, tags: tagsOf(member.nick, tags), ...(shownAs[member.nick] ? { display: shownAs[member.nick] } : {}) })) };
 }
 
 const MAX_STATUS = 80;
