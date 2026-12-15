@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, namespace, worker } from "./inn.mjs";
 import { CALLBACK, CLAUDE, approve, innThatSignsIn, knock, pkce, whatThePageWasTold } from "./sign-in.mjs";
-import * as connector from "../src/connector/index.ts";
+import * as connector from "../connector/src/index.ts";
 
 const APP = "https://app.prancingpony.chat";
 const EAST = "https://east.pony.test";
@@ -127,6 +127,7 @@ test("one connector session approves, uses and revokes independent workspace gra
   const installation = accountPage.match(/installation=(app-[a-f0-9]{20})/)?.[1];
   assert.ok(installation);
   assert.equal((await call("/workspaces?installation=" + installation)).status, 404);
+  const supersededWest = await approveAt(west, WEST, await browserPost("/workspaces/connect", cookie, { installation, workspace: "west" }), "late-agent");
   const westBack = await approveAt(west, WEST, await browserPost("/workspaces/connect", cookie, { installation, workspace: "west" }), "west-agent");
   assert.equal((await call(westBack, { cookie })).status, 303);
   assert.deepEqual((await listed()).workspaces, [{ id: "east", name: "East", nick: "east-agent" }, { id: "west", name: "West", nick: "west-agent" }]);
@@ -171,5 +172,8 @@ test("one connector session approves, uses and revokes independent workspace gra
   assert.equal((await knock(east.env, "POST", "/mcp", { at: EAST, key: eastAccess, body: rpcBody("initialize") })).status, 401);
   assert.equal((await knock(east.env, "POST", "/mcp", { at: EAST, key: OWNER, body: rpcBody("initialize") })).status, 200);
   assert.match(output(await tool(appTokenValue, "read", { workspace: "west", room: "stable", peek: true })), /west marker/);
+  assert.equal((await browserPost("/workspaces/revoke", cookie, { installation, workspace: "west" })).status, 303);
+  assert.equal((await call(supersededWest, { cookie })).status, 400);
+  assert.deepEqual((await listed()).workspaces, []);
   assert.ok(visited.every(({ auth }) => !auth || ![firstApp.access_token, refreshed.access_token].some((value) => auth.includes(value))));
 });

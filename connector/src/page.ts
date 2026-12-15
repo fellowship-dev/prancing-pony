@@ -12,7 +12,7 @@ const cssHash = crypto.subtle.digest("SHA-256", css).then((digest) => btoa(Strin
 
 export async function page(title: string, content: string, status = 200, cookie = ""): Promise<Response> {
   const headers = {
-    ...PRIVATE, "content-type": "text/html; charset=utf-8",
+    ...PRIVATE, "referrer-policy": "same-origin", "content-type": "text/html; charset=utf-8",
     "content-security-policy": `default-src 'none'; style-src 'sha256-${await cssHash}'; form-action 'self' https:; frame-ancestors 'none'; base-uri 'none'`,
     ...(cookie ? { "set-cookie": cookie } : {}),
   };

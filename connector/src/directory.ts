@@ -1,18 +1,25 @@
-import { Directory } from "../directory.ts";
-import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex } from "../oauth.ts";
-import { sha256 } from "../records.ts";
+import { Directory } from "../../src/directory.ts";
+import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
+import { sha256 } from "../../src/records.ts";
 import { approvalAt, callbackAt, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 const MINUTE = 60 * 1000;
-const BROWSER_LIFETIME = 30 * 24 * 60 * MINUTE;
+export const INSTALLATION_SECONDS = 365 * 24 * 60 * 60;
 
 type Browser = { browser: string; installation: string };
 type Pending = Browser & { workspace: string; origin: string; request: string; verifier: string };
+type Answer = {
+  refused?: "session" | "workspace" | "retry" | "unavailable";
+  result?: Record<string, unknown>;
+  workspace?: string;
+  nick?: string;
+};
+
 type Link = { workspace: string; origin: string; nick: string; access: string; refresh: string; expires: number };
 
 function tokenPair(data: any) {
-  if (data?.scope !== "inn" || data.token_type !== "Bearer" || !/^pony_at_[a-f0-9]{64}$/.test(data.access_token)
+  if (data?.scope !== SCOPE || data.token_type !== "Bearer" || !/^pony_at_[a-f0-9]{64}$/.test(data.access_token)
     || !/^pony_rt_[a-f0-9]{64}$/.test(data.refresh_token) || !Number.isInteger(data.expires_in)
     || data.expires_in <= 0 || data.expires_in > 3600) return null;
   return { access: data.access_token as string, refresh: data.refresh_token as string, expires: Date.now() + data.expires_in * 1000 };
@@ -75,16 +82,17 @@ export class ConnectorDirectory extends Directory {
     const route = this.routes().find(({ id }) => id === selected);
     if (!browser || !route || !!installation === !!request) return null;
     const now = Date.now();
-    if (installation ? !this.owns(browser, installation) || this.linkOf(installation, route)
-      : !this.signInWaiting(request, now) || !this.sql.exec("SELECT 1 FROM connector_requests WHERE request = ? AND browser = ? AND expires > ?", request, browser, now).toArray()[0]) return null;
     const verifier = randomHex(32);
     const state = randomHex(32);
     const challenge = await challengeOf(verifier);
-    this.sql.exec("DELETE FROM connector_pending WHERE expires <= ?", now);
-    const active = this.sql.exec("SELECT state FROM connector_pending WHERE browser = ? AND installation = ? AND request = ?", browser, installation, request).toArray();
-    if (active.length >= 10) return null;
-    this.sql.exec("INSERT INTO connector_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)", await sha256(state), browser, installation, route.id, route.origin, request, verifier, now + 10 * MINUTE);
-    return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
+    const stateHash = await sha256(state);
+    return this.lock(request || installation + ":" + route.id, async () => {
+      if (installation ? !this.owns(browser, installation) || this.linkOf(installation, route)
+        : !this.signInWaiting(request, now) || !this.sql.exec("SELECT 1 FROM connector_requests WHERE request = ? AND browser = ? AND expires > ?", request, browser, now).toArray()[0]) return null;
+      this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND request = ? AND workspace = ?)", now, installation, request, route.id);
+      this.sql.exec("INSERT INTO connector_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stateHash, browser, installation, route.id, route.origin, request, verifier, now + 10 * MINUTE);
+      return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
+    });
   }
 
   async finishLink(browser: string, state: string, issuer: string, code: string, denied: boolean): Promise<string | null> {
@@ -93,11 +101,12 @@ export class ConnectorDirectory extends Directory {
     if (!waiting) return null;
     const route = this.routes().find(({ id, origin }) => id === waiting.workspace && origin === waiting.origin);
     if (!route) return null;
-    this.sql.exec("DELETE FROM connector_pending WHERE state = ?", stateHash);
     const initial = !!waiting.request;
     const key = initial ? waiting.request : waiting.installation + ":" + route.id;
     return this.lock(key, async () => {
       const now = Date.now();
+      if (!this.sql.exec("SELECT state FROM connector_pending WHERE state = ? AND expires > ?", stateHash, now).toArray()[0]) return null;
+      this.sql.exec("DELETE FROM connector_pending WHERE state = ?", stateHash);
       const request = initial ? this.signInWaiting(waiting.request, now) : null;
       if (initial ? !request : !this.owns(browser, waiting.installation) || this.linkOf(waiting.installation, route)) return null;
       if (denied && request) {
@@ -124,7 +133,7 @@ export class ConnectorDirectory extends Directory {
             if (!this.signInWaiting(waiting.request, Date.now())) return null;
             const approved = this.approveSignIn({ requestHash: waiting.request, keyIsTheInnkeepers: true, name: installation, codeHash });
             if (approved.error) return null;
-            this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, browser, new URL(request.client_id).hostname, Date.now() + BROWSER_LIFETIME);
+            this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, browser, new URL(request.client_id).hostname, Date.now() + INSTALLATION_SECONDS * 1000);
             this.sql.exec("DELETE FROM connector_requests WHERE request = ?", waiting.request);
           } else if (!this.owns(browser, installation) || this.linkOf(installation, route)) return null;
           this.sql.exec("INSERT INTO connector_links VALUES (?, ?, ?, ?, ?, ?, ?)", installation, route.id, route.origin, nick, tokens.access, tokens.refresh, tokens.expires);
@@ -144,6 +153,7 @@ export class ConnectorDirectory extends Directory {
     const route = this.routes().find(({ id }) => id === selected);
     if (!route || !this.owns(browser, installation)) return "missing";
     return this.lock(installation + ":" + selected, async () => {
+      this.sql.exec("DELETE FROM connector_pending WHERE installation = ? AND workspace = ?", installation, selected);
       const linked = this.linkOf(installation, route);
       if (!linked) return "missing";
       const ended = await tokenRequest(route, "/oauth/revoke", { token: linked.refresh }).catch(() => null);
@@ -166,15 +176,25 @@ export class ConnectorDirectory extends Directory {
     return { ...linked, ...tokens };
   }
 
-  async callWorkspace(accessHash: string, selected: string, id: string | number, name: string, args: object) {
-    const resource = mcpDoorAt(this.env.CONNECTOR_ORIGIN);
+  appFor(accessHash: string) {
     const caller = this.checkKey(accessHash);
-    if (caller?.oauth?.resource !== resource) return { refused: "session" };
+    return caller?.oauth?.resource === mcpDoorAt(this.env.CONNECTOR_ORIGIN)
+      && this.sql.exec("SELECT 1 FROM connector_installations WHERE installation = ? AND expires > ?", caller.label, Date.now()).toArray()[0] ? caller : null;
+  }
+
+  refreshGrant(asked: Parameters<Directory["refreshGrant"]>[0]): ReturnType<Directory["refreshGrant"]> {
+    const active = this.sql.exec("SELECT 1 FROM oauth_grants JOIN connector_installations ON connector_installations.installation = oauth_grants.label WHERE (refresh_hash = ? OR previous_refresh_hash = ?) AND expires > ?", asked.usedHash, asked.usedHash, asked.now ?? Date.now()).toArray()[0];
+    return active ? super.refreshGrant(asked) : { oauthError: "invalid_grant", description: "Sign in again to The Prancing Pony." };
+  }
+
+  async callWorkspace(accessHash: string, selected: string, id: string | number, name: string, args: object): Promise<Answer> {
+    const caller = this.appFor(accessHash);
+    if (!caller) return { refused: "session" };
     const route = this.routes().find(({ id: found }) => found === selected);
     if (!route) return { refused: "workspace" };
     const installation: string = caller.label;
     return this.lock(installation + ":" + route.id, async () => {
-      if (this.checkKey(accessHash)?.oauth?.resource !== resource) return { refused: "session" };
+      if (!this.appFor(accessHash)) return { refused: "session" };
       let linked = this.linkOf(installation, route);
       if (linked && linked.expires <= Date.now() + MINUTE) linked = await this.renew(installation, route, linked);
       if (!linked) return { refused: "workspace" };

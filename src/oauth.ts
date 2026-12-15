@@ -5,7 +5,7 @@ import { PAUSED_INN } from "./actions.ts";
 import type { AgentUnderAWing } from "./directory.ts";
 import SIGN_IN_PAGE from "../docs/authorize.html";
 
-const SCOPE = "inn";
+export const SCOPE = "inn";
 const PROTECTED_RESOURCE = "/.well-known/oauth-protected-resource";
 const AUTHORIZATION_SERVER = "/.well-known/oauth-authorization-server";
 const MCP_DOOR = "/mcp";

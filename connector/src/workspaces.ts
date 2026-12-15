@@ -1,3 +1,5 @@
+import { mcpDoorAt, SCOPE } from "../../src/oauth.ts";
+
 const CLIENT_DOCUMENT = "https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client.json";
 export const CALLBACK = "/workspaces/callback";
 
@@ -36,7 +38,7 @@ export function approvalAt(workspace: Workspace, origin: string, state: string, 
   const url = new URL("/oauth/authorize", workspace.origin);
   url.search = new URLSearchParams({
     client_id: CLIENT_DOCUMENT, redirect_uri: callbackAt(origin), response_type: "code", state,
-    code_challenge: challenge, code_challenge_method: "S256", resource: workspace.origin + "/mcp", scope: "inn",
+    code_challenge: challenge, code_challenge_method: "S256", resource: mcpDoorAt(workspace.origin), scope: SCOPE,
   }).toString();
   return url.href;
 }
@@ -44,12 +46,12 @@ export function approvalAt(workspace: Workspace, origin: string, state: string, 
 export async function tokenRequest(workspace: Workspace, path: "/oauth/token" | "/oauth/revoke", form: Record<string, string>): Promise<Response> {
   return workspace.service.fetch(new Request(workspace.origin + path, {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
-    body: new URLSearchParams({ ...form, client_id: CLIENT_DOCUMENT, resource: workspace.origin + "/mcp" }),
+    body: new URLSearchParams({ ...form, client_id: CLIENT_DOCUMENT, resource: mcpDoorAt(workspace.origin) }),
   }));
 }
 
 export async function toolRequest(workspace: Workspace, token: string, id: string | number, name: string, args: object): Promise<Response> {
-  return workspace.service.fetch(new Request(workspace.origin + "/mcp", {
+  return workspace.service.fetch(new Request(mcpDoorAt(workspace.origin), {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
     headers: { "content-type": "application/json", authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),

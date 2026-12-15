@@ -1,9 +1,9 @@
-import { TOOLS } from "../actions.ts";
-import { directory } from "../chat/caller.ts";
-import { INSTRUCTIONS } from "../mcp.ts";
-import { askToSignIn, discoveryDocument, formOf, mcpDoorAt, randomHex, saidOnceIn, signInChallenge, signInDoor } from "../oauth.ts";
-import { HttpError, sha256 } from "../records.ts";
-import { ConnectorDirectory } from "./directory.ts";
+import { TOOLS } from "../../src/actions.ts";
+import { directory } from "../../src/chat/caller.ts";
+import { INSTRUCTIONS } from "../../src/mcp.ts";
+import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
+import { HttpError, sha256 } from "../../src/records.ts";
+import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
 import { CALLBACK, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
@@ -13,15 +13,19 @@ export { ConnectorDirectory };
 const COOKIE = "__Host-pony-connector";
 const OPAQUE = /^[a-f0-9]{64}$/;
 const APP_ID = /^app-[a-f0-9]{20}$/;
-const SCOPE = "inn";
 const MANAGE = "/workspaces";
 
-const toolSchema = TOOLS.map(({ name, description, inputSchema }) => ({
-  name, description: description + " Choose a workspace from list_workspaces.",
-  inputSchema: { ...inputSchema, required: ["workspace", ...(inputSchema.required ?? [])], properties: {
-    ...inputSchema.properties, workspace: { type: "string", description: "Workspace ID returned by list_workspaces." },
+type ToolInput = { required?: string[]; properties?: Record<string, object> };
+
+const toolSchema = TOOLS.map(({ name, description, inputSchema }) => {
+  const schema = inputSchema as ToolInput;
+  return {
+    name, description: description + " Choose a workspace from list_workspaces.",
+    inputSchema: { ...schema, required: ["workspace", ...(schema.required ?? [])], properties: {
+    ...schema.properties, workspace: { type: "string", description: "Workspace ID returned by list_workspaces." },
   } },
-}));
+  };
+});
 
 const permittedTools = new Set(TOOLS.map(({ name }) => name));
 const listTool = {
@@ -36,7 +40,7 @@ function cookieFrom(request: Request): string {
   return OPAQUE.test(value) ? value : "";
 }
 
-const cookieHeader = (value: string): string => `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000`;
+const cookieHeader = (value: string): string => `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${INSTALLATION_SECONDS}`;
 
 const redirect = (location: string): Response => new Response(null, { status: 303, headers: { ...PRIVATE, location } });
 
@@ -69,7 +73,10 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const requestId = String(approved.request);
     await current(env).bindBrowser(await sha256(requestId), await sha256(browser));
     const app = approved.app as { name: string; host: string };
-    return page("Connect The Prancing Pony", paragraph("Choose the first workspace to approve for " + (app.name || app.host) + " (" + app.host + ").")
+    const back = approved.back as { host: string; on_this_computer: boolean };
+    const appName = app.name ? app.name + " (" + app.host + ")" : app.host;
+    return page("Connect The Prancing Pony", paragraph("Choose the first workspace to approve for " + appName + ".")
+      + paragraph("Approval returns you to " + back.host + (back.on_this_computer ? " on this computer." : "."))
       + routes.map(({ id, name }) => form("/workspaces/connect", { request: requestId, workspace: id }, name)).join(""), 200, cookieHeader(browser));
   });
 }
@@ -128,8 +135,8 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
   if (!token) return challenge(origin, !!authorization);
   const accessHash = await sha256(token);
   const store = current(env);
-  const auth = await store.checkKey(accessHash);
-  if (auth?.oauth?.resource !== mcpDoorAt(origin)) return challenge(origin, true);
+  const auth = await store.appFor(accessHash);
+  if (!auth) return challenge(origin, true);
   if (request.method !== "POST") return new Response("POST JSON-RPC here", { status: 405, headers: { ...PRIVATE, allow: "POST" } });
   const message = await request.json().catch(() => null);
   const id = message?.id;
