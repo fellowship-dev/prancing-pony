@@ -1965,6 +1965,10 @@ container needs `PUBLIC_URL` (see [Hosting](self-hosting.md)).
   only one network knows. The inn has no registration door. A redirect must
   be one the document lists exactly; one on `localhost` or `127.0.0.1` may
   use any port.
+- Host a test client's metadata away from the inn's Worker. The inn fetches
+  the document itself, so a browser opening a file on the inn's address
+  does not prove the Worker can fetch it. The [Pony walk client document](https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/oauth-walk-client.json)
+  is served by GitHub.
 - **`GET /oauth/authorize`** with `response_type=code`, `client_id`,
   `redirect_uri`, `code_challenge` (the base64url SHA-256 of the verifier),
   `code_challenge_method=S256`, optional `state` and
