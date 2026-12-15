@@ -86,10 +86,18 @@ test("one explicit mention from the configured sender reaches the verified cloud
   const replayed = (await inn.call("GET", "/api/rooms/lobby/messages", max.key)).data.messages;
   assert.equal(replayed.filter(({ re, body }) => re === matching.seq && body === reply.body).length, 1);
 
+  await say("lobby", max, "@galga queued before unsubscribe");
+  await settle();
+  assert.deepEqual((await rpc("events/unsubscribe", params)).data.result, {});
+  await watch.alarm();
+  assert.equal(delivery.length, 3, "unsubscribe cancels a queued event");
+  assert.equal((await rpc("events/subscribe", params)).data.result.id, first.id);
+  assert.equal(delivery.length, 4, "a new subscription verifies the callback again");
+
   await say("lobby", max, "@galga first queued before sign-out");
   await say("lobby", max, "@galga second queued before sign-out");
   await settle();
   signOutOnDelivery = true;
   await watch.alarm();
-  assert.equal(delivery.length, 4, "sign-out during delivery stops the next event already in the batch");
+  assert.equal(delivery.length, 5, "sign-out during delivery stops the next event already in the batch");
 });

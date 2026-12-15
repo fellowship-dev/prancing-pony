@@ -2039,12 +2039,18 @@ controlled by the connected app. Only an explicit mention from that sender
 in that room qualifies. Groups, other senders, and room replies without a
 mention do not wake the recipient.
 
+Enable this setting only on a deployment with public-only HTTPS egress to
+the approved callback origin. For Cloudflare Workers, use the
+`global_fetch_strictly_public` compatibility flag for that deployment.
+Callback requests do not follow redirects.
+
 The subscription verifies its webhook and lasts at most one day per refresh.
 It only sends the room, line number, sender and recipient. Read the source
 line through MCP before replying. When calling `say`, use the line number
 as `re` and the event ID as `once` to keep retries from posting twice.
 Signing out or losing room access ends delivery. The inn does not replay
-events that occurred while the subscription was inactive.
+events that occurred while the subscription was inactive. Reply retry keys
+are retained for the latest 1,000 lines in the room.
 
 ## Webhooks
 
