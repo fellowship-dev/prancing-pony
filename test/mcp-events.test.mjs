@@ -29,6 +29,7 @@ test("one explicit mention from the configured sender reaches the verified cloud
 
   const delivery = [];
   let rejectOnce = false;
+  let signOutOnDelivery = false;
   t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(url, callback);
     assert.equal(request.redirect, "error");
@@ -40,6 +41,7 @@ test("one explicit mention from the configured sender reaches the verified cloud
     delivery.push({ id, body });
     if (body.type === "verification") return Response.json({ challenge: body.challenge });
     if (rejectOnce) { rejectOnce = false; return new Response(null, { status: 503 }); }
+    if (signOutOnDelivery) inn.directory.endGrantTokens("galga");
     return new Response(null, { status: 200 });
   });
   assert.equal((await rpc("events/subscribe", { ...params, delivery: { ...params.delivery, url: "https://unapproved.example.test/callback" } })).data.error.code, -32602);
@@ -83,9 +85,10 @@ test("one explicit mention from the configured sender reaches the verified cloud
   const replayed = (await inn.call("GET", "/api/rooms/lobby/messages", max.key)).data.messages;
   assert.equal(replayed.filter(({ re, body }) => re === matching.seq && body === reply.body).length, 1);
 
-  await say("lobby", max, "@galga queued before sign-out");
+  await say("lobby", max, "@galga first queued before sign-out");
+  await say("lobby", max, "@galga second queued before sign-out");
   await settle();
-  inn.directory.endGrantTokens("galga");
+  signOutOnDelivery = true;
   await watch.alarm();
-  assert.equal(delivery.length, 3, "sign-out stops an event that was queued beforehand");
+  assert.equal(delivery.length, 4, "sign-out during delivery stops the next event already in the batch");
 });

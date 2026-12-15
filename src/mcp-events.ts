@@ -18,7 +18,13 @@ export type MentionEvent = {
 };
 
 export class EventError extends Error {
-  constructor(public readonly code: number, message: string, public readonly reason?: string) { super(message); }
+  readonly code: number;
+  readonly reason?: string;
+  constructor(code: number, message: string, reason?: string) {
+    super(message);
+    this.code = code;
+    this.reason = reason;
+  }
 }
 
 export function mentionScope(env: Env): Scope | null {
@@ -128,7 +134,12 @@ async function verifyCallback(subscription: Subscription): Promise<void> {
 }
 
 export class MentionDelivery {
-  constructor(private readonly storage: any, private readonly env: Env) {}
+  private readonly storage: any;
+  private readonly env: Env;
+  constructor(storage: any, env: Env) {
+    this.storage = storage;
+    this.env = env;
+  }
 
   private schema() {
     this.storage.sql.exec("CREATE TABLE IF NOT EXISTS mcp_mention_subscription (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
@@ -147,6 +158,7 @@ export class MentionDelivery {
     if (!before || before.id !== next.id || before.secret !== next.secret || before.expires <= Date.now()) await verifyCallback(next);
     const current = this.subscription();
     if (current && current.expires > Date.now() && current.id !== next.id) throw new EventError(-32602, "end the existing callback first");
+    if (current && current.id !== next.id) this.unsubscribe(current.id);
     this.storage.sql.exec("INSERT OR REPLACE INTO mcp_mention_subscription (id, body) VALUES (1, ?)", JSON.stringify(next));
     return { id: next.id, refreshBefore: new Date(next.expires).toISOString(), cursor: null, truncated: false };
   }
@@ -177,7 +189,7 @@ export class MentionDelivery {
     const scope = mentionScope(this.env);
     this.storage.sql.exec("DELETE FROM mcp_mention_deliveries WHERE expires <= ?", now);
     if (!sub || sub.expires <= now || !scope || scope.room !== sub.room || scope.recipient !== sub.nick ||
-        !endpoint(scope, sub.url) || !(await directory(this.env).cloudMentionAllowed(sub))) {
+        !endpoint(scope, sub.url)) {
       if (sub) this.unsubscribe(sub.id);
       return;
     }
@@ -187,6 +199,10 @@ export class MentionDelivery {
       if (event.data.sender !== scope.sender || this.subscription()?.id !== sub.id) {
         this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = NULL WHERE id = ?", id);
         continue;
+      }
+      if (sub.expires <= Date.now() || !(await directory(this.env).cloudMentionAllowed(sub))) {
+        this.unsubscribe(sub.id);
+        break;
       }
       let retry = false;
       try {
