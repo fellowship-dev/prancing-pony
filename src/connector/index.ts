@@ -1,0 +1,189 @@
+import { TOOLS } from "../actions.ts";
+import { directory } from "../chat/caller.ts";
+import { INSTRUCTIONS } from "../mcp.ts";
+import { askToSignIn, discoveryDocument, formOf, mcpDoorAt, randomHex, saidOnceIn, signInChallenge, signInDoor } from "../oauth.ts";
+import { HttpError, sha256 } from "../records.ts";
+import { ConnectorDirectory } from "./directory.ts";
+import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
+import { CALLBACK, workspaces } from "./workspaces.ts";
+import type { ConnectorEnv } from "./workspaces.ts";
+
+export { ConnectorDirectory };
+
+const COOKIE = "__Host-pony-connector";
+const OPAQUE = /^[a-f0-9]{64}$/;
+const APP_ID = /^app-[a-f0-9]{20}$/;
+const SCOPE = "inn";
+const MANAGE = "/workspaces";
+
+const toolSchema = TOOLS.map(({ name, description, inputSchema }) => ({
+  name, description: description + " Choose a workspace from list_workspaces.",
+  inputSchema: { ...inputSchema, required: ["workspace", ...(inputSchema.required ?? [])], properties: {
+    ...inputSchema.properties, workspace: { type: "string", description: "Workspace ID returned by list_workspaces." },
+  } },
+}));
+
+const permittedTools = new Set(TOOLS.map(({ name }) => name));
+const listTool = {
+  name: "list_workspaces",
+  description: "List the workspaces approved for this connection and the agent’s name in each.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+};
+
+function cookieFrom(request: Request): string {
+  const entries = (request.headers.get("cookie") || "").split(/;\s*/).filter((one) => one.startsWith(COOKIE + "="));
+  const value = entries.length === 1 ? entries[0].slice(COOKIE.length + 1) : "";
+  return OPAQUE.test(value) ? value : "";
+}
+
+const cookieHeader = (value: string): string => `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000`;
+
+const redirect = (location: string): Response => new Response(null, { status: 303, headers: { ...PRIVATE, location } });
+
+const json = (body: object, status = 200, headers: Record<string, string> = {}): Response =>
+  Response.json(body, { status, headers: { ...PRIVATE, ...headers } });
+
+const rpc = (id: unknown, result: object): Response => json({ jsonrpc: "2.0", id, result });
+
+const rpcFail = (id: unknown, code: number, message: string, status = 200, headers: Record<string, string> = {}): Response =>
+  json({ jsonrpc: "2.0", id, error: { code, message } }, status, headers);
+
+const challenge = (origin: string, invalid: boolean): Response =>
+  rpcFail(null, -32001, "Sign in to The Prancing Pony.", 401, { "www-authenticate": signInChallenge(origin, invalid) });
+
+const listOf = (value: unknown) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+
+const current = (env: ConnectorEnv): ConnectorDirectory => directory(env);
+const browserHash = async (request: Request): Promise<string> => {
+  const cookie = cookieFrom(request);
+  return cookie ? sha256(cookie) : "";
+};
+
+async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const scope = url.searchParams.getAll("scope");
+  if (scope.length > 1 || (scope.length === 1 && scope[0] !== SCOPE)) return page("Connect The Prancing Pony", paragraph("This connector uses the inn scope."), 400);
+  const routes = workspaces(env);
+  if (!routes.length) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
+  const browser = cookieFrom(request) || randomHex(32);
+  return askToSignIn(env, url, request.headers.get("cf-connecting-ip") || "unknown", async (approved) => {
+    const requestId = String(approved.request);
+    await current(env).bindBrowser(await sha256(requestId), await sha256(browser));
+    const app = approved.app as { name: string; host: string };
+    return page("Connect The Prancing Pony", paragraph("Choose the first workspace to approve for " + (app.name || app.host) + " (" + app.host + ").")
+      + routes.map(({ id, name }) => form("/workspaces/connect", { request: requestId, workspace: id }, name)).join(""), 200, cookieHeader(browser));
+  });
+}
+
+async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const browser = await browserHash(request);
+  const installation = saidOnceIn(url.searchParams, "installation");
+  const kept = await current(env).installations(browser);
+  if (!installation) {
+    const content = kept.length ? kept.map(({ installation: id, app }) => link(MANAGE + "?installation=" + id, app + " · " + id.slice(-6))).join("")
+      : paragraph("Open your agent app and sign in to the Pony connector from this browser.");
+    return page("Manage workspaces", content);
+  }
+  const selected = kept.find(({ installation: id }) => id === installation);
+  const linked = selected && await current(env).manage(browser, installation);
+  if (!linked) return page("Manage workspaces", paragraph("Open the connection in the browser used to approve it.") + link(MANAGE, "Your connections"), 404);
+  const available = workspaces(env).filter(({ id }) => !linked.some((one) => one.id === id));
+  return page("Manage workspaces", paragraph(selected.app) + heading("Approved")
+    + (linked.length ? linked.map(({ id, name, nick }) => paragraph(name + " · " + nick) + form("/workspaces/revoke", { installation, workspace: id }, "Revoke " + name)).join("") : paragraph("No workspaces are approved."))
+    + (available.length ? heading("Add a workspace") + available.map(({ id, name }) => form("/workspaces/connect", { installation, workspace: id }, "Approve " + name)).join("") : "")
+    + link(MANAGE, "Your connections"));
+}
+
+async function manageAction(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const browser = await browserHash(request);
+  if (request.headers.get("origin") !== url.origin || !browser) return page("Manage workspaces", paragraph("Open the connector in the browser used to approve it."), 403);
+  const fields = await formOf(request);
+  if (!fields) return page("Manage workspaces", paragraph("The workspace request was incomplete."), 400);
+  const workspace = saidOnceIn(fields, "workspace");
+  const installation = saidOnceIn(fields, "installation");
+  if (url.pathname === "/workspaces/revoke") {
+    const answer = await current(env).removeLink(browser, installation, workspace);
+    if (answer === "ended") return redirect(MANAGE + "?installation=" + installation);
+    return page("Manage workspaces", paragraph(answer === "unavailable" ? "The inn could not revoke this grant. Try again." : "This workspace is unavailable for this connection.") + link(MANAGE, "Your connections"), answer === "unavailable" ? 503 : 404);
+  }
+  const requested = saidOnceIn(fields, "request");
+  if ((requested && !OPAQUE.test(requested)) || (installation && !APP_ID.test(installation))) return page("Manage workspaces", paragraph("The workspace request was incomplete."), 400);
+  const next = await current(env).startLink(browser, installation, requested ? await sha256(requested) : "", workspace);
+  return next ? redirect(next) : page("Manage workspaces", paragraph("This approval is unavailable. Start again from your agent app or workspace list.") + link(MANAGE, "Your connections"), 400);
+}
+
+async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const browser = await browserHash(request);
+  const state = saidOnceIn(url.searchParams, "state");
+  const code = saidOnceIn(url.searchParams, "code");
+  const issuer = saidOnceIn(url.searchParams, "iss");
+  const denied = saidOnceIn(url.searchParams, "error") === "access_denied";
+  const next = browser && OPAQUE.test(state) && issuer && (denied !== /^pony_ac_[a-f0-9]{64}$/.test(code))
+    ? await current(env).finishLink(browser, state, issuer, code, denied) : null;
+  return next ? redirect(next) : page("Workspace approval", paragraph("This approval could not be completed. Open your agent app or workspace list and try again.") + link(MANAGE, "Your connections"), 400);
+}
+
+async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise<Response> {
+  const authorization = request.headers.get("authorization") || "";
+  const token = /^Bearer (pony_at_[a-f0-9]{64})$/i.exec(authorization)?.[1];
+  if (!token) return challenge(origin, !!authorization);
+  const accessHash = await sha256(token);
+  const store = current(env);
+  const auth = await store.checkKey(accessHash);
+  if (auth?.oauth?.resource !== mcpDoorAt(origin)) return challenge(origin, true);
+  if (request.method !== "POST") return new Response("POST JSON-RPC here", { status: 405, headers: { ...PRIVATE, allow: "POST" } });
+  const message = await request.json().catch(() => null);
+  const id = message?.id;
+  if (message?.jsonrpc !== "2.0" || typeof message.method !== "string") return rpcFail(null, -32600, "Invalid JSON-RPC request.", 400);
+  if (id === undefined) return new Response(null, { status: 202, headers: PRIVATE });
+  if (typeof id !== "number" && typeof id !== "string") return rpcFail(null, -32600, "Invalid JSON-RPC request ID.", 400);
+
+  const params = message.params;
+  if (message.method === "initialize") return rpc(id, {
+    protocolVersion: ["2025-06-18", "2025-11-25"].includes(params?.protocolVersion) ? params.protocolVersion : "2025-11-25",
+    capabilities: { tools: {} }, serverInfo: { name: "prancing-pony-connector", version: "0.1.0" },
+    instructions: "Call list_workspaces to see your approved workspaces and your name in each. Pass the workspace ID on every other tool call. Manage approvals in the browser used to sign in at " + origin + MANAGE + ". " + INSTRUCTIONS,
+  });
+  if (message.method === "ping") return rpc(id, {});
+  if (message.method === "tools/list") return rpc(id, { tools: [listTool, ...toolSchema] });
+  if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");
+  if (params?.name === "list_workspaces") return rpc(id, listOf({ workspaces: await store.linked(auth.label), manage: origin + MANAGE }));
+  if (!permittedTools.has(params?.name)) return rpcFail(id, -32602, "Unknown tool.");
+  const args = params.arguments;
+  if (!args || typeof args !== "object" || Array.isArray(args) || typeof args.workspace !== "string") return rpcFail(id, -32602, "Choose an approved workspace using its ID.");
+  const { workspace, ...input } = args;
+  const answer = await store.callWorkspace(accessHash, workspace, id, params.name, input);
+  if (answer.refused === "session") return challenge(origin, true);
+  if (answer.refused === "workspace") return rpc(id, { ...listOf({ error: "Workspace approval required.", manage: origin + MANAGE }), isError: true });
+  if (!answer.result) return rpc(id, { ...listOf({ error: "The workspace could not answer. Check before repeating a write." }), isError: true });
+  return rpc(id, { ...answer.result, _meta: { workspace: answer.workspace, nick: answer.nick } });
+}
+
+export default {
+  async fetch(request: Request, env: ConnectorEnv): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    try {
+      if (url.pathname === "/mcp" && !url.search) return await mcp(request, env, url.origin);
+      if (request.method === "GET") {
+        const discovery = discoveryDocument(env, url.origin, url.pathname);
+        if (discovery) return json(discovery);
+        if (url.pathname === "/oauth/authorize") return await start(request, env, url);
+        if (url.pathname === CALLBACK) return await callback(request, env, url);
+        if (url.pathname === MANAGE) return await manage(request, env, url);
+      }
+      if (request.method === "POST") {
+        if (url.pathname === "/workspaces/connect" || url.pathname === "/workspaces/revoke") return await manageAction(request, env, url);
+        if (url.pathname === "/oauth/token" || url.pathname === "/oauth/revoke") {
+          return await signInDoor(request, env, url.pathname, request.headers.get("cf-connecting-ip") || "unknown");
+        }
+      }
+      return new Response(null, { status: 404, headers: PRIVATE });
+    } catch (error) {
+      if (error instanceof HttpError) return page("Pony connector", paragraph(error.message), error.status);
+      return url.pathname === "/mcp" ? rpcFail(null, -32603, "The connector is unavailable.", 503)
+        : page("Pony connector", paragraph("The connector is unavailable. Try again."), 503);
+    }
+  },
+};
