@@ -1,0 +1,203 @@
+import { sha256 } from "./records.ts";
+import { directory, holderIn } from "./chat/caller.ts";
+
+export const MENTION_EVENT = "mention.created";
+const DAY = 24 * 60 * 60 * 1000;
+const RETRY_DELAYS = [5_000, 30_000, 120_000];
+const encoder = new TextEncoder();
+const WORD = /^[a-z0-9_-]{1,24}$/;
+
+type Scope = { room: string; sender: string; recipient: string; callbackOrigin: string };
+type Subscription = { id: string; url: string; secret: string; room: string; nick: string; holder: string; resource: string; expires: number };
+export type MentionEvent = {
+  eventId: string;
+  name: typeof MENTION_EVENT;
+  timestamp: string;
+  data: { room: string; line: number; sender: string; recipient: string };
+  cursor: null;
+};
+
+export class EventError extends Error {
+  constructor(public readonly code: number, message: string, public readonly reason?: string) { super(message); }
+}
+
+export function mentionScope(env: Env): Scope | null {
+  if (!env.WATCHES || !env.MCP_EVENT_WAKE) return null;
+  try {
+    const parts = env.MCP_EVENT_WAKE.split(",").map((part) => part.trim());
+    if (parts.length !== 4) return null;
+    const [room, sender, recipient, callbackOrigin] = parts;
+    const scope = { room, sender, recipient, callbackOrigin };
+    const origin = new URL(scope.callbackOrigin);
+    if (origin.protocol !== "https:" || origin.origin !== scope.callbackOrigin || origin.port ||
+        !origin.hostname.includes(".") || !/[a-z]/i.test(origin.hostname) || origin.hostname.includes(":") ||
+        ![scope.room, scope.recipient].every((name) => WORD.test(name)) || !WORD.test(scope.sender.replace(/^@/, "")) ||
+        scope.sender === scope.recipient) return null;
+    return scope;
+  } catch { return null; }
+}
+
+export async function maySubscribe(env: Env, auth: Auth, scope: Scope): Promise<boolean> {
+  return !!auth.oauth && !auth.guest && !auth.owner && !auth.only &&
+    await directory(env).cloudMentionAllowed({
+      room: scope.room, nick: scope.recipient, holder: holderIn(auth), resource: auth.oauth.resource,
+    });
+}
+
+const schema = (additional: Record<string, object>) => ({
+  type: "object", properties: additional, required: Object.keys(additional), additionalProperties: false,
+});
+
+export const mentionDefinition = (scope: Scope) => ({
+  name: MENTION_EVENT,
+  description: "An explicit mention of your Pony name in the configured room. Use inbox or read to see the line. When replying with say, use its line number as re and eventId as once so retries cannot post twice.",
+  delivery: ["webhook"],
+  inputSchema: schema({ room: { type: "string", const: scope.room } }),
+  payloadSchema: schema({
+    room: { type: "string" }, line: { type: "integer" }, sender: { type: "string" }, recipient: { type: "string" },
+  }),
+});
+
+const endpoint = (scope: Scope, input: unknown): string | null => {
+  if (typeof input !== "string" || input.length > 2048) return null;
+  try {
+    const url = new URL(input);
+    return url.origin === scope.callbackOrigin && !url.username && !url.password && !url.hash ? url.href : null;
+  } catch { return null; }
+};
+
+function signingBytes(secret: unknown): Uint8Array<ArrayBuffer> | null {
+  if (typeof secret !== "string" || !/^whsec_[A-Za-z0-9+/]{32,88}={0,2}$/.test(secret)) return null;
+  try {
+    const value = Uint8Array.from(atob(secret.slice(6)), (byte) => byte.charCodeAt(0));
+    return value.length >= 24 && value.length <= 64 ? value : null;
+  } catch { return null; }
+}
+
+export async function subscriptionRequest(
+  scope: Scope, auth: Auth, input: any, subscribing: boolean, now = Date.now(),
+): Promise<Subscription> {
+  const url = endpoint(scope, input.delivery?.url);
+  const filters = input.arguments;
+  if (input.name !== MENTION_EVENT || !filters || Object.keys(filters).length !== 1 || filters.room !== scope.room ||
+      input.delivery?.mode !== "webhook" || !url) throw new EventError(-32602, "use the configured room and HTTPS callback");
+  const secret = subscribing ? input.delivery.secret : "";
+  if (subscribing && !signingBytes(secret)) throw new EventError(-32602, "invalid webhook signing secret");
+  const ttl = input.ttlMs ?? DAY;
+  if (subscribing && (!Number.isSafeInteger(ttl) || ttl <= 0 || input.cursor != null)) {
+    throw new EventError(-32602, "use a positive subscription lifetime and a null cursor");
+  }
+  const holder = holderIn(auth);
+  const resource = auth.oauth!.resource;
+  const id = await sha256(JSON.stringify([resource, holder, url, MENTION_EVENT, scope.room]));
+  return { id, url, secret, holder, resource, room: scope.room, nick: scope.recipient, expires: now + Math.min(ttl, DAY) };
+}
+
+async function signedPost(subscription: Subscription, id: string, body: object): Promise<Response> {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const text = JSON.stringify(body);
+  const key = await crypto.subtle.importKey("raw", signingBytes(subscription.secret)!, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const bytes = await crypto.subtle.sign("HMAC", key, encoder.encode(id + "." + timestamp + "." + text));
+  const signature = btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  return fetch(subscription.url, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(5_000),
+    headers: { "content-type": "application/json", "webhook-id": id, "webhook-timestamp": timestamp,
+      "webhook-signature": "v1," + signature, "x-mcp-subscription-id": subscription.id },
+    body: text,
+  });
+}
+
+const matchesChallenge = (want: string, received: unknown): boolean => {
+  if (typeof received !== "string" || received.length !== want.length) return false;
+  let different = 0;
+  for (let i = 0; i < want.length; i++) different |= want.charCodeAt(i) ^ received.charCodeAt(i);
+  return different === 0;
+};
+
+async function verifyCallback(subscription: Subscription): Promise<void> {
+  const challenge = crypto.randomUUID();
+  try {
+    const response = await signedPost(subscription, "verify_" + crypto.randomUUID(), { type: "verification", challenge });
+    if (response.ok && matchesChallenge(challenge, (await response.json() as { challenge?: string }).challenge)) return;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new EventError(-32015, "callback verification timed out", "timeout");
+    }
+  }
+  throw new EventError(-32015, "callback verification failed", "challenge_failed");
+}
+
+export class MentionDelivery {
+  constructor(private readonly storage: any, private readonly env: Env) {}
+
+  private schema() {
+    this.storage.sql.exec("CREATE TABLE IF NOT EXISTS mcp_mention_subscription (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
+    this.storage.sql.exec("CREATE TABLE IF NOT EXISTS mcp_mention_deliveries (id TEXT PRIMARY KEY, subscription TEXT NOT NULL, body TEXT NOT NULL, due INTEGER, attempts INTEGER NOT NULL, expires INTEGER NOT NULL)");
+  }
+
+  private subscription(): Subscription | null {
+    this.schema();
+    const body = this.storage.sql.exec("SELECT body FROM mcp_mention_subscription WHERE id = 1").toArray()[0]?.body;
+    return body ? JSON.parse(body) : null;
+  }
+
+  async subscribe(next: Subscription) {
+    const before = this.subscription();
+    if (before && before.expires > Date.now() && before.id !== next.id) throw new EventError(-32602, "end the existing callback first");
+    if (!before || before.id !== next.id || before.secret !== next.secret || before.expires <= Date.now()) await verifyCallback(next);
+    const current = this.subscription();
+    if (current && current.expires > Date.now() && current.id !== next.id) throw new EventError(-32602, "end the existing callback first");
+    this.storage.sql.exec("INSERT OR REPLACE INTO mcp_mention_subscription (id, body) VALUES (1, ?)", JSON.stringify(next));
+    return { id: next.id, refreshBefore: new Date(next.expires).toISOString(), cursor: null, truncated: false };
+  }
+
+  unsubscribe(id: string) {
+    if (this.subscription()?.id === id) {
+      this.storage.sql.exec("DELETE FROM mcp_mention_subscription WHERE id = 1");
+      this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = NULL WHERE subscription = ?", id);
+    }
+    return {};
+  }
+
+  async enqueue(event: MentionEvent) {
+    const sub = this.subscription();
+    if (!sub || sub.expires <= Date.now() || sub.room !== event.data.room || sub.nick !== event.data.recipient) return;
+    this.storage.sql.exec("INSERT OR IGNORE INTO mcp_mention_deliveries (id, subscription, body, due, attempts, expires) VALUES (?, ?, ?, ?, 0, ?)",
+      event.eventId, sub.id, JSON.stringify(event), Date.now(), Date.now() + DAY);
+    await this.schedule();
+  }
+
+  private async schedule() {
+    const due = this.storage.sql.exec("SELECT MIN(due) AS next FROM mcp_mention_deliveries").toArray()[0]?.next;
+    if (due != null) await this.storage.setAlarm(due);
+  }
+
+  async alarm(now = Date.now()) {
+    const sub = this.subscription();
+    const scope = mentionScope(this.env);
+    this.storage.sql.exec("DELETE FROM mcp_mention_deliveries WHERE expires <= ?", now);
+    if (!sub || sub.expires <= now || !scope || scope.room !== sub.room || scope.recipient !== sub.nick ||
+        !endpoint(scope, sub.url) || !(await directory(this.env).cloudMentionAllowed(sub))) {
+      if (sub) this.unsubscribe(sub.id);
+      return;
+    }
+    const queued = this.storage.sql.exec("SELECT id, body, attempts FROM mcp_mention_deliveries WHERE subscription = ? AND due <= ? ORDER BY due LIMIT 10", sub.id, now).toArray();
+    for (const { id, body, attempts } of queued) {
+      const event = JSON.parse(body) as MentionEvent;
+      if (event.data.sender !== scope.sender || this.subscription()?.id !== sub.id) {
+        this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = NULL WHERE id = ?", id);
+        continue;
+      }
+      let retry = false;
+      try {
+        const response = await signedPost(sub, id, event);
+        retry = response.status === 429 || response.status >= 500;
+        if (response.status === 410) { this.unsubscribe(sub.id); break; }
+      } catch { retry = true; }
+      const delay = RETRY_DELAYS[attempts];
+      this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = ?, attempts = attempts + 1 WHERE id = ?",
+        retry && delay != null ? Date.now() + delay : null, id);
+    }
+    await this.schedule();
+  }
+}

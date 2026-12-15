@@ -3,6 +3,7 @@ import { SAY, HOOK_LINE, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import type { PushTarget } from "./push.ts";
 import { watchOf } from "./watch.ts";
+import { MENTION_EVENT, mentionScope } from "./mcp-events.ts";
 import { LINES_A_MINUTE_WHEN_THE_DOOR_SAYS_NONE, keptWithTheSocket, socketTheRoomIsTold } from "./room-socket.ts";
 import type { SocketTheRoomIsTold } from "./room-socket.ts";
 import type { NotifyLevel, NotifyLevelHeld, Watcher } from "./directory.ts";
@@ -60,6 +61,7 @@ const LINE_WAS_DELETED: Refusal = { error: "that line was deleted", status: 409 
 const A_JOB_STEP_NAMES_IT: Refusal = { error: "a step of work names this line, so its words stand as they were read; say the correction in a new line", status: 409 };
 const ROOM_IS_ARCHIVED = { error: "this room is archived: it takes no new lines until a moderator or the innkeeper brings it back; it can still be read", status: 409 };
 type Said = { nick: string; body: string; re_nick?: string | null };
+type StoredMention = Said & { seq: number; id: string; kind?: string; ts: number };
 type PushRow = PushTarget & Watcher;
 type NotifyLevelsHeld = { levels: Map<string, NotifyLevel>; until: number };
 const EVERY_LINE: NotifyLevel = "all";
@@ -785,7 +787,7 @@ export class Room extends DurableObject {
     }
   }
 
-  async tellThoseItNames(room: string, message: Said & { seq: number }): Promise<void> {
+  async tellThoseItNames(room: string, message: StoredMention): Promise<void> {
     const mayNameSomeone: boolean = message.body.includes("@") || !!message.re_nick || isADmRoomName(room);
     if (!mayNameSomeone && ![...(await this.notifyLevelsHere(room)).values()].includes(EVERY_LINE)) return;
     const directory = theDirectory(this.env);
@@ -794,7 +796,24 @@ export class Room extends DurableObject {
     await Promise.all([
       this.notify(room, message, pushes.filter((target: PushRow): boolean => reached.has(target.nick))),
       this.handToWatches(room, message, watches.filter((watcher: Watcher): boolean => reached.has(watcher.nick))),
+      this.notifyCloudMention(room, message).catch((error: unknown) => logFault(error, "WATCH", "cloud mention")),
     ]);
+  }
+
+  async notifyCloudMention(room: string, message: StoredMention): Promise<void> {
+    const scope = mentionScope(this.env);
+    if (!scope || room !== scope.room || message.nick !== scope.sender || (message.kind && message.kind !== SAY) ||
+        !mentions(message.body, scope.recipient, { everyone: false }) ||
+        !(await this.reachesAtItsLevel((await this.notifyLevelsHere(room)).get(scope.recipient) ?? notifyLevelByDefault(room), message, scope.recipient, false))) return;
+    const holder = await holderFor(this.env, scope.recipient);
+    if (!holder) return;
+    await watchOf(this.env, { holder, nick: scope.recipient }).enqueueMention({
+      eventId: message.id,
+      name: MENTION_EVENT,
+      timestamp: new Date(message.ts).toISOString(),
+      data: { room, line: message.seq, sender: message.nick, recipient: scope.recipient },
+      cursor: null,
+    });
   }
 
   async notify(room: string, { seq, nick, body }: Said & { seq: number }, named: PushRow[]): Promise<void> {

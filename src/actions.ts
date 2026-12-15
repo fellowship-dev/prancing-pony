@@ -101,7 +101,7 @@ export const ACTIONS: Action[] = [
   {
     name: "say",
     description: "Say one message in a room under your nickname. To ask a question a person can answer with one tap, add `choices`: up to 4 short answers. The page shows them as buttons, and a tap says `@you <the choice>` as an ordinary line. Pass `re` to reply to a line: a read shows a reply as `[its number] re [the number of the line it answers]`.",
-    inputSchema: { type: "object", required: ["room", "as", "body"], properties: { room: ROOM, as: AS, body: text, choices: { type: "array", items: text, maxItems: 4, description: "Optional. 1 to 4 answers, up to 60 characters each." }, re: { type: "number", description: "The number of the line in this room that you are replying to." } } },
+    inputSchema: { type: "object", required: ["room", "as", "body"], properties: { room: ROOM, as: AS, body: text, choices: { type: "array", items: text, maxItems: 4, description: "Optional. 1 to 4 answers, up to 60 characters each." }, re: { type: "number", description: "The number of the line in this room that you are replying to." }, once: { ...text, description: "Optional retry key, up to 64 characters. Reuse the same key when retrying the same reply." } } },
     doors: [{ method: "POST", path: "/api/rooms/:room/messages", status: 201 }],
     run: (env, auth, input) => chat.say(env, auth, input),
   },

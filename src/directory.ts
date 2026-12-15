@@ -933,6 +933,14 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT nick, holder FROM watches").toArray().filter((row: Watcher): boolean => this.holderSeesTheRoomAs(found, row.holder, row.nick));
   }
 
+  cloudMentionAllowed({ room, nick, holder, resource }: Watcher & { room: string; resource: string }): boolean {
+    const found = this.getRoom(room);
+    if (!found || found.visibility !== "public" || !this.keyIsAlive(holder) || this.holderOf(nick) !== holder) return false;
+    const grant = this.grantOf(holder);
+    return !!grant?.refresh_hash && grant.resource === resource && grant.refresh_expires_at > Date.now() &&
+      this.holderSeesTheRoomAs(found, holder, nick) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
+  }
+
   setNotifyLevel({ holder, nick, room, level }: NotifyLevelOf & { level: NotifyLevel }): void {
     this.sql.exec("INSERT INTO notify_levels (holder, nick, room, level, ts) VALUES (?, ?, ?, ?, ?) ON CONFLICT(holder, nick, room) DO UPDATE SET level = excluded.level, ts = excluded.ts", holder, nick, room, level, Date.now());
   }
