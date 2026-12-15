@@ -17,14 +17,15 @@ test("one explicit mention from the configured sender reaches the verified cloud
   await inn.call("POST", "/api/rooms", OWNER, { name: "other" });
   const seat = seatsAt(inn.call);
   const max = await seat("max", "maxfindel");
-  const guest = await seat("guest", "different");
+  const otherMember = await seat("other-member", "different");
+  assert.ok(otherMember.key);
   const signed = await signedIn(inn, { name: "galga" });
   const key = signed.access_token;
 
   const rpc = (method, params = {}, bearer = key) => inn.call("POST", "/mcp", bearer, { jsonrpc: "2.0", id: 1, method, params });
   const run = (name, args) => rpc("tools/call", { name, arguments: args });
   assert.deepEqual((await rpc("initialize")).data.result.capabilities.events, {});
-  assert.equal((await rpc("initialize", {}, guest.key)).data.result.capabilities.events, undefined);
+  assert.equal((await rpc("initialize", {}, otherMember.key)).data.result.capabilities.events, undefined);
   assert.deepEqual((await rpc("events/list")).data.result.events.map(({ name }) => name), ["mention.created"]);
 
   const delivery = [];
@@ -57,7 +58,7 @@ test("one explicit mention from the configured sender reaches the verified cloud
   const say = (room, who, body) => inn.call("POST", "/api/rooms/" + room + "/messages", who.key, { as: who.as, body });
   await say("lobby", max, "ordinary line");
   await say("lobby", max, "@everyone");
-  await say("lobby", guest, "@galga different sender");
+  await say("lobby", otherMember, "@galga different sender");
   await say("other", max, "@galga different room");
   await settle();
   assert.deepEqual(alarms, []);
