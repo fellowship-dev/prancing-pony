@@ -111,7 +111,7 @@ export async function authenticate(env: Env, key?: string | null, ip: string = "
 export async function authenticateByHash(env: Env, hash?: string | null, ip: string = "unknown", mcpDoor: string = ""): Promise<Auth> {
   if (!hash) return authenticate(env, "", ip);
   if (hash === (await sha256(env.OWNER_TOKEN))) return { owner: true, label: "owner", rooms: [] };
-  const found = await directory(env).checkKey(hash);
+  const found = await directory(env).checkKey(hash, !!mcpDoor);
   if (!found) throw new HttpError(401, "unknown key");
   if (found.oauth && !mcpDoor) throw new HttpError(403, SIGNED_IN_AT_THE_MCP_DOOR_ONLY);
   if (found.oauth && found.oauth.resource !== mcpDoor) throw new HttpError(401, "unknown key");

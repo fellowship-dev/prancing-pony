@@ -3,6 +3,7 @@ import { ROOM_NAME, directory, hex, holderIn, innName, innNameNow, isPaused, orR
 import { nameAskedFor, nameTheInnProposes } from "./chat/keys.ts";
 import { PAUSED_INN } from "./actions.ts";
 import type { AgentUnderAWing } from "./directory.ts";
+import { seatLink } from "./seat-link.ts";
 import SIGN_IN_PAGE from "../docs/authorize.html";
 
 const SCOPE = "inn";
@@ -154,7 +155,7 @@ export async function clientNamed(env: Env, clientId: string, now: number = Date
 
 type Refused = { status: number; said: string };
 type Told = Record<string, unknown>;
-type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown; reconnect?: unknown };
+type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown; reconnect?: unknown; seatLink?: unknown };
 type BackToTheApp = Refusable & { redirectUri?: string; state?: string };
 type TokenRefusal = { oauthError?: string; description?: string };
 
@@ -269,6 +270,7 @@ async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
   const appHost: string = new URL(client.clientId).host;
   const backHost: string = new URL(redirectUri).host;
   const backOnThisComputer: boolean = isOnThisComputer(redirectUri);
+  const link = seatLink(env);
   return signInPage({
     request,
     inn: await innNameNow(env),
@@ -276,6 +278,9 @@ async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
     back: { host: backHost, on_this_computer: backOnThisComputer },
     hosts_not_known: [...new Set([appHost, ...(backOnThisComputer ? [] : [backHost])])].filter((host: string): boolean => !HOSTS_THE_INN_KNOWS.includes(host)),
     ...(wingIsOn(env) ? { wing: true } : {}),
+    ...(link && link.client === client.clientId && link.redirect === redirectUri
+      ? { seatLink: { binding: link.binding, recipient: link.recipient, room: link.room, sender: link.sender } }
+      : {}),
   });
 }
 
@@ -304,6 +309,13 @@ async function approve(request: Request, env: Env, url: URL, ip: string): Promis
   const keyHash: string = key ? await sha256(key) : "";
   const keyIsTheInnkeepers: boolean = !!key && !!env.OWNER_TOKEN && keyHash === (await sha256(env.OWNER_TOKEN));
   if (!keyIsTheInnkeepers && (await isPaused(env))) throw new HttpError(402, PAUSED_INN);
+  if (asked.seatLink !== undefined) {
+    if (!keyIsTheInnkeepers || typeof asked.seatLink !== "string") throw new HttpError(403, "only the innkeeper approves a link to an existing seat");
+    const code = "pony_ac_" + randomHex(32);
+    const codeHash = await sha256(code);
+    const approved: BackToTheApp = orRefuse(await fromTheDirectory(() => directory(env).approveSeatLink({ requestHash, binding: asked.seatLink, codeHash })));
+    return sentBack(addressToGoBackTo(approved, url.origin, { code }));
+  }
   const underAWing: boolean = !!key && !keyIsTheInnkeepers && wingIsOn(env);
   const reconnect: string = typeof asked.reconnect === "string" ? asked.reconnect.trim() : "";
   if (reconnect && !underAWing) throw new HttpError(400, RECONNECTS_UNDER_A_WING);
@@ -401,6 +413,12 @@ async function signOut(request: Request, env: Env): Promise<Response> {
     await fromTheDirectory((): Promise<boolean> => directory(env).signOutByToken(asked));
   }
   return new Response(null, { status: 200, headers: SERVED_ONCE_AND_TO_NO_FRAME });
+}
+
+export async function endSeatLink(env: Env, auth: Auth, input: { label?: unknown } = {}): Promise<Refusable> {
+  if (!auth.owner) throw new HttpError(403, "only the innkeeper ends a link to an existing seat");
+  const label = String(input.label ?? "");
+  return orRefuse(await fromTheDirectory(() => directory(env).endSeatLink(label)));
 }
 
 export async function signInDoor(request: Request, env: Env, path: string, ip: string): Promise<Response | null> {

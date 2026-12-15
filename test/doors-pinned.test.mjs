@@ -166,6 +166,7 @@ const KNOCKS = {
   "POST /api/keys": plainly("/api/keys", { label: "merry" }),
   "POST /api/keys/revoke": plainly("/api/keys/revoke", { label: "nob" }),
   "GET /api/oauth/agents": plainly("/api/oauth/agents"),
+  "POST /api/oauth/seat-link/end": plainly("/api/oauth/seat-link/end", { label: "sam" }),
   "POST /api/oauth/agents/end": plainly("/api/oauth/agents/end", { label: "nob" }),
   "POST /api/people/remove": asYourself("/api/people/remove", () => ({ name: "nob" })),
   "POST /api/rooms/:room/archive": asYourself(`${STABLE}/archive`),

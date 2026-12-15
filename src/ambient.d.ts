@@ -57,6 +57,7 @@ interface Env {
   IMPORT?: string;
   OAUTH?: string;
   OAUTH_WING?: string;
+  OAUTH_EXISTING_SEAT?: string;
   SOBER_EVERY_HOURS?: string;
   GRAVE_AFTER_HOURS?: string;
   PUSH_CONTACT?: string;
@@ -70,7 +71,7 @@ interface Auth {
   rooms: string[];
   guest?: boolean;
   only?: string;
-  oauth?: { resource: string };
+  oauth?: { resource: string; seatLink?: string };
   ip?: string;
 }
 

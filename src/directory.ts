@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, isAUsernameWrittenItsOwnWay, isInnkeeperName, readsAsTheInnkeeper, titlesOfTheInnkeeperItReadsAs, usernameADisplayNameIsWrittenAs, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.ts";
 
+import { seatLink } from "./seat-link.ts";
+
 const MAX_NICKS_LISTED = 20;
 const MAX_DEVICES_PER_NICK = 5;
 const BREWED_FROM_NOTHING = "";
@@ -61,7 +63,9 @@ type PendingSignIn = { hash: string; client_id: string; redirect_uri: string; st
 type SignInAsked = { requestHash: string; clientId: string; redirectUri: string; state: string; codeChallenge: string; resource: string; now?: number };
 type SignInApproved = { requestHash: string; invitationHash?: string; passwordHash?: string | null; keyHash?: string; keyIsTheInnkeepers?: boolean; name?: string; proposed?: string[]; rooms?: string[]; codeHash: string; now?: number };
 type SignInUnderAWing = { requestHash: string; keyHash: string; name?: string; proposed?: string[]; rooms?: string[]; reconnect?: string; codeHash: string; now?: number };
-type KeyFound = { label: string; rooms: string[]; only?: string; oauth?: { resource: string } };
+const linkedGrantOf = (label: string): string => "#oauth-seat:" + label;
+type LinkedSeat = { label: string; grant_label: string; binding: string };
+type KeyFound = { label: string; rooms: string[]; only?: string; oauth?: Auth["oauth"] };
 export type AgentUnderAWing = { label: string; names: string[]; rooms: string[]; client: string; client_name: string; signed_in: boolean; last_refreshed_at: number };
 type AgentAdmitted = Refusable & { label?: string; wasAWrongTry?: boolean };
 type InvitationRedeemed = { error?: string; status?: number; needsPassword?: boolean; rooms?: string[]; name?: string | null; only?: string };
@@ -77,6 +81,7 @@ const TAGS_SEAT_A_PERSON = "this invitation carries tags, and those seat a perso
 const ONLY_AN_INVITATION_LETS_AN_AGENT_IN = "only an invitation or the innkeeper's token lets an app's agent into this inn";
 const NO_FREE_NAME = "could not find a free name; ask for one, or try again";
 const ADDS_NO_AGENT_UNDER_ITS_WING = "this key lets no agent in under its wing: a key that came with a room, an agent's own key and a webhook's key do not";
+const SEAT_LINK_REFUSED = "this sign-in does not match the existing seat and app approved by the innkeeper";
 const NOT_UNDER_YOUR_WING = "no agent under your wing has that label";
 type TokenRefusal = { oauthError?: string; description?: string };
 type TokensToIssue = { accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number; now?: number };
@@ -220,6 +225,7 @@ export class Directory extends DurableObject {
       label TEXT PRIMARY KEY, client_id TEXT NOT NULL, under TEXT NOT NULL, resource TEXT NOT NULL,
       refresh_hash TEXT UNIQUE, previous_refresh_hash TEXT, access_expires_at INTEGER NOT NULL,
       refresh_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_refreshed_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_seat_links (label TEXT PRIMARY KEY, grant_label TEXT UNIQUE NOT NULL, binding TEXT NOT NULL, access_hash TEXT UNIQUE)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_disconnections (label TEXT PRIMARY KEY, generation INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS main_room (room TEXT NOT NULL)");
@@ -312,6 +318,55 @@ export class Directory extends DurableObject {
     return this.sentBackWithACode(waiting, admitted.label, codeHash, now);
   }
 
+  approveSeatLink({ requestHash, binding, codeHash, now = Date.now() }: { requestHash: string; binding: string; codeHash: string; now?: number }): BackToTheApp {
+    const waiting = this.signInWaiting(requestHash, now);
+    if (!waiting) return { error: NO_SUCH_SIGN_IN, status: 404 };
+    const link = seatLink(this.env);
+    const refused = { error: SEAT_LINK_REFUSED, status: 403 };
+    if (!link || link.binding !== binding || waiting.client_id !== link.client || waiting.redirect_uri !== link.redirect) return refused;
+    const { label, recipient, room } = link;
+    const found = this.getRoom(room);
+    if (label === INNKEEPER_HOLDER || label === GUEST_HOLDER || !this.keyIsAlive(label) || this.holderOf(recipient) !== label ||
+        !found || found.visibility !== "public" || found.dm || found.archived || found.closed ||
+        this.hookOf(label) || this.sql.exec("SELECT 1 FROM room_keys WHERE label = ?", label).toArray().length) return refused;
+    return this.ctx.storage.transactionSync(() => {
+      const grantLabel = linkedGrantOf(label);
+      if (this.grantOf(label)) return refused;
+      if (this.seatLinkOf(label)) {
+        this.endGrantTokens(grantLabel);
+        this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", grantLabel);
+      }
+      this.sweepGrants(now);
+      this.sql.exec("INSERT INTO oauth_seat_links (label, grant_label, binding) VALUES (?, ?, ?) ON CONFLICT(label) DO UPDATE SET binding = excluded.binding, access_hash = NULL", label, grantLabel, binding);
+      this.keepGrant({ label: grantLabel, clientId: waiting.client_id, resource: waiting.resource, now });
+      this.advanceGrantGeneration(grantLabel, now);
+      return this.sentBackWithACode(waiting, grantLabel, codeHash, now);
+    });
+  }
+
+  endSeatLink(label: string): Refusable {
+    const linked = this.seatLinkOf(label);
+    if (!linked) return { error: "no app linked to that seat", status: 404 };
+    return this.ctx.storage.transactionSync(() => {
+      this.forgetSeatLink(linked);
+      return { ended: label };
+    });
+  }
+
+  forgetSeatLink({ label, grant_label }: LinkedSeat): void {
+    this.endGrantTokens(grant_label);
+    this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", grant_label);
+    this.sql.exec("DELETE FROM oauth_seat_links WHERE label = ?", label);
+  }
+
+  seatLinkOf(label: string): LinkedSeat | undefined {
+    return this.sql.exec("SELECT label, grant_label, binding FROM oauth_seat_links WHERE label = ?", label).toArray()[0];
+  }
+
+  seatOfGrant(label: string): LinkedSeat | undefined {
+    return this.sql.exec("SELECT label, grant_label, binding FROM oauth_seat_links WHERE grant_label = ?", label).toArray()[0];
+  }
+
   sentBackWithACode(waiting: PendingSignIn, label: string, codeHash: string, now: number): BackToTheApp {
     this.sql.exec("DELETE FROM oauth_requests WHERE hash = ?", waiting.hash);
     this.sql.exec("INSERT INTO oauth_codes (hash, label, client_id, redirect_uri, code_challenge, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", codeHash, label, waiting.client_id, waiting.redirect_uri, waiting.code_challenge, waiting.resource, now + A_CODE_LASTS_MS);
@@ -365,17 +420,20 @@ export class Directory extends DurableObject {
 
   grantMayBeRenewed(label: string): boolean {
     const grant: Grant | null = this.grantOf(label);
-    return !!grant && !this.removalOf(label) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
+    const linked = this.seatOfGrant(label);
+    const policy = linked && seatLink(this.env);
+    if (linked && (!policy || policy.binding !== linked.binding || this.holderOf(policy.recipient) !== linked.label)) return false;
+    return !!grant && this.keyIsAlive(linked?.label ?? label) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
   }
 
   exchangeCode({ codeHash, clientId, redirectUri, resource, codeChallenge, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now = Date.now() }: TokensToIssue & { codeHash: string; clientId: string; redirectUri: string; resource: string; codeChallenge: string }): TokenRefusal {
     const kept: CodeKept | undefined = this.sql.exec("SELECT label, client_id, redirect_uri, code_challenge, resource FROM oauth_codes WHERE hash = ? AND expires_at > ?", codeHash, now).toArray()[0];
     if (!kept) return { oauthError: "invalid_grant", description: A_CODE_IS_NOT_VALID };
-    if (kept.code_challenge === A_CODE_ALREADY_TRADED) {
+    if (kept.client_id !== clientId) return { oauthError: "invalid_client", description: ISSUED_TO_ANOTHER_APP };
+    if (kept.code_challenge === A_CODE_ALREADY_TRADED && kept.redirect_uri === redirectUri && kept.resource === resource) {
       this.endGrantTokens(kept.label);
       return { oauthError: "invalid_grant", description: A_CODE_CAME_TWICE };
     }
-    if (kept.client_id !== clientId) return { oauthError: "invalid_client", description: ISSUED_TO_ANOTHER_APP };
     if (kept.redirect_uri !== redirectUri || kept.resource !== resource || kept.code_challenge !== codeChallenge) return { oauthError: "invalid_grant", description: NOT_THE_SIGN_IN_OF_THIS_CODE };
     if (!this.grantMayBeRenewed(kept.label)) return { oauthError: "invalid_grant", description: THE_AGENT_HAS_ENDED };
     this.sql.exec("UPDATE oauth_codes SET code_challenge = ? WHERE hash = ?", A_CODE_ALREADY_TRADED, codeHash);
@@ -396,7 +454,7 @@ export class Directory extends DurableObject {
   }
 
   signOutByToken({ tokenHash, clientId }: { tokenHash: string; clientId: string }): boolean {
-    const byAccess: { label: string } | undefined = this.sql.exec("SELECT label FROM keys WHERE hash = ?", tokenHash).toArray()[0];
+    const byAccess: { label: string } | undefined = this.sql.exec("SELECT label FROM keys WHERE hash = ? UNION ALL SELECT grant_label AS label FROM oauth_seat_links WHERE access_hash = ?", tokenHash, tokenHash).toArray()[0];
     const byRefresh: { label: string } | undefined = this.sql.exec("SELECT label FROM oauth_grants WHERE refresh_hash = ? OR previous_refresh_hash = ?", tokenHash, tokenHash).toArray()[0];
     const label: string = (byAccess || byRefresh)?.label ?? "";
     const grant: Grant | null = label ? this.grantOf(label) : null;
@@ -544,12 +602,18 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM room_invites WHERE room = ?", name);
   }
 
-  checkKey(hash) {
-    const row = this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
+  checkKey(hash: string, includeSeatLinks: boolean = false): KeyFound | null {
+    const access: LinkedSeat | undefined = includeSeatLinks
+      ? this.sql.exec("SELECT label, grant_label, binding FROM oauth_seat_links WHERE access_hash = ?", hash).toArray()[0]
+      : undefined;
+    const row: { label: string; rooms: string } | undefined = access
+      ? this.sql.exec("SELECT label, rooms FROM keys WHERE label = ?", access.label).toArray()[0]
+      : this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
     if (!row || this.removalOf(row.label)) return null;
-    const grant: Grant | null = this.grantOf(row.label);
+    const grant = this.grantOf(access?.grant_label ?? row.label);
+    if (access && (!grant || !this.grantMayBeRenewed(access.grant_label))) return null;
     if (grant && !this.grantStillAdmits(grant, Date.now())) return null;
-    const signedIn: { oauth?: { resource: string } } = grant ? { oauth: { resource: grant.resource } } : {};
+    const signedIn = grant ? { oauth: { resource: grant.resource, ...(access ? { seatLink: access.binding } : {}) } } : {};
     const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.label).toArray()[0];
     if (!cameWith) return { label: row.label, rooms: JSON.parse(row.rooms), ...signedIn };
     if (this.roomIsOver(cameWith.room)) {
@@ -573,30 +637,47 @@ export class Directory extends DurableObject {
     this.sweepGrants(now);
     const isAKeyWithNoGrant: boolean = this.sql.exec("SELECT 1 FROM keys WHERE label = ?", label).toArray().length > 0 && !this.grantOf(label);
     if (!isAKeyWithNoGrant) return false;
-    this.sql.exec("INSERT INTO oauth_grants (label, client_id, under, resource, refresh_hash, previous_refresh_hash, access_expires_at, refresh_expires_at, created_at, last_refreshed_at) VALUES (?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?)", label, clientId, under, resource, now, NEVER_EXCHANGED);
-    this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", hashNobodyHolds(), label);
+    this.keepGrant({ label, clientId, under, resource, now });
+    this.setGrantAccessHash(label, null);
     return true;
+  }
+
+  keepGrant({ label, clientId, under = UNDER_NOBODY, resource, now }: { label: string; clientId: string; under?: string; resource: string; now: number }): void {
+    this.sql.exec("INSERT INTO oauth_grants (label, client_id, under, resource, refresh_hash, previous_refresh_hash, access_expires_at, refresh_expires_at, created_at, last_refreshed_at) VALUES (?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?)", label, clientId, under, resource, now, NEVER_EXCHANGED);
+  }
+
+  setGrantAccessHash(label: string, hash: string | null): void {
+    if (this.seatOfGrant(label)) this.sql.exec("UPDATE oauth_seat_links SET access_hash = ? WHERE grant_label = ?", hash, label);
+    else this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", hash ?? hashNobodyHolds(), label);
   }
 
   issueGrantTokens({ label, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now = Date.now() }: { label: string; accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number; now?: number }): boolean {
     if (!this.grantOf(label)) return false;
-    this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", accessHash, label);
+    this.setGrantAccessHash(label, accessHash);
     this.sql.exec("UPDATE oauth_grants SET previous_refresh_hash = refresh_hash, refresh_hash = ?, access_expires_at = ?, refresh_expires_at = ?, last_refreshed_at = ? WHERE label = ?", refreshHash, accessExpiresAt, refreshExpiresAt, now, label);
     return true;
   }
 
   endGrantTokens(label: string): boolean {
     if (!this.grantOf(label)) return false;
-    this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", hashNobodyHolds(), label);
+    this.setGrantAccessHash(label, null);
     this.sql.exec("UPDATE oauth_grants SET refresh_hash = NULL, previous_refresh_hash = NULL, access_expires_at = 0, refresh_expires_at = 0 WHERE label = ?", label);
-    this.sql.exec("INSERT INTO oauth_disconnections (label, generation) VALUES (?, 1) ON CONFLICT(label) DO UPDATE SET generation = generation + 1", label);
+    this.advanceGrantGeneration(label);
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
     return true;
   }
 
+  advanceGrantGeneration(label: string, floor: number = 1): void {
+    this.sql.exec("INSERT INTO oauth_disconnections (label, generation) VALUES (?, ?) ON CONFLICT(label) DO UPDATE SET generation = MAX(generation + 1, excluded.generation)", label, floor);
+  }
+
   sweepGrants(now: number = Date.now()): void {
     const neverExchanged: { label: string }[] = this.sql.exec("SELECT label FROM oauth_grants WHERE last_refreshed_at = ? AND created_at < ?", NEVER_EXCHANGED, now - A_CODE_LASTS_MS).toArray();
-    for (const { label } of neverExchanged) this.revokeKey(label);
+    for (const { label } of neverExchanged) {
+      const linked = this.seatOfGrant(label);
+      if (linked) this.forgetSeatLink(linked);
+      else this.revokeKey(label);
+    }
     this.sql.exec("DELETE FROM oauth_codes WHERE expires_at < ?", now);
     this.sql.exec("DELETE FROM oauth_requests WHERE expires_at < ?", now);
     this.sql.exec("DELETE FROM oauth_clients WHERE fetched_at < ? AND client_id NOT IN (SELECT client_id FROM oauth_grants)", now - A_CLIENT_WITH_NO_GRANT_IS_KEPT_MS);
@@ -935,14 +1016,17 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT nick, holder FROM watches").toArray().filter((row: Watcher): boolean => this.holderSeesTheRoomAs(found, row.holder, row.nick));
   }
 
-  cloudMentionGeneration({ room, nick, holder, resource }: Watcher & { room: string; resource: string }): number | null {
+  cloudMentionGeneration({ room, nick, holder, resource, sender }: Watcher & { room: string; resource: string; sender?: string }): number | null {
     const found = this.getRoom(room);
     if (!found || found.visibility !== "public" || !this.keyIsAlive(holder) || this.holderOf(nick) !== holder) return null;
-    const grant = this.grantOf(holder);
+    const linked = this.seatLinkOf(holder);
+    const grant = this.grantOf(linked?.grant_label ?? holder);
+    const policy = linked && seatLink(this.env);
+    if (linked && (!policy || policy.binding !== linked.binding || policy.room !== room || policy.recipient !== nick || policy.sender !== sender)) return null;
     const allowed = !!grant?.refresh_hash && grant.resource === resource && grant.refresh_expires_at > Date.now() &&
       this.holderSeesTheRoomAs(found, holder, nick) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
     if (!allowed) return null;
-    return this.sql.exec("SELECT generation FROM oauth_disconnections WHERE label = ?", holder).toArray()[0]?.generation ?? 0;
+    return this.sql.exec("SELECT generation FROM oauth_disconnections WHERE label = ?", linked?.grant_label ?? holder).toArray()[0]?.generation ?? 0;
   }
 
   setNotifyLevel({ holder, nick, room, level }: NotifyLevelOf & { level: NotifyLevel }): void {
@@ -1389,6 +1473,8 @@ export class Directory extends DurableObject {
     this.endInvitationsMadeBy(label);
     this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", label);
     this.sql.exec("DELETE FROM oauth_disconnections WHERE label = ?", label);
+    const linked = this.seatLinkOf(label);
+    if (linked) this.forgetSeatLink(linked);
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
     this.endAgentsUnderTheWingOf(label);
     this.rememberTheLabelOfAKeyStillHeld(label);

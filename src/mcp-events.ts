@@ -1,5 +1,7 @@
-import { sha256 } from "./records.ts";
+import { SAY, sha256 } from "./records.ts";
 import { directory, holderIn } from "./chat/caller.ts";
+
+import { mentions } from "./push.ts";
 
 export const MENTION_EVENT = "mention.created";
 const DAY = 24 * 60 * 60 * 1000;
@@ -10,7 +12,7 @@ const WORD = /^[a-z0-9_-]{1,24}$/;
 
 type Scope = { room: string; sender: string; recipient: string; callbackOrigin: string };
 type Subscription = { id: string; url: string; secret: string; room: string; nick: string; holder: string; resource: string; expires: number; generation: number;
-  previous?: { secret: string; until: number } };
+  sender?: string; previous?: { secret: string; until: number } };
 export type MentionEvent = {
   eventId: string;
   name: typeof MENTION_EVENT;
@@ -45,10 +47,15 @@ export function mentionScope(env: Env): Scope | null {
   } catch { return null; }
 }
 
+export function matchesCloudMention(scope: Pick<Scope, "sender" | "recipient">, line: { nick: string; body: string; kind?: string }): boolean {
+  return line.nick === scope.sender && (!line.kind || line.kind === SAY) &&
+    mentions(line.body, scope.recipient, { everyone: false });
+}
+
 export async function mentionGeneration(env: Env, auth: Auth, scope: Scope): Promise<number | null> {
   if (!auth.oauth || auth.guest || auth.owner || auth.only) return null;
   return directory(env).cloudMentionGeneration({
-    room: scope.room, nick: scope.recipient, holder: holderIn(auth), resource: auth.oauth.resource,
+    room: scope.room, nick: scope.recipient, holder: holderIn(auth), resource: auth.oauth.resource, sender: scope.sender,
   });
 }
 
@@ -56,9 +63,11 @@ const schema = (additional: Record<string, object>) => ({
   type: "object", properties: additional, required: Object.keys(additional), additionalProperties: false,
 });
 
-export const mentionDefinition = (scope: Scope) => ({
+export const mentionDefinition = (scope: Scope, linked = false) => ({
   name: MENTION_EVENT,
-  description: "An explicit mention of your Pony name in the configured room. Use inbox or read to see the line. When replying with say, use its line number as re and eventId as once so retries cannot post twice.",
+  description: linked
+    ? "Use read with room, the line number as re and the eventId. To reply with say, use the same re and eventId as once."
+    : "An explicit mention of your Pony name in the configured room. Use inbox or read to see the line. When replying with say, use its line number as re and eventId as once so retries cannot post twice.",
   delivery: ["webhook"],
   inputSchema: schema({ room: { type: "string", const: scope.room } }),
   payloadSchema: schema({
@@ -98,7 +107,7 @@ export async function subscriptionRequest(
   const holder = holderIn(auth);
   const resource = auth.oauth!.resource;
   const id = await sha256(JSON.stringify([resource, holder, generation, url, MENTION_EVENT, scope.room]));
-  return { id, url, secret, holder, generation, resource, room: scope.room, nick: scope.recipient, expires: now + Math.min(ttl, DAY) };
+  return { id, url, secret, holder, generation, resource, room: scope.room, nick: scope.recipient, sender: scope.sender, expires: now + Math.min(ttl, DAY) };
 }
 
 async function signature(secret: string, content: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -224,7 +233,7 @@ export class MentionDelivery {
         this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = NULL WHERE id = ?", id);
         continue;
       }
-      const generation = await directory(this.env).cloudMentionGeneration(current);
+      const generation = await directory(this.env).cloudMentionGeneration({ ...current, sender: scope.sender });
       if (!active()) continue;
       if (generation !== current.generation) {
         this.unsubscribe(current.id);
