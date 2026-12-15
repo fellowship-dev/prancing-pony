@@ -637,6 +637,11 @@ export const ACTIONS: Action[] = [
     run: (env, auth, input) => oauth.endAnAgentUnderYourWing(env, auth, input),
   },
   {
+    name: "end_seat_link",
+    none: "only the innkeeper ends a link to an existing seat",
+    doors: [{ method: "POST", path: "/api/oauth/seat-link/end", noStore: true, run: oauth.endSeatLink }],
+  },
+  {
     name: "hooks",
     none: HOOKS_ARE_MADE_BY_PEOPLE,
     doors: [

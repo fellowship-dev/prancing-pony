@@ -239,6 +239,7 @@ const WHAT_A_PASS_MEETS_AT_EACH_DOOR = {
   "POST /api/keys/revoke": { at: () => "/api/keys/revoke", send: () => ({ label: "sam" }), status: 403, says: OWNER_ONLY },
   "GET /api/oauth/agents": { at: () => "/api/oauth/agents", status: 404 },
   "POST /api/oauth/agents/end": { at: () => "/api/oauth/agents/end", send: () => ({ label: "sam" }), status: 404 },
+  "POST /api/oauth/seat-link/end": { at: () => "/api/oauth/seat-link/end", send: () => ({ label: "sam" }), status: 403, says: /only the innkeeper/ },
   "POST /api/rooms/:room/archive": { ...sent(`${ACME}/archive`), status: 200 },
   "POST /api/rooms/:room/unarchive": { ...sent(`${ACME}/unarchive`), status: 200 },
   "POST /api/main-room": { at: () => "/api/main-room", send: () => ({ room: "acme" }), status: 403, says: CAME_WITH_A_ROOM },

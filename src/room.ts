@@ -3,7 +3,7 @@ import { SAY, HOOK_LINE, makeRecord, logFault } from "./records.ts";
 import { mentions, send } from "./push.ts";
 import type { PushTarget } from "./push.ts";
 import { watchOf } from "./watch.ts";
-import { MENTION_EVENT, mentionScope } from "./mcp-events.ts";
+import { MENTION_EVENT, matchesCloudMention, mentionScope } from "./mcp-events.ts";
 import { LINES_A_MINUTE_WHEN_THE_DOOR_SAYS_NONE, keptWithTheSocket, socketTheRoomIsTold } from "./room-socket.ts";
 import type { SocketTheRoomIsTold } from "./room-socket.ts";
 import type { NotifyLevel, NotifyLevelHeld, Watcher } from "./directory.ts";
@@ -111,6 +111,7 @@ export class Room extends DurableObject {
     this.sql.exec("CREATE INDEX IF NOT EXISTS edited_or_deleted ON messages (ref) WHERE kind IN ('edit', 'delete')");
     this.sql.exec(`CREATE INDEX IF NOT EXISTS reacted_to ON messages (ref) WHERE ${IS_A_REACTION}`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS seen (nick TEXT PRIMARY KEY, ts INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS mention_replies (nick TEXT NOT NULL, mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (nick, mark))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS said_once (nick TEXT NOT NULL, mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (nick, mark))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS reactions (target INTEGER NOT NULL, emoji TEXT NOT NULL, nick TEXT NOT NULL, PRIMARY KEY (target, emoji, nick))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS contracts (
@@ -335,22 +336,29 @@ export class Room extends DurableObject {
     return message;
   }
 
-  say({ once = "", choices, re = null, ...said }) {
+  say({ once = "", choices, re = null, forMention = false, ...said }) {
     const answered = re == null ? null : this.sql.exec(`SELECT id FROM messages WHERE seq = ? AND ${IS_A_LINE}`, re).toArray()[0];
     if (re != null && !answered) return { error: "no such line to reply to", status: 404 };
     const line = choices ? { ...said, kind: ASK, ref: JSON.stringify({ choices }) } : answered ? { ...said, ref: answered.id, re } : said;
     if (!once) return this.writeLine(line);
-    const mark = line.nick + "\n" + once;
-    if (!this.beingSaidOnce.has(mark)) this.beingSaidOnce.set(mark, this.sayOnce(line, once).finally(() => this.beingSaidOnce.delete(mark)));
+    const table = forMention ? "mention_replies" : "said_once";
+    const mark = table + "\n" + line.nick + "\n" + once;
+    if (!this.beingSaidOnce.has(mark)) this.beingSaidOnce.set(mark, this.sayOnce(line, once, table).finally(() => this.beingSaidOnce.delete(mark)));
     return this.beingSaidOnce.get(mark);
   }
 
-  async sayOnce(line, once) {
-    const before = this.sql.exec("SELECT seq FROM said_once WHERE nick = ? AND mark = ?", line.nick, once).toArray()[0];
+  sayToCloudMention({ sender, recipient, ...said }: Parameters<Room["say"]>[0] & { sender: string; recipient: string }) {
+    const match = this.cloudMentionLine({ seq: said.re, id: said.once, sender, recipient });
+    if (match.error) return match;
+    return this.say({ ...said, forMention: true });
+  }
+
+  async sayOnce(line, once, table: "said_once" | "mention_replies") {
+    const before = this.sql.exec(`SELECT seq FROM ${table} WHERE nick = ? AND mark = ?`, line.nick, once).toArray()[0];
     if (before) return this.linesAfter(before.seq - 1, 1)[0];
     return this.writeLine(line, undefined, (record) => this.ctx.storage.transactionSync(() => {
       const seq = this.store(record);
-      this.sql.exec("INSERT INTO said_once (nick, mark, seq) VALUES (?, ?, ?)", line.nick, once, seq);
+      this.sql.exec(`INSERT INTO ${table} (nick, mark, seq) VALUES (?, ?, ?)`, line.nick, once, seq);
       this.sql.exec("DELETE FROM said_once WHERE seq < ?", seq - MARKS_KEPT_FOR_LINES);
       return seq;
     }));
@@ -803,8 +811,7 @@ export class Room extends DurableObject {
 
   async notifyCloudMention(room: string, message: StoredMention): Promise<void> {
     const scope = mentionScope(this.env);
-    if (!scope || room !== scope.room || message.nick !== scope.sender || (message.kind && message.kind !== SAY) ||
-        !mentions(message.body, scope.recipient, { everyone: false }) ||
+    if (!scope || room !== scope.room || !matchesCloudMention(scope, message) ||
         !(await this.reachesAtItsLevel((await this.notifyLevelsHere(room)).get(scope.recipient) ?? notifyLevelByDefault(room), message, scope.recipient, false))) return;
     const holder = await holderFor(this.env, scope.recipient);
     if (!holder) return;
@@ -953,6 +960,15 @@ export class Room extends DurableObject {
 
   linesAfter(seq, limit, from = null) {
     return this.sql.exec(`SELECT ${LINE_COLUMNS} FROM messages WHERE ${IS_A_LINE} AND seq > ? AND ${SAID_BY} ORDER BY seq LIMIT ?`, seq, from, from, limit).toArray().map(withoutKindOnPlainLines);
+  }
+
+  cloudMentionLine({ seq, id, sender, recipient }: { seq: number; id: string; sender: string; recipient: string }) {
+    const [line] = this.sql.exec(`SELECT ${LINE_COLUMNS}, messages.body AS original_words FROM messages WHERE seq = ? AND id = ? AND kind = ? AND ${SAID_HERE}`, seq, id, SAY).toArray();
+    if (!line || line.hidden || line.deleted ||
+        !matchesCloudMention({ sender, recipient }, { nick: line.nick, body: line.original_words }) ||
+        !matchesCloudMention({ sender, recipient }, line)) return { error: "no matching mention at that line", status: 404 };
+    const { original_words, ...shown } = line;
+    return { messages: [withoutKindOnPlainLines(shown)] };
   }
 
   lineAndItsReplies(seq, limit) {
