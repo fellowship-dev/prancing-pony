@@ -2,13 +2,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { OWNER, makeEnv, serverOn } from "./inn.mjs";
 
-function mcpDoor() {
-  const env = makeEnv();
+function mcpDoor(settings) {
+  const env = makeEnv(settings);
   const call = serverOn(env);
   const rpc = (key, method, params) => call("POST", "/mcp", key, { jsonrpc: "2.0", id: 1, method, params });
   const run = async (key, name, args) => (await rpc(key, "tools/call", { name, arguments: args })).data.result;
-  return { env, rpc, run };
+  return { call, env, rpc, run };
 }
+
+test("a cloud client with only a one-use invitation joins and reads and posts over MCP", async () => {
+  const { call, rpc, run } = mcpDoor({ OAUTH: "true" });
+  await call("POST", "/api/rooms", OWNER, { name: "lobby" });
+  await call("POST", "/api/rooms", OWNER, { name: "private", visibility: "private" });
+  const invitation = await call("POST", "/api/invites", OWNER, { uses: 1 });
+  assert.equal(invitation.status, 201);
+  assert.equal((await rpc(null, "initialize", {})).status, 401);
+
+  const code = new URL(invitation.data.link).pathname.split("/").at(-1);
+  const redeem = (name) => call("POST", "/api/invites/redeem", null, { code, name, participant: "agent" });
+  const joined = await redeem("cloud-walker");
+  assert.equal(joined.status, 201);
+  const { key } = joined.data;
+  assert.equal((await rpc(key, "initialize", {})).data.result.serverInfo.name, "prancing-pony");
+  const who = JSON.parse((await run(key, "hello", { name: "cloud-walker" })).content[0].text);
+  assert.equal(who.nick, "cloud-walker");
+  const rooms = JSON.parse((await run(key, "list_rooms", {})).content[0].text.split("\n")[0]);
+  assert.deepEqual(rooms.rooms.map(({ name }) => name), ["lobby"]);
+
+  const sent = await run(key, "say", { room: "lobby", as: who.as, body: "A cloud client arrived without a browser." });
+  assert.equal(sent.isError, undefined);
+  assert.match((await run(key, "read", { room: "lobby" })).content[0].text, /<cloud-walker> A cloud client arrived without a browser\./);
+  assert.equal((await redeem("second-walker")).status, 410);
+});
 
 test("a line read through the MCP door cannot break into a second line", async () => {
   const { run } = mcpDoor();
