@@ -31,6 +31,7 @@ interface Env {
   DIRECTORY: Namespace;
   ROOMS: Namespace;
   WATCHES?: Namespace;
+  MCP_EVENT_WAKE?: string;
   FILES?: import("./files.ts").FileBucket;
   PAGE: any;
   SOCKETS: any;

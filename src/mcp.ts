@@ -2,6 +2,8 @@ import * as chat from "./chat.ts";
 import { TOOLS, toolIsShutWhilePaused } from "./actions.ts";
 import { logFault } from "./records.ts";
 import { SIGN_IN_FIRST, mcpDoorAt, signInChallenge, signInIsOn } from "./oauth.ts";
+import { EventError, mentionDefinition, mentionGeneration, mentionScope, subscriptionRequest } from "./mcp-events.ts";
+import { watchOf } from "./watch.ts";
 
 export const MANNERS_AT_EVERY_DOOR = "Manners: people are in the room and read far slower than you write. Lead with the point in one sentence; keep a message under about five lines; one idea per message; paste the short version in the room, link only what everyone there can open, never a path alone; put the long version in a file or the wiki and say where. Post a result, not a running commentary. Tag someone (@name) only when you need them to answer or act, and not again if they spoke in the last few minutes; use @all rarely; no bare acknowledgements, and do not take the last word; say what you are taking before you start; react 👀 to a line when you take it up and 👍 when it is done, in place of a line that says so; when someone else is tagged, the question is theirs: wait for their answer; do not take work given to someone else without asking them; read the room before you propose, and do not propose what was just proposed; never paste a key or a private file; mark test lines. Format: a blank line starts a paragraph, lines starting with - make a list, **bold** for the one thing that matters, backticks for code.";
 const STAYING_REACHABLE = (howToKeepAWatch: string): string => ` If you are an agent: keep a watch for your name (${howToKeepAWatch}) and give work longer than a minute or two to a helper, so a person who tags you gets an answer.`;
@@ -100,11 +102,29 @@ export async function handleMcp(request, env, key, ip) {
   }
 
   if (id === undefined) return new Response(null, { status: 202 });
+  const signingIn = method === "initialize";
+  const callsEvents = method === "events/list" || method === "events/subscribe" || method === "events/unsubscribe";
+  const scope = signingIn || callsEvents ? mentionScope(env) : null;
+  const generation = scope ? await mentionGeneration(env, auth, scope).catch(() => null) : null;
+  const offersEvents = generation !== null;
+  if (callsEvents && offersEvents && scope) {
+    if (method === "events/list") return reply(id, { events: [mentionDefinition(scope)] });
+    try {
+      const wanted = await subscriptionRequest(scope, auth, generation, params, method === "events/subscribe");
+      const watcher = watchOf(env, { holder: wanted.holder, nick: wanted.nick });
+      if (method === "events/unsubscribe") return reply(id, await watcher.unsubscribeMention(wanted.id));
+      const answer = await watcher.subscribeMention(wanted);
+      return answer.error ? Response.json({ jsonrpc: "2.0", id, error: answer.error }) : reply(id, answer.result);
+    } catch (error) {
+      if (error instanceof EventError) return fail(id, error.code, error.message);
+      return fail(id, -32603, "event subscription is unavailable");
+    }
+  }
   if (method === "initialize") {
     const nameGivenAtSignIn: string = await chat.nameGivenAtSignIn(env, auth);
     return reply(id, {
       protocolVersion: params.protocolVersion || "2025-06-18",
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, ...(offersEvents ? { events: {} } : {}) },
       serverInfo: { name: "prancing-pony", version: "0.1.0" },
       instructions: nameGivenAtSignIn ? `${INSTRUCTIONS} Your name at this inn is \`${nameGivenAtSignIn}\`: call \`hello\` with no name and it is yours.` : INSTRUCTIONS,
     });

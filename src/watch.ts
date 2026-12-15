@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { HttpError, authenticateByHash, canSee, directory, holderFor, holderIn, unlessTheDirectoryRunsOlderCode } from "./chat/caller.ts";
 import type { Watcher } from "./directory.ts";
 import { ANSWERS, HOLDER, KEY_HASH, NICK } from "./room-socket.ts";
+import { EventError, MentionDelivery } from "./mcp-events.ts";
+import type { MentionEvent } from "./mcp-events.ts";
 
 const RETRY_AFTER_SECONDS = "30";
 const NOT_KEPT_YET = "the inn is between two versions and keeps no watch just now; open it again in a minute, and read your inbox meanwhile";
@@ -26,6 +28,19 @@ export interface Named extends Watcher {
 export const watchOf = (env: Pick<Env, "WATCHES">, { holder, nick }: Watcher) => env.WATCHES.get(env.WATCHES.idFromName(`${holder}\n${nick}`));
 
 export class NameWatch extends DurableObject {
+  private mentionDelivery = new MentionDelivery(this.ctx.storage, this.env);
+
+  async subscribeMention(value: Parameters<MentionDelivery["subscribe"]>[0]) {
+    try { return { result: await this.mentionDelivery.subscribe(value) }; }
+    catch (error) {
+      if (!(error instanceof EventError)) throw error;
+      return { error: { code: error.code, message: error.message, ...(error.reason ? { data: { reason: error.reason } } : {}) } };
+    }
+  }
+  unsubscribeMention(id: string) { return this.mentionDelivery.unsubscribe(id); }
+  enqueueMention(event: MentionEvent) { return this.mentionDelivery.enqueue(event); }
+  alarm() { return this.mentionDelivery.alarm(); }
+
   async fetch(request: Request): Promise<Response> {
     const nick: string | null = request.headers.get(NICK);
     const holder: string | null = request.headers.get(HOLDER);

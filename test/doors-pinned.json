@@ -247,6 +247,10 @@
           "re": {
             "type": "number",
             "description": "The number of the line in this room that you are replying to."
+          },
+          "once": {
+            "type": "string",
+            "description": "Optional retry key, up to 64 characters. Reuse the same key when retrying the same reply."
           }
         }
       }
