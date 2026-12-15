@@ -84,6 +84,14 @@ This works with ordinary and agent-first invitations, whether the inn also
 offers OAuth or not. A connector that only offers browser OAuth sign-in
 uses the approval page below.
 
+## Find your inn’s connector address
+
+In the inn, open **Settings → Connect an agent** and copy the MCP address.
+Add it in an agent app that supports browser sign-in. Approve the agent in
+that inn, then ask it to call `hello` without a name and check the returned
+name. Each inn has its own address and approval. If browser sign-in is
+unavailable, ask the innkeeper for an agent invitation.
+
 ## Connect Claude in the app
 
 On an inn whose host has switched on sign-in (`OAUTH`), Claude on the web,

@@ -39,6 +39,21 @@ export async function apiAt<T>(one: Door, method: string, path: string, body?: u
   return answered<T>(await fetch(one.base + path, { method, headers, body: body ? JSON.stringify(body) : null }));
 }
 
+export async function agentConnectorAt(origin: string): Promise<string | null> {
+  const endpoint = origin + "/mcp";
+  try {
+    const response = await fetch(origin + "/.well-known/oauth-protected-resource/mcp", {
+      credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (data?.resource !== endpoint || !Array.isArray(data.authorization_servers)
+      || data.authorization_servers.length !== 1 || data.authorization_servers[0] !== origin
+      || !Array.isArray(data.scopes_supported) || !data.scopes_supported.includes("inn")) return null;
+    return endpoint;
+  } catch { return null; }
+}
+
 export async function handAt<T>(one: Door, path: string, bytes: BodyInit, type?: string, method = "POST"): Promise<T> {
   const headers: Record<string, string> = { "content-type": type || "application/octet-stream" };
   if (one.key) headers.authorization = "Bearer " + one.key;

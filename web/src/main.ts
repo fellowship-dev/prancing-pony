@@ -9,7 +9,7 @@ import { mountNight } from "./night/card.tsx";
 import { mountMenus } from "./menus/menu.tsx";
 import { mountPanel } from "./menus/panel.tsx";
 
-export { apiAt, fromBase64url } from "./api.ts";
+export { agentConnectorAt, apiAt, fromBase64url } from "./api.ts";
 export { Link } from "./socket.ts";
 export { copyOut, el, pointsByTouch, wearTint } from "./dom.ts";
 export { heard, welcomeKeeper } from "./night/night.ts";
