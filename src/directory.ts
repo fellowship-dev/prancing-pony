@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { READS_AS_ANOTHERS_USERNAME, READS_AS_THE_INNKEEPER, isAUsernameWrittenItsOwnWay, isInnkeeperName, readsAsTheInnkeeper, titlesOfTheInnkeeperItReadsAs, usernameADisplayNameIsWrittenAs, usernameADisplayNameReadsAs, whyTheShapeOfADisplayNameIsRefused } from "./display-names.ts";
 
 import { seatLink } from "./seat-link.ts";
+import type { SeatLink } from "./seat-link.ts";
 
 const MAX_NICKS_LISTED = 20;
 const MAX_DEVICES_PER_NICK = 5;
@@ -329,7 +330,17 @@ export class Directory extends DurableObject {
     if (label === INNKEEPER_HOLDER || label === GUEST_HOLDER || !this.keyIsAlive(label) || this.holderOf(recipient) !== label ||
         !found || found.visibility !== "public" || found.dm || found.archived || found.closed ||
         this.hookOf(label) || this.sql.exec("SELECT 1 FROM room_keys WHERE label = ?", label).toArray().length) return refused;
-    return { waiting, link };
+    return { waiting, link: { ...link, binding: this.bindingForRoom(link) } };
+  }
+
+  bindingForRoom(link: SeatLink): string {
+    return JSON.stringify([link.binding, this.roomOpenedAt(link.room), this.roomLastDeletedAt(link.room)]);
+  }
+
+  policyOfLinkedSeat(linked: LinkedSeat): SeatLink | null {
+    const policy = seatLink(this.env);
+    return policy && policy.label === linked.label && this.holderOf(policy.recipient) === linked.label &&
+      this.bindingForRoom(policy) === linked.binding ? policy : null;
   }
 
   previewSeatLink(requestHash: string, now: number = Date.now()) {
@@ -436,8 +447,7 @@ export class Directory extends DurableObject {
   grantMayBeRenewed(label: string): boolean {
     const grant: Grant | null = this.grantOf(label);
     const linked = this.seatOfGrant(label);
-    const policy = linked && seatLink(this.env);
-    if (linked && (!policy || policy.binding !== linked.binding || this.holderOf(policy.recipient) !== linked.label)) return false;
+    if (linked && !this.policyOfLinkedSeat(linked)) return false;
     return !!grant && this.keyIsAlive(linked?.label ?? label) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
   }
 
@@ -618,17 +628,19 @@ export class Directory extends DurableObject {
   }
 
   checkKey(hash: string, includeSeatLinks: boolean = false): KeyFound | null {
-    const access: LinkedSeat | undefined = includeSeatLinks
+    const original: { label: string; rooms: string } | undefined = this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
+    const access: LinkedSeat | undefined = !original && includeSeatLinks
       ? this.sql.exec("SELECT label, grant_label, binding FROM oauth_seat_links WHERE access_hash = ?", hash).toArray()[0]
       : undefined;
     const row: { label: string; rooms: string } | undefined = access
       ? this.sql.exec("SELECT label, rooms FROM keys WHERE label = ?", access.label).toArray()[0]
-      : this.sql.exec("SELECT label, rooms FROM keys WHERE hash = ?", hash).toArray()[0];
+      : original;
     if (!row || this.removalOf(row.label)) return null;
     const grant = this.grantOf(access?.grant_label ?? row.label);
-    if (access && (!grant || !this.grantMayBeRenewed(access.grant_label))) return null;
+    const policy = access && this.policyOfLinkedSeat(access);
+    if (access && (!grant || !policy)) return null;
     if (grant && !this.grantStillAdmits(grant, Date.now())) return null;
-    const signedIn = grant ? { oauth: { resource: grant.resource, ...(access ? { seatLink: access.binding } : {}) } } : {};
+    const signedIn = grant ? { oauth: { resource: grant.resource, ...(policy ? { seatLink: policy.binding } : {}) } } : {};
     const cameWith = this.sql.exec("SELECT room FROM room_keys WHERE label = ?", row.label).toArray()[0];
     if (!cameWith) return { label: row.label, rooms: JSON.parse(row.rooms), ...signedIn };
     if (this.roomIsOver(cameWith.room)) {
@@ -1036,8 +1048,8 @@ export class Directory extends DurableObject {
     if (!found || found.visibility !== "public" || !this.keyIsAlive(holder) || this.holderOf(nick) !== holder) return null;
     const linked = this.seatLinkOf(holder);
     const grant = this.grantOf(linked?.grant_label ?? holder);
-    const policy = linked && seatLink(this.env);
-    if (linked && (!policy || policy.binding !== linked.binding || policy.room !== room || policy.recipient !== nick ||
+    const policy = linked && this.policyOfLinkedSeat(linked);
+    if (linked && (!policy || policy.room !== room || policy.recipient !== nick ||
         policy.sender !== sender || found.archived || found.closed || found.dm)) return null;
     const allowed = !!grant?.refresh_hash && grant.resource === resource && grant.refresh_expires_at > Date.now() &&
       this.holderSeesTheRoomAs(found, holder, nick) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));

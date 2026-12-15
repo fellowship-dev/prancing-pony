@@ -222,3 +222,23 @@ test("the grant namespace stays outside the participant key labels", async () =>
   assert.equal(inn.directory.createKey({ label: grantLabel, rooms: [], hash: "fixture-hash" }), false);
   await inn.originalWorks();
 });
+
+
+test("recreating the room invalidates both a grant and a pending consent", async () => {
+  const inn = await setup();
+  const started = await beginLink(inn.env);
+  const { code } = await started.approveLink();
+  const { data: tokens } = await exchange(inn.env, { code, code_verifier: started.verifier });
+  const pending = await beginLink(inn.env);
+  inn.directory.deleteRoom(ROOM);
+  await inn.call("POST", "/api/rooms", OWNER, { name: ROOM });
+  assert.equal((await pending.approveLink()).status, 403);
+  assert.equal((await inn.rpc(tokens.access_token, "ping")).status, 401);
+  assert.equal((await refresh(inn.env, { refresh_token: tokens.refresh_token })).data.error, "invalid_grant");
+  await inn.originalWorks();
+
+  const checked = await beginLink(inn.env);
+  const next = await checked.approveLink();
+  assert.equal(next.status, 200);
+  assert.equal((await exchange(inn.env, { code: next.code, code_verifier: checked.verifier })).status, 200);
+});

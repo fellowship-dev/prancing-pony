@@ -313,13 +313,13 @@ async function approve(request: Request, env: Env, url: URL, ip: string): Promis
   if (!keyIsTheInnkeepers && (await isPaused(env))) throw new HttpError(402, PAUSED_INN);
   if (asked.previewSeatLink === true || asked.seatLink !== undefined) {
     if (!keyIsTheInnkeepers) throw new HttpError(403, "only the innkeeper approves a link to an existing seat");
+    const { link } = orRefuse(await fromTheDirectory<Refusable & { link: SeatLink }>(() => directory(env).previewSeatLink(requestHash)));
+    const { recipient, room, sender, binding } = link;
+    const consent = await seatConsent(requestHash, binding, keyHash);
     if (asked.previewSeatLink === true) {
-      const { link } = orRefuse(await fromTheDirectory<Refusable & { link: SeatLink }>(() => directory(env).previewSeatLink(requestHash)));
-      const { recipient, room, sender, binding } = link;
-      return Response.json({ seat: { recipient, room, sender }, consent: await seatConsent(requestHash, binding, keyHash) }, { headers: SERVED_ONCE_AND_TO_NO_FRAME });
+      return Response.json({ seat: { recipient, room, sender }, consent }, { headers: SERVED_ONCE_AND_TO_NO_FRAME });
     }
-    const link = seatLink(env);
-    if (!link || asked.seatLink !== await seatConsent(requestHash, link.binding, keyHash)) {
+    if (asked.seatLink !== consent) {
       throw new HttpError(403, "check the seat and its scope before approving the link");
     }
     const code = "pony_ac_" + randomHex(32);

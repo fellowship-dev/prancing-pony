@@ -141,6 +141,11 @@ const keyThisBrowserHolds = () => {
 };
 const reconnecting = () => wayChosen() === "seat" && entry.elements.again && (entry.elements.again.value || "");
 
+function resetSeatCheck() {
+  seatConsent = "";
+  at("linkScope").textContent = "Check the seat and its mention scope before you approve.";
+}
+
 function showTheWayChosen() {
   at("bySeat").hidden = wayChosen() !== "seat";
   at("byInvitation").hidden = wayChosen() !== "invitation";
@@ -243,6 +248,10 @@ async function answer(body) {
         " mentions @" + recipient + " in #" + room + ". The seat keeps its access key.";
       showTheWayChosen();
     } else {
+      if (body.seatLink) {
+        resetSeatCheck();
+        showTheWayChosen();
+      }
       over = response.status === 404;
       at("error").textContent = data.error || "the inn gave no answer; try again";
     }
@@ -262,7 +271,7 @@ if (told.refused) {
   offerTheSeat();
   if (told.canLinkSeat) {
     at("linkWay").hidden = false;
-    at("linkScope").textContent = "Check the seat and its mention scope before you approve.";
+    resetSeatCheck();
   }
   showTheWayChosen();
   entry.addEventListener("change", showTheWayChosen);

@@ -2041,7 +2041,8 @@ https://connector.example/oauth/client.json,https://connector.example/oauth/call
 ```
 
 Use the immutable label from the innkeeper's key list and the name that key
-already holds. The room must be public within the inn. Set `sender` to the
+already holds. The room must be public within the inn. A room recreated under the same
+name needs a new approval. Set `sender` to the
 exact sender name, including the leading `@` for an innkeeper name. The
 app's metadata must list the exact HTTPS redirect address. Start sign-in in
 the app. On the inn's approval page, choose **Link an existing seat**, enter
