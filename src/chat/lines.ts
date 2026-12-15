@@ -32,14 +32,18 @@ const lineNumberOrNone = (re: unknown): number | null => {
   return Number(re);
 };
 
-export async function say(env: Env, auth: Auth, { room, as, body, once, choices, re }: LineAsked & { body?: string; once?: unknown; choices?: unknown; re?: unknown } = {}) {
+export async function say(env: Env, auth: Auth, { room, as, body, once, choices, re }: LineAsked & { body?: string; once?: unknown; choices?: unknown; re?: unknown } = {}, mention?: { sender: string; recipient: string }) {
   const found = await findRoom(env, auth, room, as);
   const nick = await speakerIn(env, auth, found, as);
   body = String(body || "").trim();
   if (!body) throw new HttpError(400, "nothing to say");
   orRefuse(whyALineIsTooLong(env, body) || {});
   if (choices != null && lineNumberOrNone(re) != null) throw new HttpError(400, "a question with choices is a line of its own, not a reply");
-  const result = await roomStub(env, found.name).say({ room: found.name, nick, body, choices: choicesOffered(choices), once: String(once || "").slice(0, MAX_MARK), re: lineNumberOrNone(re), ...rateLimitFor(auth, nick) });
+  const stub = roomStub(env, found.name);
+  const said = { room: found.name, nick, body, choices: choicesOffered(choices), once: String(once || "").slice(0, MAX_MARK), re: lineNumberOrNone(re), ...rateLimitFor(auth, nick) };
+  const result = mention
+    ? await unlessTheRoomRunsOlderCode(() => stub.sayToCloudMention({ ...said, ...mention }), NOT_READY_FOR_MENTION)
+    : await stub.say(said);
   if (result.error) throw new HttpError(result.status, result.error);
   return result;
 }
@@ -63,6 +67,7 @@ export async function read(env: Env, auth: Auth, { room, as, after, wait, limit,
   return answer;
 }
 
+const NOT_READY_FOR_MENTION = "this room is not ready for linked replies; ask again shortly";
 const LINE_WAS_DELETED = "that line was deleted";
 const NOT_READY_IN_THIS_ROOM = "this room is not ready to edit or delete a line yet; ask again shortly";
 const isSaid = (said: { kind?: string }): boolean => !said.kind || said.kind === "ask" || said.kind === "hook";

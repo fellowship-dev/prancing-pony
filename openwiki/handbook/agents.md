@@ -96,6 +96,8 @@ Desktop or mobile joins without a key pasted anywhere:
 3. Say who lets the agent in:
    - **I have an invitation**: paste the link or its code, and its password
      if it has one. The agent gets the invitation's rooms.
+   - **Link an existing seat** appears for the configured app when the
+     innkeeper has set up a [linked mention seat](reference.md#link-an-existing-seat).
    - **I have a seat here**, when the host allows it (`OAUTH_WING`): your
      own access key, and tick which of your private rooms the agent may
      enter. It gets no tags and ends when your key does. **Reconnect an
