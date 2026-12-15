@@ -107,12 +107,13 @@ async function signature(secret: string, content: Uint8Array<ArrayBuffer>): Prom
   return "v1," + btoa(String.fromCharCode(...new Uint8Array(bytes)));
 }
 
-async function signedPost(subscription: Subscription, id: string, body: object): Promise<Response> {
+async function signedPost(subscription: Subscription, id: string, body: object, stillPending = () => true): Promise<Response | null> {
   const now = Date.now(), timestamp = String(Math.floor(now / 1000)), text = JSON.stringify(body);
   const content = encoder.encode(id + "." + timestamp + "." + text);
   const secrets = [subscription.secret];
   if (subscription.previous && subscription.previous.until > now) secrets.push(subscription.previous.secret);
   const signatures = await Promise.all(secrets.map((secret) => signature(secret, content)));
+  if (!stillPending()) return null;
   return fetch(subscription.url, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(5_000),
     headers: { "content-type": "application/json", "webhook-id": id, "webhook-timestamp": timestamp,
@@ -132,7 +133,7 @@ async function verifyCallback(subscription: Subscription): Promise<void> {
   const challenge = crypto.randomUUID();
   try {
     const response = await signedPost(subscription, "verify_" + crypto.randomUUID(), { type: "verification", challenge });
-    if (response.ok && matchesChallenge(challenge, (await response.json() as { challenge?: string }).challenge)) return;
+    if (response?.ok && matchesChallenge(challenge, (await response.json() as { challenge?: string }).challenge)) return;
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
       throw new EventError(-32015, "callback verification timed out", "timeout");
@@ -168,7 +169,7 @@ export class MentionDelivery {
     const current = this.subscription();
     if (current && current.generation > next.generation) throw new EventError(-32602, "sign in again before subscribing");
     if (current && current.generation === next.generation && current.expires > Date.now() && current.id !== next.id) throw new EventError(-32602, "end the existing callback first");
-    if (current && current.id !== next.id) this.unsubscribe(current.id);
+    if (current && (current.id !== next.id || current.expires <= Date.now())) this.unsubscribe(current.id);
     if (current && current.id === next.id && current.expires > Date.now()) {
       if (current.secret !== next.secret) next.previous = { secret: current.secret, until: Date.now() + SIGNING_OVERLAP };
       else if (current.previous && current.previous.until > Date.now()) next.previous = current.previous;
@@ -210,23 +211,38 @@ export class MentionDelivery {
     const queued = this.storage.sql.exec("SELECT id, body, attempts FROM mcp_mention_deliveries WHERE subscription = ? AND due <= ? ORDER BY due LIMIT 10", sub.id, now).toArray();
     for (const { id, body, attempts } of queued) {
       const event = JSON.parse(body) as MentionEvent;
-      if (event.data.sender !== scope.sender || this.subscription()?.id !== sub.id) {
+      const active = () => {
+        const current = this.subscription();
+        if (current?.id !== sub.id || current.expires <= Date.now()) return null;
+        const pending = this.storage.sql.exec("SELECT 1 FROM mcp_mention_deliveries WHERE id = ? AND subscription = ? AND due IS NOT NULL AND attempts = ?",
+          id, sub.id, attempts).toArray();
+        return pending.length ? current : null;
+      };
+      const current = active();
+      if (!current) continue;
+      if (event.data.sender !== scope.sender) {
         this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = NULL WHERE id = ?", id);
         continue;
       }
-      if (sub.expires <= Date.now() || (await directory(this.env).cloudMentionGeneration(sub)) !== sub.generation) {
-        this.unsubscribe(sub.id);
+      const generation = await directory(this.env).cloudMentionGeneration(current);
+      if (!active()) continue;
+      if (generation !== current.generation) {
+        this.unsubscribe(current.id);
         break;
       }
       let retry = false;
       try {
-        const response = await signedPost(sub, id, event);
+        const response = await signedPost(current, id, event, () => active()?.secret === current.secret);
+        if (!response || !active()) continue;
         retry = response.status === 429 || response.status >= 500;
-        if (response.status === 410) { this.unsubscribe(sub.id); break; }
+        if (response.status === 410 && active()?.secret === current.secret) {
+          this.unsubscribe(current.id);
+          break;
+        }
       } catch { retry = true; }
       const delay = RETRY_DELAYS[attempts];
-      this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = ?, attempts = attempts + 1 WHERE id = ?",
-        retry && delay != null ? Date.now() + delay : null, id);
+      this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = ?, attempts = attempts + 1 WHERE id = ? AND due IS NOT NULL AND attempts = ?",
+        retry && delay != null ? Date.now() + delay : null, id, attempts);
     }
     await this.schedule(sub.id);
   }

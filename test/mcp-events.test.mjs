@@ -31,6 +31,7 @@ test("one explicit mention from the configured sender reaches the verified cloud
   const delivery = [];
   let rejectOnce = false;
   let signOutOnDelivery = false;
+  let unsubscribeOnDelivery = false;
   t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(url, callback);
     assert.equal(request.redirect, "error");
@@ -41,6 +42,11 @@ test("one explicit mention from the configured sender reaches the verified cloud
     const body = JSON.parse(request.body);
     delivery.push({ id, body });
     if (body.type === "verification") return Response.json({ challenge: body.challenge });
+    if (unsubscribeOnDelivery) {
+      unsubscribeOnDelivery = false;
+      await rpc("events/unsubscribe", params);
+      return new Response(null, { status: 503 });
+    }
     if (rejectOnce) { rejectOnce = false; return new Response(null, { status: 503 }); }
     if (signOutOnDelivery) inn.directory.endGrantTokens("galga");
     return new Response(null, { status: 200 });
@@ -94,10 +100,33 @@ test("one explicit mention from the configured sender reaches the verified cloud
   assert.equal((await rpc("events/subscribe", params)).data.result.id, first.id);
   assert.equal(delivery.length, 4, "a new subscription verifies the callback again");
 
+  await say("lobby", max, "@galga queued during authorization");
+  await settle();
+  const generation = inn.directory.cloudMentionGeneration.bind(inn.directory);
+  const auth = t.mock.method(inn.directory, "cloudMentionGeneration", async (request) => {
+    auth.mock.restore();
+    await rpc("events/unsubscribe", params);
+    return generation(request);
+  });
+  await watch.alarm();
+  assert.equal(delivery.length, 4, "unsubscribe during authorization prevents the callback");
+  await rpc("events/subscribe", params);
+
+  const canceled = (await say("lobby", max, "@galga queued during delivery")).data;
+  await settle();
+  unsubscribeOnDelivery = true;
+  await watch.alarm();
+  assert.equal(delivery.at(-1).id, canceled.id);
+  assert.equal(watch.ctx.storage.sql.exec("SELECT due FROM mcp_mention_deliveries WHERE id = ?", canceled.id).one().due, null,
+    "a failed in-flight callback cannot restore a canceled retry");
+  await rpc("events/subscribe", params);
+  await watch.alarm();
+  assert.equal(delivery.length, 7, "a new subscription does not replay the canceled event");
+
   await say("lobby", max, "@galga first queued before sign-out");
   await say("lobby", max, "@galga second queued before sign-out");
   await settle();
   signOutOnDelivery = true;
   await watch.alarm();
-  assert.equal(delivery.length, 5, "sign-out during delivery stops the next event already in the batch");
+  assert.equal(delivery.length, 8, "sign-out during delivery stops the next event already in the batch");
 });
