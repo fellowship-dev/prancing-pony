@@ -220,6 +220,7 @@ export class Directory extends DurableObject {
       label TEXT PRIMARY KEY, client_id TEXT NOT NULL, under TEXT NOT NULL, resource TEXT NOT NULL,
       refresh_hash TEXT UNIQUE, previous_refresh_hash TEXT, access_expires_at INTEGER NOT NULL,
       refresh_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, last_refreshed_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_disconnections (label TEXT PRIMARY KEY, generation INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS hooks (label TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, mentions INTEGER NOT NULL, signed INTEGER NOT NULL, made_by TEXT NOT NULL, made_at INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS main_room (room TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS inn_settings (setting TEXT PRIMARY KEY, value TEXT NOT NULL)");
@@ -588,6 +589,7 @@ export class Directory extends DurableObject {
     if (!this.grantOf(label)) return false;
     this.sql.exec("UPDATE keys SET hash = ? WHERE label = ?", hashNobodyHolds(), label);
     this.sql.exec("UPDATE oauth_grants SET refresh_hash = NULL, previous_refresh_hash = NULL, access_expires_at = 0, refresh_expires_at = 0 WHERE label = ?", label);
+    this.sql.exec("INSERT INTO oauth_disconnections (label, generation) VALUES (?, 1) ON CONFLICT(label) DO UPDATE SET generation = generation + 1", label);
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
     return true;
   }
@@ -933,12 +935,14 @@ export class Directory extends DurableObject {
     return this.sql.exec("SELECT nick, holder FROM watches").toArray().filter((row: Watcher): boolean => this.holderSeesTheRoomAs(found, row.holder, row.nick));
   }
 
-  cloudMentionAllowed({ room, nick, holder, resource }: Watcher & { room: string; resource: string }): boolean {
+  cloudMentionGeneration({ room, nick, holder, resource }: Watcher & { room: string; resource: string }): number | null {
     const found = this.getRoom(room);
-    if (!found || found.visibility !== "public" || !this.keyIsAlive(holder) || this.holderOf(nick) !== holder) return false;
+    if (!found || found.visibility !== "public" || !this.keyIsAlive(holder) || this.holderOf(nick) !== holder) return null;
     const grant = this.grantOf(holder);
-    return !!grant?.refresh_hash && grant.resource === resource && grant.refresh_expires_at > Date.now() &&
+    const allowed = !!grant?.refresh_hash && grant.resource === resource && grant.refresh_expires_at > Date.now() &&
       this.holderSeesTheRoomAs(found, holder, nick) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
+    if (!allowed) return null;
+    return this.sql.exec("SELECT generation FROM oauth_disconnections WHERE label = ?", holder).toArray()[0]?.generation ?? 0;
   }
 
   setNotifyLevel({ holder, nick, room, level }: NotifyLevelOf & { level: NotifyLevel }): void {
@@ -1384,6 +1388,7 @@ export class Directory extends DurableObject {
     this.sql.exec("DELETE FROM removed WHERE holder = ?", label);
     this.endInvitationsMadeBy(label);
     this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", label);
+    this.sql.exec("DELETE FROM oauth_disconnections WHERE label = ?", label);
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
     this.endAgentsUnderTheWingOf(label);
     this.rememberTheLabelOfAKeyStillHeld(label);

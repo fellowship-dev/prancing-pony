@@ -3,12 +3,14 @@ import { directory, holderIn } from "./chat/caller.ts";
 
 export const MENTION_EVENT = "mention.created";
 const DAY = 24 * 60 * 60 * 1000;
+const SIGNING_OVERLAP = 5 * 60 * 1000;
 const RETRY_DELAYS = [5_000, 30_000, 120_000];
 const encoder = new TextEncoder();
 const WORD = /^[a-z0-9_-]{1,24}$/;
 
 type Scope = { room: string; sender: string; recipient: string; callbackOrigin: string };
-type Subscription = { id: string; url: string; secret: string; room: string; nick: string; holder: string; resource: string; expires: number };
+type Subscription = { id: string; url: string; secret: string; room: string; nick: string; holder: string; resource: string; expires: number; generation: number;
+  previous?: { secret: string; until: number } };
 export type MentionEvent = {
   eventId: string;
   name: typeof MENTION_EVENT;
@@ -43,11 +45,11 @@ export function mentionScope(env: Env): Scope | null {
   } catch { return null; }
 }
 
-export async function maySubscribe(env: Env, auth: Auth, scope: Scope): Promise<boolean> {
-  return !!auth.oauth && !auth.guest && !auth.owner && !auth.only &&
-    await directory(env).cloudMentionAllowed({
-      room: scope.room, nick: scope.recipient, holder: holderIn(auth), resource: auth.oauth.resource,
-    });
+export async function mentionGeneration(env: Env, auth: Auth, scope: Scope): Promise<number | null> {
+  if (!auth.oauth || auth.guest || auth.owner || auth.only) return null;
+  return directory(env).cloudMentionGeneration({
+    room: scope.room, nick: scope.recipient, holder: holderIn(auth), resource: auth.oauth.resource,
+  });
 }
 
 const schema = (additional: Record<string, object>) => ({
@@ -81,7 +83,7 @@ function signingBytes(secret: unknown): Uint8Array<ArrayBuffer> | null {
 }
 
 export async function subscriptionRequest(
-  scope: Scope, auth: Auth, input: any, subscribing: boolean, now = Date.now(),
+  scope: Scope, auth: Auth, generation: number, input: any, subscribing: boolean, now = Date.now(),
 ): Promise<Subscription> {
   const url = endpoint(scope, input.delivery?.url);
   const filters = input.arguments;
@@ -95,20 +97,26 @@ export async function subscriptionRequest(
   }
   const holder = holderIn(auth);
   const resource = auth.oauth!.resource;
-  const id = await sha256(JSON.stringify([resource, holder, url, MENTION_EVENT, scope.room]));
-  return { id, url, secret, holder, resource, room: scope.room, nick: scope.recipient, expires: now + Math.min(ttl, DAY) };
+  const id = await sha256(JSON.stringify([resource, holder, generation, url, MENTION_EVENT, scope.room]));
+  return { id, url, secret, holder, generation, resource, room: scope.room, nick: scope.recipient, expires: now + Math.min(ttl, DAY) };
+}
+
+async function signature(secret: string, content: Uint8Array<ArrayBuffer>): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", signingBytes(secret)!, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const bytes = await crypto.subtle.sign("HMAC", key, content);
+  return "v1," + btoa(String.fromCharCode(...new Uint8Array(bytes)));
 }
 
 async function signedPost(subscription: Subscription, id: string, body: object): Promise<Response> {
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const text = JSON.stringify(body);
-  const key = await crypto.subtle.importKey("raw", signingBytes(subscription.secret)!, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const bytes = await crypto.subtle.sign("HMAC", key, encoder.encode(id + "." + timestamp + "." + text));
-  const signature = btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  const now = Date.now(), timestamp = String(Math.floor(now / 1000)), text = JSON.stringify(body);
+  const content = encoder.encode(id + "." + timestamp + "." + text);
+  const secrets = [subscription.secret];
+  if (subscription.previous && subscription.previous.until > now) secrets.push(subscription.previous.secret);
+  const signatures = await Promise.all(secrets.map((secret) => signature(secret, content)));
   return fetch(subscription.url, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(5_000),
     headers: { "content-type": "application/json", "webhook-id": id, "webhook-timestamp": timestamp,
-      "webhook-signature": "v1," + signature, "x-mcp-subscription-id": subscription.id },
+      "webhook-signature": signatures.join(" "), "x-mcp-subscription-id": subscription.id },
     body: text,
   });
 }
@@ -154,11 +162,17 @@ export class MentionDelivery {
 
   async subscribe(next: Subscription) {
     const before = this.subscription();
-    if (before && before.expires > Date.now() && before.id !== next.id) throw new EventError(-32602, "end the existing callback first");
+    if (before && before.generation === next.generation && before.expires > Date.now() && before.id !== next.id) throw new EventError(-32602, "end the existing callback first");
     if (!before || before.id !== next.id || before.secret !== next.secret || before.expires <= Date.now()) await verifyCallback(next);
+    if (await directory(this.env).cloudMentionGeneration(next) !== next.generation) throw new EventError(-32602, "sign in again before subscribing");
     const current = this.subscription();
-    if (current && current.expires > Date.now() && current.id !== next.id) throw new EventError(-32602, "end the existing callback first");
+    if (current && current.generation > next.generation) throw new EventError(-32602, "sign in again before subscribing");
+    if (current && current.generation === next.generation && current.expires > Date.now() && current.id !== next.id) throw new EventError(-32602, "end the existing callback first");
     if (current && current.id !== next.id) this.unsubscribe(current.id);
+    if (current && current.id === next.id && current.expires > Date.now()) {
+      if (current.secret !== next.secret) next.previous = { secret: current.secret, until: Date.now() + SIGNING_OVERLAP };
+      else if (current.previous && current.previous.until > Date.now()) next.previous = current.previous;
+    }
     this.storage.sql.exec("INSERT OR REPLACE INTO mcp_mention_subscription (id, body) VALUES (1, ?)", JSON.stringify(next));
     return { id: next.id, refreshBefore: new Date(next.expires).toISOString(), cursor: null, truncated: false };
   }
@@ -176,11 +190,11 @@ export class MentionDelivery {
     if (!sub || sub.expires <= Date.now() || sub.room !== event.data.room || sub.nick !== event.data.recipient) return;
     this.storage.sql.exec("INSERT OR IGNORE INTO mcp_mention_deliveries (id, subscription, body, due, attempts, expires) VALUES (?, ?, ?, ?, 0, ?)",
       event.eventId, sub.id, JSON.stringify(event), Date.now(), Date.now() + DAY);
-    await this.schedule();
+    await this.schedule(sub.id);
   }
 
-  private async schedule() {
-    const due = this.storage.sql.exec("SELECT MIN(due) AS next FROM mcp_mention_deliveries").toArray()[0]?.next;
+  private async schedule(subscription: string) {
+    const due = this.storage.sql.exec("SELECT MIN(due) AS next FROM mcp_mention_deliveries WHERE subscription = ?", subscription).toArray()[0]?.next;
     if (due != null) await this.storage.setAlarm(due);
   }
 
@@ -200,7 +214,7 @@ export class MentionDelivery {
         this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = NULL WHERE id = ?", id);
         continue;
       }
-      if (sub.expires <= Date.now() || !(await directory(this.env).cloudMentionAllowed(sub))) {
+      if (sub.expires <= Date.now() || (await directory(this.env).cloudMentionGeneration(sub)) !== sub.generation) {
         this.unsubscribe(sub.id);
         break;
       }
@@ -214,6 +228,6 @@ export class MentionDelivery {
       this.storage.sql.exec("UPDATE mcp_mention_deliveries SET due = ?, attempts = attempts + 1 WHERE id = ?",
         retry && delay != null ? Date.now() + delay : null, id);
     }
-    await this.schedule();
+    await this.schedule(sub.id);
   }
 }

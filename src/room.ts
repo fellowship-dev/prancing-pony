@@ -259,12 +259,12 @@ export class Room extends DurableObject {
     }
   }
 
-  async storedOfItsOwn(room, nick, body, kind, ref, lastWord = false) {
+  async storedOfItsOwn(room, nick, body, kind, ref, lastWord = false, store = (record) => this.store(record)) {
     for (let tries = 1; ; tries++) {
       const record = await this.recordOfItsOwn(room, nick, body, kind, ref);
       if (!lastWord && (this.bounds()?.closed_at || this.archival())) return null;
       try {
-        return { record, seq: this.store(record) };
+        return { record, seq: store(record) };
       } catch (error) {
         if (tries >= 5 || !/constraint|unique/i.test(String(error?.message))) throw error;
       }
@@ -320,12 +320,12 @@ export class Room extends DurableObject {
     return changedFrame(seq, this.withReactions(this.linesAfter(to - 1, 1))[0]);
   }
 
-  async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = LINES_A_MINUTE_WHEN_THE_DOOR_SAYS_NONE, keyLimiter = "", keyPerMinute = 0, lastWord = false }, afterStoring = () => {}) {
+  async writeLine({ room, nick, body, kind = SAY, ref = "", re = null, limiter = nick, perMinute = LINES_A_MINUTE_WHEN_THE_DOOR_SAYS_NONE, keyLimiter = "", keyPerMinute = 0, lastWord = false }, afterStoring = () => {}, store = (record) => this.store(record)) {
     const shut = lastWord ? null : await this.whyItTakesNoNewLines();
     if (shut) return shut;
     const over = this.overRateLimit([limiter, perMinute], [keyLimiter, keyPerMinute]);
     if (over) return { error: `slow down: ${over} lines a minute`, status: 429 };
-    const stored = await this.storedOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref, lastWord);
+    const stored = await this.storedOfItsOwn(room, nick, body.replaceAll(NUL, ""), kind, ref, lastWord, store);
     if (!stored) return this.whyItIsPutAway() || ROOM_HAS_CLOSED;
     const message = withoutKindOnPlainLines({ kind: SAY, ref: "", re, re_nick: re == null ? null : this.authorOf(re), seq: stored.seq, ...stored.record });
     afterStoring(message);
@@ -348,11 +348,12 @@ export class Room extends DurableObject {
   async sayOnce(line, once) {
     const before = this.sql.exec("SELECT seq FROM said_once WHERE nick = ? AND mark = ?", line.nick, once).toArray()[0];
     if (before) return this.linesAfter(before.seq - 1, 1)[0];
-    const message = await this.writeLine(line);
-    if (message.error) return message;
-    this.sql.exec("INSERT INTO said_once (nick, mark, seq) VALUES (?, ?, ?)", line.nick, once, message.seq);
-    this.sql.exec("DELETE FROM said_once WHERE seq < ?", message.seq - MARKS_KEPT_FOR_LINES);
-    return message;
+    return this.writeLine(line, undefined, (record) => this.ctx.storage.transactionSync(() => {
+      const seq = this.store(record);
+      this.sql.exec("INSERT INTO said_once (nick, mark, seq) VALUES (?, ?, ?)", line.nick, once, seq);
+      this.sql.exec("DELETE FROM said_once WHERE seq < ?", seq - MARKS_KEPT_FOR_LINES);
+      return seq;
+    }));
   }
 
   seqsOfJobsStartingWith(start: string): number[] {
