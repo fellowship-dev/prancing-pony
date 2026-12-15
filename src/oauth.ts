@@ -4,6 +4,7 @@ import { nameAskedFor, nameTheInnProposes } from "./chat/keys.ts";
 import { PAUSED_INN } from "./actions.ts";
 import type { AgentUnderAWing } from "./directory.ts";
 import { seatLink } from "./seat-link.ts";
+import type { SeatLink } from "./seat-link.ts";
 import SIGN_IN_PAGE from "../docs/authorize.html";
 
 const SCOPE = "inn";
@@ -155,7 +156,7 @@ export async function clientNamed(env: Env, clientId: string, now: number = Date
 
 type Refused = { status: number; said: string };
 type Told = Record<string, unknown>;
-type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown; reconnect?: unknown; seatLink?: unknown };
+type ApprovalAsked = { request?: unknown; deny?: unknown; invitation?: unknown; password?: unknown; key?: unknown; name?: unknown; rooms?: unknown; reconnect?: unknown; seatLink?: unknown; previewSeatLink?: unknown };
 type BackToTheApp = Refusable & { redirectUri?: string; state?: string };
 type TokenRefusal = { oauthError?: string; description?: string };
 
@@ -278,9 +279,7 @@ async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
     back: { host: backHost, on_this_computer: backOnThisComputer },
     hosts_not_known: [...new Set([appHost, ...(backOnThisComputer ? [] : [backHost])])].filter((host: string): boolean => !HOSTS_THE_INN_KNOWS.includes(host)),
     ...(wingIsOn(env) ? { wing: true } : {}),
-    ...(link && link.client === client.clientId && link.redirect === redirectUri
-      ? { seatLink: { binding: link.binding, recipient: link.recipient, room: link.room, sender: link.sender } }
-      : {}),
+    ...(link && link.client === client.clientId && link.redirect === redirectUri ? { canLinkSeat: true } : {}),
   });
 }
 
@@ -291,6 +290,9 @@ function invitationCodeIn(pasted: unknown): string {
 }
 
 const sentBack = (address: string): Response => Response.json({ redirect: address }, { headers: SERVED_ONCE_AND_TO_NO_FRAME });
+
+const seatConsent = (requestHash: string, binding: string, ownerHash: string): Promise<string> =>
+  sha256(JSON.stringify([requestHash, binding, ownerHash]));
 
 async function approve(request: Request, env: Env, url: URL, ip: string): Promise<Response> {
   if (request.headers.get("origin") !== url.origin) throw new HttpError(403, NOT_FROM_THE_INNS_OWN_PAGE);
@@ -309,11 +311,20 @@ async function approve(request: Request, env: Env, url: URL, ip: string): Promis
   const keyHash: string = key ? await sha256(key) : "";
   const keyIsTheInnkeepers: boolean = !!key && !!env.OWNER_TOKEN && keyHash === (await sha256(env.OWNER_TOKEN));
   if (!keyIsTheInnkeepers && (await isPaused(env))) throw new HttpError(402, PAUSED_INN);
-  if (asked.seatLink !== undefined) {
-    if (!keyIsTheInnkeepers || typeof asked.seatLink !== "string") throw new HttpError(403, "only the innkeeper approves a link to an existing seat");
+  if (asked.previewSeatLink === true || asked.seatLink !== undefined) {
+    if (!keyIsTheInnkeepers) throw new HttpError(403, "only the innkeeper approves a link to an existing seat");
+    if (asked.previewSeatLink === true) {
+      const { link } = orRefuse(await fromTheDirectory<Refusable & { link: SeatLink }>(() => directory(env).previewSeatLink(requestHash)));
+      const { recipient, room, sender, binding } = link;
+      return Response.json({ seat: { recipient, room, sender }, consent: await seatConsent(requestHash, binding, keyHash) }, { headers: SERVED_ONCE_AND_TO_NO_FRAME });
+    }
+    const link = seatLink(env);
+    if (!link || asked.seatLink !== await seatConsent(requestHash, link.binding, keyHash)) {
+      throw new HttpError(403, "check the seat and its scope before approving the link");
+    }
     const code = "pony_ac_" + randomHex(32);
     const codeHash = await sha256(code);
-    const approved: BackToTheApp = orRefuse(await fromTheDirectory(() => directory(env).approveSeatLink({ requestHash, binding: asked.seatLink, codeHash })));
+    const approved: BackToTheApp = orRefuse(await fromTheDirectory(() => directory(env).approveSeatLink({ requestHash, binding: link.binding, codeHash })));
     return sentBack(addressToGoBackTo(approved, url.origin, { code }));
   }
   const underAWing: boolean = !!key && !keyIsTheInnkeepers && wingIsOn(env);

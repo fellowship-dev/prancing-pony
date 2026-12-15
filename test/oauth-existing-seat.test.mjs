@@ -38,27 +38,33 @@ async function setup() {
 async function beginLink(env) {
   const { verifier, challenge } = pkce();
   const page = await signInPageFor(env, { code_challenge: challenge });
-  assert.deepEqual(page.told.seatLink, { binding: BINDING, recipient: NICK, room: ROOM, sender: SENDER });
-  const request = { request: page.told.request, seatLink: page.told.seatLink.binding };
-  return { request, verifier, approveLink: () => approve(env, { ...request, key: OWNER }) };
+  assert.equal(page.told.canLinkSeat, true);
+  assert.doesNotMatch(page.page, new RegExp(LABEL));
+  const request = { request: page.told.request };
+  const preview = await approve(env, { ...request, key: OWNER, previewSeatLink: true });
+  assert.equal(preview.status, 200);
+  assert.deepEqual(preview.data.seat, { recipient: NICK, room: ROOM, sender: SENDER });
+  assert.doesNotMatch(JSON.stringify(preview.data), new RegExp(LABEL));
+  const { consent } = preview.data;
+  return { request, verifier, consent, approveLink: () => approve(env, { ...request, key: OWNER, seatLink: consent }) };
 }
 
 test("the owner links just the pinned app and seat without changing the member key", async () => {
   const inn = await setup();
   const { env, reader, other, call, rpc, originalWorks } = inn;
-  const { request, verifier, approveLink } = await beginLink(env);
+  const { request, verifier, approveLink, consent } = await beginLink(env);
   const attempted = (body, options) => approve(env, { ...request, ...body }, options);
-  assert.equal((await attempted({ key: reader.key })).status, 403);
-  assert.equal((await attempted({ key: OWNER }, { origin: "https://outside.test" })).status, 403);
+  assert.equal((await attempted({ key: reader.key, previewSeatLink: true })).status, 403);
+  assert.equal((await attempted({ key: OWNER, seatLink: consent }, { origin: "https://outside.test" })).status, 403);
   assert.equal((await attempted({ key: OWNER, seatLink: BINDING.replace(LABEL, other.label) })).status, 403);
 
   const foreign = await signInPageFor(env, { client_id: CLAUDE_CODE, redirect_uri: "http://localhost/callback" });
-  assert.equal(foreign.told.seatLink, undefined);
-  assert.equal((await attempted({ request: foreign.told.request, key: OWNER })).status, 403);
+  assert.equal(foreign.told.canLinkSeat, undefined);
+  assert.equal((await attempted({ request: foreign.told.request, key: OWNER, previewSeatLink: true })).status, 403);
   const another = await signInPageFor(env, { redirect_uri: OTHER_REDIRECT });
   assert.equal(another.status, 200);
-  assert.equal(another.told.seatLink, undefined);
-  assert.equal((await attempted({ request: another.told.request, key: OWNER })).status, 403);
+  assert.equal(another.told.canLinkSeat, undefined);
+  assert.equal((await attempted({ request: another.told.request, key: OWNER, previewSeatLink: true })).status, 403);
   await originalWorks();
 
   const { back, code, status } = await approveLink();
@@ -185,7 +191,13 @@ test("a linked member verifies the callback and reads and replies to just one so
   const reply = { room: ROOM, re: queued.data.line, once: queued.eventId, body: "Reply from the linked app." };
   assert.equal((await run(key, "say", { ...reply, once: nonmatching[0].id })).result.isError, true);
   const replies = await Promise.all([run(key, "say", reply), run(key, "say", reply)]);
-  assert.deepEqual(replies[0].result, replies[1].result);
+  assert.equal(replies[0].result.isError, undefined);
+  assert.equal(replies[1].result.isError, undefined);
+  const replySeq = JSON.parse(replies[0].result.content[0].text).seq;
+  assert.equal(JSON.parse(replies[1].result.content[0].text).seq, replySeq);
+  env.ROOMS.wakesAs(env.ROOMS.get(ROOM).constructor);
+  const replayed = await run(key, "say", reply);
+  assert.equal(JSON.parse(replayed.result.content[0].text).seq, replySeq);
   const posted = (await call("GET", "/api/rooms/lobby/messages", reader.key)).data.messages.filter(({ re }) => re === matching.seq);
   assert.equal(posted.length, 1);
   assert.equal(posted[0].nick, NICK);
@@ -195,4 +207,18 @@ test("a linked member verifies the callback and reads and replies to just one so
   await watch.alarm();
   assert.equal(callbacks.length, 1, "the revoked grant did not dispatch the queued event");
   assert.equal((await rpc(key, "ping")).status, 401);
+});
+
+
+test("the grant namespace stays outside the participant key labels", async () => {
+  const inn = await setup();
+  const start = await beginLink(inn.env);
+  const approval = await start.approveLink();
+  assert.equal(approval.status, 200);
+  const { label: grantLabel } = inn.directory.sql.exec("SELECT label FROM oauth_codes WHERE hash = ?", sha256(approval.code)).one();
+  assert.ok(grantLabel.slice(0, -LABEL.length).length > 40, "the owner-key label limit also excludes this grant on an older inn");
+  const requested = await inn.call("POST", "/api/keys", OWNER, { label: grantLabel });
+  assert.notEqual(requested.data.label, grantLabel);
+  assert.equal(inn.directory.createKey({ label: grantLabel, rooms: [], hash: "fixture-hash" }), false);
+  await inn.originalWorks();
 });

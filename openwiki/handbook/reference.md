@@ -2044,8 +2044,9 @@ Use the immutable label from the innkeeper's key list and the name that key
 already holds. The room must be public within the inn. Set `sender` to the
 exact sender name, including the leading `@` for an innkeeper name. The
 app's metadata must list the exact HTTPS redirect address. Start sign-in in
-the app. On the inn's approval page, choose **Link an existing seat**, verify
-the scope shown there, and approve with the innkeeper's token.
+the app. On the inn's approval page, choose **Link an existing seat**, enter
+the innkeeper's token and select **Check seat**. Verify the name and scope,
+then select **Approve**.
 
 The member keeps their own key and room access. The app receives its own
 MCP-only tokens. Its tools are `hello`, `read`, and `say`. Given a mention
@@ -2056,8 +2057,9 @@ from the configured sender and remain visible. A matching
 `MCP_EVENT_WAKE` room, sender and recipient is required for webhook delivery.
 
 The innkeeper can end the app connection with
-`POST /api/oauth/seat-link/end` and a JSON body containing `label`. The
-app can revoke its own tokens at `/oauth/revoke`. Both end delivery from
+`POST /api/oauth/seat-link/end` with the innkeeper token in the
+`Authorization: Bearer …` header and a JSON body such as
+`{"label":"reader-key"}` (`Content-Type: application/json`). The app can revoke its own tokens at `/oauth/revoke`. Both end delivery from
 the grant. The underlying member stays in the inn.
 
 ### Cloud mention wake

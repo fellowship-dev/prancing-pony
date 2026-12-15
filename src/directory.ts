@@ -63,7 +63,7 @@ type PendingSignIn = { hash: string; client_id: string; redirect_uri: string; st
 type SignInAsked = { requestHash: string; clientId: string; redirectUri: string; state: string; codeChallenge: string; resource: string; now?: number };
 type SignInApproved = { requestHash: string; invitationHash?: string; passwordHash?: string | null; keyHash?: string; keyIsTheInnkeepers?: boolean; name?: string; proposed?: string[]; rooms?: string[]; codeHash: string; now?: number };
 type SignInUnderAWing = { requestHash: string; keyHash: string; name?: string; proposed?: string[]; rooms?: string[]; reconnect?: string; codeHash: string; now?: number };
-const linkedGrantOf = (label: string): string => "#oauth-seat:" + label;
+const SEAT_GRANT_PREFIX = "#oauth-existing-seat-grant-without-a-participant-key:";
 type LinkedSeat = { label: string; grant_label: string; binding: string };
 type KeyFound = { label: string; rooms: string[]; only?: string; oauth?: Auth["oauth"] };
 export type AgentUnderAWing = { label: string; names: string[]; rooms: string[]; client: string; client_name: string; signed_in: boolean; last_refreshed_at: number };
@@ -318,20 +318,35 @@ export class Directory extends DurableObject {
     return this.sentBackWithACode(waiting, admitted.label, codeHash, now);
   }
 
-  approveSeatLink({ requestHash, binding, codeHash, now = Date.now() }: { requestHash: string; binding: string; codeHash: string; now?: number }): BackToTheApp {
+  seatLinkWaiting(requestHash: string, now: number) {
     const waiting = this.signInWaiting(requestHash, now);
     if (!waiting) return { error: NO_SUCH_SIGN_IN, status: 404 };
     const link = seatLink(this.env);
     const refused = { error: SEAT_LINK_REFUSED, status: 403 };
-    if (!link || link.binding !== binding || waiting.client_id !== link.client || waiting.redirect_uri !== link.redirect) return refused;
+    if (!link || waiting.client_id !== link.client || waiting.redirect_uri !== link.redirect) return refused;
     const { label, recipient, room } = link;
     const found = this.getRoom(room);
     if (label === INNKEEPER_HOLDER || label === GUEST_HOLDER || !this.keyIsAlive(label) || this.holderOf(recipient) !== label ||
         !found || found.visibility !== "public" || found.dm || found.archived || found.closed ||
         this.hookOf(label) || this.sql.exec("SELECT 1 FROM room_keys WHERE label = ?", label).toArray().length) return refused;
+    return { waiting, link };
+  }
+
+  previewSeatLink(requestHash: string, now: number = Date.now()) {
+    const held = this.seatLinkWaiting(requestHash, now);
+    return "link" in held ? { link: held.link } : held;
+  }
+
+  approveSeatLink({ requestHash, binding, codeHash, now = Date.now() }: { requestHash: string; binding: string; codeHash: string; now?: number }): BackToTheApp {
+    const held = this.seatLinkWaiting(requestHash, now);
+    if (!("link" in held)) return held;
+    const { waiting, link } = held;
+    const refused = { error: SEAT_LINK_REFUSED, status: 403 };
+    if (link.binding !== binding) return refused;
+    const { label } = link;
+    const grantLabel = SEAT_GRANT_PREFIX + label;
+    if (this.labelWasEverGiven(grantLabel) || this.grantOf(label)) return refused;
     return this.ctx.storage.transactionSync(() => {
-      const grantLabel = linkedGrantOf(label);
-      if (this.grantOf(label)) return refused;
       if (this.seatLinkOf(label)) {
         this.endGrantTokens(grantLabel);
         this.sql.exec("DELETE FROM oauth_grants WHERE label = ?", grantLabel);
@@ -696,7 +711,7 @@ export class Directory extends DurableObject {
   }
 
   createKey({ hash, label, rooms, only, tags = [] }: { hash: string; label: string; rooms: string[]; only?: string; tags?: string[] }): boolean {
-    if (this.labelWasEverGiven(label)) return false;
+    if (label.startsWith(SEAT_GRANT_PREFIX) || this.labelWasEverGiven(label)) return false;
     this.sql.exec("INSERT INTO labels_given (label) VALUES (?)", label);
     this.sql.exec("INSERT INTO keys (hash, label, rooms, created_at) VALUES (?, ?, ?, ?)", hash, label, JSON.stringify(rooms), Date.now());
     if (only) this.sql.exec("INSERT INTO room_keys (label, room) VALUES (?, ?) ON CONFLICT(label) DO UPDATE SET room = excluded.room", label, only);
@@ -1022,7 +1037,8 @@ export class Directory extends DurableObject {
     const linked = this.seatLinkOf(holder);
     const grant = this.grantOf(linked?.grant_label ?? holder);
     const policy = linked && seatLink(this.env);
-    if (linked && (!policy || policy.binding !== linked.binding || policy.room !== room || policy.recipient !== nick || policy.sender !== sender)) return null;
+    if (linked && (!policy || policy.binding !== linked.binding || policy.room !== room || policy.recipient !== nick ||
+        policy.sender !== sender || found.archived || found.closed || found.dm)) return null;
     const allowed = !!grant?.refresh_hash && grant.resource === resource && grant.refresh_expires_at > Date.now() &&
       this.holderSeesTheRoomAs(found, holder, nick) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
     if (!allowed) return null;

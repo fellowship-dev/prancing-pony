@@ -46,6 +46,8 @@ jobs:
         run: |
           printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here && chmod +x chrome-here
           CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key --owner-file walk.owner --agent-first yes --out walk-out
+      - name: Walk the existing-seat approval and browser callback
+        run: CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/walk-seat-link.mjs
       # The pilot serves no socket, so people there use the page's waiting
       # reads. This is the same inn behind a door that answers 404 for sockets.
       - name: Walk it again as on an inn that serves no socket
@@ -79,6 +81,7 @@ jobs:
           path: |
             walk-out
             walk-out-no-socket
+            walk-seat-link-out
             inn.log
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'

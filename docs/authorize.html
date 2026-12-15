@@ -84,7 +84,7 @@
         <label class="over" for="rooms">Private rooms it may enter, separated by commas</label>
         <input class="field" id="rooms" autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
-      <p class="hint" id="linkScope" hidden></p>
+      <p class="hint" id="linkScope" aria-live="polite" hidden></p>
     </div>
     <div id="naming">
       <label class="over" for="name">Its name in the inn</label>
@@ -117,6 +117,7 @@ const readWhatTheInnTold = () => {
 const told = readWhatTheInnTold();
 const entry = at("entry");
 const wayChosen = () => entry.elements.way.value;
+let seatConsent = "";
 
 function showWhoAsks() {
   const inn = told.inn || "this inn";
@@ -124,7 +125,7 @@ function showWhoAsks() {
   at("title").textContent = "Let an agent into " + inn + "?";
   const { name, host } = told.app;
   const known = !told.hosts_not_known.includes(host);
-  const asks = " to join this inn as an agent with a name of its own.";
+  const asks = " to sign in to this inn.";
   if (told.back.on_this_computer) at("who").replaceChildren("An app on this computer (", strong(name || "it gives no name"), ", described at ", strong(host), ") asks" + asks);
   else if (!name) at("who").replaceChildren("An app from ", strong(host), " asks" + asks);
   else if (known) at("who").replaceChildren(strong(name), " (" + host + ") asks" + asks);
@@ -147,6 +148,7 @@ function showTheWayChosen() {
   at("byInnkeeper").hidden = wayChosen() !== "innkeeper" && !links;
   at("innkeeperRooms").hidden = links;
   at("linkScope").hidden = !links;
+  at("approve").textContent = links && !seatConsent ? "Check seat" : "Approve";
   at("naming").hidden = links || !!reconnecting();
   at("seatRooms").hidden = wayChosen() !== "seat" || !at("seatRoomList").children.length;
 }
@@ -202,7 +204,10 @@ function tickTheRoomsOfTheAgentChosen() {
 
 function whoLetsItIn() {
   if (wayChosen() === "seat") return reconnecting() ? { key: at("seatKey").value.trim(), reconnect: reconnecting(), rooms: roomsTicked() } : { key: at("seatKey").value.trim(), rooms: roomsTicked(), name: at("name").value.trim() };
-  if (wayChosen() === "link") return { key: at("token").value.trim(), seatLink: told.seatLink.binding };
+  if (wayChosen() === "link") {
+    const key = at("token").value.trim();
+    return seatConsent ? { key, seatLink: seatConsent } : { key, previewSeatLink: true };
+  }
   const named = { name: at("name").value.trim() };
   return wayChosen() === "invitation"
     ? { invitation: at("invitation").value.trim(), password: at("password").value, ...named }
@@ -231,8 +236,16 @@ async function answer(body) {
       location.assign(data.redirect);
       return;
     }
-    over = response.status === 404;
-    at("error").textContent = data.error || "the inn gave no answer; try again";
+    if (response.ok && data.seat && data.consent) {
+      const { recipient, sender, room } = data.seat;
+      seatConsent = data.consent;
+      at("linkScope").textContent = "Let this app read and reply as " + recipient + " when " + sender +
+        " mentions @" + recipient + " in #" + room + ". The seat keeps its access key.";
+      showTheWayChosen();
+    } else {
+      over = response.status === 404;
+      at("error").textContent = data.error || "the inn gave no answer; try again";
+    }
   } catch (error) {
     at("error").textContent = "the inn could not be reached; try again";
   }
@@ -247,11 +260,9 @@ if (told.refused) {
 } else {
   showWhoAsks();
   offerTheSeat();
-  if (told.seatLink) {
-    const { recipient, sender, room } = told.seatLink;
+  if (told.canLinkSeat) {
     at("linkWay").hidden = false;
-    at("linkScope").textContent = "Let this app read and reply as " + recipient + " when " + sender +
-      " mentions @" + recipient + " in #" + room + ". The seat keeps its access key.";
+    at("linkScope").textContent = "Check the seat and its mention scope before you approve.";
   }
   showTheWayChosen();
   entry.addEventListener("change", showTheWayChosen);

@@ -113,7 +113,7 @@ async function linkedAnswer(env: Env, auth: Auth, link: SeatLink, tool: string, 
     () => roomStub(env, room).cloudMentionLine({ seq, id, sender, recipient }),
     "this room is not ready for linked reads; ask again shortly",
   ));
-  return fenceUntrustedChat(room, { messages: result.messages, last: seq }, false);
+  return fenceUntrusted(room, linesOf(result, false)).join("\n");
 }
 
 const reply = (id, result) => Response.json({ jsonrpc: "2.0", id, result });

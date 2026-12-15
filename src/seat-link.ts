@@ -1,6 +1,7 @@
+import { ROOM_NAME } from "./chat/caller.ts";
+
 const NAME = /^[a-z0-9_-]{1,24}$/;
 const HOLDER = /^[a-z0-9_-]{1,64}$/;
-const ROOM = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 function publicHttps(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 1024 || !URL.canParse(value)) return false;
@@ -15,7 +16,7 @@ export function seatLink(env: Env) {
   if (fields.length !== 6) return null;
   const [client, redirect, label, recipient, room, sender] = fields;
   if (!publicHttps(client) || !publicHttps(redirect) || !HOLDER.test(label) ||
-      !NAME.test(recipient) || !ROOM.test(room) || !NAME.test(sender.replace(/^@/, "")) || sender === recipient) return null;
+      !NAME.test(recipient) || !ROOM_NAME.test(room) || !NAME.test(sender.replace(/^@/, "")) || sender === recipient) return null;
   return { client, redirect, label, recipient, room, sender, binding: fields.join(",") };
 }
 

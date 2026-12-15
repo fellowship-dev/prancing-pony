@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { OWNER, makeEnv, readThroughTheFence, serverOn, settle, worker } from "./inn.mjs";
+import { OWNER, makeEnv, readThroughTheFence, seatsAt, serverOn, settle, worker } from "./inn.mjs";
 import { Directory, Room } from "../src/index.ts";
+import { approve, CALLBACK, CLAUDE, exchange, innThatSignsIn, pkce, refresh } from "./sign-in.mjs";
 
 const WORKS = "works";
 const REFUSALS_ALLOWED = [];
@@ -37,6 +38,37 @@ test("ordinary invitations work during an agent-first rollout and keep their sco
   const pair = await invite({ agent_first: true });
   assert.equal(pair.status, 201);
   assert.equal((await redeem(pair.data.code, "robin", "agent")).status, 201);
+});
+
+test("an existing seat survives an OAuth rollout in either order", { skip: withoutOlder }, async () => {
+  const label = "linked-fixture";
+  const inn = await innThatSignsIn({ OAUTH_EXISTING_SEAT: [CLAUDE, CALLBACK, label, "reader", "lobby", "host"].join(",") }, { Directory: older.Directory });
+  const { env, call } = inn;
+  const olderCall = serverOn(env, older.default);
+  await call("POST", "/api/rooms", OWNER, { name: "lobby" });
+  const reader = await seatsAt(call)(label, "reader", [], ["stable"]);
+  const { verifier, challenge } = pkce();
+  const request = await inn.begin({ code_challenge: challenge });
+  const preview = () => approve(env, { request, key: OWNER, previewSeatLink: true });
+  const hadLinks = typeof older.Directory.prototype.approveSeatLink === "function";
+  if (!hadLinks) assert.equal((await preview()).status, 503);
+  env.DIRECTORY.wakesAs(Directory);
+  const { data: { consent } } = await preview();
+  const { code } = await approve(env, { request, key: OWNER, seatLink: consent });
+  const { data: tokens, status } = await exchange(env, { code, code_verifier: verifier });
+  assert.equal(status, 200);
+  const mcpInit = { jsonrpc: "2.0", id: 1, method: "initialize" };
+  assert.equal((await olderCall("POST", "/mcp", tokens.access_token, mcpInit)).status, hadLinks ? 200 : 401);
+  assert.equal((await olderCall("GET", "/api/rooms/stable/messages", reader.key)).status, 200);
+
+  env.DIRECTORY.wakesAs(older.Directory);
+  assert.equal((await call("POST", "/mcp", tokens.access_token, mcpInit)).status, hadLinks ? 200 : 401);
+  assert.equal((await call("GET", "/api/rooms/stable/messages", reader.key)).status, 200);
+  if (!hadLinks) {
+    const olderRotation = await refresh(env, { refresh_token: tokens.refresh_token });
+    if (olderRotation.status === 200) assert.equal((await call("POST", "/mcp", olderRotation.data.access_token, mcpInit)).status, 401);
+    assert.equal((await call("GET", "/api/rooms/stable/messages", reader.key)).status, 200);
+  }
 });
 
 function innOf({ classes = NEWER, doors = worker, side = "" } = {}) {
