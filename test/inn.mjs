@@ -40,7 +40,7 @@ function makeCtx() {
   return { storage: { sql, deleteAll, transactionSync }, sockets, getWebSockets: () => sockets, acceptWebSocket: (socket) => sockets.push(socket), waitUntil: (work) => background.push(work) };
 }
 
-function namespace(Class, env) {
+export function namespace(Class, env) {
   const kept = new Map();
   const objects = new Map();
   return {

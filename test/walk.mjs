@@ -2284,7 +2284,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await shot(`${size.name}-4-name`);
       await run("document.querySelector('#sheet .acts button').click()");
     }
-    const CONTROLS_ON_MAIN = ["meBtn", "notifyBtn", "dmsBtn", "noteBtn", "keyBtn", "inviteBtn", "logoBtn", "unlogoBtn", "archiveBtn", "leaveDmBtn", "closeBtn", "leaveBtn", "logoutBtn", "newRoom", "archivedToggle", "friendList", "askFriend"];
+    const CONTROLS_ON_MAIN = ["meBtn", "notifyBtn", "dmsBtn", "noteBtn", "connectAgentBtn", "keyBtn", "inviteBtn", "logoBtn", "unlogoBtn", "archiveBtn", "leaveDmBtn", "closeBtn", "leaveBtn", "logoutBtn", "newRoom", "archivedToggle", "friendList", "askFriend"];
     const openDrawer = size.mobile ? "document.getElementById('rooms').classList.contains('open') || document.getElementById('roomsBtn').click();" : "";
     await run("ponyWalk.closeSheet(); ponyWalk.closeDrawers()");
     await sleep(350);
@@ -2307,6 +2307,20 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await shot(`${size.name}-settings`);
     check(size.name, (size.mobile ? "Settings is a page of its own" : "Settings opens as a box over the room") + " with the groups you in this inn and this device, each with its rows, and no Keeper group for someone who is not the keeper", settingsPage.open && settingsPage.state === "settings.page" && settingsPage.title === "Settings" && settingsPage.heads.join("|") === `You in ${settingsPage.inn}|This device` && /dmsBtn/.test(settingsPage.rows[0]) && /leaveBtn/.test(settingsPage.rows[0]) && settingsPage.rows[1] === "keyBtn" && (size.mobile ? settingsPage.full : settingsPage.modal && settingsPage.shade) && settingsPage.menuShut && !settingsPage.wide, JSON.stringify(settingsPage));
     const roomBefore = await run("ponyWalk.current");
+    if (args.oauth === "yes") {
+      const since = requested.length;
+      await run("document.getElementById('connectAgentBtn').click()");
+      const ready = await soon("document.querySelector('#sheet input[aria-label=\"MCP address\"]') !== null");
+      const connector = await run(`(() => {
+        const box = document.getElementById("sheet"), address = box.querySelector("input"), button = box.querySelector(".go");
+        const bounds = button?.getBoundingClientRect();
+        return { url: address?.value, readOnly: address?.readOnly, text: box.textContent, within: bounds && bounds.right <= innerWidth && bounds.bottom <= innerHeight };
+      })()`);
+      const discovery = requested.slice(since).filter((item) => item.address === innBase + "/.well-known/oauth-protected-resource/mcp");
+      check(size.name, "a member opens Connect an agent, sees this inn’s MCP address and how to confirm the agent’s name, with no key sent", ready && connector.url === innBase + "/mcp" && connector.readOnly && connector.within && connector.text.includes(settingsPage.inn) && connector.text.includes("call hello without a name") && discovery.length === 1 && !discovery[0].withKey, JSON.stringify({ connector, discovery }));
+      if (ready) await shot(`${size.name}-connect-agent`);
+      await run("document.querySelector('#sheet .acts button').click()");
+    }
     await run("document.getElementById('settingsBack').click()");
     await sleep(350);
     const backFromSettings = await run(`({ shut: document.getElementById('settings').hidden, room: ponyWalk.current, drawer: !document.getElementById('rooms').classList.contains('open'), shade: document.getElementById('shade').hidden })`);

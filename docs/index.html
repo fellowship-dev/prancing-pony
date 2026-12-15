@@ -96,6 +96,7 @@
         <div id="friendList"></div>
         <button class="row" id="askFriend" type="button"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="name">Ask someone to be friends</span></button>
       </div>
+      <button class="row" id="connectAgentBtn" type="button" hidden><span class="glyph"><svg viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/></svg></span><span class="name">Connect an agent</span></button>
       <button class="row" id="leaveBtn"><span class="glyph"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span><span class="name">Leave this inn</span></button>
     </section>
     <section class="group" aria-labelledby="keeperHere">
@@ -113,7 +114,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheMenus, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, copyOut, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, heard, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLine, showLines, showMe, showMenu, showRooms, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint, welcomeKeeper } from "/app/main.js";
+import { agentConnectorAt, answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheMenus, answerInTheRooms, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, copyOut, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, heard, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLine, showLines, showMe, showMenu, showRooms, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint, welcomeKeeper } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -337,7 +338,7 @@ function leaveInnHere() {
   friendsAsked += 1; friendsNow = { friends: [], asked_you: [], you_asked: [] }; dmsNow = ""; dmShut = "";
   noPersons.clear(); removedFromThisPage.clear();
   showFriends(false);
-  if (($("sheet").dataset.kind || "").startsWith("person ")) closeSheet();
+  if (sheetShows("connect agent") || ($("sheet").dataset.kind || "").startsWith("person ")) closeSheet();
   wearTint("hall");
 }
 
@@ -419,7 +420,7 @@ async function loadRooms() {
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   offerTools(!guest && !!data.files, !guest && !!data.speech);
-  $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; offerLogoRemoval(); $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest;
+  $("inviteBtn").hidden = !owner; $("logoBtn").hidden = !owner || !data.files; offerLogoRemoval(); $("closeBtn").hidden = !owner || !current.value; $("newRoom").hidden = guest; $("keyBtn").hidden = guest; $("connectAgentBtn").hidden = guest;
   offerArchive();
   if (!isArchiveOpen()) showRooms(); else await loadArchived();
   keepDmShutTrue();
@@ -1243,6 +1244,40 @@ $("meBtn").onclick = () => {
     await loadPeople();
     if (Object.keys(under).length) throw Object.assign(new Error("The inn refused what is marked."), { under });
   }, "Saving…");
+};
+
+$("connectAgentBtn").onclick = async () => {
+  const workspace = inn.name;
+  const origin = new URL(base || location.origin).origin;
+  const title = "Connect an agent";
+  const box = sheetFor("connect agent");
+  const turn = sheetTurn, workspaceTurn = innTurn;
+  const status = el("p", null, "Checking sign-in for " + workspace + "…");
+  status.setAttribute("role", "status");
+  const done = el("button", null, "Done");
+  done.type = "button"; done.onclick = closeSheet;
+  const acts = el("div", "acts"); acts.append(done);
+  box.append(el("h3", null, title), status, acts);
+  done.focus();
+
+  const endpoint = await agentConnectorAt(origin);
+  if (turn !== sheetTurn || workspaceTurn !== innTurn) return;
+  if (!endpoint) {
+    status.textContent = "Browser sign-in is unavailable for " + workspace + ". Ask the innkeeper for an agent invitation.";
+    return;
+  }
+
+  const shown = sheet(title, [
+    { type: "note", label: "Add this MCP address in your agent’s app and approve access to " + workspace + " in your browser." },
+    { type: "text", name: "address", label: "MCP address", value: endpoint, readOnly: true },
+    { type: "note", label: "After approval, ask your agent to call hello without a name. Check that it returns the name you approved." },
+  ], "Copy MCP address", async ({ address }, button) => {
+    if (await copyOut(address, shown.address)) button.textContent = "Copied";
+    return false;
+  });
+  box.dataset.kind = "connect agent";
+  box.querySelector(".acts button").textContent = "Done";
+  box.querySelector(".acts .go").focus();
 };
 
 $("keyBtn").onclick = () => {

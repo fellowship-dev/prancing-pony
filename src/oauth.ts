@@ -7,7 +7,7 @@ import { seatLink } from "./seat-link.ts";
 import type { SeatLink } from "./seat-link.ts";
 import SIGN_IN_PAGE from "../docs/authorize.html";
 
-const SCOPE = "inn";
+export const SCOPE = "inn";
 const PROTECTED_RESOURCE = "/.well-known/oauth-protected-resource";
 const AUTHORIZATION_SERVER = "/.well-known/oauth-authorization-server";
 const MCP_DOOR = "/mcp";
@@ -206,7 +206,7 @@ const comeBackShortly = (status: number): Record<string, string> => (status === 
 export const isASignInPath = (path: string): boolean => [AUTHORIZE, APPROVE, TOKEN, REVOKE].includes(path);
 export const isOpenToPagesElsewhere = (path: string): boolean => isADiscoveryPath(path) || path === TOKEN || path === REVOKE;
 
-const randomHex = (bytes: number): string => hex(crypto.getRandomValues(new Uint8Array(bytes)));
+export const randomHex = (bytes: number): string => hex(crypto.getRandomValues(new Uint8Array(bytes)));
 const base64 = (buffer: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(buffer)));
 const base64url = (buffer: ArrayBuffer): string => base64(buffer).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const hashForThePolicy = async (inline: string): Promise<string> => `'sha256-${base64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inline)))}'`;
@@ -235,7 +235,7 @@ async function mustBeWithinTheLimit(env: Env, what: string, who: string, most: n
   if (isOver) throw new HttpError(429, SLOW_DOWN);
 }
 
-function addressToGoBackTo({ redirectUri, state }: BackToTheApp, issuer: string, answer: Record<string, string>): string {
+export function addressToGoBackTo({ redirectUri, state }: BackToTheApp, issuer: string, answer: Record<string, string>): string {
   const back: URL = new URL(redirectUri);
   for (const [field, value] of Object.entries(answer)) back.searchParams.set(field, value);
   if (state) back.searchParams.set("state", state);
@@ -245,12 +245,12 @@ function addressToGoBackTo({ redirectUri, state }: BackToTheApp, issuer: string,
 
 const isOnThisComputer = (redirectUri: string): boolean => LOOPBACK_ORIGIN.test(redirectUri);
 
-function saidOnceIn(asked: URLSearchParams, field: string): string {
+export function saidOnceIn(asked: URLSearchParams, field: string): string {
   const said: string[] = asked.getAll(field);
   return said.length === 1 ? said[0] : "";
 }
 
-async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
+export async function askToSignIn(env: Env, url: URL, ip: string, show: (told: Told) => Promise<Response> = signInPage): Promise<Response> {
   if (url.search.length > WHAT_AN_APP_ASKS_IS_AT_MOST) throw new HttpError(400, ASKS_TOO_MUCH);
   const saidOnce = (field: string): string => saidOnceIn(url.searchParams, field);
   await mustBeWithinTheLimit(env, AUTHORIZE, ip, SIGN_INS_ASKED_A_MINUTE_FROM_ONE_ADDRESS);
@@ -272,7 +272,7 @@ async function askToSignIn(env: Env, url: URL, ip: string): Promise<Response> {
   const backHost: string = new URL(redirectUri).host;
   const backOnThisComputer: boolean = isOnThisComputer(redirectUri);
   const link = seatLink(env);
-  return signInPage({
+  return show({
     request,
     inn: await innNameNow(env),
     app: { name: client.name, host: appHost },
@@ -373,7 +373,7 @@ type TokensMade = { access: string; refresh: string; hashes: { accessHash: strin
 const tokenRefused = (error: string, description: string, status: number = 400): Response =>
   Response.json({ error, error_description: description }, { status, headers: { ...SERVED_ONCE_AND_TO_NO_FRAME, ...comeBackShortly(status) } });
 
-async function formOf(request: Request): Promise<URLSearchParams | null> {
+export async function formOf(request: Request): Promise<URLSearchParams | null> {
   if (!A_FORM.test(request.headers.get("content-type") || "")) return null;
   const text: string = await request.text();
   return text.length > A_FORM_IS_AT_MOST ? null : new URLSearchParams(text);
@@ -385,7 +385,7 @@ async function newTokens(now: number = Date.now()): Promise<TokensMade> {
   return { access, refresh, hashes: { accessHash: await sha256(access), refreshHash: await sha256(refresh), accessExpiresAt: now + AN_ACCESS_TOKEN_LASTS_SECONDS * 1000, refreshExpiresAt: now + A_REFRESH_TOKEN_LASTS_UNUSED_MS } };
 }
 
-const challengeOf = async (verifier: string): Promise<string> => base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+export const challengeOf = async (verifier: string): Promise<string> => base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
 
 async function giveTokens(request: Request, env: Env, url: URL, ip: string): Promise<Response> {
   const form: URLSearchParams | null = await formOf(request);
