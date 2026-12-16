@@ -38,6 +38,15 @@ function accountRequest(action: "session" | "code" | "verify" | "logout", body?:
   });
 }
 
+async function readSession() {
+  const response = await accountRequest("session");
+  if (response.status === 401) return null;
+  if (response.status !== 200) throw new Error(unavailable);
+  const accountId = (await response.json().catch(() => null))?.accountId;
+  if (typeof accountId !== "string" || !accountId) throw new Error(unavailable);
+  return accountId as string;
+}
+
 async function logout() {
   if ((await accountRequest("logout")).status !== 204) {
     throw new Error("Couldn’t sign out. Try again.");
@@ -57,6 +66,7 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
   const [askEmail, setAskEmail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [codeInvalid, setCodeInvalid] = useState(false);
   const [notice, setNotice] = useState("");
   const running = useRef(false);
   const email = useRef("");
@@ -75,6 +85,7 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
     running.current = true;
     setBusy(true);
     setError("");
+    setCodeInvalid(false);
     setNotice("");
     try {
       await task();
@@ -87,15 +98,8 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
   };
 
   const checkSession = () => perform(async () => {
-    const response = await accountRequest("session");
-    if (response.status === 401) {
-      setSession(null);
-      return;
-    }
-    if (response.status !== 200) throw new Error(unavailable);
-    const accountId = (await response.json().catch(() => null))?.accountId;
-    if (typeof accountId !== "string" || !accountId) throw new Error(unavailable);
-    changeChallenge("");
+    const accountId = await readSession();
+    if (accountId) changeChallenge("");
     setSession(accountId);
   });
 
@@ -138,11 +142,17 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
       return;
     }
     const response = await accountRequest("verify", { challengeId, code });
-    if (response.status !== 200) throw await requestError(response, "Couldn’t sign in. Try again.");
-    const accountId = (await response.json().catch(() => null))?.accountId;
-    if (typeof accountId !== "string" || !accountId) throw new Error(unavailable);
-    email.current = "";
+    if (response.status !== 200) {
+      setCodeInvalid(response.status === 401);
+      throw await requestError(response, "Couldn’t sign in. Try again.");
+    }
     changeChallenge("");
+    const accountId = await readSession();
+    if (!accountId) {
+      setSession(null);
+      throw new Error("That session ended. Ask for a new code.");
+    }
+    email.current = "";
     setSession(accountId);
   });
 
@@ -181,7 +191,8 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
             </p>
             <label for="home-sign-in-code">Sign-in code</label>
             <input id="home-sign-in-code" class="field" ref={field} type="text" inputMode="numeric" autocomplete="one-time-code"
-              pattern="[0-9]{6}" maxLength={6} required readOnly={busy} disabled={expired} aria-describedby="home-account-hint" />
+              pattern="[0-9]{6}" maxLength={6} required readOnly={busy} disabled={expired}
+              aria-invalid={codeInvalid} aria-describedby="home-account-hint home-account-error" />
             <button type="submit" class="primary" disabled={busy || expired}>Sign in</button>
             <button type="button" class="quiet" disabled={busy} onClick={() => {
               if (email.current) void send(email.current);
@@ -208,7 +219,7 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
           </form>
         )}
         <div role="status">{session === null && (busy ? "Working…" : notice)}</div>
-        <div class="home-account-error" role="alert">{error}</div>
+        <div class="home-account-error" id="home-account-error" role="alert">{error}</div>
       </section>
     </main>
   );
