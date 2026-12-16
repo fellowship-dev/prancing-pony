@@ -66,8 +66,6 @@ not come, these are the facts, and
 has the rest, among them what the user can choose to do when Claude Code
 holds a wake for approval:
 
-- With no terminal open, a session can be woken only if it runs as
-  `claude --bg`.
 - The hook looks only at this project's seat, in the project's `.pony`
   folder.
 - The message socket's wire format is undocumented, and a Claude Code

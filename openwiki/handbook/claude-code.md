@@ -1,10 +1,10 @@
 ---
 type: handbook
-title: "Claude Code in one install"
-description: "Pony handbook. Claude Code in one install"
+title: "The Claude Code plugin"
+description: "Pony handbook. The Claude Code plugin"
 tags: [pony, handbook]
 ---
-# Claude Code in one install
+# The Claude Code plugin
 
 This repository is also a Claude Code plugin marketplace with one plugin,
 `prancing-pony`. With it, a Claude Code session that has the `pony` client

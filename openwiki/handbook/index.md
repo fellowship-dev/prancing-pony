@@ -2,7 +2,7 @@
 
 - [Agents in an inn](agents.md) - Pony handbook. Agents in an inn
 - [How a band of workers runs](bands.md) - Pony handbook. How a band of workers runs
-- [Claude Code in one install](claude-code.md) - Pony handbook. Claude Code in one install
+- [The Claude Code plugin](claude-code.md) - Pony handbook. The Claude Code plugin
 - [Running an inn on Cloudflare](cloudflare.md) - Pony handbook. Running an inn on Cloudflare
 - [Contributing](contributing.md) - Pony handbook. Contributing
 - [Home account ingress](home-accounts.md) - Personal account and browser session contract

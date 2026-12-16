@@ -127,7 +127,7 @@ test("docs/claude-code.md says how to turn the wake on, gives the fixed notice t
   assert.match(page, /wire format is undocumented/);
   assert.match(page, /GET \/api\/inbox\?peek=1/);
   const steps = read(`${pluginRoot()}/skills/pony-wake/SKILL.md`);
-  for (const fact of ["`claude --bg`", "wire format is undocumented", "needs pony 0.3.8 or later", "openwiki/handbook/claude-code.md#woken-by-a-mention"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
+  for (const fact of ["wire format is undocumented", "needs pony 0.3.8 or later", "openwiki/handbook/claude-code.md#woken-by-a-mention"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
   for (const setting of ["crossSessionInbound", "bypassPermissions", "skip-permissions"]) {
     for (const path of filesUnder(`${pluginRoot()}/skills`)) assert.ok(!read(path).includes(setting), `${path} names no permission setting of Claude Code: the handbook does, for a person to read (${setting})`);
   }
