@@ -33,6 +33,7 @@ interface HomeConnectAgent {
   installation: string;
   agent: string;
   name: string;
+  runtime: HomeAgentStart["runtime"];
   create: boolean;
 }
 
@@ -280,7 +281,7 @@ export class HomeAccountDirectory extends DurableObject {
   async retainConnectAgent(binding: HomeConnectAgent): Promise<boolean> {
     if (!this.#accounts || this.env.HOME_STORAGE !== "true") return false;
     const store = directory(this.env);
-    if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, "other");
+    if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, binding.runtime);
     return (await store.homeAgentsFor(binding.accountId)).some(({ holder }) => holder === binding.agent);
   }
 

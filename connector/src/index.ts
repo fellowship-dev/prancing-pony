@@ -188,8 +188,10 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   }
   const account = paragraph("Signed in to Pony account " + owner.accountId + ".")
     + formFor({ action: "switch" }, "Switch account");
+  const app = paragraph("Agent app: " + attempt.app)
+    + (attempt.runtime === "codex" ? paragraph("Runtime: Codex") : "");
   const cancel = formFor({ action: "deny" }, "Cancel");
-  if (!posting) return page("Choose an agent", account + paragraph("Agent app: " + attempt.app)
+  if (!posting) return page("Choose an agent", account + app
     + formFor({ action: "create" }, "Create new")
     + heading("Connect existing")
     + (owner.agents.length ? owner.agents.map(({ id, name }) => formFor({ action: "select", agent: id }, name + " · " + id.slice(-6))).join("")
@@ -212,7 +214,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     accountId: owner.accountId, session: owner.session, agent, name, create,
   })) return agentRestart();
   return page("Approve agent connection", account
-    + paragraph("Agent app: " + attempt.app)
+    + app
     + paragraph("Agent: " + name + (create ? " (create new)" : " · " + agent))
     + paragraph("Room access: none. Chat actions: none.")
     + paragraph("Approval returns you to " + attempt.back + ".")

@@ -90,6 +90,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal((await first.post(right, "approve", { decision: stale })).status, 400);
   assert.equal(connectorStore.sql.exec("SELECT * FROM oauth_grants").toArray().length, 0);
   const chosen = await (await first.post(right, "select", { agent: "agent-right" })).text();
+  assert.match(chosen, /Runtime: Codex/);
   assert.match(chosen, /Room access: none. Chat actions: none./);
   const decision = field(chosen, "decision");
   const approvals = await Promise.all([first.post(right, "approve", { decision }), first.post(right, "approve", { decision })]);
@@ -104,7 +105,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const tokens = await tokenResponse.json();
   const status = async (token) => JSON.parse((await (await rpc(token, "tools/call", "connection_status")).json()).result.content[0].text);
   const kept = await status(tokens.access_token);
-  assert.deepEqual(kept, { installation: kept.installation, owner: right.accountId, agent: "agent-right", rooms: [], actions: [], manage: origin + "/workspaces/agents" });
+  assert.deepEqual(kept, { installation: kept.installation, owner: right.accountId, agent: "agent-right", runtime: "codex", rooms: [], actions: [], manage: origin + "/workspaces/agents" });
   assert.deepEqual(await status(tokens.access_token), kept);
   assert.equal(directory.homeAgentsFor(right.accountId).length, 1);
   assert.equal((await (await rpc(tokens.access_token, "tools/call", "say")).json()).error.code, -32601);
@@ -131,7 +132,10 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const other = await status(fresh.access_token);
   assert.notEqual(other.agent, kept.agent);
   assert.deepEqual(await status(fresh.access_token), other);
-  assert.equal(directory.homeAgentsFor(right.accountId).length, 2);
+  const ownedAgents = directory.homeAgentsFor(right.accountId);
+  assert.equal(ownedAgents.length, 2);
+  assert.equal(ownedAgents.find(({ holder }) => holder === other.agent).runtime, "codex");
+  assert.equal(ownedAgents.find(({ holder }) => holder === kept.agent).runtime, "other");
   assert.equal((await send("/oauth/revoke", { form: { client_id: client, token: tokens.refresh_token } })).status, 200);
   assert.equal((await rpc(tokens.access_token, "ping")).status, 401);
   assert.deepEqual(await status(repeatedToken.access_token), repeatedConnection);

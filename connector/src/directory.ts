@@ -5,6 +5,7 @@ import { sha256 } from "../../src/records.ts";
 import { approvalAt, callbackAt, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
+const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
 const MINUTE = 60 * 1000;
 export const INSTALLATION_SECONDS = 365 * 24 * 60 * 60;
 
@@ -15,7 +16,7 @@ type HomeSetupRow = HomeStart & {
   appName: string;
   phase: "install" | "approval" | "approved" | "denied";
 };
-type AgentChoice = { accountId: string; session: string; agent: string; name: string; create: boolean };
+type AgentChoice = { accountId: string; session: string; agent: string; name: string; runtime: "codex" | "other"; create: boolean };
 type AgentSignIn = {
   browser: string; installation: string; app: string; back: string; decision: string;
   choice: string; approved: number;
@@ -92,14 +93,16 @@ export class ConnectorDirectory extends Directory {
     if (!waiting) return;
     const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved FROM connector_agent_signins
       WHERE browser = ? AND request = ? AND expires > ? AND approved = 0`, browser, request, now).toArray()[0];
-    if (attempt) return { ...attempt, callbackOrigin: new URL(waiting.redirect_uri).origin };
+    const runtime = waiting.client_id === CODEX_CLIENT ? "codex" : "other";
+    if (attempt) return { ...attempt, runtime, callbackOrigin: new URL(waiting.redirect_uri).origin } as const;
   }
 
-  chooseAgent(browser: string, request: string, decision: string, choice: AgentChoice): boolean {
+  chooseAgent(browser: string, request: string, decision: string, choice: Omit<AgentChoice, "runtime">): boolean {
     return this.ctx.storage.transactionSync(() => {
-      if (!this.agentSignIn(browser, request)) return false;
+      const attempt = this.agentSignIn(browser, request);
+      if (!attempt) return false;
       this.sql.exec("UPDATE connector_agent_signins SET decision = ?, account = ?, choice = ? WHERE request = ?",
-        decision, choice.accountId, JSON.stringify(choice), request);
+        decision, choice.accountId, JSON.stringify({ ...choice, runtime: attempt.runtime }), request);
       return true;
     });
   }
@@ -169,7 +172,7 @@ export class ConnectorDirectory extends Directory {
       const { session, ...choice }: AgentChoice = JSON.parse(connection.choice);
       const retained = await home.retainConnectAgent({ ...choice, installation: connection.installation });
       return retained && this.appFor(accessHash)
-        ? { installation: connection.installation, owner: choice.accountId, agent: choice.agent, rooms: [], actions: [] }
+        ? { installation: connection.installation, owner: choice.accountId, agent: choice.agent, runtime: choice.runtime, rooms: [], actions: [] }
         : null;
     });
   }
