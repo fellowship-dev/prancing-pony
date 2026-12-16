@@ -16,6 +16,7 @@ function accountFixture() {
   let issued = 0;
   let active = 0;
   let needsRestart = true;
+  let revokeOnVerify = false;
   const requests = [];
   async function route(request, response) {
     if (!request.url.startsWith(accountPath)) return false;
@@ -45,7 +46,7 @@ function accountFixture() {
         result = { error: "That code is invalid or has expired." };
       } else if (action === "verify") {
         await new Promise((resolve) => setTimeout(resolve, 200));
-        signedIn = true;
+        signedIn = !revokeOnVerify;
       } else if (action === "logout") {
         signedIn = false;
         status = 204;
@@ -57,7 +58,11 @@ function accountFixture() {
     }
     return true;
   }
-  return { route, requests, reset() { signedIn = false; issued = 0; needsRestart = true; requests.length = 0; } };
+  return {
+    route, requests,
+    revokeNextVerification() { revokeOnVerify = true; },
+    reset() { signedIn = false; issued = 0; needsRestart = true; revokeOnVerify = false; requests.length = 0; },
+  };
 }
 
 const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
@@ -218,6 +223,7 @@ try {
         await fill("input[autocomplete=one-time-code]", "654321");
         await click("main", "Sign in");
         await until('document.querySelector("[role=alert]").textContent.includes("invalid")');
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "true");
         await click("main", "Resend code");
         await until(emailReady);
         await fill("input[type=email]", email);
@@ -248,9 +254,20 @@ try {
           ["code", "POST", { email }],
           ["verify", "POST", { challengeId: "fixture-challenge-3", code }],
           ["session", "GET", ""],
+          ["session", "GET", ""],
           ["logout", "POST", ""],
         ]);
         assert.ok(mock.requests.filter(({ method }) => method === "POST").every(({ origin }) => origin === new URL(page.address).origin));
+        mock.revokeNextVerification();
+        await fill("input[type=email]", email);
+        await click("main", "Send code");
+        await until(codeReady);
+        await fill("input[autocomplete=one-time-code]", code);
+        await click("main", "Sign in");
+        await until('document.querySelector("[role=alert]").textContent.includes("That session ended")');
+        assert.equal(await run(emailReady), true);
+        assert.equal(await run('!!document.querySelector("#inns button")'), false);
+        assert.deepEqual(await storage(), []);
         console.log(`ok ${width}×${height} Home fixture`);
       }
     } finally {
