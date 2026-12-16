@@ -46,6 +46,72 @@ function ChatHistory({ chat }: { chat: HomeChat }) {
   </section>;
 }
 
+interface InvitedWorkspace {
+  workspace: string;
+  name: string;
+  href: string;
+}
+
+function inviteOpener() {
+  const origin = new URLSearchParams(location.search).get("workspace");
+  const opener = window.opener as Window | null;
+  if (!opener || !origin) return null;
+  try {
+    const url = new URL(origin);
+    if (url.protocol === "https:" && url.origin === origin && origin !== location.origin) return { opener, origin };
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function useInvitedWorkspace(attempt: number) {
+  const [workspace, setWorkspace] = useState<InvitedWorkspace | null>(null);
+  const [inviteFailed, setInviteFailed] = useState(false);
+  useEffect(() => {
+    const source = inviteOpener();
+    if (!source) return;
+    const { opener, origin } = source;
+    const active = new AbortController();
+    let received = false;
+
+    async function onInvite(event: MessageEvent) {
+      if (received || event.origin !== origin || event.source !== opener || event.data?.type !== "pony-home-invite") return;
+      const { receipt, attempt } = event.data;
+      if (typeof receipt !== "string" || typeof attempt !== "string" ||
+          !/^[0-9a-f]{64}$/.test(receipt) || !/^[0-9a-f]{64}$/.test(attempt)) return;
+      received = true;
+      window.clearTimeout(waiting);
+      setInviteFailed(false);
+      try {
+        const response = await fetch("/api/home/invite", {
+          method: "POST", mode: "same-origin", credentials: "same-origin", cache: "no-store", redirect: "error",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ origin, receipt, attempt }),
+          signal: active.signal,
+        });
+        if (!response.ok) throw new Error(unavailable);
+        const selected: InvitedWorkspace = await response.json();
+        if (selected.href !== origin + "/" || typeof selected.name !== "string" ||
+            !/^[a-z0-9][a-z0-9-]{0,39}$/.test(selected.workspace)) throw new Error(unavailable);
+        if (!active.signal.aborted) setWorkspace(selected);
+      } catch {
+        if (!active.signal.aborted) setInviteFailed(true);
+      }
+    }
+
+    const waiting = window.setTimeout(() => setInviteFailed(true), 5000);
+    window.addEventListener("message", onInvite);
+    try { opener.postMessage({ type: "pony-home-ready" }, origin); } catch { setInviteFailed(true); }
+    return () => {
+      active.abort();
+      window.clearTimeout(waiting);
+      window.removeEventListener("message", onInvite);
+    };
+  }, [attempt]);
+  return { workspace, inviteFailed };
+}
+
 function SignedInHome({ signOut, signingOut, signOutError }: {
   signOut(): void;
   signingOut: boolean;
@@ -59,6 +125,8 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
   const [agentEntry, setAgentEntry] = useState<"list" | "picker" | "resume">("resume");
   const [listOpen, setListOpen] = useState(false);
   const [draft, setDraft] = useState(false);
+  const [inviteAttempt, setInviteAttempt] = useState(0);
+  const { workspace, inviteFailed } = useInvitedWorkspace(inviteAttempt);
 
   useEffect(() => {
     const load = new AbortController();
@@ -138,8 +206,12 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
             setFailed(false);
             setAttempt(attempt + 1);
           }}>Try again</button></p>}
+          {inviteFailed && <p class="home-content" role="alert">The workspace invitation couldn’t open in Home. <button type="button" class="quiet" onClick={() => setInviteAttempt(inviteAttempt + 1)}>Try again</button></p>}
           {failed || (chats && requested === welcome.id)
-            ? <PonyWelcome intro="Connect an agent to get started in your private Home." onConnect={() => openSection("agents", "picker")} />
+            ? <PonyWelcome intro={workspace ? `You joined ${workspace.name}. Connect an agent when you’re ready.` : "Connect an agent to get started in your private Home."}
+                onConnect={() => openSection("agents", "picker")}>
+                {workspace && <p><a href={workspace.href} target="_blank" rel="noopener noreferrer">Open {workspace.name}</a></p>}
+              </PonyWelcome>
             : chats === null ? <p class="home-content" role="status">Opening your chats…</p>
             : selected ? <ChatHistory key={selected.id} chat={selected} />
             : <p class="home-content" role="alert">This conversation is unavailable. <button type="button" class="quiet" onClick={() => openChat(welcome.id)}>Open Pony welcome</button></p>}

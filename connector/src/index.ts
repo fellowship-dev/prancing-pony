@@ -245,6 +245,35 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
   }
 }
 
+async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  if (request.method !== "POST" || url.search || !env.HOME_BROWSER?.inviteAttempt) return json({ error: "not found" }, 404);
+  if (request.headers.get("origin") !== url.origin) return json({ error: "Open Pony Home to continue." }, 403);
+  try {
+    const { origin, receipt, attempt } = await fieldsOf(request, 1024);
+    if (typeof origin !== "string" || typeof receipt !== "string" || typeof attempt !== "string" ||
+        !/^[0-9a-f]{64}$/.test(receipt) || !/^[0-9a-f]{64}$/.test(attempt)) {
+      return json({ error: "The invitation continuation is invalid." }, 400);
+    }
+    const selected = workspaces(env).find((workspace) => workspace.origin === origin);
+    if (!selected?.invites) return json({ error: "This workspace is unavailable." }, 404);
+    const headers = new Headers({ origin: url.origin });
+    for (const field of ["cookie", "sec-fetch-site"]) {
+      const value = request.headers.get(field);
+      if (value !== null) headers.set(field, value);
+    }
+    const identityRequest = new Request(url, { method: "POST", headers });
+    const boundAttempt = await env.HOME_BROWSER.inviteAttempt(identityRequest, selected.origin, selected.id, attempt);
+    if (!boundAttempt) return json({ error: "Sign in to Home." }, 401);
+    if (!await selected.invites.consume(receipt, boundAttempt, url.origin, selected.origin)) {
+      return json({ error: "This invitation continuation is no longer available." }, 409);
+    }
+    return json({ workspace: selected.id, name: selected.name, href: selected.origin + "/" });
+  } catch (error) {
+    if (error instanceof Refused) return json({ error: error.message }, error.status);
+    return json({ error: "Home is unavailable." }, 503);
+  }
+}
+
 export default {
   async fetch(request: Request, env: ConnectorEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -255,6 +284,7 @@ export default {
     if (url.pathname.startsWith("/api/home/")) {
       const home = homeBinding(env);
       if (!home) return json({ error: "not found" }, 404);
+      if (url.pathname === "/api/home/invite") return continueHomeInvite(request, env, url);
       const headers = new Headers();
       for (const name of ["cookie", "origin", "sec-fetch-site", "content-type", "upgrade"]) {
         const value = request.headers.get(name);

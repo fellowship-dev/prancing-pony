@@ -9,14 +9,15 @@ export interface Workspace {
   name: string;
   origin: string;
   service: { fetch(request: Request): Promise<Response> };
+  invites?: { consume(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<boolean> };
 }
 
-type Configured = { name: string; origin: string; binding: string };
+type Configured = { name: string; origin: string; binding: string; home_invite_binding?: string };
 export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
   HOME_ENABLED?: string;
   HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent">;
+  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt">;
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
 
@@ -25,7 +26,7 @@ export const homeBinding = (env: ConnectorEnv) => env.HOME_ENABLED === "true" ? 
 export function workspaces(env: ConnectorEnv): Workspace[] {
   const routes = Object.entries(env.CONNECTOR_WORKSPACES);
   const used = new Set<string>();
-  return routes.map(([id, { name, origin, binding }]) => {
+  return routes.map(([id, { name, origin, binding, home_invite_binding }]) => {
     const url = new URL(origin);
     const service = env[binding];
     if ((id === "home" && homeBinding(env)) || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !name || name.length > 80 || url.origin !== origin
@@ -34,7 +35,8 @@ export function workspaces(env: ConnectorEnv): Workspace[] {
       throw new Error("invalid connector workspace binding");
     }
     used.add(origin);
-    return { id, name, origin, service };
+    const invites = home_invite_binding && /^INN_[A-Z0-9_]+$/.test(home_invite_binding) && env[home_invite_binding];
+    return { id, name, origin, service, ...(typeof invites?.consume === "function" ? { invites } : {}) };
   });
 }
 

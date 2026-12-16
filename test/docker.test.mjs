@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const fromRepository = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
-const NOT_FOR_A_CONTAINER = ["HOME_STORAGE", "ARTIFACT_ADDRESS"];
+const NOT_FOR_A_CONTAINER = ["HOME_INVITE_ORIGIN", "HOME_STORAGE", "ARTIFACT_ADDRESS"];
 
 test("the container passes on every setting the README lists, but those a container cannot serve", () => {
   const tables = fromRepository("openwiki/handbook/settings.md").split("| Binding |");

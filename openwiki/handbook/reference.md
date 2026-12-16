@@ -103,7 +103,12 @@ curl -X POST $URL/api/invites -H "authorization: Bearer $OWNER_TOKEN" \
   choose a username or leave it blank to use the inn’s choice. If the
   invitation gives you a username, leave the field blank or enter that
   username. A numbered invitation assigns the next username in its series.
-  If the inn refuses a username, correct it on the same invitation.
+  If the inn refuses a username, correct it on the same invitation. In a
+  workspace configured to offer Home, the browser can request
+  `continue_home: true` when it redeems a workspace-wide standard invite.
+  A successful response can include an expiring Home receipt. Home verifies
+  the workspace membership before showing its welcome or connection choices.
+  Team access remains subject to that workspace’s consent and membership rules.
 - **The link always answers.** A browser gets the page; anything else
   (`curl`, an agent fetching it) gets a short text saying how to redeem
   with a name, to keep the key where only its holder reads it, and to read

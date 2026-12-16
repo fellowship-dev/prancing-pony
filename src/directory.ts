@@ -217,6 +217,11 @@ export class Directory extends DurableObject {
       expires_at INTEGER NOT NULL, agent TEXT, person TEXT)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS agent_managers (agent TEXT PRIMARY KEY, person TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS room_keys (label TEXT PRIMARY KEY, room TEXT NOT NULL)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS home_invite_receipts (
+      receipt_hash TEXT PRIMARY KEY, issuance_hash TEXT NOT NULL UNIQUE, holder TEXT NOT NULL,
+      origin TEXT NOT NULL, expires_at INTEGER NOT NULL, attempt_hash TEXT UNIQUE
+    )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS home_invite_receipt_expiry ON home_invite_receipts (expires_at)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
@@ -1113,9 +1118,39 @@ export class Directory extends DurableObject {
     if (handed && name && name !== handed.name) return { error: `this invitation hands over the name ${handed.name}; redeem it without a name or with that one`, status: 409 };
     const chosen: string = numbered ? "" : handed ? handed.name : name;
     if (chosen && (handed ? !this.nameWaitsForItsPerson(chosen) : this.isRefusedToANewKeyThatWouldBeLabelledWithIt(chosen))) return { error: NAME_IS_TAKEN, status: 409 };
+    const rooms: string[] = JSON.parse(row.rooms);
+    const homeEligible = !cameWith && !rooms.length && !numbered && !handed && !tags.includes("moderator");
     this.sql.exec("UPDATE invites SET uses_left = uses_left - 1 WHERE hash = ?", hash);
     if (chosen) this.claimNick(chosen, chosen, !!handed);
-    return { label: row.label, rooms: JSON.parse(row.rooms), name: numbered ? this.takeNextNameFrom(numbered.stem) : chosen || null, ...(cameWith ? { only: cameWith.room } : {}), ...(tags.length ? { tags } : {}) };
+    return { label: row.label, rooms, homeEligible, name: numbered ? this.takeNextNameFrom(numbered.stem) : chosen || null, ...(cameWith ? { only: cameWith.room } : {}), ...(tags.length ? { tags } : {}) };
+  }
+
+  keepHomeInviteReceipt(receiptHash: string, issuanceHash: string, holder: string, origin: string): number | null {
+    const current = this.checkKey(issuanceHash);
+    if (!current || current.label !== holder || current.only || current.oauth || current.rooms.length) return null;
+    const now = Date.now();
+    const expiresAt = now + 20 * 60_000;
+    this.sql.exec("DELETE FROM home_invite_receipts WHERE expires_at <= ?", now);
+    this.sql.exec("INSERT INTO home_invite_receipts VALUES (?, ?, ?, ?, ?, NULL)", receiptHash, issuanceHash, holder, origin, expiresAt);
+    return expiresAt;
+  }
+
+  consumeHomeInviteReceipt(receiptHash: string, attemptHash: string, origin: string): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const receipt = this.sql.exec(
+        "SELECT issuance_hash, holder, attempt_hash FROM home_invite_receipts WHERE receipt_hash = ? AND origin = ? AND expires_at > ?",
+        receiptHash, origin, Date.now(),
+      ).toArray()[0];
+      if (!receipt || (receipt.attempt_hash !== null && receipt.attempt_hash !== attemptHash)) return false;
+      const current = this.checkKey(receipt.issuance_hash);
+      if (!current || current.label !== receipt.holder || current.only || current.oauth || current.rooms.length ||
+          this.whyTheyAreNoPersonOfTheInn(receipt.holder) ||
+          this.sql.exec("SELECT 1 FROM agent_managers WHERE agent = ?", receipt.holder).toArray().length) return false;
+      if (receipt.attempt_hash === attemptHash) return true;
+      return this.sql.exec(
+        "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ?", attemptHash, receiptHash,
+      ).rowsWritten === 1;
+    });
   }
 
   inviteWasNotUsed(hash: string): void {

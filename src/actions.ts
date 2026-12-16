@@ -488,7 +488,7 @@ export const ACTIONS: Action[] = [
     name: "redeem",
     none: "redeeming an invitation is what gives a caller a key, so it comes before any tool",
     doors: [{ method: "POST", path: "/api/invites/redeem", status: 201, noStore: true, keyless: true }],
-    run: (env, auth, input) => chat.redeemInvite(env, input),
+    run: (env, auth, input, origin) => chat.redeemInvite(env, input, origin),
   },
   {
     name: "look_at_invitation",

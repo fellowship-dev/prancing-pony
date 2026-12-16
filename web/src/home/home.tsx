@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Glyph } from "../glyph.tsx";
 import type { Shape } from "../shapes.ts";
 
@@ -59,11 +60,12 @@ export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, o
   );
 }
 
-export function PonyWelcome({ onConnect, intro = "This is your private welcome chat. Connect an agent to start a conversation." }: { onConnect(): void; intro?: string }) {
+export function PonyWelcome({ onConnect, children, intro = "This is your private welcome chat. Connect an agent to start a conversation." }: { onConnect(): void; intro?: string; children?: ComponentChildren }) {
   return (
     <section class="home-welcome">
       <h2>Welcome to The Prancing Pony</h2>
       <p>{intro}</p>
+      {children}
       <button type="button" class="primary" onClick={onConnect}>Connect my agent</button>
     </section>
   );
