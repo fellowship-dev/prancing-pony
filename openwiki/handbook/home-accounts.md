@@ -138,7 +138,9 @@ No Home socket or event route is exposed by this adapter.
 - Bind approved email delivery as `HOME_EMAIL`, with approved
   `HOME_MAIL_FROM` and `HOME_MAIL_REPLY_TO`. Confirm sender and provider
   capacity for up to 200 Home sends per rolling day alongside trial and
-  other traffic. Apply edge request limits, verify provider behavior with an
+  other traffic. Apply edge request limits. Verify network throttling for
+  direct requests and any same-zone Worker forwarding path approved for Home.
+  Verify provider behavior with an
   approved test inbox, and keep request headers and proof values out of
   logging. Home's limits and challenge store are independent of the trial
   allocator even if the provider is shared.

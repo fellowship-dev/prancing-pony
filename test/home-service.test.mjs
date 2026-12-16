@@ -107,6 +107,9 @@ test("public service ingress stays closed and disabling either side preserves Ho
   delete edge.HOME_ENABLED;
   assert.equal((await call("account/session", cookie)).status, 404);
   edge.HOME_ENABLED = "true";
+  assert.equal((await call("account/code", undefined, { email: "other@example.test" }, {
+    "cf-connecting-ip": "", "x-real-ip": "203.0.113.11", "x-forwarded-for": "203.0.113.12",
+  })).status, 503);
   delete env.HOME_ENABLED;
   assert.equal((await call("account/session", cookie)).status, 404);
   env.HOME_ENABLED = "true";
