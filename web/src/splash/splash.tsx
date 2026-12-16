@@ -1,6 +1,6 @@
 import { computed } from "@preact/signals";
 import type { RefObject } from "preact";
-import { comeIn, coming, fields, inside, invitation, joinAsNew, known, onEnterKey, openAsKnown, opening, splashSaid, stayAsKnown, stayOnSplash, stayWord } from "./door.ts";
+import { comeIn, coming, confirmationSaid, fields, inside, invitation, joinAsNew, known, nameSaid, onEnterKey, openAsKnown, opening, stayAsKnown, stayOnSplash, stayWord } from "./door.ts";
 
 const byWords = computed(() => (invitation.value.by ? invitation.value.by + " invited you to" : "An invitation to"));
 const innName = computed(() => invitation.value.inn);
@@ -9,6 +9,11 @@ const about = computed(() => invitation.value.about);
 const aboutHidden = computed(() => !invitation.value.about);
 const insideHidden = computed(() => !inside.value);
 const comeWord = computed(() => (coming.value ? "Coming in…" : invitation.value.agent ? "Join and onboard " + invitation.value.agent : "Come in"));
+const nameHelp = computed(() => invitation.value.name
+  ? "This invitation gives you " + invitation.value.name + ". Leave it empty or enter that username."
+  : "Letters, digits, - and _, up to 24 characters. Leave it empty and the inn picks one.");
+const nameInvalid = computed(() => !!nameSaid.value);
+const confirmationInvalid = computed(() => !!confirmationSaid.value);
 const stayHidden = computed(() => !stayWord.value);
 const knownInn = computed(() => known.value.inn);
 const knownAs = computed(() => known.value.as);
@@ -35,16 +40,17 @@ export function Splash({ at }: { at: RefObject<HTMLDivElement | null> }) {
       <p id="splashAbout" hidden={aboutHidden}>{about}</p>
       <div id="splashRooms"><Rooms /></div>
       <div id="splashInside" hidden={insideHidden}><span class="dot live"></span><span id="splashHere">{inside}</span></div>
-      <label class="kicker" for="splashName">Your name</label>
-      <input class="field" id="splashName" ref={fields.name} maxLength={24} autocomplete="off" autocapitalize="off" spellcheck={false} placeholder="your-name" enterkeyhint="go" onKeyDown={onEnterKey(comeIn)} />
-      <p class="aside">Letters, digits, - and _. Leave it empty and the inn picks one.</p>
+      <label class="kicker" for="splashName">Username</label>
+      <input class="field" id="splashName" ref={fields.name} maxLength={24} autocomplete="off" autocapitalize="off" spellcheck={false} placeholder="your-name" enterkeyhint="go" aria-describedby="splashNameHelp splashNameError" aria-invalid={nameInvalid} onInput={() => { nameSaid.value = ""; }} onKeyDown={onEnterKey(comeIn)} />
+      <div class="doorError" id="splashNameError" role="alert">{nameSaid}</div>
+      <p class="aside" id="splashNameHelp">{nameHelp}</p>
       {invitation.value.agent === null && <p>Your agent needs to join first. Open this link again after it joins.</p>}
       {invitation.value.agent && <>
         <label for="confirmation">Check that {invitation.value.agent} is your agent. Enter the confirmation code your inviter sent you privately.</label>
-        <input class="field" id="confirmation" ref={fields.confirmation} type="password" autocomplete="one-time-code" onKeyDown={onEnterKey(comeIn)} />
+        <input class="field" id="confirmation" ref={fields.confirmation} type="password" autocomplete="one-time-code" aria-describedby="splashError" aria-invalid={confirmationInvalid} onInput={() => { confirmationSaid.value = ""; }} onKeyDown={onEnterKey(comeIn)} />
       </>}
+      <div class="doorError" id="splashError" role="alert">{confirmationSaid}</div>
       <button class="primary" id="comeIn" disabled={coming.value || invitation.value.agent === null} onClick={comeIn}>{comeWord}</button>
-      <div id="splashError" role="alert">{splashSaid}</div>
       <button class="quiet" id="stayBtn" type="button" hidden={stayHidden} onClick={stayOnSplash}>{stayWord}</button>
       <p class="aside">You get a key of your own, kept on this device. No account.</p>
     </div>

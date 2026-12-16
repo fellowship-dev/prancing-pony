@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const page = read("docs/index.html");
 const pageScript = (page.split('<script type="module">')[1] || "").split("</script>")[0];
-const DOOR_IDS = ["gateCard", "invite", "keyFields", "innAddress", "key", "enter", "guest", "gateError", "useKey", "splash", "splashBy", "splashInn", "splashWhere", "splashAbout", "splashRooms", "splashInside", "splashHere", "splashName", "comeIn", "splashError", "stayBtn", "recognised", "knownInn", "knownAs", "openAs", "joinNew", "stayHere"];
+const DOOR_IDS = ["gateCard", "invite", "keyFields", "innAddress", "key", "enter", "guest", "gateError", "useKey", "splash", "splashBy", "splashInn", "splashWhere", "splashAbout", "splashRooms", "splashInside", "splashHere", "splashName", "splashNameHelp", "splashNameError", "comeIn", "splashError", "stayBtn", "recognised", "knownInn", "knownAs", "openAs", "joinNew", "stayHere"];
 const MOVED = ["gateError", "busy", "comeInAgain", "doorBack", "recognise", "splashed", "splashInside", "lookAtInvitation"];
 const viewFiles = () => {
   try { return readdirSync(new URL("../web/src/splash/", import.meta.url)).filter((name) => name.endsWith(".tsx")).map((name) => read("web/src/splash/" + name)); } catch { return []; }

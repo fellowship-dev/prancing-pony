@@ -21,5 +21,5 @@
 #splashInside { display: flex; align-items: center; gap: 4px; margin: 0 0 16px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-sidebar); color: var(--text-muted); font-size: 13px; }
 #splash .aside { margin: -4px 0 12px; font-size: 12px; }
 #splash .aside:last-child { margin: 12px 0 0; }
-#splashError { color: var(--negative); margin-top: 10px; font-size: 13px; overflow-wrap: anywhere; }
-#splashError:empty { display: none; }
+.doorError { color: var(--negative); margin-bottom: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.doorError:empty { margin-bottom: 0; }

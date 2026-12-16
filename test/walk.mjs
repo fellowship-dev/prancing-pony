@@ -120,6 +120,17 @@ const ownerKey = args["owner-file"] ? readFileSync(args["owner-file"], "utf8").t
 const { name: innNamed, open: innIsOpen } = JSON.parse((await (await fetch(innBase + "/api/info", { headers: { "user-agent": "prancing-pony-walk/0.1" } })).json()).manifest);
 const SPLASH_SHOWN = "!document.getElementById('gate').hidden && !!document.getElementById('splash') && !document.getElementById('splash').hidden && document.getElementById('splashInn').textContent.length > 0";
 const SPLASH_SEEN = "(() => { const s = document.getElementById('splash'), b = document.getElementById('comeIn'), r = b.getBoundingClientRect(); return { shown: !s.hidden, inn: document.getElementById('splashInn').textContent, nameField: !!document.getElementById('splashName').offsetParent, typed: document.getElementById('splashName').value, error: document.getElementById('splashError').textContent, busy: b.disabled, buttonBottom: r.bottom, h: innerHeight, w: innerWidth, wide: document.documentElement.scrollWidth, inside: !document.getElementById('splashInside').hidden, count: document.getElementById('splashHere').textContent, card: !document.getElementById('gateCard').hidden, hash: location.hash }; })()";
+const USERNAME_SEEN = `(() => {
+  const field = document.getElementById('splashName');
+  const error = document.getElementById('splashNameError');
+  const descriptions = field.getAttribute('aria-describedby')?.split(/\\s+/) || [];
+  return {
+    label: field.labels[0]?.textContent, typed: field.value, focused: field === document.activeElement,
+    help: descriptions.map((id) => document.getElementById(id)?.textContent).join(' '),
+    error: error?.textContent, linked: descriptions.includes(error?.id), invalid: field.getAttribute('aria-invalid'),
+    inline: !!error?.offsetParent && field.nextElementSibling === error,
+  };
+})()`;
 const RECOGNISED_SHOWN = "!document.getElementById('gate').hidden && !!document.getElementById('recognised') && !document.getElementById('recognised').hidden";
 const joinAsSomeoneNew = async () => { if (await soon(RECOGNISED_SHOWN, 10000)) await run("document.getElementById('joinNew').click()"); };
 const comeInAs = (name) => run(`(() => { document.getElementById('splashName').value = ${JSON.stringify(name)}; document.getElementById('comeIn').click(); })()`);
@@ -203,6 +214,8 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await sleep(300);
     await shot(`${size.name}-1a-splash`);
     const splash = await run(SPLASH_SEEN);
+    const username = await run(USERNAME_SEEN);
+    check(size.name, "the invitation asks for a Username and describes its optional format", username.label === "Username" && /Letters, digits/.test(username.help) && /Leave it empty/.test(username.help) && username.invalid !== "true", JSON.stringify(username));
     await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 2, mobile: true });
     await sleep(300);
     const narrow = await run("(() => { const r = document.getElementById('splash').getBoundingClientRect(), b = document.getElementById('comeIn').getBoundingClientRect(); return { w: innerWidth, wide: document.documentElement.scrollWidth, left: r.left, right: r.right, button: b.right }; })()");
@@ -220,11 +233,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     } else check(size.name, "at an inn with a closed door the splash says nothing of who is inside and reads no room", !splash.inside && readRooms === 0, JSON.stringify({ inside: splash.inside, readRooms }));
 
     await comeInAs("Not a name!");
-    await until("document.getElementById('splashError').textContent.length > 0", "the inn's answer to a badly written name");
-    const badName = await run(SPLASH_SEEN);
-    check(size.name, "a name the inn refuses is said under the field, and the splash stays with the name to mend", badName.shown && /letters, digits/.test(badName.error) && badName.typed === "Not a name!" && !badName.busy, badName.error);
+    await until("document.getElementById('splashNameError').textContent.length > 0", "the inn's answer to a badly written name");
+    const badName = await run(USERNAME_SEEN);
+    const afterRefusal = await run(SPLASH_SEEN);
+    await shot(`${size.name}-1a-username-refused`);
+    check(size.name, "a name the inn refuses is said under the field, and the splash stays with the name to mend", afterRefusal.shown && !afterRefusal.busy && !afterRefusal.error && badName.inline && badName.linked && badName.invalid === "true" && badName.focused && /letters, digits/.test(badName.error) && badName.typed === "Not a name!", JSON.stringify(badName));
 
-    await comeInAs("");
+    await comeInAs("valid-name");
     await until("document.getElementById('gateError').textContent.length > 0", "invitation answer");
     const refused = await run("({ text: document.getElementById('gateError').textContent, gate: !document.getElementById('gate').hidden, card: !document.getElementById('gateCard').hidden, splash: !document.getElementById('splash').hidden, hash: location.hash })");
     check(size.name, "a used invitation link says so plainly", refused.gate && refused.card && !refused.splash && /already used or has expired/.test(refused.text) && refused.hash === "", refused.text);
@@ -258,12 +273,13 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         await run("document.getElementById('confirmation').value = 'wrong'");
         await comeInAs(person);
         await until("document.getElementById('splashError').textContent.includes('confirmation code')", "a retry after a wrong code");
+        const confirmationInvalid = await run("document.getElementById('confirmation').getAttribute('aria-invalid') === 'true' && !document.getElementById('splashNameError').textContent");
         await run(`document.getElementById('confirmation').value = ${JSON.stringify(confirmation_code)}`);
         await comeInAs(person);
         await until(`!document.getElementById('app').hidden && ponyWalk.me?.nick === ${JSON.stringify(person)}`, "the person joins under a separate name");
         const roster = await knock(joined.data.key, "/api/workspace/members");
         const linked = roster.data.members.find(({ nick }) => nick === agent)?.managed_by === person;
-        check(size.name, "the same link onboards the named agent after a private confirmation", joined.status === 201 && namesAgent && linked);
+        check(size.name, "the same link onboards the named agent after a private confirmation", joined.status === 201 && namesAgent && confirmationInvalid && linked);
         await run("localStorage.clear()");
         await cdp("Page.navigate", { url: "about:blank" });
         for (const label of [person, agent]) await knock(ownerKey, "/api/keys/revoke", { label });
@@ -273,12 +289,18 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + made.data.code });
       await until(SPLASH_SHOWN, "the splash of a fresh invitation");
       await comeInAs("walk-outside");
-      await until("document.getElementById('splashError').textContent.length > 0", "the inn's answer to a taken name");
-      const taken = await run(SPLASH_SEEN);
-      await comeInAs(chosen);
+      await until("document.getElementById('splashNameError').textContent.length > 0", "the inn's answer to a taken name");
+      const taken = await run(USERNAME_SEEN);
+      const retryFrom = requested.length;
+      await run("document.getElementById('splashName').select()");
+      await cdp("Input.insertText", { text: chosen });
+      const corrected = await run(USERNAME_SEEN);
+      await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+      await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       const inside = await soon(`!document.getElementById('app').hidden && !!ponyWalk.me && ponyWalk.me.nick.replace('@', '') === ${JSON.stringify(chosen)}`, 15000);
       const named = await run("({ me: ponyWalk.me ? ponyWalk.me.nick : '', shown: document.getElementById('me').textContent, kept: localStorage.getItem('pony.key') !== null })");
-      check(size.name, "a taken name is refused on the splash without spending the invitation, and the same link then lets the person in under the name they chose", made.status === 201 && taken.shown && /taken/.test(taken.error) && inside && named.shown === chosen && named.kept, JSON.stringify({ made: made.status, taken: taken.error, inside, ...named }));
+      const retries = requested.slice(retryFrom).filter((one) => one.method === "POST" && one.address.endsWith("/api/invites/redeem")).length;
+      check(size.name, "a taken name is refused on the splash without spending the invitation, and the same link then lets the person in under the name they chose", made.status === 201 && taken.inline && taken.focused && /taken/.test(taken.error) && corrected.typed === chosen && !corrected.error && corrected.invalid !== "true" && retries === 1 && inside && named.shown === chosen && named.kept, JSON.stringify({ made: made.status, taken: taken.error, corrected, retries, inside, ...named }));
       try { await run(`fetch(ponyWalk.base + "/api/rooms/" + encodeURIComponent(ponyWalk.current) + "/leave", { method: "POST", headers: { authorization: "Bearer " + ponyWalk.key, "content-type": "application/json" }, body: JSON.stringify({ as: ponyWalk.me.as }) }).then((r) => r.status)`); } catch {}
       await run("localStorage.clear()");
       const walkedIn = await knock(ownerKey, "/api/keys/revoke", { label: chosen });
@@ -305,16 +327,21 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       check(size.name, "someone who comes in by an invitation to a room lands in that room, not the first room by name", landed && landedIn.room === landing, JSON.stringify({ landed, ...landedIn }));
       await run("localStorage.clear()");
 
-      const toMain = await knock(ownerKey, "/api/invites", { uses: 1, minutes: 10, label: "landing" });
       const mainName = "walk-main-" + size.name.slice(0, 1) + Date.now().toString(36).slice(-6);
+      const toMain = await knock(ownerKey, "/api/invites", { minutes: 10, name: mainName });
       const mainNamed = await mainRoomIs(landing);
       await cdp("Page.navigate", { url: "about:blank" });
       await cdp("Page.navigate", { url: page + "#" + innBase + "/join/" + toMain.data.code });
       await until(SPLASH_SHOWN, "the splash of an invitation that names no room");
       await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: mainNamed.identifier });
-      await comeInAs(mainName);
+      const assigned = await run(USERNAME_SEEN);
+      await comeInAs("another-name");
+      await until("document.getElementById('splashNameError').textContent.length > 0", "the invitation's assigned username");
+      const mismatched = await run(USERNAME_SEEN);
+      await comeInAs("");
       const inMain = await soon(`!document.getElementById('app').hidden && !!ponyWalk.me && ponyWalk.me.nick.replace('@', '') === ${JSON.stringify(mainName)} && ponyWalk.current !== null`, 15000);
       const mainRoom = await run("({ room: ponyWalk.current, night: document.getElementById('firstNight').hidden })");
+      check(size.name, "a named invitation explains its username, refuses a different one and accepts a blank field", toMain.status === 201 && assigned.help.includes(mainName) && mismatched.inline && mismatched.invalid === "true" && mismatched.error.includes(mainName) && inMain, JSON.stringify({ assigned, mismatched, inMain }));
       check(size.name, "an invitation that names no room lands the person in the inn's main room when the inn names one", inMain && mainRoom.room === landing, JSON.stringify({ inMain, ...mainRoom }));
       check(size.name, "someone who is not a workspace's keeper sees no first-night list", inMain && mainRoom.night, JSON.stringify({ inMain, hidden: mainRoom.night }));
       await run("localStorage.clear()");
