@@ -306,9 +306,9 @@ try {
         await until('document.querySelector(".home-history")?.textContent.includes("Aster, suggest a name.")');
         assert.deepEqual(await history(), [firstMessage]);
 
-        const reply = "#home-chat-message";
+        const messageField = "#home-chat-message";
         const followUp = "Tell me more about that choice.";
-        await fill(reply, followUp);
+        await fill(messageField, followUp);
         await click('main section[aria-label]', "Send message");
         await until('document.querySelector(".home-history")?.textContent.includes("Tell me more")');
         assert.deepEqual(await history(), [firstMessage, followUp]);
@@ -317,7 +317,7 @@ try {
         assert.notEqual(followUpRequest.once, groupRequests.sends[0].once);
 
         const refused = "Fixture refusal";
-        await fill(reply, refused);
+        await fill(messageField, refused);
         await click('main section[aria-label]', "Send message");
         await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
         await click('main section[aria-label]', "Retry send");
@@ -331,7 +331,7 @@ try {
         assert.deepEqual(await history(), [firstMessage, followUp, refused]);
         await click('main section[aria-label]', "Discard draft");
         const correction = "Corrected follow-up.";
-        await fill(reply, correction);
+        await fill(messageField, correction);
         await click('main section[aria-label]', "Send message");
         await until('document.querySelector(".home-history")?.textContent.includes("Corrected follow-up.")');
         assert.deepEqual(await history(), [firstMessage, followUp, refused, correction]);
@@ -339,12 +339,12 @@ try {
         assert.notEqual(correctedRequests[5].once, correctedRequests[3].once);
         assert.equal(correctedRequests[5].body, correction);
 
-        await fill(reply, "Immediate refusal");
+        await fill(messageField, "Immediate refusal");
         await click('main section[aria-label]', "Send message");
         await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("Shorten it")');
         assert.equal(await run('document.querySelector("#home-chat-message").readOnly'), false);
         await run('document.querySelector("#home-chat-message").select()');
-        await fill(reply, "Fixture lost on navigation");
+        await fill(messageField, "Fixture lost on navigation");
         await click('main section[aria-label]', "Send message");
         await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
         await showNavigation();
@@ -512,6 +512,10 @@ try {
         await click(".home-agent-list", "Open chat");
         await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
         assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until('document.querySelectorAll(".home-new-chat input[type=checkbox]").length === 1');
+        await click(".home-new-chat", "Cancel");
         await showNavigation();
         await click("#rooms", "My Agents");
         await click(".home-agent-list", "Disconnect from Home");

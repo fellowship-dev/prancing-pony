@@ -313,13 +313,61 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal(new Set(homeRows.map(({ keyHash }) => keyHash)).size, 2);
   assert.equal((await tool(access, "hello", { workspace: "home" }))._meta.nick, firstHome[0].nick);
 
+  const participants = [firstHome[0].nick, secondHello._meta.nick];
+  const roster = await call("conversations/workspace_members", alice.cookie, {});
+  assert.equal(roster.status, 200);
+  const { members } = await roster.json();
+  assert.ok(participants.every((nick) => members.some((member) => member.nick === nick)));
+  const open = async (names) => {
+    const response = await call("conversations/dm", alice.cookie, { names });
+    assert.equal(response.status, 200);
+    const chat = await response.json();
+    assert.equal(chat.may_say, true);
+    return chat.room;
+  };
+  const room = await open(participants);
+  assert.equal(await open([...participants].reverse()), room);
+  assert.equal((await call("conversations/dm", bob.cookie, { names: participants })).status, 404);
+  const browserPost = { room, body: "Fixture group prompt", once: "fixture-group-prompt" };
+  const sends = await Promise.all(Array.from({ length: 2 }, () => call("conversations/say", alice.cookie, browserPost)));
+  assert.ok(sends.every(({ status }) => status === 200));
+  const [{ seq: prompt }, { seq: retry }] = await Promise.all(sends.map((response) => response.json()));
+  assert.equal(prompt, retry);
+  assert.ok(Number.isSafeInteger(prompt));
+  const firstReply = JSON.parse((await tool(access, "say", {
+    workspace: "home", room, re: prompt, body: "Fixture first answer", once: "fixture-first-answer",
+  })).content[0].text);
+  const secondRead = await tool(secondAccess, "read", { workspace: "home", room });
+  assert.match(secondRead.content[0].text, /Fixture first answer/);
+  await tool(secondAccess, "say", {
+    workspace: "home", room, re: firstReply.seq, body: "Fixture reply to first answer", once: "fixture-second-answer",
+  });
+  const history = await call("conversations/read", alice.cookie, { room, peek: true });
+  assert.equal(history.status, 200);
+  const { messages } = await history.json();
+  assert.equal(messages.filter(({ body }) => body === browserPost.body).length, 1);
+  assert.ok(messages.some(({ nick, re, body }) =>
+    nick === participants[1] && re === firstReply.seq && body === "Fixture reply to first answer"));
+  assert.equal((await call("conversations/read", bob.cookie, { room })).status, 404);
+
   const teamOrigin = "https://team.pony.test";
   const team = await innThatSignsIn();
   publish("https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client.json", {
     redirect_uris: [origin + "/workspaces/callback"],
   });
-  edge.CONNECTOR_WORKSPACES.team = { name: "Team", origin: teamOrigin, binding: "INN_TEAM" };
+  edge.CONNECTOR_WORKSPACES.team = {
+    name: "Team", origin: teamOrigin, binding: "INN_TEAM", home_invite_binding: "INN_TEAM_HOME",
+  };
   edge.INN_TEAM = { fetch: (request) => legacy.fetch(request, team.env) };
+  edge.INN_TEAM_HOME = { consume: () => { throw new Error("review never consumes an invitation"); } };
+  const installation = homeRows.find(({ nick }) => nick === firstHome[0].nick).installation;
+  const chooserPage = await send("/workspaces?workspace=team", { cookie: browser });
+  assert.match(await chooserPage.text(), new RegExp("installation=" + installation + "&amp;workspace=team"));
+  const selectedPage = await send("/workspaces?installation=" + installation + "&workspace=team", { cookie: browser });
+  assert.match(await selectedPage.text(), /Selected workspace: Team[\s\S]+Continue to Team approval/);
+  const unknownSelection = await send("/workspaces?installation=" + installation + "&workspace=unknown", { cookie: browser });
+  assert.doesNotMatch(await unknownSelection.text(), /Selected workspace:/);
+  assert.equal(store.sql.exec("SELECT * FROM connector_links").toArray().length, 0);
   const teamStart = await send("/workspaces/connect", {
     cookie: browser, headers: { origin },
     body: new URLSearchParams({ installation: homeRows.find(({ nick }) => nick === firstHome[0].nick).installation, workspace: "team" }),

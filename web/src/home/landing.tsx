@@ -17,11 +17,14 @@ interface Room {
 }
 
 async function loadParticipants(signal: AbortSignal): Promise<HomeParticipant[]> {
-  const { nick } = await homeRequest<{ nick: string }>("conversations/hello", signal, {});
-  const { members } = await homeRequest<{ members: { nick: string }[] }>("conversations/workspace_members", signal, {});
-  if (!nick || !Array.isArray(members) || !members.some((member) => member.nick === nick)) throw new Error(unavailable);
-  return members.filter((member) => member.nick !== nick && typeof member.nick === "string" && member.nick)
-    .map((member) => ({ id: member.nick, name: member.nick, kind: "agent" }));
+  const [{ members }, { agents }] = await Promise.all([
+    homeRequest<{ members: { nick: string }[] }>("conversations/workspace_members", signal, {}),
+    homeRequest<{ agents: { id: string; grants: { id: string; status: string }[] }[] }>("agents", signal),
+  ]);
+  const eligible = new Set(members.map(({ nick }) => nick));
+  return agents.filter(({ id, grants }) => eligible.has(id) &&
+      grants.some(({ id: grant, status }) => grant === "home" && status === "connected"))
+    .map(({ id }) => ({ id, name: id, kind: "agent" }));
 }
 
 async function openGroup(names: string[]): Promise<string> {

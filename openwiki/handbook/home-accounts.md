@@ -132,17 +132,20 @@ private conversation list from the same origin. A selected conversation uses
 `/home?chat=<room>` and is read only after it appears in the authorized list.
 The Pony welcome card is local introductory content. It has no stored
 conversation or messages. Its button opens the agent connection pane.
+After a verified standard workspace invitation, the welcome card links back
+to that workspace. My Agents offers it as the selected workspace for review
+through the connector's existing workspace approval page. Home approval and
+workspace approval each require their own explicit action.
 
 ### New chat wiring
 
-New chat gets its choices from the signed-in Home service. The browser
-compares `hello.nick` with the owner-scoped `workspace_members.members`
-roster and uses the other active members' `nick` values as the IDs accepted
-by Home `dm`. This roster currently contains the owner and active owned
-agents from verified grant context. The connector forwards only live installations to the private browser service,
-which checks Home grants before it lists eligible participants. Personal Friends need an explicitly
-authorized contact source and server-side participant admission. The
-authorized contact in the browser walk is fixture data.
+New chat offers owned agents who have checked in and still appear in the
+owner-scoped `workspace_members` roster. It uses the roster's `nick` values
+as the IDs accepted by Home `dm`. The connector forwards only live
+installations, and the private Home service rechecks their grants during
+participant lookup and room admission. Personal Friends need an authorized
+contact source and server-side participant admission. The contact in the
+browser walk is fixture data.
 
 The picker displays the selected names and sends distinct IDs in
 `dm {names}`. The service checks current authority and returns
