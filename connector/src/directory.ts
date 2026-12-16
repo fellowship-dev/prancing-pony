@@ -1,4 +1,4 @@
-import type { HomeAgentStart } from "../../home/worker.ts";
+import type { HomeAgentStart, PendingHomeSeatInstallation } from "../../home/worker.ts";
 import { Directory } from "../../src/directory.ts";
 import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
 import { sha256 } from "../../src/records.ts";
@@ -177,7 +177,7 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
-  pendingSeatLinkInstallation(browser: string, requestHash: string) {
+  pendingSeatLinkInstallation(browser: string, requestHash: string): PendingHomeSeatInstallation | null {
     const attempt = this.agentSignIn(browser, requestHash);
     const waiting = attempt && this.signInWaiting(requestHash, Date.now());
     return waiting && waiting.resource === mcpDoorAt(this.env.CONNECTOR_ORIGIN)

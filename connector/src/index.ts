@@ -103,9 +103,10 @@ async function seatLinkDoor(request: Request, env: ConnectorEnv, url: URL): Prom
     try { envelope = JSON.parse(field("proof")); }
     catch { return homeAgentError(404); }
     if (!envelope || typeof envelope !== "object") return homeAgentError(404);
-    const { attempt, inn, holder, nick, runtime } = envelope as Record<string, unknown>;
+    const { attempt, inn, holder, nick, runtime: proofRuntime } = envelope as Record<string, unknown>;
+    const runtime = pending.runtime;
     if (typeof attempt !== "string" || !OPAQUE.test(attempt) || typeof inn !== "string" ||
-        typeof holder !== "string" || typeof nick !== "string" || runtime !== pending.runtime ||
+        typeof holder !== "string" || typeof nick !== "string" || proofRuntime !== runtime ||
         !await home.reviewSeatLink(identity, pending, { attempt, inn, holder, nick, runtime })) return homeAgentError(404);
     return page("Approve seat link", paragraph("Pony account: " + target.accountId)
       + paragraph("Seat: " + nick + " · " + holder)
