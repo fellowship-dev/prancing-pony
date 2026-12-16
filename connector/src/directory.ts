@@ -228,14 +228,14 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
-  async manageHomeAgent(request: Request, browser: string, installation: string): Promise<Response | null> {
+  async manageHomeAgent(request: Request, browser: string, installation: string, operation: "manageAgent" | "confirmSeatLink" = "manageAgent"): Promise<Response | null> {
     return this.lock(installation + ":home-consent", async () => {
       const home = homeBinding(this.env);
       const kept = this.homeInstallation(browser, installation);
       if (!home || !kept || this.sql.exec(
         "SELECT 1 FROM connector_home_activation WHERE installation = ?", installation,
       ).toArray()[0]) return null;
-      const response = await home.manageAgent(request, kept);
+      const response = await home[operation](request, kept);
       if (this.homeInstallation(browser, installation)) return response;
       await this.clearLinkedHomeInstallation(installation);
       return null;

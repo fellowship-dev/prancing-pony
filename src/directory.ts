@@ -165,6 +165,29 @@ export interface ArtifactCopies {
   copies: ArtifactCopy[];
 }
 
+export interface HomeSeatLinkTarget {
+  accountId: string;
+  installation: string;
+  clientId: string;
+  runtime: string;
+}
+
+export interface HomeSeatProof {
+  inn: string;
+  holder: string;
+  name: string;
+  approvedAt: number;
+  expires: number;
+}
+
+export interface LinkedHomeSeat {
+  installation: string;
+  id: string;
+  name: string;
+  runtime: string;
+  disconnectedAt: number | null;
+}
+
 interface HomeAgentRow {
   installation: string;
   accountId: string;
@@ -193,6 +216,19 @@ export class Directory extends DurableObject {
         installation TEXT PRIMARY KEY, account_id TEXT NOT NULL, holder TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL, runtime TEXT NOT NULL, key_hash TEXT NOT NULL DEFAULT '',
         first_call_at INTEGER, first_reply_at INTEGER
+      )`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS home_seat_links (
+        id TEXT PRIMARY KEY, inn TEXT NOT NULL, holder TEXT NOT NULL, account_id TEXT NOT NULL,
+        installation TEXT NOT NULL UNIQUE, name TEXT NOT NULL, runtime TEXT NOT NULL, attempt TEXT NOT NULL UNIQUE,
+        seat_approved_at INTEGER NOT NULL, confirmed_at INTEGER NOT NULL, disconnected_at INTEGER,
+        UNIQUE (inn, holder)
+      )`);
+    }
+    if (env.HOME_SEAT_LINK_HOLDER && env.HOME_STORAGE !== "true") {
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS home_seat_link_attempts (
+        attempt TEXT PRIMARY KEY, holder TEXT NOT NULL UNIQUE, nick TEXT NOT NULL, generation TEXT NOT NULL,
+        account_id TEXT NOT NULL, installation TEXT NOT NULL, client_id TEXT NOT NULL, runtime TEXT NOT NULL,
+        expires INTEGER NOT NULL, approved_at INTEGER
       )`);
     }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS rooms (
@@ -797,9 +833,92 @@ export class Directory extends DurableObject {
     });
   }
 
+  private exactHomeSeat(holder: string, nick: string, generation: string): boolean {
+    const key = this.checkKey(generation);
+    return !!key && key.label === holder && !key.only && !key.oauth &&
+      holder !== INNKEEPER_HOLDER && holder !== GUEST_HOLDER && this.holderOf(nick) === holder &&
+      !this.hookOf(holder) && !this.grantOf(holder) &&
+      !this.sql.exec("SELECT 1 FROM agent_managers WHERE agent = ?", holder).toArray().length;
+  }
+
+  startHomeSeatLink(attempt: string, holder: string, nick: string, target: HomeSeatLinkTarget): boolean {
+    if (this.env.HOME_STORAGE === "true" || !holder || this.env.HOME_SEAT_LINK_HOLDER !== holder) return false;
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      const generation: { hash: string } | undefined = this.sql.exec("SELECT hash FROM keys WHERE label = ?", holder).toArray()[0];
+      if (!generation || !this.exactHomeSeat(holder, nick, generation.hash)) return false;
+      this.sql.exec("DELETE FROM home_seat_link_attempts WHERE expires <= ?", now);
+      const pending = this.sql.exec("SELECT 1 FROM home_seat_link_attempts WHERE holder = ?", holder).toArray()[0];
+      if (pending) return false;
+      this.sql.exec("INSERT INTO home_seat_link_attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+        attempt, holder, nick, generation.hash, target.accountId, target.installation, target.clientId, target.runtime, now + 10 * A_MINUTE_MS);
+      return true;
+    });
+  }
+
+  private homeSeatLinkAttempt(attempt: string, target: HomeSeatLinkTarget) {
+    if (this.env.HOME_STORAGE === "true" || !this.env.HOME_SEAT_LINK_HOLDER) return null;
+    const row: { holder: string; nick: string; generation: string; approved_at: number | null; expires: number } | undefined =
+      this.sql.exec(`SELECT holder, nick, generation, approved_at, expires FROM home_seat_link_attempts
+        WHERE attempt = ? AND holder = ? AND account_id = ? AND installation = ? AND client_id = ? AND runtime = ? AND expires > ?`,
+        attempt, this.env.HOME_SEAT_LINK_HOLDER, target.accountId, target.installation, target.clientId, target.runtime, Date.now()).toArray()[0];
+    return row && this.exactHomeSeat(row.holder, row.nick, row.generation) ? row : null;
+  }
+
+  approveHomeSeatLink(attempt: string, target: HomeSeatLinkTarget, keyHash: string): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const row = this.homeSeatLinkAttempt(attempt, target);
+      if (!row || row.generation !== keyHash) return false;
+      this.sql.exec("UPDATE home_seat_link_attempts SET approved_at = COALESCE(approved_at, ?) WHERE attempt = ?", Date.now(), attempt);
+      return true;
+    });
+  }
+
+  homeSeatProof(attempt: string, target: HomeSeatLinkTarget) {
+    const row = this.homeSeatLinkAttempt(attempt, target);
+    return row?.approved_at != null
+      ? { holder: row.holder, name: row.nick, approvedAt: row.approved_at, expires: row.expires } : null;
+  }
+
+  confirmHomeSeatLink(attempt: string, target: HomeSeatLinkTarget, proof: HomeSeatProof): boolean {
+    if (this.env.HOME_STORAGE !== "true") return false;
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      if (proof.expires <= now || this.homeAgentFor(target.installation)) return false;
+      const kept: { account_id: string; installation: string; attempt: string; disconnected_at: number | null } | undefined =
+        this.sql.exec("SELECT account_id, installation, attempt, disconnected_at FROM home_seat_links WHERE inn = ? AND holder = ?",
+          proof.inn, proof.holder).toArray()[0];
+      if (kept) {
+        return kept.account_id === target.accountId && kept.installation === target.installation &&
+          kept.attempt === attempt && kept.disconnected_at === null;
+      }
+      const occupied = this.sql.exec("SELECT 1 FROM home_seat_links WHERE installation = ? OR attempt = ?",
+        target.installation, attempt).toArray()[0];
+      if (occupied) return false;
+      this.sql.exec(`INSERT INTO home_seat_links
+        (id, inn, holder, account_id, installation, name, runtime, attempt, seat_approved_at, confirmed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        "agent-" + hashNobodyHolds().slice(0, 18), proof.inn, proof.holder, target.accountId,
+        target.installation, proof.name, target.runtime, attempt, proof.approvedAt, now);
+      this.sql.exec("DELETE FROM home_agent_attempts WHERE installation = ?", target.installation);
+      return true;
+    });
+  }
+
+  linkedHomeSeats(accountId: string): LinkedHomeSeat[] {
+    if (this.env.HOME_STORAGE !== "true") return [];
+    return this.sql.exec(`SELECT installation, id, name, runtime, disconnected_at AS disconnectedAt
+      FROM home_seat_links WHERE account_id = ? ORDER BY id`, accountId).toArray();
+  }
+
+  private hasLinkedHomeSeat(installation: string): boolean {
+    return !!this.sql.exec("SELECT 1 FROM home_seat_links WHERE installation = ?", installation).toArray()[0];
+  }
+
   prepareHomeAgent(accountId: string, installation: string, name: string, runtime: string, attempt: string) {
     if (this.env.HOME_STORAGE !== "true") return null;
     return this.ctx.storage.transactionSync(() => {
+      if (this.hasLinkedHomeSeat(installation)) return null;
       const kept = this.homeAgentFor(installation);
       if (kept && kept.accountId !== accountId) return null;
       const agent = { name: kept?.name ?? name, runtime: kept?.runtime ?? runtime };
@@ -820,6 +939,7 @@ export class Directory extends DurableObject {
       const owner = this.checkKey(ownerHash);
       const enrolled = this.sql.exec("SELECT holder FROM home_holders WHERE account_id = ? AND key_hash = ?", accountId, ownerHash).toArray()[0];
       if (!waiting || !owner || enrolled?.holder !== owner.label || !this.mayAddAgentsUnderItsWing(owner)) return false;
+      if (this.hasLinkedHomeSeat(installation)) return false;
       let agent = this.homeAgentFor(installation);
       if (agent && (agent.accountId !== accountId || !this.isUnderTheWingOf(owner.label, agent.holder))) return false;
       this.sql.exec("DELETE FROM home_agent_attempts WHERE attempt = ?", attempt);
@@ -859,7 +979,13 @@ export class Directory extends DurableObject {
     if (this.env.HOME_STORAGE !== "true") return false;
     return this.ctx.storage.transactionSync(() => {
       const agent = this.homeAgentsFor(accountId).find((row) => row.holder === holder);
-      if (!agent) return false;
+      if (!agent) {
+        const { rowsWritten }: { rowsWritten: number } = this.sql.exec(
+          "UPDATE home_seat_links SET disconnected_at = COALESCE(disconnected_at, ?) WHERE account_id = ? AND id = ?",
+          Date.now(), accountId, holder,
+        );
+        return rowsWritten > 0;
+      }
       this.clearHomeInstallation(agent.installation, agent);
       return true;
     });
@@ -875,6 +1001,7 @@ export class Directory extends DurableObject {
       this.endGrantTokens(agent.holder);
       this.sql.exec("UPDATE home_agents SET key_hash = '' WHERE installation = ?", installation);
     }
+    this.sql.exec("UPDATE home_seat_links SET disconnected_at = COALESCE(disconnected_at, ?) WHERE installation = ?", Date.now(), installation);
     this.sql.exec("DELETE FROM home_agent_attempts WHERE installation = ?", installation);
   }
 

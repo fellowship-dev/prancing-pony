@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { fieldsOf, isHomeAccountPath } from "../../home/src/accounts.ts";
 import { Refused } from "../../start/src/http.ts";
 import { TOOLS } from "../../src/actions.ts";
@@ -69,6 +70,17 @@ const browserHash = async (request: Request): Promise<string> => {
   const cookie = cookieFrom(request);
   return cookie ? sha256(cookie) : "";
 };
+
+export class ConnectorHomeSeatLinks extends WorkerEntrypoint {
+  fetch(): Response { return homeAgentError(404); }
+
+  async confirm(request: Request, installation: string): Promise<Response> {
+    const env: ConnectorEnv = this.env;
+    const url = new URL(request.url);
+    if (!homeBinding(env) || url.origin !== env.CONNECTOR_ORIGIN || !APP_ID.test(installation)) return homeAgentError(404);
+    return await current(env).manageHomeAgent(request, await browserHash(request), installation, "confirmSeatLink") ?? homeAgentError(404);
+  }
+}
 
 async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
   const cookie = request.headers.get("cookie") ?? "";
@@ -386,10 +398,10 @@ export default {
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           if (!inventory.agents.length) return json({ agents: [] });
           const states = await current(env).homeInstallationStates(inventory.agents.map(({ installation }) => installation), await browserHash(request));
-          return json({ agents: inventory.agents.map(({ installation, grants, ...agent }, index) => {
+          return json({ agents: inventory.agents.map(({ installation, grants, managementOnly, ...agent }, index) => {
             const { live, inThisBrowser } = states[index];
             const scoped = live ? grants : grants.map((grant) => ({ ...grant, status: "disconnected" }));
-            return { ...agent, grants: scoped, canReconnect: inThisBrowser && scoped.some(({ status }) => status === "disconnected") };
+            return { ...agent, grants: scoped, canReconnect: !managementOnly && inThisBrowser && scoped.some(({ status }) => status === "disconnected") };
           }) });
         }
         if (url.pathname === "/api/home/agents/prepare" || url.pathname === "/api/home/agents/approve") {
@@ -400,7 +412,7 @@ export default {
             if (typeof id !== "string" || installation !== undefined) return homeAgentError(404);
             const inventory = await home.agentInventory(forwarded);
             if (inventory.status !== 200) return homeAgentError(inventory.status);
-            selected = inventory.agents.find((agent) => agent.id === id)?.installation;
+            selected = inventory.agents.find((agent) => agent.id === id && !agent.managementOnly)?.installation;
           }
           if (typeof selected !== "string" || !APP_ID.test(selected)) return homeAgentError(404);
           return await current(env).manageHomeAgent(forwarded, await browserHash(request), selected) ?? homeAgentError(404);
@@ -409,7 +421,7 @@ export default {
             (url.pathname === "/api/home/conversations/dm" || url.pathname === "/api/home/conversations/workspace_members")) {
           const inventory = await home.agentInventory(forwarded);
           if (inventory.status !== 200) return homeAgentError(inventory.status);
-          const installations = inventory.agents.map(({ installation }) => installation);
+          const installations = inventory.agents.filter(({ managementOnly }) => !managementOnly).map(({ installation }) => installation);
           const states = installations.length ? await current(env).homeInstallationStates(installations, "") : [];
           return await home.browser(forwarded, "", installations.filter((_, index) => states[index].live));
         }

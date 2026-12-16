@@ -5,11 +5,12 @@ import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
 import * as artifacts from "./artifacts.ts";
 import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
-import { logFault, sha256 } from "./records.ts";
+import { innKey, logFault, sha256 } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
 import { ANSWERS, HOLDER, KEY_HASH, NICK, toldToTheRoom } from "./room-socket.ts";
 import { watchOf } from "./watch.ts";
-import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
+import type { HomeSeatLinkTarget, HomeSeatProof } from "./directory.ts";
+import { randomHex, discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 
 export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
@@ -32,6 +33,34 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
     if (env.HOME_STORAGE === "true" || !env.HOME_INVITE_ORIGIN || env.HOME_INVITE_ORIGIN !== homeOrigin ||
         !/^[0-9a-f]{64}$/.test(receiptHash) || !/^[0-9a-f]{64}$/.test(attemptHash)) return false;
     return directory(env).consumeHomeInviteReceipt(receiptHash, attemptHash, workspaceOrigin, alreadyBound);
+  }
+}
+
+export class WorkspaceHomeSeatLinks extends WorkerEntrypoint {
+  fetch(): Response { return new Response(null, { status: 404, headers: NEVER_KEPT }); }
+
+  async begin(holder: string, nick: string, target: HomeSeatLinkTarget) {
+    const env: Env = this.env;
+    if (!env.HOME_SEAT_LINK_HOLDER || env.HOME_SEAT_LINK_HOLDER !== holder) return null;
+    const attempt = randomHex(32);
+    const inn = (await innKey(env)).id;
+    return await directory(env).startHomeSeatLink(await sha256(attempt), holder, nick, target)
+      ? { attempt, inn, holder, nick } : null;
+  }
+
+  async approve(attempt: string, target: HomeSeatLinkTarget, seatKey: string): Promise<boolean> {
+    const env: Env = this.env;
+    if (!env.HOME_SEAT_LINK_HOLDER || !/^[0-9a-f]{64}$/.test(attempt)) return false;
+    return directory(env).approveHomeSeatLink(await sha256(attempt), target, await sha256(seatKey));
+  }
+
+  async proof(attempt: string, target: HomeSeatLinkTarget, expectedInn: string): Promise<HomeSeatProof | null> {
+    const env: Env = this.env;
+    if (!env.HOME_SEAT_LINK_HOLDER || !/^[0-9a-f]{64}$/.test(attempt)) return null;
+    const { id: inn } = await innKey(env);
+    if (inn !== expectedInn) return null;
+    const approved = await directory(env).homeSeatProof(await sha256(attempt), target);
+    return approved ? { ...approved, inn } : null;
   }
 }
 

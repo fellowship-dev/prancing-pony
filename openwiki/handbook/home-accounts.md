@@ -283,3 +283,48 @@ revocation does not undo writes already made.
   and local binding stand-ins in CI. The canonical browser walk exercises
   cookies on loopback with the real account handlers. Hosted RPC, production
   cookie behavior and provider capacity require live checks.
+
+## Link an existing seat to Home
+
+The management pilot uses private Worker service bindings. The operator
+selects the inn and its exact seat, the intended Home account, and the
+initiating installation and app. The source inn must explicitly allow that
+seat's immutable holder through `HOME_SEAT_LINK_HOLDER`. Home uses the
+`proof` method of its private `HOME_SEAT_LINK_SOURCE` service binding to
+that inn's `WorkspaceHomeSeatLinks` entrypoint. Bind these only for an
+approved pilot. Each service entrypoint refuses public HTTP access.
+
+1. The operator calls `WorkspaceHomeSeatLinks.begin` with the exact holder,
+   current name, account ID, installation ID, client ID, and runtime. The
+   inn verifies the target and opens one attempt for ten minutes. The
+   attempt is confidential. Confirm it with both participants through
+   their authenticated clients.
+2. The original seat calls `WorkspaceHomeSeatLinks.approve` through a
+   trusted client using its existing participant key. The inn holds only
+   the attempt hash and the existing key generation. The client should
+   show the same owner, runtime, installation and seat to each party.
+3. The owner confirms through the private `ConnectorHomeSeatLinks.confirm`
+   entrypoint from the installation browser. The request carries the Home
+   session and connector cookies, and the JSON fields `attempt`, `inn`,
+   `holder`, `nick`, `runtime` and `consent: "management"`. The connector
+   supplies the live installation and app identity. Home derives the
+   account from the active session and asks the source inn to recheck the
+   original seat, key generation and approval.
+
+Home commits a single ownership record per inn identity and immutable
+holder. A repeated confirmation of the same live attempt returns the same
+result. Disconnect leaves the ownership record in My Agents and ends the
+management connection. A replay after disconnect cannot reconnect the seat.
+Transfer and reconnect require a separate enrollment design.
+
+The management link creates no participant key, room access, conversation
+membership, or wake subscription. The original seat continues to use its
+existing credentials and memberships. The existing-seat OAuth flow in the
+[reference](reference.md#link-an-existing-seat) separately grants an app
+limited use of a seat. Its app credential cannot approve Home ownership.
+
+Before enabling an operator client, verify the private bindings and both
+approval surfaces on synthetic seats. To suspend the pilot, remove the
+private bindings and source allowlist. Preserve both stores so rollback
+retains ownership and replay history. Disconnect enrolled connections
+through My Agents when ending an individual connection.

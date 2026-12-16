@@ -114,14 +114,15 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };
+                    const management = grant.id === "home-management";
                     const disconnected = grant.status === "disconnected";
                     return (
                       <li key={JSON.stringify([grant.workspace.id, grant.id])} class="home-agent-grant">
-                        <h4>{grant.workspace.name}</h4>
+                        <h4>{management ? "Home management" : grant.workspace.name}</h4>
                         <p>{grantStatus[grant.status]}</p>
-                        {!disconnected && <Permissions entries={grant.permissions} />}
-                        {disconnected && agent.canReconnect === false ? <p>Reconnect from the original signed-in installation browser, while its app session is active.</p> : <AsyncAction
-                          label={disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
+                        {!disconnected && (management ? <p>No room access</p> : <Permissions entries={grant.permissions} />)}
+                        {disconnected && management ? null : disconnected && agent.canReconnect === false ? <p>Reconnect from the original signed-in installation browser, while its app session is active.</p> : <AsyncAction
+                          label={management ? "Disconnect from Home management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}
                           run={() => disconnected ? onReconnect(target) : onDisconnect(target)}
                         />}
