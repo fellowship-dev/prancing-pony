@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: 24
       - run: npm install --no-audit --no-fund
+      - name: Smoke-test Home routing in workerd
+        timeout-minutes: 2
+        run: node test/home-workerd-smoke.mjs
       - name: Test the shared entry and package the Workers
         run: |
           node --import ./test/register.mjs --test test/shared-connector.test.mjs
