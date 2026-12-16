@@ -1,12 +1,18 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
+import { HomeAccountGate } from "../../web/src/home/account.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeSection } from "../../web/src/home/home.tsx";
 
 const welcome = { id: "welcome", name: "Pony welcome" };
 const privateChat = { id: "evening", name: "Evening plans", unread: true };
-const chats = location.search ? [] : [welcome, privateChat];
+const query = new URLSearchParams(location.search);
+const chats = query.has("empty") ? [] : [welcome, privateChat];
 
-function Fixture() {
+function Fixture({ signOut, signingOut, signOutError }: {
+  signOut?: () => void;
+  signingOut?: boolean;
+  signOutError?: string;
+}) {
   const [home, setHome] = useState(true);
   const [listOpen, setListOpen] = useState(false);
   const [section, setSection] = useState<HomeSection>("chats");
@@ -38,6 +44,8 @@ function Fixture() {
           <button type="button" class="icon" id="roomsBtn" aria-expanded={listOpen} aria-controls="rooms" onClick={() => setListOpen(!listOpen)}>Menu</button>
           <h2>{home ? (section === "friends" ? "Friends" : section === "agents" ? "My Agents" : "Chats") : "Birch"}</h2>
         </header>
+        {signOut && <button type="button" class="quiet" disabled={signingOut} onClick={signOut}>Sign out</button>}
+        {signOutError && <p role="alert">{signOutError}</p>}
         {home && section === "chats" && (draft ? <h2>Choose participants</h2> : selected === welcome.id
           ? <PonyWelcome onConnect={() => openSection("agents")} />
           : selected === privateChat.id && <p>Evening plans with Rowan</p>)}
@@ -46,4 +54,8 @@ function Fixture() {
   );
 }
 
-render(<Fixture />, document.body);
+render(query.has("account")
+  ? <HomeAccountGate>{({ signOut, signingOut, signOutError }) => (
+    <Fixture signOut={signOut} signingOut={signingOut} signOutError={signOutError} />
+  )}</HomeAccountGate>
+  : <Fixture />, document.body);

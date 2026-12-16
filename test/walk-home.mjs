@@ -6,6 +6,60 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { openChrome, servePage } from "./browser.mjs";
 
+const accountPath = "/api/home/account/";
+const email = "rowan@example.test";
+const code = "012345";
+const account = "fixture-account";
+
+function accountFixture() {
+  let signedIn = false;
+  let issued = 0;
+  let active = 0;
+  let needsRestart = true;
+  const requests = [];
+  async function route(request, response) {
+    if (!request.url.startsWith(accountPath)) return false;
+    const action = request.url.slice(accountPath.length);
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const body = raw && JSON.parse(raw);
+    requests.push({ action, method: request.method, body, origin: request.headers.origin });
+    active++;
+    try {
+      assert.equal(active, 1, "account mutations are serialized");
+      let status = 200;
+      let result = { accountId: account };
+      if (action === "session" && !signedIn) {
+        status = 401;
+        result = {};
+      } else if (action === "code" && issued === 2 && needsRestart) {
+        needsRestart = false;
+        status = 401;
+        result = { restart: true };
+      } else if (action === "code") {
+        issued++;
+        status = 202;
+        result = { challengeId: "fixture-challenge-" + issued, expiresAt: Date.now() + (issued === 1 ? 0 : 60_000) };
+      } else if (action === "verify" && (body.code !== code || body.challengeId !== "fixture-challenge-" + issued)) {
+        status = 401;
+        result = { error: "That code is invalid or has expired." };
+      } else if (action === "verify") {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        signedIn = true;
+      } else if (action === "logout") {
+        signedIn = false;
+        status = 204;
+      }
+      response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+      response.end(status === 204 ? undefined : JSON.stringify(result));
+    } finally {
+      active--;
+    }
+    return true;
+  }
+  return { route, requests, reset() { signedIn = false; issued = 0; needsRestart = true; requests.length = 0; } };
+}
+
 const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "pony-home-"));
 const out = resolve(process.argv[2] || "walk-home-out");
@@ -27,7 +81,8 @@ try {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Pony Home fixture</title><link rel="stylesheet" href="/app/page.css">
     ${imports}<body><script type="module" src="/app/home.js"></script></body></html>`);
-  const page = await servePage(pagePath);
+  const mock = accountFixture();
+  const page = await servePage(pagePath, mock.route);
   try {
     const { cdp, close } = await openChrome();
     try {
@@ -67,13 +122,17 @@ try {
         }
         await frame();
       };
-      const load = async (query = "") => {
-        await cdp("Page.navigate", { url: page.address + query });
+      const until = async (expression) => {
         for (let tries = 0; tries < 100; tries++) {
-          if (await run(`location.search === ${JSON.stringify(query)} && !!document.querySelector("#inns button")`)) return;
+          if (await run(expression)) return;
           await new Promise((done) => setTimeout(done, 50));
         }
-        throw new Error("Home fixture did not render");
+        throw new Error("Home fixture did not render: " + expression);
+      };
+      const load = async (query = "", ready = '!!document.querySelector("#inns button")') => {
+        const prior = await run("performance.timeOrigin");
+        await cdp("Page.navigate", { url: page.address + query });
+        await until(`performance.timeOrigin !== ${prior} && location.search === ${JSON.stringify(query)} && (${ready})`);
       };
       const shot = async (name) => {
         await run("document.fonts.ready.then(() => true)");
@@ -136,6 +195,62 @@ try {
         assert.match(await run('document.querySelector("#rooms").innerText'), /No chats yet/);
         await click("#rooms", "New chat");
         assert.match(await run('document.querySelector("main").innerText'), /Choose participants/);
+        mock.reset();
+        const emailReady = '!!document.querySelector("input[type=email]")';
+        const codeReady = '!!document.querySelector("input[autocomplete=one-time-code]")';
+        const fill = async (selector, value) => {
+          await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+          await cdp("Input.insertText", { text: value });
+        };
+        const storage = () => run("Object.values(sessionStorage)");
+        await load("?account", emailReady);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        await shot(`home-sign-in-${width}`);
+        await fill("input[type=email]", email);
+        await click("main", "Send code");
+        await until('document.querySelector("main").innerText.includes("Your code has expired.")');
+        await click("main", "Resend code");
+        await until(`${codeReady} && sessionStorage.getItem("pony.home.challenge") === "fixture-challenge-2"`);
+        assert.deepEqual(await storage(), ["fixture-challenge-2"]);
+        await load("?account", codeReady);
+        assert.equal(await run('document.querySelector("main").innerText.includes("rowan@")'), false);
+        await shot(`home-enter-code-${width}`);
+        await fill("input[autocomplete=one-time-code]", "654321");
+        await click("main", "Sign in");
+        await until('document.querySelector("[role=alert]").textContent.includes("invalid")');
+        await click("main", "Resend code");
+        await until(emailReady);
+        await fill("input[type=email]", email);
+        await click("main", "Send code");
+        await until(codeReady);
+        await fill("input[autocomplete=one-time-code]", code);
+        await run(`(() => {
+          const form = document.querySelector("main form");
+          form.requestSubmit();
+          ${pick("main", "Resend code")}.click();
+          form.requestSubmit();
+        })()`);
+        await until('document.querySelector("main").innerText.includes("private welcome chat")');
+        assert.deepEqual(await storage(), []);
+        assert.equal(await run("Object.values(localStorage).length"), 0);
+        assert.equal(await run("location.search"), "?account");
+        await load("?account", '!!document.querySelector("#inns button")');
+        await click("main", "Sign out");
+        await until(emailReady);
+        assert.deepEqual(mock.requests.map(({ action, method, body }) => [action, method, body]), [
+          ["session", "GET", ""],
+          ["code", "POST", { email }],
+          ["code", "POST", { email }],
+          ["session", "GET", ""],
+          ["verify", "POST", { challengeId: "fixture-challenge-2", code: "654321" }],
+          ["code", "POST", { email }],
+          ["logout", "POST", ""],
+          ["code", "POST", { email }],
+          ["verify", "POST", { challengeId: "fixture-challenge-3", code }],
+          ["session", "GET", ""],
+          ["logout", "POST", ""],
+        ]);
+        assert.ok(mock.requests.filter(({ method }) => method === "POST").every(({ origin }) => origin === new URL(page.address).origin));
         console.log(`ok ${width}×${height} Home fixture`);
       }
     } finally {

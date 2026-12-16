@@ -3,3 +3,14 @@
 .home-welcome h2 { margin: 0; font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
 .home-welcome p { margin: var(--space-2) 0 var(--space-4); }
 .home-welcome .primary { width: fit-content; max-width: 100%; padding-inline: var(--space-4); }
+
+.home-account { height: 100dvh; overflow-y: auto; align-items: center; justify-content: safe center; padding: var(--space-4); background: var(--surface-sidebar); }
+.home-account .doorCard { flex: none; }
+.home-account h1 { margin: 0; font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
+.home-account p { margin: var(--space-2) 0 var(--space-4); color: var(--text-muted); }
+.home-account label { display: block; margin-bottom: var(--space-1); }
+.home-account .field { border-color: var(--border-control); }
+.home-account .quiet + .quiet { margin-left: var(--space-3); }
+.home-account [role="status"]:not(:empty),
+.home-account-error:not(:empty) { margin-top: var(--space-2); }
+.home-account-error { color: var(--negative); }
