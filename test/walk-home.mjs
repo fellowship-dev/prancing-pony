@@ -583,7 +583,7 @@ try {
         await run("history.forward(); true");
         await until(historyReady);
         const browserReply = "Follow-up from Home";
-        await fill(reply, browserReply);
+        await fill(messageField, browserReply);
         await click("main section[aria-label]", "Send message");
         const replyReady = 'document.querySelector(".home-history")?.textContent.includes("Follow-up from Home")';
         await until(replyReady);
