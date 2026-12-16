@@ -176,7 +176,11 @@ try {
       ]) {
         await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
         await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-        const showNavigation = async () => { if (mobile) await click("main", "Menu"); };
+        const showNavigation = async () => {
+          if (!mobile) return;
+          await click("main", "Menu");
+          await until('document.querySelector("#rooms.open")?.getBoundingClientRect().left >= 0');
+        };
 
         await load();
         assert.equal(await run('document.querySelector("main button.primary").textContent'), "Connect my agent");
