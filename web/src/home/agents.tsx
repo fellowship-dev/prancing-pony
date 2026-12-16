@@ -163,7 +163,7 @@ function SetupProgress({ setup, actions }: {
 }) {
   const { progress, runtime, workspace } = setup;
   const runtimeLabel = runtime === "other" ? "the MCP client" : runtimeNames[runtime];
-  if (progress.phase === "install") return <p role="status">Waiting for {runtimeNames[runtime]} to request approval.</p>;
+  if (progress.phase === "install") return <p role="status">Waiting for {runtimeLabel} to request approval.</p>;
   const { attempt } = progress;
   const target = { attemptId: attempt.id, agentId: attempt.agent.id, workspaceId: workspace.id };
   const status = {

@@ -98,6 +98,7 @@ try {
         await click("Add agent");
         await click("Other");
         await see("Streamable HTTP with OAuth");
+        await see("Waiting for the MCP client to request approval.");
         await click("Copy MCP URL");
         await action("copy:https://pony.example/mcp");
         await click("Back to My Agents");
