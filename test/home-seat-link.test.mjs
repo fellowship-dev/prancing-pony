@@ -54,7 +54,7 @@ async function fixture() {
     ingress.confirm(request("agents/confirm-seat-link", owner.cookie + "; " + cookie, link), id);
   const list = async (owner = alice) => (await home.call("agents", owner.cookie + "; " + installCookie)).json();
   const roomWrite = async (body) => {
-    const response = await call("POST", "/api/rooms/fixture-room/messages", seat.key, { body });
+    const response = await call("POST", "/api/rooms/fixture-room/messages", seat.key, { as: seat.as, body });
     assert.ok(response.status >= 200 && response.status < 300, JSON.stringify(response.data));
     assert.equal((await call("GET", "/api/rooms/fixture-room/messages", seat.key)).status, 200);
   };
@@ -63,7 +63,7 @@ async function fixture() {
 }
 
 test("only the exact seat and intended owner can create one management connection", async () => {
-  const { source, ingress, request, edge, directory, env, alice, bob, other, target, installation, competing,
+  const { source, sourceEnv, ingress, request, edge, directory, env, alice, bob, other, target, installation, competing,
     start, begin, approve, confirm, list, roomWrite, accessHash, store } = await fixture();
   await roomWrite("Before linking");
   assert.equal(await source.begin(other.label, other.nick, target), null);
@@ -86,6 +86,11 @@ test("only the exact seat and intended owner can create one management connectio
   env.HOME_SIGNUP_ONLY = "true";
   assert.equal((await confirm(link)).status, 404);
   delete env.HOME_SIGNUP_ONLY;
+  delete sourceEnv.HOME_SEAT_LINK_HOLDER;
+  assert.equal((await confirm(link)).status, 404);
+  assert.deepEqual(await list(), { agents: [] });
+  await roomWrite("During pilot suspension");
+  sourceEnv.HOME_SEAT_LINK_HOLDER = holder;
   env.HOME_ACCOUNTS.wakesAs(HomeAccountDirectory);
   assert.deepEqual((await Promise.all([confirm(link), confirm(link)])).map(({ status }) => status), [200, 200]);
   env.DIRECTORY.wakesAs(Directory);
