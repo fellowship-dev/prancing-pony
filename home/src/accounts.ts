@@ -43,7 +43,7 @@ export async function fieldsOf(request: Request, maxBytes = MAX_BODY): Promise<F
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      if (used + value.length > MAX_BODY) {
+      if (used + value.length > maxBytes) {
         void reader.cancel().catch(() => {});
         throw new Refused(413, "Request is too large.");
       }

@@ -42,7 +42,7 @@ function fixture() {
 }
 
 test("the connector composes verified account sessions with one private holder per account", async () => {
-  const { call, request, signIn, directory, env } = fixture();
+  const { call, request, signIn, directory, env, edge } = fixture();
   const alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
   const again = await signIn("ALICE@example.test");
@@ -63,6 +63,10 @@ test("the connector composes verified account sessions with one private holder p
     return identity.nick;
   };
   const [nick, retried, other] = await Promise.all([hello(alice.cookie), hello(again.cookie), hello(bob.cookie)]);
+  const larger = new Request(request("conversations/hello", alice.cookie, {}), { body: " ".repeat(3000) + "{}" });
+  assert.equal((await connector.fetch(larger, edge)).status, 200);
+  const accountBody = new Request(request("account/code", alice.cookie, {}), { body: " ".repeat(3000) + "{}" });
+  assert.equal((await connector.fetch(accountBody, edge)).status, 413);
   assert.equal(nick, retried);
   assert.notEqual(nick, other);
   assert.equal(await directory.holderOf(nick), nick);
