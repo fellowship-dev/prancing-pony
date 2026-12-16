@@ -514,6 +514,7 @@ try {
         await until('document.querySelector("main").innerText.includes("Approved. In Claude Code")');
         assert.equal(await run('document.querySelector("main").innerText.includes("Send a hello")'), false);
         await tool("hello", { workspace: "home" });
+        await until(`!!${pick(".home-agents", "Send a hello")}`);
         await click(".home-agents", "Send a hello");
         await until('document.querySelector("main").innerText.includes("reply directly to your hello")');
 
