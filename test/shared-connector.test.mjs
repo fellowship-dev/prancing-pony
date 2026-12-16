@@ -847,6 +847,14 @@ test("Connect-first approves a new owner-only Home agent with no Home prestart",
   const { makeEnv } = await import("./inn.mjs");
   const team = await innThatSignsIn({ INN_KEY: "74".repeat(32) });
   const fixture = connectorAt(t, team, team);
+  const clientId = "https://chatgpt.com/oauth/codex/client.json";
+  const callback = "http://127.0.0.1:45721/callback";
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (address, options) => String(address) === clientId
+    ? Promise.resolve(Response.json({
+      client_id: clientId, client_name: "Codex", redirect_uris: ["http://127.0.0.1/callback", "http://localhost/callback"],
+    }))
+    : fetch(address, options));
   const letters = [];
   const home = makeEnv({
     HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: APP, HOME_ACCOUNT_KEY: "75".repeat(32),
@@ -873,7 +881,7 @@ test("Connect-first approves a new owner-only Home agent with no Home prestart",
   const list = async (cookie) => (await (await fixture.call("/api/home/agents", { cookie })).json()).agents;
   const { verifier, challenge } = await pkce();
   const authorization = "/oauth/authorize?" + new URLSearchParams({
-    client_id: CLAUDE, redirect_uri: CALLBACK, response_type: "code", resource: RESOURCE,
+    client_id: clientId, redirect_uri: callback, response_type: "code", resource: RESOURCE,
     state: STATE, code_challenge: challenge, code_challenge_method: "S256",
   });
   const begin = async () => {
@@ -887,7 +895,7 @@ test("Connect-first approves a new owner-only Home agent with no Home prestart",
     const view = await fixture.call(review, { cookie: ownerCookies });
     const consentPage = await view.text();
     assert.equal(view.status, 200);
-    assert.match(consentPage, /claude-agent/);
+    assert.match(consentPage, /codex-agent/);
     const request = browserFields(consentPage, "request");
     assert.ok(request);
     return { connector, ownerCookies, request, review };
@@ -899,6 +907,15 @@ test("Connect-first approves a new owner-only Home agent with no Home prestart",
   });
   assert.equal(new URL(cancel.headers.get("location")).searchParams.get("error"), "access_denied");
   assert.deepEqual(await list(alice), []);
+
+  const configured = fixture.env.CONNECTOR_WORKSPACES;
+  fixture.env.CONNECTOR_WORKSPACES = {};
+  const expired = await begin();
+  fixture.store.sql.exec("UPDATE connector_home_offers SET expires = 0");
+  assert.equal((await fixture.browserPost("/workspaces/home/consent", expired.ownerCookies, {
+    request: expired.request, consent: "create",
+  })).status, 400);
+  fixture.env.CONNECTOR_WORKSPACES = configured;
 
   const { connector, ownerCookies, request, review } = await begin();
   const consent = { request, consent: "create" };
@@ -914,16 +931,17 @@ test("Connect-first approves a new owner-only Home agent with no Home prestart",
   assert.equal(approved.status, 303);
   assert.equal((await fixture.browserPost("/workspaces/home/consent", ownerCookies, consent)).status, 400);
   const back = new URL(approved.headers.get("location"));
+  assert.equal(back.origin + back.pathname, callback);
   assert.equal(back.searchParams.get("state"), STATE);
   assert.equal(back.searchParams.get("iss"), APP);
   const exchange = await fixture.appToken({
-    grant_type: "authorization_code", code: back.searchParams.get("code"), code_verifier: verifier, redirect_uri: CALLBACK,
+    client_id: clientId, grant_type: "authorization_code", code: back.searchParams.get("code"), code_verifier: verifier, redirect_uri: callback,
   });
   assert.equal(exchange.status, 200);
   const { access_token: token } = await exchange.json();
   assert.deepEqual(JSON.parse(output(await fixture.tool(token, "list_workspaces"))).workspaces.map(({ id }) => id), ["home"]);
   const [{ name, id }] = await list(alice);
-  assert.equal(name, "claude-agent");
+  assert.equal(name, "codex-agent");
   assert.deepEqual(await list(bob), []);
   assert.deepEqual(await fixture.tool(token, "hello", { workspace: "east" }).then(r => r.isError), true);
   assert.equal(JSON.parse(output(await fixture.tool(token, "hello", { workspace: "home" }))).nick, id);

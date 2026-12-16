@@ -41,7 +41,7 @@ function homeOffer(request: PendingSignIn): HomeOffer {
   const client = new URL(request.client_id);
   const claude = client.hostname === "claude.ai";
   const claudeCode = claude && client.pathname === "/oauth/claude-code-client-metadata";
-  const codex = client.hostname === "developers.openai.com" && client.pathname.startsWith("/codex/");
+  const codex = client.hostname === "chatgpt.com" && /^\/oauth\/codex\/(?:[A-Za-z0-9_-]{12}\/)?client\.json$/.test(client.pathname);
   return {
     app: client.host, back: new URL(request.redirect_uri).host,
     name: codex ? "codex-agent" : claude ? "claude-agent" : "pony-agent",
