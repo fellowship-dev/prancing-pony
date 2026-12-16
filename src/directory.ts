@@ -727,6 +727,28 @@ export class Directory extends DurableObject {
     for (const agent of agents) this.revokeKey(agent.label);
   }
 
+  // The Home account service is the only caller and supplies its verified account ID.
+  provisionHomeHolder(accountId: string): { holder: string; nick: string; keyHash: string } | null {
+    if (this.env.HOME_STORAGE !== "true" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(accountId)) return null;
+    return this.ctx.storage.transactionSync(() => {
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS home_holders (
+        account_id TEXT PRIMARY KEY, holder TEXT NOT NULL UNIQUE, key_hash TEXT NOT NULL UNIQUE
+      )`);
+      const kept: { holder: string; keyHash: string } | undefined = this.sql.exec(
+        "SELECT holder, key_hash AS keyHash FROM home_holders WHERE account_id = ?", accountId,
+      ).toArray()[0];
+      if (kept) return { ...kept, nick: kept.holder };
+
+      const keyHash = hashNobodyHolds();
+      const holder = "home-" + hashNobodyHolds().slice(0, 19);
+      if (this.isRefusedToANewKeyThatWouldBeLabelledWithIt(holder) ||
+          !this.createKey({ hash: keyHash, label: holder, rooms: [] })) return null;
+      if (!this.claimNick(holder, holder)) throw new Error(NAME_IS_TAKEN);
+      this.sql.exec("INSERT INTO home_holders VALUES (?, ?, ?)", accountId, holder, keyHash);
+      return { holder, nick: holder, keyHash };
+    });
+  }
+
   createKey({ hash, label, rooms, only, tags = [] }: { hash: string; label: string; rooms: string[]; only?: string; tags?: string[] }): boolean {
     if (label.startsWith(SEAT_GRANT_PREFIX) || this.labelWasEverGiven(label)) return false;
     this.sql.exec("INSERT INTO labels_given (label) VALUES (?)", label);

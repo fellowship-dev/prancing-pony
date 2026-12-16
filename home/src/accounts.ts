@@ -31,13 +31,13 @@ function withBrowser(response: Response, browser: string, ms: number): Response 
   return response;
 }
 
-async function fieldsOf(request: Request): Promise<Fields> {
+export async function fieldsOf(request: Request, maxBytes = MAX_BODY): Promise<Fields> {
   if (!/^application\/json\s*(;|$)/i.test(request.headers.get("content-type") || "")) {
     throw new Refused(415, "Send JSON.");
   }
   const reader = request.body?.getReader();
   if (!reader) throw new Refused(400, "Send a JSON object.");
-  const bytes = new Uint8Array(MAX_BODY);
+  const bytes = new Uint8Array(maxBytes);
   let used = 0;
   try {
     while (true) {

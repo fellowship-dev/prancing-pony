@@ -13,5 +13,5 @@
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["src"]
+  "include": ["src", "home/worker.ts"]
 }

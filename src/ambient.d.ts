@@ -1,4 +1,8 @@
 declare module "cloudflare:workers" {
+  export class WorkerEntrypoint {
+    constructor(ctx: any, env: any);
+    env: any;
+  }
   export class DurableObject {
     constructor(ctx: any, env: any);
     ctx: any;
@@ -37,6 +41,7 @@ interface Env {
   SOCKETS: any;
   AI?: import("./speech.ts").SpeechModel;
   OWNER_TOKEN?: string;
+  HOME_STORAGE?: string;
   INN_KEY?: string;
   INN_NAME?: string;
   INN_ABOUT?: string;

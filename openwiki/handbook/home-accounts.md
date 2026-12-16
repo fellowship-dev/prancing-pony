@@ -88,3 +88,64 @@ hosted ingress, actual email delivery and browser cookie handling need their
 own acceptance. The session and request checks follow [OWASP Session
 Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 and [OWASP CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+## Connector and conversation routes
+
+The app connector forwards `/api/home/` to the named `HomeBrowserService`
+RPC entrypoint after checking the canonical origin. The Home Worker has no
+public routes. Its HTTP entrypoints answer 404, and the legacy inn Worker
+also answers 404 when configured with `HOME_STORAGE=true`. Ordinary team
+workspaces keep their own bindings. A configuration must never publish an
+inn or bind it as a team workspace over the Home namespaces.
+
+The first authenticated conversation request provisions the personal holder
+in the Home Directory. The Directory atomically records the account ID,
+holder, and credential hash in `home_holders`, alongside the ordinary key and
+nickname records. Concurrent retries and later sessions reuse this holder.
+A revoked holder remains associated with the account and fails admission.
+The credential is a random internal hash with no browser bearer. The
+conversation handler verifies holder ownership and liveness before running
+an action. Only the server creates the account scope, assigns the nickname,
+and selects the credential and resource.
+
+Conversation requests are same-origin JSON POSTs to
+`/api/home/conversations/<action>` with the Home session cookie and up to
+16 KiB of JSON. The supported actions are `hello`, `workspace_members`,
+`list_rooms`, `read`, `search`, `say`, `inbox`, and `dm`. `hello` returns
+`{nick}`. Actions accept the existing conversation arguments, excluding
+identity and wait arguments. Account IDs and credentials confer no authority
+through headers, the URL, or the request body. This browser slice supplies
+only the account's personal holder, so participant admission remains closed
+until the authorized agent ownership flow supplies verified grant context.
+No Home socket or event route is exposed by this adapter.
+
+## Burr's deployment proposal
+
+- Deploy `home/wrangler.jsonc` as a private Worker with its own SQLite
+  `HOME_ACCOUNTS`, `DIRECTORY`, and `ROOMS` namespaces. Retain the `home`
+  account object identity and the existing Directory and room addressing.
+  The Home Worker uses its own stable `INN_KEY` and `HOME_ACCOUNT_KEY`. It
+  needs no keeper token. Store both keys securely and preserve them with
+  the namespace identities, account data, and conversation records through
+  rollback.
+- Bind `HOME_BROWSER` on the connector to that Worker with
+  `entrypoint: "HomeBrowserService"`. Set `HOME_ORIGIN` to the exact
+  connector origin. Reserve `HOME_STORAGE=true` for the dedicated private
+  Home Worker. Keep `HOME_ENABLED` off on both ends until the release is
+  accepted. Disabling the connector flag removes browser ingress while
+  keeping the Home store and session expiry intact. Restore by re-enabling
+  the same binding with unchanged keys and object identities.
+- Bind approved email delivery as `HOME_EMAIL`, with approved
+  `HOME_MAIL_FROM` and `HOME_MAIL_REPLY_TO`. Confirm sender and provider
+  capacity for up to 200 Home sends per rolling day alongside trial and
+  other traffic. Apply edge request limits, verify provider behavior with an
+  approved test inbox, and keep request headers and proof values out of
+  logging. Home's limits and challenge store are independent of the trial
+  allocator even if the provider is shared.
+- Burr needs approval for the exact live bindings, keys, sender allocation
+  and any new spend or access. Before activation, confirm private Worker
+  and legacy denial, verify email delivery and an actual browser session on
+  the canonical origin, and reconcile the service and binding changes with
+  the operational catalog. The fixture uses a synthetic email transport
+  and local binding stand-ins in CI. It cannot establish hosted RPC,
+  provider capacity, or browser cookie behavior.

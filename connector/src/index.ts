@@ -171,6 +171,19 @@ export default {
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    if (url.pathname.startsWith("/api/home/")) {
+      if (env.HOME_ENABLED !== "true" || !env.HOME_BROWSER) return json({ error: "not found" }, 404);
+      const headers = new Headers();
+      for (const name of ["cookie", "origin", "sec-fetch-site", "content-type", "upgrade"]) {
+        const value = request.headers.get(name);
+        if (value !== null) headers.set(name, value);
+      }
+      try {
+        return await env.HOME_BROWSER.browser(new Request(request, { headers }), request.headers.get("cf-connecting-ip") || "");
+      } catch {
+        return json({ error: "Home is unavailable." }, 503);
+      }
+    }
     try {
       if (url.pathname === "/mcp" && !url.search) return await mcp(request, env, url.origin);
       if (request.method === "GET") {

@@ -25,7 +25,7 @@ export const DAILY_LIMIT = "E_DAILY_LIMIT_EXCEEDED";
 const codeOf = (trouble: unknown): string =>
   trouble && typeof trouble === "object" && "code" in trouble && typeof trouble.code === "string" ? trouble.code : "E_UNKNOWN";
 
-export async function send(env: Env, to: string, letter: Letter): Promise<void> {
+export async function send(env: Pick<Env, "EMAIL" | "MAIL_FROM" | "MAIL_REPLY_TO">, to: string, letter: Letter): Promise<void> {
   try {
     await env.EMAIL.send({ to, from: { email: env.MAIL_FROM, name: SENDER_NAME }, replyTo: env.MAIL_REPLY_TO, subject: letter.subject, text: letter.text });
   } catch (trouble) {
