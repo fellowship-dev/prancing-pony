@@ -64,6 +64,7 @@ jobs:
         run: |
           printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here && chmod +x chrome-here
           CHROME="$PWD/chrome-here" node test/walk-home.mjs walk-home-out
+          CHROME="$PWD/chrome-here" node test/walk-home-agents.mjs
           CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key --owner-file walk.owner --agent-first yes --oauth yes --out walk-out
       # The pilot serves no socket, so people there use the page's waiting
       # reads. This is the same inn behind a door that answers 404 for sockets.

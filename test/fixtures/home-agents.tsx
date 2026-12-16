@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentAttempt, type AgentRuntime, type AgentSetup, type OwnedAgent } from "../../web/src/home/agents.tsx";
 import { PonyWelcome } from "../../web/src/home/home.tsx";
 
@@ -12,10 +12,10 @@ const copyText = {
   other: endpoint,
 };
 const codexAttempt: AgentAttempt = {
-  id: "try-codex", agent: { id: "rowan", name: "Rowan" }, appName: "Fixture Codex", permissions: ["Read rooms"],
+  id: "try-codex", runtime: "codex", workspaceId: birch.id, agent: { id: "rowan", name: "Rowan" }, appName: "Fixture Codex", permissions: ["Read rooms"],
 };
 const claudeAttempt: AgentAttempt = {
-  id: "try-claude", agent: { id: "beech", name: "Beech" }, appName: "Fixture Claude Code", permissions: ["Read private chats"],
+  id: "try-claude", runtime: "claude-code", workspaceId: home.id, agent: { id: "beech", name: "Beech" }, appName: "Fixture Claude Code", permissions: ["Read private chats"],
 };
 const reply = "I’m here, and this is our private chat.";
 const agents: readonly OwnedAgent[] = [{
@@ -32,6 +32,9 @@ function Fixture() {
   const [action, setAction] = useState("");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
+  const [disconnectCalls, setDisconnectCalls] = useState(0);
+  const [failDisconnect, setFailDisconnect] = useState(false);
+  const rejectDisconnect = useRef<(() => void) | null>(null);
   const [owned, setOwned] = useState<readonly OwnedAgent[]>([]);
 
   function chooseRuntime(runtime: AgentRuntime, workspaceId: string) {
@@ -39,7 +42,7 @@ function Fixture() {
     const progress = runtime === "codex" ? { phase: "approval" as const, attempt: codexAttempt }
       : runtime === "claude-code" ? { phase: "expired" as const, attempt: claudeAttempt }
       : { phase: "install" as const };
-    setSetup({ view: "setup", workspace, runtime, copyText: copyText[runtime], progress });
+    setSetup({ view: "setup", workspace, runtime, instructions: { text: copyText[runtime], validation: "preview" }, progress });
   }
 
   const visibleAgents = disconnected ? owned.map((agent): OwnedAgent => ({
@@ -50,7 +53,7 @@ function Fixture() {
   })) : owned;
 
   return (
-    <main style={{ height: "100dvh" }}>
+    <main style={{ height: "100dvh", display: "flex", flexDirection: "column" }}>
       {welcome ? <PonyWelcome onConnect={() => { setWelcome(false); setSetup({ view: "picker", workspace: birch }); }} /> : (
         <>
           <header class="head"><h2>My Agents</h2></header>
@@ -67,16 +70,24 @@ function Fixture() {
             }}
             onResume={({ attemptId, workspaceId, agentId }) => {
               setAction(`resume:${attemptId}:${workspaceId}:${agentId}`);
-              if (setup.view === "setup" && setup.progress.phase === "expired") {
-                setSetup({ ...setup, progress: { ...setup.progress, phase: "approval" } });
+              if (setup.view === "setup" && (setup.progress.phase === "expired" || setup.progress.phase === "denied")) {
+                const attempt = { ...setup.progress.attempt, id: attemptId + "-retry" };
+                setSetup({ ...setup, progress: { phase: "approval", attempt } });
               }
             }}
             onOpenChat={(id) => setAction("chat:" + id)}
-            onDisconnect={({ agentId, workspaceId, grantId }) => {
+            onDisconnect={async ({ agentId, workspaceId, grantId }) => {
               setAction(`disconnect:${agentId}:${workspaceId}:${grantId}`);
+              setDisconnectCalls((calls) => calls + 1);
+              if (disconnectCalls === 0) {
+                await new Promise<void>((_resolve, reject) => {
+                  rejectDisconnect.current = () => reject(new Error("Fixture rejection"));
+                  setFailDisconnect(true);
+                });
+              }
               setDisconnected(true);
             }}
-            onReconnect={({ agentId, workspaceId, grantId }) => {
+            onReconnect={async ({ agentId, workspaceId, grantId }) => {
               setAction(`reconnect:${agentId}:${workspaceId}:${grantId}`);
               setDisconnected(false);
             }}
@@ -84,14 +95,32 @@ function Fixture() {
           />
         </>
       )}
-      <aside aria-label="Fixture controls">
+      <aside aria-label="Fixture controls" style={{ flexShrink: 0 }}>
+        {setup.view === "setup" && setup.progress.phase === "approval" && setup.runtime === "codex" && (
+          <>
+            <button type="button" onClick={() => setSetup({ ...setup, workspace: setup.workspace.id === birch.id ? home : birch })}>
+              Switch fixture workspace
+            </button>
+            <button type="button" onClick={() => setSetup({ ...setup, runtime: "other", instructions: { text: endpoint, validation: "preview" } })}>
+              Switch fixture runtime
+            </button>
+          </>
+        )}
+        {failDisconnect && <button type="button" onClick={() => {
+          rejectDisconnect.current?.();
+          setFailDisconnect(false);
+        }}>Reject fixture disconnect</button>}
         {approvalOpen && setup.view === "setup" && setup.progress.phase === "approval" && (
-          <button type="button" onClick={() => {
-            if (setup.progress.phase === "approval") {
-              setSetup({ ...setup, progress: { ...setup.progress, phase: "approved" } });
-              setApprovalOpen(false);
-            }
-          }}>Approve fixture request</button>
+          <>
+            {(["approved", "denied"] as const).map((phase) => (
+              <button type="button" key={phase} onClick={() => {
+                if (setup.progress.phase === "approval") {
+                  setSetup({ ...setup, progress: { ...setup.progress, phase } });
+                  setApprovalOpen(false);
+                }
+              }}>{phase === "approved" ? "Approve fixture request" : "Deny fixture request"}</button>
+            ))}
+          </>
         )}
         {setup.view === "setup" && setup.progress.phase === "approved" && (
           <button type="button" onClick={() => {
@@ -108,7 +137,7 @@ function Fixture() {
             }
           }}>Observe reply</button>
         )}
-        <output hidden>{action}</output>
+        <output hidden data-disconnect-calls={disconnectCalls}>{action}</output>
       </aside>
     </main>
   );

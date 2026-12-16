@@ -9,9 +9,10 @@
 .home-agents h3, .home-agents h4 { margin: 0; }
 .home-agents p { margin: 0; }
 .home-agents button { min-height: 44px; max-width: 100%; width: fit-content; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-sm); }
-.home-agents button:not(.primary):hover { background: var(--surface-hover); }
+.home-agents button[aria-disabled="true"] { opacity: 0.65; cursor: default; }
+.home-agents button:not(.primary):not([aria-disabled="true"]):hover { background: var(--surface-hover); }
 .home-agents .home-agent-list { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
-.home-agents > p { margin-top: var(--space-3); }
+.home-agent-inventory > p { margin-top: var(--space-3); }
 .home-agent-card { display: grid; gap: var(--space-2); max-width: 38rem; padding: var(--space-4); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
 .home-agent-card h3 { font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
 .home-agent-grant { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: var(--line-hair) solid var(--border); }
