@@ -125,10 +125,10 @@ test("browser binding, reissue, rotation, and sign-out reject stale attempts", a
   const newer = await world.send(email, proof.cookie);
   assert.equal((await world.verify(proof)).status, 401);
   const first = await world.session(await world.verify(newer));
-  const pending = await world.send(email, first.cookie);
-  const rotated = await world.session(await world.verify(pending));
-  assert.equal(rotated.accountId, first.accountId);
-  assert.equal(await world.principal(first.cookie), null);
+  assert.equal((await world.call("code", first.cookie, { email })).status, 409);
+  assert.equal(await world.principal(newer.cookie), null);
+  assert.equal((await world.principal(first.cookie)).accountId, first.accountId);
+  await world.call("logout", first.cookie);
   assert.equal((await world.call("code", first.cookie, { email })).status, 401);
   world.advance(61 * minute);
   const outstanding = await world.send(email);
@@ -193,26 +193,38 @@ test("the network limit groups IPv6 addresses and applies across addresses and b
 });
 
 
-test("a failed session write rolls back proof consumption and old session rotation", async () => {
+test("a failed session write rolls back proof consumption", async () => {
   const world = fixture();
-  const first = await world.session(await world.verify(await world.send()));
-  const pending = await world.send(email, first.cookie);
+  const pending = await world.send();
   world.failSessionInsert(true);
   assert.equal((await world.verify(pending)).status, 503);
-  assert.equal((await world.principal(first.cookie)).accountId, first.accountId);
+  assert.equal(await world.principal(pending.cookie), null);
   world.failSessionInsert(false);
-  const rotated = await world.session(await world.verify(pending));
-  assert.equal(rotated.accountId, first.accountId);
-  assert.equal(await world.principal(first.cookie), null);
+  const verified = await world.session(await world.verify(pending));
+  assert.equal((await world.principal(verified.cookie)).accountId, verified.accountId);
 });
 
-test("logout invalidates a re-verification proof before it can restore access", async () => {
+test("logout cancels enrollment before verification and cuts off a concurrently issued session", async () => {
   const world = fixture();
-  const signedIn = await world.session(await world.verify(await world.send()));
-  const pending = await world.send(email, signedIn.cookie);
-  assert.equal((await world.call("logout", signedIn.cookie)).status, 204);
-  assert.equal((await world.verify(pending)).status, 401);
-  assert.equal(await world.principal(signedIn.cookie), null);
+  const cancelled = await world.send();
+  assert.equal((await world.call("logout", cancelled.cookie)).status, 204);
+  assert.equal((await world.verify(cancelled)).status, 401);
+
+  const pending = await world.send();
+  const verified = await world.session(await world.verify(pending));
+  assert.equal((await world.principal(verified.cookie)).accountId, verified.accountId);
+  assert.equal((await world.call("logout", pending.cookie)).status, 204);
+  assert.equal(await world.principal(verified.cookie), null);
+
+  const overlapping = await world.send();
+  const [response, signedOut] = await Promise.all([world.verify(overlapping), world.call("logout", overlapping.cookie)]);
+  assert.equal(signedOut.status, 204);
+  if (response.ok) {
+    const session = await world.session(response);
+    assert.equal(await world.principal(session.cookie), null);
+  } else {
+    assert.equal(response.status, 401);
+  }
 });
 
 test("Home rejects oversized requests and refuses code delivery without a trusted network", async () => {

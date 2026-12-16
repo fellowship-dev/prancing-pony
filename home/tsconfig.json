@@ -1,0 +1,4 @@
+{
+  "extends": "../start/tsconfig.json",
+  "include": ["src"]
+}
