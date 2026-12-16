@@ -9,7 +9,7 @@ import { HttpError, sha256 } from "../src/records.ts";
 import { answer, Refused } from "../start/src/http.ts";
 import { send } from "../start/src/mail.ts";
 import type { Mailer } from "../start/src/env.ts";
-import { fieldsOf, HomeAccounts, isHomeAccountPath } from "./src/accounts.ts";
+import { browserOf, fieldsOf, HomeAccounts, isHomeAccountPath } from "./src/accounts.ts";
 
 type HomeEnv = Env & {
   HOME_ENABLED?: string;
@@ -26,6 +26,14 @@ export interface HomeInstallation {
   id: string;
   clientId: string;
   expires: number;
+}
+
+interface HomeConnectAgent {
+  accountId: string;
+  installation: string;
+  agent: string;
+  name: string;
+  create: boolean;
 }
 
 interface HomeAgentInventory {
@@ -121,6 +129,18 @@ export class HomeBrowserService extends WorkerEntrypoint {
   async endInstallation(installation: string): Promise<void> {
     const env: HomeEnv = this.env;
     if (enabled(env)) await directory(env).endHomeInstallation(installation);
+  }
+
+  async connectOwner(request: Request) {
+    const env: HomeEnv = this.env;
+    if (!browserEnabled(env, new URL("/api/home/account/session", request.url))) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).connectOwner(request);
+  }
+
+  async retainConnectAgent(binding: HomeConnectAgent): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) && !signupOnly(env)) return false;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).retainConnectAgent(binding);
   }
 
   async agentInventory(request: Request): Promise<Inventory> {
@@ -244,6 +264,24 @@ export class HomeAccountDirectory extends DurableObject {
       if (error instanceof HttpError && error.status === 401) return null;
       return { identity, result: { isError: true, content: [{ type: "text", text: error instanceof HttpError ? error.message : "Home could not answer." }] } };
     }
+  }
+
+  async connectOwner(request: Request) {
+    if (!this.#accounts || this.env.HOME_STORAGE !== "true") return null;
+    const principal = await this.#accounts.authenticate(request);
+    if (!principal) return null;
+    const agents = await directory(this.env).homeAgentsFor(principal.accountId);
+    return {
+      accountId: principal.accountId, session: await sha256(browserOf(request)),
+      agents: agents.map(({ holder, name }) => ({ id: holder, name })),
+    };
+  }
+
+  async retainConnectAgent(binding: HomeConnectAgent): Promise<boolean> {
+    if (!this.#accounts || this.env.HOME_STORAGE !== "true") return false;
+    const store = directory(this.env);
+    if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, "other");
+    return (await store.homeAgentsFor(binding.accountId)).some(({ holder }) => holder === binding.agent);
   }
 
   async agentInventory(request: Request): Promise<Inventory> {

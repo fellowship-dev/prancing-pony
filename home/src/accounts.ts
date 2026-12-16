@@ -20,7 +20,7 @@ export interface HomeAccountConfig {
 
 const randomToken = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
-function browserOf(request: Request): string {
+export function browserOf(request: Request): string {
   const values = (request.headers.get("cookie") || "").split(";").map((part) => part.trim())
     .filter((part) => part.startsWith(COOKIE + "="));
   const value = values[0]?.slice(COOKIE.length + 1) ?? "";

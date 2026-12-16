@@ -82,7 +82,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const tokens = await tokenResponse.json();
   const status = async (token) => JSON.parse((await (await rpc(token, "tools/call", "connection_status")).json()).result.content[0].text);
   const kept = await status(tokens.access_token);
-  assert.deepEqual(kept, { installation: kept.installation, owner: right.accountId, agent: "agent-right", rooms: [], actions: [] });
+  assert.deepEqual(kept, { installation: kept.installation, owner: right.accountId, agent: "agent-right", rooms: [], actions: [], manage: origin + "/workspaces/agents" });
   assert.deepEqual(await status(tokens.access_token), kept);
   assert.equal(directory.homeAgentsFor(right.accountId).length, 1);
   assert.equal((await (await rpc(tokens.access_token, "tools/call", "say")).json()).error.code, -32601);
@@ -100,6 +100,11 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal((await send("/oauth/revoke", { form: { client_id: client, token: tokens.refresh_token } })).status, 200);
   assert.equal((await rpc(tokens.access_token, "ping")).status, 401);
   assert.deepEqual(await status(fresh.access_token), other);
+  const intruder = await signIn("another@example.test");
+  const disconnect = (owner) => send("/workspaces/agents", { cookie: owner.cookie, form: { installation: other.installation } });
+  assert.equal((await disconnect(intruder)).status, 404);
+  assert.equal((await disconnect(right)).status, 303);
+  assert.equal((await rpc(fresh.access_token, "ping")).status, 401);
 
   const denied = await begin("denied-state");
   const rejection = await denied.post(right, "deny", {});

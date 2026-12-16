@@ -7,7 +7,7 @@ import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, s
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
-import { CALLBACK, homeAccountBinding, homeBinding, workspaces } from "./workspaces.ts";
+import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -18,6 +18,8 @@ const APP_ID = /^app-[a-f0-9]{20}$/;
 const MANAGE = "/workspaces";
 const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
+const AGENT_CONNECTIONS = "/workspaces/agents";
+const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
 
 type ToolInput = { required?: string[]; properties?: Record<string, object> };
@@ -86,7 +88,7 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
   if (scope.length > 1 || (scope.length === 1 && scope[0] !== SCOPE)) return page("Connect The Prancing Pony", paragraph("This connector uses the inn scope."), 400);
   const routes = workspaces(env);
   const home = homeBinding(env);
-  if (!routes.length && !home) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
+  if (!routes.length && !home && !pluginHomeBinding(env)) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
   const browser = cookieFrom(request) || randomHex(32);
   return askToSignIn(env, url, request.headers.get("cf-connecting-ip") || "unknown", async (approved) => {
     const requestId = String(approved.request);
@@ -110,6 +112,12 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
         + paragraph("Allow " + appName + " to read and reply in private Home conversations it joins.")
         + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Approve Home")
         + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")
+        + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
+    }
+    if (state && pluginHomeBinding(env)) {
+      await store.startAgentSignIn(browserId, requestHash, appName, back.host);
+      return page("Connect an agent", paragraph("Continue to Pony to choose an agent for " + appName + ".")
+        + link("/home?connect=" + requestId, "Continue")
         + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
     }
     if (!routes.length) return homeRestart();
@@ -138,6 +146,86 @@ async function homeConsent(request: Request, env: ConnectorEnv, url: URL): Promi
   if (!accountId) return homeRestart();
   const next = await current(env).finishHome(browser, await sha256(requested), accountId, consent === "home");
   return next ? redirect(next) : homeRestart();
+}
+
+const agentRestart = () => page("Connect an agent",
+  paragraph("This setup has ended. Open your agent app to start again."), 400);
+
+async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = pluginHomeBinding(env);
+  const browser = await browserHash(request);
+  if (!home || !browser) return agentRestart();
+  const posting = request.method === "POST";
+  if (posting && (url.search || request.headers.get("origin") !== url.origin ||
+      ![null, "same-origin"].includes(request.headers.get("sec-fetch-site")))) return agentRestart();
+  const fields = posting ? await formOf(request) : url.searchParams;
+  const field = (name: string) => fields ? saidOnceIn(fields, name) : "";
+  const requestId = field("request");
+  if (!OPAQUE.test(requestId)) return agentRestart();
+  const requestHash = await sha256(requestId);
+  const store = current(env);
+  const attempt = await store.agentSignIn(browser, requestHash);
+  if (!attempt) return agentRestart();
+  const signIn = "/home?connect=" + requestId;
+  const owner = await home.connectOwner(request);
+  if (!owner) return posting ? agentRestart() : redirect(signIn);
+  const action = field("action");
+  const allowed = ["request", ...(posting ? ["action", ...(action === "select" ? ["agent"] : action === "approve" ? ["decision"] : [])] : [])];
+  if (!fields || [...fields.keys()].some((name) => !allowed.includes(name)) ||
+      allowed.some((name) => fields.getAll(name).length !== 1)) return agentRestart();
+  const formFor = (values: Record<string, string>, label: string) =>
+    form(AGENT_CONNECT, { request: requestId, ...values }, label);
+  const account = paragraph("Pony account: " + owner.accountId) + link(signIn, "Use a different Pony account");
+  const cancel = formFor({ action: "deny" }, "Cancel");
+  if (!posting) return page("Choose an agent", account + paragraph("Agent app: " + attempt.app)
+    + formFor({ action: "create" }, "Create new")
+    + heading("Connect existing")
+    + (owner.agents.length ? owner.agents.map(({ id, name }) => formFor({ action: "select", agent: id }, name + " · " + id.slice(-6))).join("")
+      : paragraph("This account has no agents yet."))
+    + cancel);
+
+  if (action === "approve" || action === "deny") {
+    const next = await store.finishAgentSignIn(browser, requestHash, owner.accountId, owner.session,
+      field("decision"), action === "approve");
+    return next ? redirect(next) : agentRestart();
+  }
+
+  const create = action === "create";
+  const selected = action === "select" ? owner.agents.find(({ id }) => id === field("agent")) : undefined;
+  if (!create && !selected) return agentRestart();
+  const agent = selected?.id ?? "agent-" + randomHex(9);
+  const name = selected?.name ?? "New agent";
+  const decision = randomHex(32);
+  if (!await store.chooseAgent(browser, requestHash, decision, {
+    accountId: owner.accountId, session: owner.session, agent, name, create,
+  })) return agentRestart();
+  return page("Approve agent connection", account
+    + paragraph("Agent app: " + attempt.app)
+    + paragraph("Agent: " + name + (create ? " (create new)" : " · " + agent))
+    + paragraph("Room access: none. Chat actions: none.")
+    + paragraph("Approval returns you to " + attempt.back + ".")
+    + formFor({ action: "approve", decision }, "Approve connection")
+    + link(AGENT_CONNECT + "?request=" + requestId, "Choose another agent") + cancel);
+}
+
+async function manageAgentConnections(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = pluginHomeBinding(env);
+  const owner = home && !url.search && await home.connectOwner(request);
+  if (!owner) return page("Agent connections", paragraph("Sign in to Pony to manage your agent connections.") + link("/home", "Open Pony"), 401);
+  const store = current(env);
+  if (request.method === "POST") {
+    const fields = request.headers.get("origin") === url.origin && await formOf(request);
+    const installation = fields ? saidOnceIn(fields, "installation") : "";
+    if (!fields || [...fields.keys()].length !== 1 || !APP_ID.test(installation) ||
+        !await store.disconnectAgent(owner.accountId, installation)) {
+      return page("Agent connections", paragraph("This connection is unavailable."), 404);
+    }
+    return redirect(AGENT_CONNECTIONS);
+  }
+  const connections = await store.agentConnections(owner.accountId);
+  return page("Agent connections", connections.length ? connections.map(({ installation, app, name }) =>
+    paragraph(name + " · " + app) + form(AGENT_CONNECTIONS, { installation }, "Disconnect")).join("")
+    : paragraph("There are no active agent connections for this Pony account."));
 }
 
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -214,12 +302,23 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
   if (typeof id !== "number" && typeof id !== "string") return rpcFail(null, -32600, "Invalid JSON-RPC request ID.", 400);
 
   const params = message.params;
+  const agentConnection = await store.isAgentConnection(auth.label);
+  if (agentConnection && !pluginHomeBinding(env)) return challenge(origin, true);
   if (message.method === "initialize") return rpc(id, {
     protocolVersion: ["2025-06-18", "2025-11-25"].includes(params?.protocolVersion) ? params.protocolVersion : "2025-11-25",
     capabilities: { tools: {} }, serverInfo: { name: "prancing-pony-connector", version: "0.1.0" },
-    instructions: "Call list_workspaces to see your approved workspaces and your name in each. Pass the workspace ID on every other tool call. Manage approvals in the browser used to sign in at " + origin + MANAGE + ". " + INSTRUCTIONS,
+    instructions: agentConnection ? "Call connection_status to verify this agent connection." : "Call list_workspaces to see your approved workspaces and your name in each. Pass the workspace ID on every other tool call. Manage approvals in the browser used to sign in at " + origin + MANAGE + ". " + INSTRUCTIONS,
   });
   if (message.method === "ping") return rpc(id, {});
+  if (agentConnection) {
+    if (message.method === "tools/list") return rpc(id, { tools: [{
+      name: "connection_status", description: "Confirm the Pony owner, agent and scope for this connection.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    }] });
+    if (message.method !== "tools/call" || params?.name !== "connection_status") return rpcFail(id, -32601, "Unknown method.");
+    const status = await store.checkInAgent(accessHash);
+    return rpc(id, status ? listOf({ ...status, manage: origin + AGENT_CONNECTIONS }) : { ...listOf({ error: "The agent connection could not be confirmed." }), isError: true });
+  }
   if (message.method === "tools/list") return rpc(id, { tools: [listTool, ...toolSchema] });
   if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");
   if (params?.name === "list_workspaces") {
@@ -426,9 +525,13 @@ export default {
         if (discovery) return json(discovery);
         if (url.pathname === "/oauth/authorize") return await start(request, env, url);
         if (url.pathname === CALLBACK) return await callback(request, env, url);
+        if (url.pathname === AGENT_CONNECTIONS) return await manageAgentConnections(request, env, url);
+        if (url.pathname === AGENT_CONNECT) return await connectAgent(request, env, url);
         if (url.pathname === MANAGE) return await manage(request, env, url);
       }
       if (request.method === "POST") {
+        if (url.pathname === AGENT_CONNECTIONS) return await manageAgentConnections(request, env, url);
+        if (url.pathname === AGENT_CONNECT) return await connectAgent(request, env, url);
         if (url.pathname === HOME_CONSENT) return await homeConsent(request, env, url);
         if (url.pathname === "/workspaces/connect" || url.pathname === "/workspaces/revoke") return await manageAction(request, env, url);
         if (url.pathname === "/oauth/token" || url.pathname === "/oauth/revoke") {

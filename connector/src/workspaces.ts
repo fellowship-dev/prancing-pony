@@ -16,9 +16,10 @@ type Configured = { name: string; origin: string; binding: string; home_invite_b
 export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
   HOME_ENABLED?: string;
+  HOME_PLUGIN_CONNECT?: string;
   HOME_SIGNUP_ONLY?: string;
   HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt" | "inviteSelection" | "chatEnabled">;
+  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt" | "inviteSelection" | "chatEnabled" | "connectOwner" | "retainConnectAgent">;
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
 
@@ -26,6 +27,9 @@ export const homeBinding = (env: ConnectorEnv) =>
   env.HOME_SIGNUP_ONLY !== "true" && env.HOME_ENABLED === "true" ? env.HOME_BROWSER : undefined;
 export const homeAccountBinding = (env: ConnectorEnv) =>
   env.HOME_SIGNUP_ONLY === "true" ? env.HOME_BROWSER : homeBinding(env);
+
+export const pluginHomeBinding = (env: ConnectorEnv) =>
+  env.HOME_PLUGIN_CONNECT === "true" ? homeAccountBinding(env) : undefined;
 
 export function workspaces(env: ConnectorEnv): Workspace[] {
   const routes = Object.entries(env.CONNECTOR_WORKSPACES);

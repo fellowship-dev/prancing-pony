@@ -845,6 +845,16 @@ export class Directory extends DurableObject {
     });
   }
 
+  registerHomeAgent(accountId: string, installation: string, holder: string, name: string, runtime: string): boolean {
+    if (this.env.HOME_STORAGE !== "true") return false;
+    return this.ctx.storage.transactionSync(() => {
+      this.sql.exec(`INSERT OR IGNORE INTO home_agents (installation, account_id, holder, name, runtime)
+        VALUES (?, ?, ?, ?, ?)`, installation, accountId, holder, name, runtime);
+      const kept = this.homeAgentFor(installation);
+      return kept?.accountId === accountId && kept.holder === holder;
+    });
+  }
+
   homeAgentsFor(accountId: string): HomeAgentRow[] {
     if (this.env.HOME_STORAGE !== "true") return [];
     return this.sql.exec(HOME_AGENTS_SELECT + " WHERE account_id = ? ORDER BY holder", accountId).toArray();

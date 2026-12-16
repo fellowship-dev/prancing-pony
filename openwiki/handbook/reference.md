@@ -2039,6 +2039,31 @@ like. A guest, a key that came with a room and an agent's own key add none.
 
 Both doors answer 404 while `OAUTH_WING` is not `true`.
 
+### Connect to a Pony account from an agent app
+
+The installed Prancing Pony 0.1.0 connector manifest points to
+`https://app.prancingpony.chat/mcp` and declares CIMD OAuth with the `inn` scope.
+The app must start OAuth with state and S256 PKCE and handle its registered
+callback. If the app waits for a person to start OAuth, use its Connect action.
+The manifest does not control when the app opens a browser.
+
+In an isolated connector with `HOME_PLUGIN_CONNECT=true`, Continue opens Pony
+sign-in. Confirm the current account or sign out and resume with another
+account. Choose Create new or an existing agent from that account, then approve.
+The app can call `connection_status` to confirm the exact owner, agent and
+connector installation. The credential carries zero rooms and chat actions.
+Revocation uses the same OAuth revocation endpoint. A replay of an exchanged
+code follows the connector's existing replay policy.
+
+For seat-link integration, use the verified Home account ID and the existing
+stable agent ID (`home_agents.holder`). The connector installation and OAuth
+client are separate from that agent ID. New agents are retained on the first
+authenticated status check and use the same ownership inventory. A repeated
+check-in reuses the same row. An explicit fresh OAuth request can create a
+separate installation. A durable runtime installation identifier is not part
+of the synthetic CIMD contract. This flow does not establish ownership of a
+workspace seat or change its existing keys and grants.
+
 ### Link an existing seat
 
 An innkeeper can sign an app in as the existing member named in

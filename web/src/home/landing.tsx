@@ -275,4 +275,16 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
 }
 
 const root = document.getElementById("home-root");
-if (root) render(<HomeAccountGate>{({ accountId, ...session }) => <SignedInHome key={accountId} {...session} />}</HomeAccountGate>, root);
+const connect = new URLSearchParams(location.search).get("connect") ?? "";
+const connecting = /^[a-f0-9]{64}$/.test(connect);
+if (root) render(<HomeAccountGate accountOnly={connecting}>{({ accountId, ...session }) => connecting
+  ? <main class="home-account">
+    <section class="doorCard">
+      <h1>Connect an agent</h1>
+      <p>Pony account {accountId}</p>
+      <a href={"/workspaces/agent?request=" + connect}>Continue</a>
+      <button type="button" class="quiet" disabled={session.signingOut} onClick={session.signOut}>Sign out</button>
+      {session.signOutError && <p role="alert">{session.signOutError}</p>}
+    </section>
+  </main>
+  : <SignedInHome key={accountId} {...session} />}</HomeAccountGate>, root);

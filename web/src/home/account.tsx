@@ -14,6 +14,7 @@ interface SignedInHome {
 interface HomeAccountGateProps {
   children(session: SignedInHome): ComponentChildren;
   onSignedOut?(): void;
+  accountOnly?: boolean;
 }
 
 function savedChallenge(next?: string): string {
@@ -59,7 +60,7 @@ async function requestError(response: Response, fallback: string): Promise<Error
   return new Error(typeof body?.error === "string" ? body.error : fallback);
 }
 
-export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps) {
+export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAccountGateProps) {
   const [session, setSession] = useState<Awaited<ReturnType<typeof readSession>> | undefined>(undefined);
   const [challengeId, setChallengeId] = useState(() => savedChallenge());
   const [expiresAt, setExpiresAt] = useState(0);
@@ -173,7 +174,7 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
     setAskEmail(true);
   };
 
-  if (session?.signupOnly) return <main class="home-account">
+  if (session?.signupOnly && !accountOnly) return <main class="home-account">
     <section class="doorCard" aria-label="Personal account">
       <h1>Your email is verified</h1>
       <p>Your free Pony account is ready. This preview covers signup.</p>

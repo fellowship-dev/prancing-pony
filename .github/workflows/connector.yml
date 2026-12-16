@@ -25,14 +25,14 @@ jobs:
         run: node test/home-workerd-smoke.mjs
       - name: Test the shared entry and package the Workers
         run: |
-          node --import ./test/register.mjs --test test/shared-connector.test.mjs
+          node --import ./test/register.mjs --test test/shared-connector.test.mjs test/pony-connect.test.mjs
           npm exec --yes --package typescript@5.9.3 -- tsc -p connector --pretty false > connector-types.txt || true
           if grep '^connector/' connector-types.txt; then exit 1; fi
           mkdir -p release
           printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
           chmod +x chrome-here
-          CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/connector-browser.mjs
           npm run build:home
+          CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/connector-browser.mjs
           npx --no-install wrangler deploy --config connector/wrangler.jsonc --dry-run --outdir "$PWD/release/connector"
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";

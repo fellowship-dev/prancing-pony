@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 import { openChrome } from "./browser.mjs";
@@ -72,6 +72,56 @@ try {
     assert.equal(evidence?.status, 303);
     assert.equal(new URL(evidence.location).origin, INN);
     console.log(name + " approval form reached the selected inn with the correct browser Origin");
+  }
+  env.HOME_PLUGIN_CONNECT = env.HOME_SIGNUP_ONLY = "true";
+  env.HOME_BROWSER = {
+    browser: () => Response.json({ accountId: "fixture-owner" }),
+    connectOwner: () => ({ accountId: "fixture-owner", session: "fixture-session",
+      agents: [{ id: "agent-fixture", name: "Fixture agent" }] }),
+  };
+  env.HOME_ASSETS = { fetch(request) {
+    const path = new URL(request.url).pathname;
+    const type = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : "text/javascript";
+    try {
+      return new Response(readFileSync("connector/site" + path), { headers: { "content-type": type } });
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+  } };
+  async function onScreen(expression, message) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await call(expression)) return;
+      await wait(50);
+    }
+    assert.fail(message);
+  }
+  const heading = (words) => "document.querySelector('h1')?.textContent === " + JSON.stringify(words);
+  const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
+    .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
+  for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
+    const params = new URLSearchParams({
+      client_id: CLIENT, redirect_uri: local + "/return", response_type: "code", code_challenge_method: "S256",
+      code_challenge: "A".repeat(43), resource: local + "/mcp", scope: "inn", state: name,
+    });
+    await cdp("Page.navigate", { url: local + "/oauth/authorize?" + params });
+    await onScreen(heading("Connect an agent"), name + " opens the plugin entry");
+    await click("a", "Continue");
+    await onScreen("!!document.querySelector('.doorCard a')", name + " can resume sign-in");
+    assert.match(await call("document.body.textContent"), /fixture-owner/);
+    await click("a", "Continue");
+    await onScreen(heading("Choose an agent"), name + " opens the owner choice");
+    assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
+    await click("button", name === "desktop" ? "Fixture agent · ixture" : "Create new");
+    await onScreen(heading("Approve agent connection"), name + " sees the exact consent");
+    assert.match(await call("document.body.textContent"), /Room access: none. Chat actions: none./);
+    assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
+    const screenshot = await cdp("Page.captureScreenshot");
+    writeFileSync("release/pony-connect-" + name + ".png", Buffer.from(screenshot.data, "base64"));
+    await click("button", "Approve connection");
+    await onScreen("location.pathname === '/return' && new URLSearchParams(location.search).has('code')",
+      name + " returns the authorization code to the fixture runtime");
+    console.log(name + " Pony Connect walked Continue, owner choice, consent, and callback at " + width + " px");
   }
 } finally {
   await close();
