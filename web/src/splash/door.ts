@@ -21,6 +21,7 @@ interface RoomSeen {
 interface Look {
   agent_first?: boolean;
   agent?: string | null;
+  name?: string | null;
   by?: { name: string; display?: string } | null;
   about?: string | null;
   rooms: RoomSeen[];
@@ -28,6 +29,7 @@ interface Look {
 
 interface Invitation {
   agent: string | null | undefined;
+  name: string;
   by: string;
   inn: string;
   where: string;
@@ -50,7 +52,6 @@ interface Here {
   here?: { nick: string }[];
 }
 
-const NAME_REFUSED_BEFORE_USE = [400, 409];
 const SPLASH_ROOMS_ASKED = 6;
 const STAYED = "Stayed where you were.";
 
@@ -60,9 +61,10 @@ export const said = signal("");
 export const entering = signal(false);
 export const byKey = signal(false);
 export const guestDoor = signal(false);
-export const invitation = signal<Invitation>({ agent: undefined, by: "", inn: "", where: "", about: "", rooms: [] });
+export const invitation = signal<Invitation>({ agent: undefined, name: "", by: "", inn: "", where: "", about: "", rooms: [] });
 export const inside = signal("");
-export const splashSaid = signal("");
+export const nameSaid = signal("");
+export const confirmationSaid = signal("");
 export const coming = signal(false);
 export const stayWord = signal("");
 export const known = signal<Known>({ inn: "", as: "", open: "", stay: "" });
@@ -130,7 +132,7 @@ export async function showInvitation<Met extends { name: Facts["name"]; open?: u
   const [met, look] = await Promise.all([meeting, lookAt(base, code)]);
   batch(() => {
     shown.value = true;
-    invitation.value = { agent: look?.agent_first ? look.agent || null : undefined, by: look && look.by ? look.by.display || bareName(look.by.name) : "", inn: met.name, where: new URL(base || location.origin).host, about: (look && look.about) || "", rooms: look ? look.rooms : [] };
+    invitation.value = { agent: look?.agent_first ? look.agent || null : undefined, name: look?.name || "", by: look && look.by ? look.by.display || bareName(look.by.name) : "", inn: met.name, where: new URL(base || location.origin).host, about: (look && look.about) || "", rooms: look ? look.rooms : [] };
     inside.value = "";
   });
   if (met.open) countInside(base);
@@ -173,10 +175,18 @@ export const openAsKnown = () => { if (!opening.value) onKnown.open(); };
 export const joinAsNew = () => onKnown.join();
 export const stayAsKnown = () => onKnown.stay();
 
+function isNameRefusal(error: unknown): error is Error {
+  if (!(error instanceof Error)) return false;
+  const status = statusOf(error);
+  return (status === 400 && error.message.startsWith("a name is letters, digits")) ||
+    (status === 409 && /^(that name is taken;|this invitation hands over the name )/.test(error.message));
+}
+
 export function splashed<T>(held: boolean, stayAs: string | null, redeem: (name: string, confirmation: string) => Promise<T>): Promise<T | null> {
   batch(() => {
     card.value = "splash";
-    splashSaid.value = "";
+    nameSaid.value = "";
+    confirmationSaid.value = "";
     stayWord.value = held ? "Back" : stayAs == null ? "" : stayAs ? "Stay as " + stayAs : "Stay where you were";
   });
   if (fields.confirmation.current) fields.confirmation.current.value = "";
@@ -193,28 +203,29 @@ export function splashed<T>(held: boolean, stayAs: string | null, redeem: (name:
         const confirmation = agent ? valueOf(fields.confirmation).trim() : "";
         if (agent === null) return;
         if (agent && !confirmation) {
-          splashSaid.value = "Enter the code your inviter sent you privately.";
+          confirmationSaid.value = "Enter the code your inviter sent you privately.";
           fields.confirmation.current?.focus();
           return;
         }
         batch(() => {
-          splashSaid.value = "";
+          nameSaid.value = "";
+          confirmationSaid.value = "";
           coming.value = true;
         });
         try { cameIn(await redeem(name, confirmation)); }
         catch (error) {
           if (agent && statusOf(error) === 401) {
             coming.value = false;
-            splashSaid.value = "That confirmation code didn’t match. Try again.";
+            confirmationSaid.value = "That confirmation code didn’t match. Try again.";
             fields.confirmation.current?.select();
             return;
           }
-          if (!name || !NAME_REFUSED_BEFORE_USE.includes(statusOf(error))) return turnedAway(error);
+          if (!name || !isNameRefusal(error)) return turnedAway(error);
           batch(() => {
             coming.value = false;
-            splashSaid.value = error instanceof Error ? error.message : String(error);
+            nameSaid.value = error.message;
           });
-          if (fields.name.current) fields.name.current.focus();
+          fields.name.current?.focus();
         } finally {
           if (fields.confirmation.current) fields.confirmation.current.value = "";
         }
