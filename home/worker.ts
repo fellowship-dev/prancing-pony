@@ -25,6 +25,10 @@ type HomeEnv = Env & {
   HOME_MAIL_REPLY_TO: string;
 };
 
+export interface PendingHomeSeatInstallation extends HomeInstallation {
+  runtime: "codex" | "other";
+}
+
 export interface HomeInstallation {
   id: string;
   clientId: string;
@@ -36,6 +40,7 @@ interface HomeConnectAgent {
   installation: string;
   agent: string;
   name: string;
+  runtime: HomeAgentStart["runtime"];
   create: boolean;
 }
 
@@ -124,7 +129,7 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).manageAgent(request, installation);
   }
 
-  async confirmSeatLink(request: Request, installation: HomeInstallation): Promise<Response> {
+  async confirmSeatLink(request: Request, installation: PendingHomeSeatInstallation): Promise<Response> {
     const env: HomeEnv = this.env;
     if (!signupOnly(env) || !env.HOME_SEAT_LINK_SOURCE || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).confirmSeatLink(request, installation);
@@ -238,7 +243,7 @@ export class HomeAccountDirectory extends DurableObject {
     }
   }
 
-  async confirmSeatLink(request: Request, installation: HomeInstallation): Promise<Response> {
+  async confirmSeatLink(request: Request, installation: PendingHomeSeatInstallation): Promise<Response> {
     const env: HomeEnv = this.env;
     const url = new URL(request.url);
     if (!this.#accounts || !signupOnly(env) || !env.HOME_SEAT_LINK_SOURCE || url.origin !== env.HOME_ORIGIN ||
@@ -249,7 +254,7 @@ export class HomeAccountDirectory extends DurableObject {
       if (!session) return answer(401, { error: "Sign in to Home." });
       const { attempt, inn, holder, nick, runtime, consent } = await fieldsOf(request);
       if (consent !== "management" || typeof attempt !== "string" || !/^[0-9a-f]{64}$/.test(attempt) ||
-          typeof inn !== "string" || typeof runtime !== "string" || !runtimes.has(runtime)) return missing();
+          typeof inn !== "string" || runtime !== installation.runtime) return missing();
       const target = { accountId: session.accountId, installation: installation.id, clientId: installation.clientId, runtime };
       const proof = await env.HOME_SEAT_LINK_SOURCE.proof(attempt, target, inn);
       if (!proof || proof.holder !== holder || proof.name !== nick) return missing();
@@ -329,7 +334,7 @@ export class HomeAccountDirectory extends DurableObject {
       return !binding.create && linked.some(({ installation, id, disconnectedAt }) =>
         installation === binding.installation && id === binding.agent && disconnectedAt === null);
     }
-    if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, "other");
+    if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, binding.runtime);
     return (await store.homeAgentsFor(binding.accountId)).some(({ holder }) => holder === binding.agent);
   }
 

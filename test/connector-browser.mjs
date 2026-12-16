@@ -86,10 +86,21 @@ try {
     console.log(name + " approval form reached the selected inn with the correct browser Origin");
   }
   env.HOME_PLUGIN_CONNECT = env.HOME_SIGNUP_ONLY = "true";
+  let activeOwner;
   env.HOME_BROWSER = {
-    browser: () => Response.json({ accountId: "fixture-owner" }),
-    connectOwner: () => ({ accountId: "fixture-owner", session: "fixture-session",
-      agents: [{ id: "agent-fixture", name: "Fixture agent" }] }),
+    browser(request) {
+      const action = new URL(request.url).pathname.split("/").at(-1);
+      if (action === "logout") {
+        activeOwner = null;
+        return new Response(null, { status: 204 });
+      }
+      if (action === "code") return Response.json({ challengeId: "fixture-challenge", expiresAt: Date.now() + 60000 }, { status: 202 });
+      if (action === "verify") activeOwner = "fixture-owner";
+      return activeOwner ? Response.json({ accountId: activeOwner }) : Response.json({}, { status: 401 });
+    },
+    connectOwner: () => activeOwner && ({ accountId: activeOwner, session: activeOwner + "-session",
+      agents: activeOwner === "fixture-owner" ? [{ id: "agent-fixture", name: "Fixture agent" }]
+        : [{ id: "agent-wrong", name: "Wrong account agent" }] }),
   };
   env.HOME_ASSETS = { fetch(request) {
     const path = new URL(request.url).pathname;
@@ -110,7 +121,8 @@ try {
   const heading = (words) => "document.querySelector('h1')?.textContent === " + JSON.stringify(words);
   const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
     .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
-  for (const [name, width, height, hostname] of [["desktop", 1280, 800, "127.0.0.1"], ["phone", 390, 844, "localhost"]]) {
+  for (const [name, width, height, hostname] of [["desktop", 1440, 900, "127.0.0.1"], ["phone", 375, 812, "localhost"]]) {
+    activeOwner = "wrong-fixture-account";
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
     const callback = codexCallback(hostname, server.address().port);
     const params = new URLSearchParams({
@@ -121,12 +133,26 @@ try {
     await onScreen(heading("Connect an agent"), name + " opens the plugin entry");
     await click("a", "Continue");
     await onScreen("!!document.querySelector('.doorCard a')", name + " can resume sign-in");
-    assert.match(await call("document.body.textContent"), /fixture-owner/);
+    assert.match(await call("document.body.textContent"), /wrong-fixture-account/);
     await click("a", "Continue");
     await onScreen(heading("Choose an agent"), name + " opens the owner choice");
+    assert.match(await call("document.body.textContent"), /Wrong account agent/);
+    await click("button", "Switch account");
+    await onScreen("!!document.querySelector('#home-sign-in-email')", name + " can switch accounts");
+    await call("document.querySelector('#home-sign-in-email').value = 'owner@example.test'");
+    await click("button", "Send code");
+    await onScreen("!!document.querySelector('#home-sign-in-code')", name + " can verify a new account");
+    await call("document.querySelector('#home-sign-in-code').value = '123456'");
+    await click("button", "Sign in");
+    await onScreen("!!document.querySelector('.doorCard a')", name + " can resume with a different account");
+    await click("a", "Continue");
+    await onScreen(heading("Choose an agent"), name + " returns to the owner choice");
+    assert.match(await call("document.body.textContent"), /fixture-owner/);
+    assert.doesNotMatch(await call("document.body.textContent"), /Wrong account agent/);
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
     await click("button", name === "desktop" ? "Fixture agent · ixture" : "Create new");
     await onScreen(heading("Approve agent connection"), name + " sees the exact consent");
+    assert.match(await call("document.body.textContent"), /Runtime: Codex/);
     assert.match(await call("document.body.textContent"), /Room access: none. Chat actions: none./);
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
     const screenshot = await cdp("Page.captureScreenshot");
@@ -138,7 +164,7 @@ try {
       throw new Error(name + " callback missing; connector POST status codes: " + agentPosts.join(", "), { cause: error });
     }
     assert.deepEqual(callbacks.at(-1), { host: new URL(callback).host, state: name, issuer: local, code: true });
-    console.log(name + " Pony Connect walked Continue, owner choice, consent, and callback at " + width + " px");
+    console.log(name + " Pony Connect walked Continue, account switch, owner choice, consent, and callback at " + width + " px");
   }
 } finally {
   await close();

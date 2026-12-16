@@ -82,7 +82,7 @@ export class ConnectorHomeSeatLinks extends WorkerEntrypoint {
     if (!home || request.method !== "GET" || new URL(request.url).origin !== env.CONNECTOR_ORIGIN) return null;
     const pending = await this.#pending(request, oauthRequest);
     const owner = pending && await home.connectOwner(request);
-    return owner && pending ? { installation: pending.id, clientId: pending.clientId, accountId: owner.accountId } : null;
+    return owner && pending ? { installation: pending.id, clientId: pending.clientId, runtime: pending.runtime, accountId: owner.accountId } : null;
   }
 
   async ownerPage(request: Request, oauthRequest: string, linkDetails: {
@@ -90,7 +90,7 @@ export class ConnectorHomeSeatLinks extends WorkerEntrypoint {
   }): Promise<Response> {
     const target = await this.target(request, oauthRequest);
     const { attempt, inn, holder, nick, runtime } = linkDetails;
-    if (!target || !OPAQUE.test(attempt)) return homeAgentError(404);
+    if (!target || !OPAQUE.test(attempt) || runtime !== target.runtime) return homeAgentError(404);
     return page("Link an existing seat", paragraph("Pony account: " + target.accountId)
       + paragraph("Seat: " + linkDetails.nick + " · " + linkDetails.holder)
       + paragraph("Inn: " + linkDetails.inn)
@@ -252,9 +252,11 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   }
   const account = paragraph("Signed in to Pony account " + owner.accountId + ".")
     + formFor({ action: "switch" }, "Switch account");
+  const app = paragraph("Agent app: " + attempt.app)
+    + (attempt.runtime === "codex" ? paragraph("Runtime: Codex") : "");
   const cancel = formFor({ action: "deny" }, "Cancel");
   const choices = owner.agents;
-  if (!posting) return page("Choose an agent", account + paragraph("Agent app: " + attempt.app)
+  if (!posting) return page("Choose an agent", account + app
     + (owner.reserved ? "" : formFor({ action: "create" }, "Create new"))
     + heading("Connect existing")
     + (choices.length ? choices.map(({ id, name }) => formFor({ action: "select", agent: id }, name + " · " + id.slice(-6))).join("")
@@ -277,7 +279,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     accountId: owner.accountId, session: owner.session, agent, name, create,
   })) return agentRestart();
   return page("Approve agent connection", account
-    + paragraph("Agent app: " + attempt.app)
+    + app
     + paragraph("Agent: " + name + (create ? " (create new)" : " · " + agent))
     + paragraph("Room access: none. Chat actions: none.")
     + paragraph("Approval returns you to " + attempt.back + ".")

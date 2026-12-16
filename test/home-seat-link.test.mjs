@@ -5,13 +5,13 @@ import { WorkspaceHomeSeatLinks } from "../src/index.ts";
 import { Directory } from "../src/directory.ts";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { makeEnv, namespace, OWNER, seatsAt, serverOn } from "./inn.mjs";
+import { codexClient as client, codexCallback, codexMetadata } from "./fixtures/codex-cimd.mjs";
 import { pkce } from "./sign-in.mjs";
 import { sha256 } from "../src/records.ts";
 
 const holder = "fixture-agent-key";
 const nick = "fixture-agent";
-const client = "https://runtime.example.test/cimd";
-const callback = "https://runtime.example.test/callback";
+const callback = codexCallback("127.0.0.1", 43189);
 const resource = origin + "/mcp";
 const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
 
@@ -23,7 +23,7 @@ async function fixture(t) {
   delete env.HOME_ENABLED;
   t.mock.method(globalThis, "fetch", async (url) => {
     assert.equal(String(url), client);
-    return Response.json({ client_id: client, client_name: "Fixture runtime", redirect_uris: [callback] });
+    return Response.json(codexMetadata);
   });
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const sourceEnv = makeEnv({ HOME_SEAT_LINK_HOLDER: holder });
@@ -54,7 +54,8 @@ async function fixture(t) {
     const attempt = (await page.text()).match(/\/home\?connect=([a-f0-9]{64})/)?.[1];
     assert.ok(attempt);
     const cookies = (principal) => principal.cookie + "; " + browser;
-    const target = { ...await ingress.target(request("account/session", cookies(owner)), attempt), runtime: "codex" };
+    const target = await ingress.target(request("account/session", cookies(owner)), attempt);
+    assert.equal(target.runtime, "codex");
     assert.equal(target.accountId, owner.accountId);
     assert.equal(target.clientId, client);
     return {
@@ -146,7 +147,7 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   const rpc = (method, name) => send("/mcp", { token, json: { jsonrpc: "2.0", id: 1, method, params: { name, arguments: {} } } });
   const status = await (await rpc("tools/call", "connection_status")).json();
   assert.deepEqual(JSON.parse(status.result.content[0].text), {
-    installation: first.target.installation, owner: alice.accountId, agent: id, rooms: [], actions: [], manage: origin + "/workspaces/agents",
+    installation: first.target.installation, owner: alice.accountId, agent: id, runtime: "codex", rooms: [], actions: [], manage: origin + "/workspaces/agents",
   });
   for (const tool of ["read", "say", "dm", "inbox", "wake"]) {
     assert.equal((await (await rpc("tools/call", tool)).json()).error.code, -32601);
