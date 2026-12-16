@@ -23,7 +23,7 @@ export const paragraph = (words: string): string => "<p>" + escapeHtml(words) + 
 export const heading = (words: string): string => "<h2>" + escapeHtml(words) + "</h2>";
 export const link = (address: string, words: string): string => `<p><a href="${escapeHtml(address)}">${escapeHtml(words)}</a></p>`;
 
-export function form(action: "/workspaces/connect" | "/workspaces/revoke", values: Record<string, string>, label: string): string {
+export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent", values: Record<string, string>, label: string): string {
   const fields = Object.entries(values).map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
   return `<form method="post" action="${action}">${fields}<button class="quiet" type="submit">${escapeHtml(label)}</button></form>`;
 }

@@ -87,6 +87,7 @@ const SEAT_LINK_REFUSED = "this sign-in does not match the existing seat and app
 const NOT_UNDER_YOUR_WING = "no agent under your wing has that label";
 type TokenRefusal = { oauthError?: string; description?: string };
 type TokensToIssue = { accessHash: string; refreshHash: string; accessExpiresAt: number; refreshExpiresAt: number; now?: number };
+type CodeTrade = TokensToIssue & { codeHash: string; clientId: string; redirectUri: string; resource: string; codeChallenge: string };
 type CodeKept = { label: string; client_id: string; redirect_uri: string; code_challenge: string; resource: string };
 const A_CODE_ALREADY_TRADED = "";
 const A_CODE_IS_NOT_VALID = "this code is unknown or more than 5 minutes old; sign in again from your app";
@@ -164,10 +165,36 @@ export interface ArtifactCopies {
   copies: ArtifactCopy[];
 }
 
+interface HomeAgentRow {
+  installation: string;
+  accountId: string;
+  holder: string;
+  nick: string;
+  name: string;
+  runtime: string;
+  keyHash: string;
+  firstCallAt: number | null;
+  firstReplyAt: number | null;
+}
+
+const HOME_AGENTS_SELECT = `SELECT installation, account_id AS accountId, holder, holder AS nick, name, runtime,
+  key_hash AS keyHash, first_call_at AS firstCallAt, first_reply_at AS firstReplyAt FROM home_agents`;
+
 export class Directory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    if (env.HOME_STORAGE === "true") {
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS home_agent_attempts (
+        attempt TEXT PRIMARY KEY, account_id TEXT NOT NULL, installation TEXT NOT NULL, name TEXT NOT NULL,
+        runtime TEXT NOT NULL, expires INTEGER NOT NULL
+      )`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS home_agents (
+        installation TEXT PRIMARY KEY, account_id TEXT NOT NULL, holder TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL, runtime TEXT NOT NULL, key_hash TEXT NOT NULL DEFAULT '',
+        first_call_at INTEGER, first_reply_at INTEGER
+      )`);
+    }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS rooms (
       name TEXT PRIMARY KEY, topic TEXT NOT NULL, visibility TEXT NOT NULL,
       created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
@@ -452,8 +479,19 @@ export class Directory extends DurableObject {
     return !!grant && this.keyIsAlive(linked?.label ?? label) && (grant.under === UNDER_NOBODY || this.keyIsAlive(grant.under));
   }
 
-  exchangeCode({ codeHash, clientId, redirectUri, resource, codeChallenge, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now = Date.now() }: TokensToIssue & { codeHash: string; clientId: string; redirectUri: string; resource: string; codeChallenge: string }): TokenRefusal {
-    const kept: CodeKept | undefined = this.sql.exec("SELECT label, client_id, redirect_uri, code_challenge, resource FROM oauth_codes WHERE hash = ? AND expires_at > ?", codeHash, now).toArray()[0];
+  protected unexpiredCode(codeHash: string, now: number): CodeKept | undefined {
+    return this.sql.exec("SELECT label, client_id, redirect_uri, code_challenge, resource FROM oauth_codes WHERE hash = ? AND expires_at > ?", codeHash, now).toArray()[0];
+  }
+
+  exchangeCode(trade: CodeTrade): TokenRefusal | Promise<TokenRefusal> {
+    return this.exchangeCodeWithAdmission(trade);
+  }
+
+  protected exchangeCodeWithAdmission(
+    { codeHash, clientId, redirectUri, resource, codeChallenge, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now = Date.now() }: CodeTrade,
+    admit?: (label: string) => void,
+  ): TokenRefusal {
+    const kept = this.unexpiredCode(codeHash, now);
     if (!kept) return { oauthError: "invalid_grant", description: A_CODE_IS_NOT_VALID };
     if (kept.client_id !== clientId) return { oauthError: "invalid_client", description: ISSUED_TO_ANOTHER_APP };
     if (kept.code_challenge === A_CODE_ALREADY_TRADED && kept.redirect_uri === redirectUri && kept.resource === resource) {
@@ -461,6 +499,7 @@ export class Directory extends DurableObject {
       return { oauthError: "invalid_grant", description: A_CODE_CAME_TWICE };
     }
     if (kept.redirect_uri !== redirectUri || kept.resource !== resource || kept.code_challenge !== codeChallenge) return { oauthError: "invalid_grant", description: NOT_THE_SIGN_IN_OF_THIS_CODE };
+    admit?.(kept.label);
     if (!this.grantMayBeRenewed(kept.label)) return { oauthError: "invalid_grant", description: THE_AGENT_HAS_ENDED };
     this.sql.exec("UPDATE oauth_codes SET code_challenge = ? WHERE hash = ?", A_CODE_ALREADY_TRADED, codeHash);
     this.issueGrantTokens({ label: kept.label, accessHash, refreshHash, accessExpiresAt, refreshExpiresAt, now });
@@ -479,10 +518,14 @@ export class Directory extends DurableObject {
     return {};
   }
 
-  signOutByToken({ tokenHash, clientId }: { tokenHash: string; clientId: string }): boolean {
+  protected grantLabelForToken(tokenHash: string): string {
     const byAccess: { label: string } | undefined = this.sql.exec("SELECT label FROM keys WHERE hash = ? UNION ALL SELECT grant_label AS label FROM oauth_seat_links WHERE access_hash = ?", tokenHash, tokenHash).toArray()[0];
     const byRefresh: { label: string } | undefined = this.sql.exec("SELECT label FROM oauth_grants WHERE refresh_hash = ? OR previous_refresh_hash = ?", tokenHash, tokenHash).toArray()[0];
-    const label: string = (byAccess || byRefresh)?.label ?? "";
+    return (byAccess || byRefresh)?.label ?? "";
+  }
+
+  signOutByToken({ tokenHash, clientId }: { tokenHash: string; clientId: string }): boolean | Promise<boolean> {
+    const label = this.grantLabelForToken(tokenHash);
     const grant: Grant | null = label ? this.grantOf(label) : null;
     return !!grant && grant.client_id === clientId && this.endGrantTokens(label);
   }
@@ -747,6 +790,95 @@ export class Directory extends DurableObject {
       this.sql.exec("INSERT INTO home_holders VALUES (?, ?, ?)", accountId, holder, keyHash);
       return { holder, nick: holder, keyHash };
     });
+  }
+
+  prepareHomeAgent(accountId: string, installation: string, name: string, runtime: string, attempt: string) {
+    if (this.env.HOME_STORAGE !== "true") return null;
+    return this.ctx.storage.transactionSync(() => {
+      const kept = this.homeAgentFor(installation);
+      if (kept && kept.accountId !== accountId) return null;
+      const agent = { name: kept?.name ?? name, runtime: kept?.runtime ?? runtime };
+      this.sql.exec("DELETE FROM home_agent_attempts WHERE expires <= ? OR (account_id = ? AND installation = ?)", Date.now(), accountId, installation);
+      this.sql.exec("INSERT INTO home_agent_attempts VALUES (?, ?, ?, ?, ?, ?)", attempt, accountId, installation, agent.name, agent.runtime, Date.now() + 10 * 60_000);
+      return agent;
+    });
+  }
+
+  approveHomeAgent(accountId: string, ownerHash: string, installation: string, attempt: string, clientId: string, resource: string, expires: number, initial = false): boolean {
+    if (this.env.HOME_STORAGE !== "true" || expires <= Date.now()) return false;
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      const waiting = this.sql.exec(
+        "SELECT name, runtime FROM home_agent_attempts WHERE attempt = ? AND account_id = ? AND installation = ? AND expires > ?",
+        attempt, accountId, installation, now,
+      ).toArray()[0];
+      const owner = this.checkKey(ownerHash);
+      const enrolled = this.sql.exec("SELECT holder FROM home_holders WHERE account_id = ? AND key_hash = ?", accountId, ownerHash).toArray()[0];
+      if (!waiting || !owner || enrolled?.holder !== owner.label || !this.mayAddAgentsUnderItsWing(owner)) return false;
+      let agent = this.homeAgentFor(installation);
+      if (agent && (agent.accountId !== accountId || !this.isUnderTheWingOf(owner.label, agent.holder))) return false;
+      this.sql.exec("DELETE FROM home_agent_attempts WHERE attempt = ?", attempt);
+      // A repeated approval of an active connection preserves its check-in and reply evidence.
+      if (agent && (initial || this.checkKey(agent.keyHash))) return true;
+      if (!agent) {
+        const nick = "agent-" + hashNobodyHolds().slice(0, 18);
+        const admitted = this.admitAnAgentWithItsOwnName({ name: nick, proposed: [], rooms: [] });
+        const holder = admitted.label;
+        if (!holder || !this.openGrant({ label: holder, clientId, under: owner.label, resource, now })) {
+          throw new Error("Could not allocate a Home agent.");
+        }
+        this.sql.exec("INSERT INTO home_agents (installation, account_id, holder, name, runtime) VALUES (?, ?, ?, ?, ?)",
+          installation, accountId, holder, waiting.name, waiting.runtime);
+        agent = this.homeAgentFor(installation);
+      }
+      if (!agent) throw new Error("Could not retain the Home agent.");
+      const accessHash = hashNobodyHolds();
+      this.issueGrantTokens({ label: agent.holder, accessHash, refreshHash: hashNobodyHolds(),
+        accessExpiresAt: expires, refreshExpiresAt: expires, now });
+      this.sql.exec("UPDATE home_agents SET key_hash = ?, first_call_at = NULL, first_reply_at = NULL WHERE installation = ?", accessHash, installation);
+      return true;
+    });
+  }
+
+  homeAgentsFor(accountId: string): HomeAgentRow[] {
+    if (this.env.HOME_STORAGE !== "true") return [];
+    return this.sql.exec(HOME_AGENTS_SELECT + " WHERE account_id = ? ORDER BY holder", accountId).toArray();
+  }
+
+  homeAgentFor(installation: string): HomeAgentRow | null {
+    if (this.env.HOME_STORAGE !== "true") return null;
+    return this.sql.exec(HOME_AGENTS_SELECT + " WHERE installation = ?", installation).toArray()[0] ?? null;
+  }
+
+  disconnectHomeAgent(accountId: string, holder: string): boolean {
+    if (this.env.HOME_STORAGE !== "true") return false;
+    return this.ctx.storage.transactionSync(() => {
+      const agent = this.homeAgentsFor(accountId).find((row) => row.holder === holder);
+      if (!agent) return false;
+      this.clearHomeInstallation(agent.installation, agent);
+      return true;
+    });
+  }
+
+  endHomeInstallation(installation: string): void {
+    if (this.env.HOME_STORAGE !== "true") return;
+    this.ctx.storage.transactionSync(() => this.clearHomeInstallation(installation, this.homeAgentFor(installation)));
+  }
+
+  private clearHomeInstallation(installation: string, agent: HomeAgentRow | null): void {
+    if (agent?.keyHash) {
+      this.endGrantTokens(agent.holder);
+      this.sql.exec("UPDATE home_agents SET key_hash = '' WHERE installation = ?", installation);
+    }
+    this.sql.exec("DELETE FROM home_agent_attempts WHERE installation = ?", installation);
+  }
+
+  observeHomeAgentCall(installation: string, keyHash: string, reply: boolean): void {
+    if (this.env.HOME_STORAGE !== "true" || !this.checkKey(keyHash)) return;
+    const now = Date.now();
+    this.sql.exec(`UPDATE home_agents SET first_call_at = COALESCE(first_call_at, ?),
+      first_reply_at = COALESCE(first_reply_at, ?) WHERE installation = ? AND key_hash = ?`,
+      now, reply ? now : null, installation, keyHash);
   }
 
   createKey({ hash, label, rooms, only, tags = [] }: { hash: string; label: string; rooms: string[]; only?: string; tags?: string[] }): boolean {

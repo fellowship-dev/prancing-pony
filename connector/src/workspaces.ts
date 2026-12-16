@@ -1,3 +1,4 @@
+import type { HomeBrowserService } from "../../home/worker.ts";
 import { mcpDoorAt, SCOPE } from "../../src/oauth.ts";
 
 const CLIENT_DOCUMENT = "https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client.json";
@@ -15,9 +16,11 @@ export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
   HOME_ENABLED?: string;
   HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_BROWSER?: { browser(request: Request, trustedNetwork: string): Promise<Response> };
+  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent">;
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
+
+export const homeBinding = (env: ConnectorEnv) => env.HOME_ENABLED === "true" ? env.HOME_BROWSER : undefined;
 
 export function workspaces(env: ConnectorEnv): Workspace[] {
   const routes = Object.entries(env.CONNECTOR_WORKSPACES);
@@ -25,7 +28,7 @@ export function workspaces(env: ConnectorEnv): Workspace[] {
   return routes.map(([id, { name, origin, binding }]) => {
     const url = new URL(origin);
     const service = env[binding];
-    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !name || name.length > 80 || url.origin !== origin
+    if ((id === "home" && homeBinding(env)) || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !name || name.length > 80 || url.origin !== origin
       || url.protocol !== "https:" || origin === env.CONNECTOR_ORIGIN || used.has(origin)
       || !/^INN_[A-Z0-9_]+$/.test(binding) || typeof service?.fetch !== "function") {
       throw new Error("invalid connector workspace binding");

@@ -1,11 +1,15 @@
+import type { HomeAgentStart } from "../../home/worker.ts";
 import { Directory } from "../../src/directory.ts";
 import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
 import { sha256 } from "../../src/records.ts";
-import { approvalAt, callbackAt, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
+import { approvalAt, callbackAt, homeBinding, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 const MINUTE = 60 * 1000;
 export const INSTALLATION_SECONDS = 365 * 24 * 60 * 60;
+
+type HomeStart = HomeAgentStart & { installation: string };
+type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
 type Browser = { browser: string; installation: string };
 type Pending = Browser & { workspace: string; origin: string; request: string; verifier: string };
@@ -34,6 +38,13 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_requests (request TEXT PRIMARY KEY, browser TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending (state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_links (installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, nick TEXT NOT NULL, access TEXT NOT NULL, refresh TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY (installation, workspace))");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_starts (
+      browser TEXT PRIMARY KEY, installation TEXT NOT NULL UNIQUE, accountId TEXT NOT NULL,
+      name TEXT NOT NULL, runtime TEXT NOT NULL, request TEXT NOT NULL, expires INTEGER NOT NULL
+    )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_activation (
+      installation TEXT PRIMARY KEY, browser TEXT NOT NULL, accountId TEXT NOT NULL, name TEXT NOT NULL, runtime TEXT NOT NULL, expires INTEGER NOT NULL
+    )`);
   }
 
   bindBrowser(request: string, browser: string): void {
@@ -42,9 +53,198 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("DELETE FROM connector_pending WHERE expires <= ?", Date.now());
   }
 
+  startHome(browser: string, start: HomeAgentStart): number {
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      const existing = this.sql.exec(
+        "SELECT installation, accountId, name, runtime, expires FROM connector_home_starts WHERE browser = ?", browser,
+      ).toArray()[0];
+      if (existing?.expires > now && existing.accountId === start.accountId && existing.name === start.name &&
+          existing.runtime === start.runtime) return existing.expires;
+      if (existing) {
+        this.clearHomeStart(existing.installation);
+      }
+      const expires = now + 10 * MINUTE;
+      this.sql.exec("DELETE FROM connector_home_starts WHERE expires <= ?", now);
+      this.sql.exec("DELETE FROM connector_home_activation WHERE expires <= ?", now);
+      this.sql.exec("INSERT OR REPLACE INTO connector_home_starts VALUES (?, ?, ?, ?, ?, '', ?)",
+        browser, "app-" + randomHex(10), start.accountId, start.name, start.runtime, expires);
+      return expires;
+    });
+  }
+
+  bindHomeSignIn(browser: string, request: string): boolean {
+    return !!this.sql.exec("UPDATE connector_home_starts SET request = ? WHERE browser = ? AND expires > ? RETURNING 1",
+      request, browser, Date.now()).toArray()[0];
+  }
+
+  async finishHome(browser: string, requestHash: string, accountId: string, approved: boolean): Promise<string | null> {
+    const code = "pony_ac_" + randomHex(32);
+    const codeHash = await sha256(code);
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      const start: HomeStart | undefined = this.sql.exec(
+        "SELECT installation, accountId, name, runtime FROM connector_home_starts WHERE browser = ? AND request = ? AND accountId = ? AND expires > ?",
+        browser, requestHash, accountId, now,
+      ).toArray()[0];
+      const request = start && this.signInWaiting(requestHash, now);
+      if (!request || request.resource !== mcpDoorAt(this.env.CONNECTOR_ORIGIN)) return null;
+      const issuer = this.env.CONNECTOR_ORIGIN;
+      const back = { redirectUri: request.redirect_uri, state: request.state };
+      this.sql.exec("DELETE FROM connector_requests WHERE request = ?", requestHash);
+      if (!approved) {
+        this.denySignIn({ requestHash, now });
+        this.clearHomeStart(start.installation);
+        return addressToGoBackTo(back, issuer, { error: "access_denied" });
+      }
+      const installation = start.installation;
+      this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
+      this.sentBackWithACode(request, installation, codeHash, now);
+      this.sql.exec("INSERT OR REPLACE INTO connector_home_activation VALUES (?, ?, ?, ?, ?, ?)", installation,
+        browser, accountId, start.name, start.runtime, now + 10 * MINUTE);
+      return addressToGoBackTo(back, issuer, { code });
+    });
+  }
+
+  private clearHomeStart(installation: string): void {
+    this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
+    this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
+    this.sql.exec("DELETE FROM connector_home_starts WHERE installation = ?", installation);
+  }
+
+  private tradeCode(asked: Exchange) {
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      const refusal = this.exchangeCodeWithAdmission({ ...asked, now }, (installation) => {
+        const pending = this.sql.exec(
+          "SELECT browser FROM connector_home_activation WHERE installation = ? AND expires > ?", installation, now,
+        ).toArray()[0];
+        if (!pending || !homeBinding(this.env) || this.grantOf(installation)) return;
+        const admitted = this.admitAnAgentWithItsOwnName({ name: installation, proposed: [], rooms: [] });
+        if (!admitted.label || !this.openGrant({ label: installation, clientId: asked.clientId, resource: asked.resource, now })) {
+          throw new Error("Could not retain the Home connection.");
+        }
+        const expires = now + INSTALLATION_SECONDS * 1000;
+        this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, pending.browser,
+          new URL(asked.clientId).hostname, expires);
+        this.sql.exec("UPDATE connector_home_activation SET expires = ? WHERE installation = ?", expires, installation);
+      });
+      if (!refusal.oauthError) {
+        const installation = this.appFor(asked.accessHash)?.label;
+        if (installation) this.sql.exec("DELETE FROM connector_home_starts WHERE installation = ?", installation);
+      }
+      return refusal;
+    });
+  }
+
+  private async activateHome(installation: string): Promise<void> {
+    const home = homeBinding(this.env);
+    if (!home) return;
+    await this.lock(installation + ":home-consent", async () => {
+      const pending: HomeStart | undefined = this.sql.exec(
+        "SELECT installation, accountId, name, runtime FROM connector_home_activation WHERE installation = ? AND expires > ?",
+        installation, Date.now(),
+      ).toArray()[0];
+      if (!pending) return;
+      const grant = this.liveHomeInstallation(installation);
+      if (!grant) return;
+      const { id, clientId, expires } = grant;
+      try {
+        if (await home.activateAgent(pending, { id, clientId, expires })) {
+          this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
+        }
+      } catch {
+        // An authenticated request can retry activation using the same installation.
+      }
+    });
+  }
+
   installations(browser: string): { installation: string; app: string }[] {
     if (!browser) return [];
     return this.sql.exec("SELECT installation, app FROM connector_installations WHERE browser = ? AND expires > ? ORDER BY expires DESC", browser, Date.now()).toArray();
+  }
+
+  private liveHomeInstallation(installation: string) {
+    if (!homeBinding(this.env)) return null;
+    const now = Date.now();
+    const kept: { browser: string; expires: number } | undefined = this.sql.exec(
+      "SELECT browser, expires FROM connector_installations WHERE installation = ? AND expires > ?", installation, now,
+    ).toArray()[0];
+    const grant = kept && this.grantOf(installation);
+    return grant?.resource === mcpDoorAt(this.env.CONNECTOR_ORIGIN) && grant.refresh_hash
+      && grant.refresh_expires_at > now && this.grantMayBeRenewed(installation)
+      ? { id: installation, clientId: grant.client_id, expires: kept.expires, browser: kept.browser } : null;
+  }
+
+  homeInstallation(browser: string, installation: string) {
+    const kept = this.liveHomeInstallation(installation);
+    return browser && kept?.browser === browser
+      ? { id: kept.id, clientId: kept.clientId, expires: kept.expires } : null;
+  }
+
+  homeInstallationStates(installations: string[], browser: string) {
+    return installations.map((installation) => {
+      const kept = this.liveHomeInstallation(installation);
+      return { live: !!kept, inThisBrowser: !!browser && kept?.browser === browser };
+    });
+  }
+
+  async manageHomeAgent(request: Request, browser: string, installation: string): Promise<Response | null> {
+    return this.lock(installation + ":home-consent", async () => {
+      const home = homeBinding(this.env);
+      const kept = this.homeInstallation(browser, installation);
+      if (!home || !kept || this.sql.exec(
+        "SELECT 1 FROM connector_home_activation WHERE installation = ?", installation,
+      ).toArray()[0]) return null;
+      const response = await home.manageAgent(request, kept);
+      if (this.homeInstallation(browser, installation)) return response;
+      await this.endHomeInstallation(installation);
+      return null;
+    });
+  }
+
+  override exchangeCode(asked: Parameters<Directory["exchangeCode"]>[0]): ReturnType<Directory["exchangeCode"]> {
+    // The shared OAuth code replay path can also terminate the installation.
+    const installation = homeBinding(this.env) && this.unexpiredCode(asked.codeHash, asked.now ?? Date.now())?.label;
+    if (!installation) return this.tradeCode(asked);
+    return this.lock(installation + ":home-consent", async () => {
+      const wasLive = this.liveHomeInstallation(installation);
+      const result = this.tradeCode(asked);
+      if (wasLive && !this.liveHomeInstallation(installation)) await this.endHomeInstallation(installation);
+      return result;
+    });
+  }
+
+  override signOutByToken(asked: Parameters<Directory["signOutByToken"]>[0]): ReturnType<Directory["signOutByToken"]> {
+    const installation = this.grantLabelForToken(asked.tokenHash);
+    if (!installation) return super.signOutByToken(asked);
+    return this.lock(installation + ":home-consent", async () => {
+      const ended = await super.signOutByToken(asked);
+      if (ended) await this.endHomeInstallation(installation);
+      return ended;
+    });
+  }
+
+  private async endHomeInstallation(installation: string): Promise<void> {
+    this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
+    try {
+      await homeBinding(this.env)?.endInstallation(installation);
+    } catch {
+      // The connector has already ended the grant. Home status and admission check it on read.
+    }
+  }
+
+  async linkedHome(accessHash: string) {
+    const caller = this.appFor(accessHash);
+    const home = homeBinding(this.env);
+    if (!caller || !home) return null;
+    try {
+      await this.activateHome(caller.label);
+      if (!this.appFor(accessHash)) return null;
+      return (await home.installedAgent(caller.label))?.identity ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private owns(browser: string, installation: string): boolean {
@@ -89,6 +289,10 @@ export class ConnectorDirectory extends Directory {
     return this.lock(request || installation + ":" + route.id, async () => {
       if (installation ? !this.owns(browser, installation) || this.linkOf(installation, route)
         : !this.signInWaiting(request, now) || !this.sql.exec("SELECT 1 FROM connector_requests WHERE request = ? AND browser = ? AND expires > ?", request, browser, now).toArray()[0]) return null;
+      if (request) {
+        const start = this.sql.exec("SELECT installation FROM connector_home_starts WHERE browser = ? AND request = ?", browser, request).toArray()[0];
+        if (start) this.clearHomeStart(start.installation);
+      }
       this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND request = ? AND workspace = ?)", now, installation, request, route.id);
       this.sql.exec("INSERT INTO connector_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stateHash, browser, installation, route.id, route.origin, request, verifier, now + 10 * MINUTE);
       return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
@@ -190,6 +394,22 @@ export class ConnectorDirectory extends Directory {
   async callWorkspace(accessHash: string, selected: string, id: string | number, name: string, args: object): Promise<Answer> {
     const caller = this.appFor(accessHash);
     if (!caller) return { refused: "session" };
+    const home = selected === "home" && homeBinding(this.env);
+    if (home) {
+      return this.lock(caller.label + ":home", async () => {
+        if (!this.appFor(accessHash)) return { refused: "session" };
+        try {
+          await this.activateHome(caller.label);
+          if (!this.appFor(accessHash)) return { refused: "session" };
+          const answer = await home.installedAgent(caller.label, { name, args: args as Record<string, unknown> });
+          return answer?.result
+            ? { result: answer.result, workspace: answer.identity.id, nick: answer.identity.nick }
+            : { refused: "workspace" };
+        } catch {
+          return { refused: "unavailable" };
+        }
+      });
+    }
     const route = this.routes().find(({ id: found }) => found === selected);
     if (!route) return { refused: "workspace" };
     const installation: string = caller.label;
