@@ -203,11 +203,21 @@ test("verified Home starts two independent OAuth installs without any team works
   const started = await launch(alice, "First", "other");
   assert.equal(started.status, 200);
   const browser = cookieOf(started);
-  assert.deepEqual(Object.keys(await started.json()), ["endpoint", "expiresAt"]);
+  const launched = await started.json();
+  assert.match(launched.id, /^[a-f0-9]{64}$/);
+  assert.equal(launched.endpoint, origin + "/mcp");
+  const status = async (owner, cookie = browser) => (await (await call("agents/setup", owner.cookie + "; " + cookie)).json()).setup;
+  assert.equal((await status(alice)).id, launched.id);
+  assert.equal((await status(alice)).phase, "install");
+  assert.equal(await status(bob), null);
+  assert.equal(await status(alice, "unrelated=1"), null);
+  assert.equal((await call("agents/setup", browser)).status, 401);
   await begin(browser, CLAUDE, CALLBACK, "bad-redirect", { redirect_uri: "https://wrong.test/callback" }, 400);
   await begin(browser, CLAUDE, CALLBACK, "", {}, 400);
   const abandoned = await begin(browser, CLAUDE, CALLBACK, "abandoned");
   const denied = await begin(browser, CLAUDE, CALLBACK, "denied");
+  assert.equal((await status(alice)).phase, "approval");
+  assert.equal((await status(alice)).appName, "Claude (claude.ai)");
   assert.equal((await consent(abandoned, browser, alice)).status, 400);
   assert.equal((await consent(denied, browser, bob)).status, 400);
   assert.equal((await consent(denied, "", alice)).status, 400);
@@ -219,6 +229,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.deepEqual([deniedBack.searchParams.get("error"), deniedBack.searchParams.get("state"), deniedBack.searchParams.get("iss")],
     ["access_denied", "denied", origin]);
   assert.equal(deniedBack.searchParams.has("code"), false);
+  assert.equal((await status(alice)).phase, "denied");
   assert.equal((await consent(denied, browser, alice)).status, 400);
   assert.deepEqual(await agents(alice), []);
 
@@ -227,6 +238,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal(cookieOf(await call("agents/start", alice.cookie + "; " + browser, { name: "First", runtime: "other" })), browser);
   const expired = await begin(browser, CLAUDE, CALLBACK, "expired");
   store.sql.exec("UPDATE connector_home_starts SET expires = 0");
+  assert.equal((await status(alice)).phase, "expired");
   assert.equal((await consent(expired, browser, alice)).status, 400);
   const restarted = await call("agents/start", alice.cookie + "; " + browser, { name: "First", runtime: "other" });
   assert.equal(restarted.status, 200);
@@ -241,6 +253,8 @@ test("verified Home starts two independent OAuth installs without any team works
   const confirmations = await Promise.all([consent(first, browser, alice), consent(first, browser, alice)]);
   assert.deepEqual(confirmations.map(({ status }) => status).sort(), [303, 400]);
   const back = approvedAt(first, confirmations.find(({ status }) => status === 303));
+  assert.equal((await status(alice)).phase, "approved");
+  assert.equal((await status(alice)).agentId, undefined);
   assert.equal((await token(first, back, { redirect_uri: CALLBACK + "?extra=yes" })).status, 400);
   assert.equal((await token(first, back, { code_verifier: pkce().verifier })).status, 400);
   assert.equal((await token(first, back, { client_id: CLAUDE_CODE })).status, 400);
@@ -275,6 +289,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.deepEqual(firstHome.map(({ id }) => id), ["home"]);
   assert.equal((await agents(alice))[0].grants[0].status, "waiting-for-check-in");
   assert.equal((await agents(alice))[0].firstCallAt, null);
+  assert.equal((await status(alice)).agentId, firstHome[0].nick);
   assert.equal((await tool(access, "hello", { workspace: "home" }))._meta.nick, firstHome[0].nick);
   assert.equal((await agents(alice))[0].grants[0].status, "connected");
   assert.equal((await agents(alice))[0].firstReplyAt, null);

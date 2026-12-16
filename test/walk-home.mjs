@@ -4,11 +4,18 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import connector from "../connector/src/index.ts";
+import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { sha256 } from "../src/records.ts";
-import { assetsFrom } from "./inn.mjs";
+import { assetsFrom, namespace } from "./inn.mjs";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { openChrome, servePage } from "./browser.mjs";
+
+const networkFetch = globalThis.fetch;
+const { CLAUDE_CODE, ON_THIS_COMPUTER, pkce } = await import("./sign-in.mjs");
+const metadataFetch = globalThis.fetch;
+globalThis.fetch = (address, options) => String(address) === CLAUDE_CODE
+  ? metadataFetch(address, options)
+  : networkFetch(address, options);
 
 const accountPath = "/api/home/account/";
 const email = "rowan@example.test";
@@ -93,11 +100,23 @@ try {
   const mock = accountFixture();
   const page = await servePage(pagePath, mock.route);
   const service = homeServiceFixture();
+  service.edge.DIRECTORY = namespace(ConnectorDirectory, service.edge);
+  let browserCookie = "";
+  const provider = (path, { body, token } = {}) => connector.fetch(new Request(origin + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      cookie: browserCookie,
+      ...(body ? { origin } : {}),
+      ...(token ? { authorization: "Bearer " + token } : {}),
+    },
+    body,
+  }), service.edge);
   const built = at("connector/site");
   service.edge.HOME_ASSETS = assetsFrom(built);
   const canonical = await servePage(join(built, "home.html"), async (request, response) => {
     // Loopback HTTP for Chrome. The Worker and account objects still see their configured HTTPS origin.
     const headers = new Headers(request.headers);
+    if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
     headers.set("cf-connecting-ip", "203.0.113.9");
     const chunks = [];
@@ -317,8 +336,84 @@ try {
         assert.equal(await run('document.querySelectorAll("#rooms button").length'), 4);
         assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
         await click("main", "Connect my agent");
-        assert.match(await run('document.querySelector("main").innerText'), /Agent connections to your private Home/);
+        await click(".home-agents", "Claude Code");
+        await run('document.querySelector(".home-agent-setup input").value = ""; true');
+        await fill(".home-agent-setup input", "Walk agent " + width);
+        await click(".home-agents", "Continue to setup");
+        const waiting = 'document.querySelector("main").innerText.includes("Waiting for the agent app")';
+        await until(waiting);
+        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /^claude mcp add --transport http pony-home /);
+        await visit("?pane=agents", waiting);
+
+        // Use a reference OAuth client with fixture metadata and an in-process connector.
+        const keys = pkce();
+        const authorization = await provider("/oauth/authorize?" + new URLSearchParams({
+          client_id: CLAUDE_CODE, redirect_uri: ON_THIS_COMPUTER, state: "walk-" + width,
+          code_challenge_method: "S256", code_challenge: keys.challenge, response_type: "code", resource: origin + "/mcp",
+        }));
+        assert.equal(authorization.status, 200);
+        const approval = await authorization.text();
+        assert.match(approval, new RegExp("Agent: Walk agent " + width));
+        assert.match(approval, /Workspace: Home/);
+        await until('document.querySelector("main").innerText.includes("Review this request before approving access")');
+        assert.match(await run('document.querySelector("main").innerText'), /App: Claude Code \(claude.ai\)/);
+        const consent = await provider("/workspaces/home/consent", {
+          body: new URLSearchParams({ request: approval.match(/name="request" value="([a-f0-9]{64})"/)[1], consent: "home" }),
+        });
+        assert.equal(consent.status, 303);
+        const authCode = new URL(consent.headers.get("location")).searchParams.get("code");
+        const exchange = await provider("/oauth/token", { body: new URLSearchParams({
+          grant_type: "authorization_code", client_id: CLAUDE_CODE, code: authCode,
+          code_verifier: keys.verifier, redirect_uri: ON_THIS_COMPUTER, resource: origin + "/mcp",
+        }) });
+        assert.equal(exchange.status, 200);
+        const { access_token: token } = await exchange.json();
+        const tool = async (name, input = {}) => {
+          const response = await provider("/mcp", { token, body: JSON.stringify({
+            jsonrpc: "2.0", method: "tools/call", id: 1, params: { name, arguments: input },
+          }) });
+          const { result } = await response.json();
+          assert.equal(result.isError, undefined);
+          return result;
+        };
+        await tool("list_workspaces");
+        await until('document.querySelector("main").innerText.includes("Approved. In Claude Code")');
+        assert.equal(await run('document.querySelector("main").innerText.includes("Send a hello")'), false);
+        await tool("hello", { workspace: "home" });
+        await click(".home-agents", "Send a hello");
+        await until('document.querySelector("main").innerText.includes("reply directly to your hello")');
+
+        const person = await service.signIn(address);
+        const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", person.cookie, {})).json()).rooms;
+        const [question] = (await (await service.call("conversations/read", person.cookie, { room: agentRoom, peek: true })).json()).messages;
+        const reply = "Hello from the fixture agent";
+        await tool("say", { workspace: "home", room: agentRoom, re: question.seq, body: reply });
+        await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
+        assert.equal(await run(`!!${pick(".home-agents", "Connect a second runtime")}`), true);
+        await shot(`home-agent-reply-${width}`);
+        await click(".home-agents", "Connect a second runtime");
+        assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), true);
+        assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), false);
+        await click(".home-agents", "Back to My Agents");
+        await click("main", "Resume setup for Walk agent " + width);
+        await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
+        await click(".home-agents", "Open chat");
+        await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
+        assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
+        await showNavigation();
+        await click("#rooms", "My Agents");
+        await until(`document.querySelector(".home-agent-list")?.textContent.includes("Walk agent ${width}")`);
+        await click(".home-agent-list", "Open chat");
+        await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
+        assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
+        await showNavigation();
+        await click("#rooms", "My Agents");
+        await click(".home-agent-list", "Disconnect from Home");
+        await click(".home-agent-list", "Reconnect to Home");
+        await click(".home-agent-card.home-content", "Approve Home");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');
         await click("main", "Back to Chats");
+        await visit("", ready);
         await until(ready);
         await shot(`home-canonical-${width}`);
 

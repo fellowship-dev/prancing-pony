@@ -1,5 +1,7 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { homeRequest } from "./api.ts";
+import { AgentConnections } from "./agent-connections.tsx";
 import { HomeAccountGate } from "./account.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeChat, type HomeSection } from "./home.tsx";
 
@@ -18,22 +20,8 @@ interface Line {
   body: string;
 }
 
-async function conversation<T>(action: "hello" | "list_rooms" | "read", input: object, signal: AbortSignal): Promise<T> {
-  const response = await fetch("/api/home/conversations/" + action, {
-    method: "POST",
-    mode: "same-origin",
-    credentials: "same-origin",
-    cache: "no-store",
-    redirect: "error",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
-    signal,
-  });
-  if (!response.ok) throw new Error(unavailable);
-  return response.json();
-}
-
 const requestedChat = () => new URLSearchParams(location.search).get("chat") || welcome.id;
+const requestedSection = (): HomeSection => new URLSearchParams(location.search).get("pane") === "agents" ? "agents" : "chats";
 
 function ChatHistory({ chat }: { chat: HomeChat }) {
   const [lines, setLines] = useState<Line[] | null>(null);
@@ -41,7 +29,7 @@ function ChatHistory({ chat }: { chat: HomeChat }) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const load = new AbortController();
-    void conversation<{ messages: Line[] }>("read", { room: chat.id, peek: true }, load.signal).then(({ messages }) => {
+    void homeRequest<{ messages: Line[] }>("conversations/read", load.signal, { room: chat.id, peek: true }).then(({ messages }) => {
       if (!Array.isArray(messages)) throw new Error(unavailable);
       if (!load.signal.aborted) setLines(messages);
     }).catch(() => { if (!load.signal.aborted) setFailed(true); });
@@ -58,13 +46,6 @@ function ChatHistory({ chat }: { chat: HomeChat }) {
   </section>;
 }
 
-function ConnectorPane() {
-  return <section class="home-content">
-    <h2>Connect my agent</h2>
-    <p>Agent connections to your private Home aren’t available yet.</p>
-  </section>;
-}
-
 function SignedInHome({ signOut, signingOut, signOutError }: {
   signOut(): void;
   signingOut: boolean;
@@ -74,16 +55,17 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [requested, setRequested] = useState(requestedChat);
-  const [section, setSection] = useState<HomeSection>("chats");
+  const [section, setSection] = useState(requestedSection);
+  const [agentEntry, setAgentEntry] = useState<"list" | "picker" | "resume">("resume");
   const [listOpen, setListOpen] = useState(false);
   const [draft, setDraft] = useState(false);
 
   useEffect(() => {
     const load = new AbortController();
     async function open() {
-      const { nick } = await conversation<{ nick: string }>("hello", {}, load.signal);
+      const { nick } = await homeRequest<{ nick: string }>("conversations/hello", load.signal, {});
       if (typeof nick !== "string" || !nick) throw new Error(unavailable);
-      const { rooms } = await conversation<{ rooms: Room[] }>("list_rooms", {}, load.signal);
+      const { rooms } = await homeRequest<{ rooms: Room[] }>("conversations/list_rooms", load.signal, {});
       const conversations = rooms.filter(({ visibility, dm }) => visibility === "private" && dm?.names.includes(nick))
         .map(({ name, dm }) => ({ id: name, name: dm?.names.filter((person) => person !== nick).join(", ") || "Private chat" }));
       if (!load.signal.aborted) setChats(conversations);
@@ -95,27 +77,35 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
   useEffect(() => {
     const onBack = () => {
       setRequested(requestedChat());
-      openSection("chats");
+      showSection(requestedSection(), "resume");
     };
     window.addEventListener("popstate", onBack);
     return () => window.removeEventListener("popstate", onBack);
   }, []);
 
-  function openSection(next: HomeSection) {
+  function showSection(next: HomeSection, entry: typeof agentEntry) {
     setListOpen(false);
     setDraft(false);
+    setAgentEntry(entry);
     setSection(next);
   }
 
+  function openSection(next: HomeSection, entry: typeof agentEntry = "list") {
+    const url = new URL(location.href);
+    if (next === "agents") url.searchParams.set("pane", "agents");
+    else url.searchParams.delete("pane");
+    if (url.href !== location.href) history.pushState(null, "", url);
+    showSection(next, entry);
+  }
+
   function openChat(id: string) {
-    if (id !== requested) {
-      const url = new URL(location.href);
-      if (id === welcome.id) url.searchParams.delete("chat");
-      else url.searchParams.set("chat", id);
-      history.pushState(null, "", url);
-      setRequested(id);
-    }
-    openSection("chats");
+    const url = new URL(location.href);
+    url.searchParams.delete("pane");
+    if (id === welcome.id) url.searchParams.delete("chat");
+    else url.searchParams.set("chat", id);
+    if (url.href !== location.href) history.pushState(null, "", url);
+    setRequested(id);
+    showSection("chats", "list");
   }
 
   const selected = chats?.find(({ id }) => id === requested);
@@ -136,17 +126,20 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
         <button type="button" class="quiet home-sign-out" disabled={signingOut} onClick={signOut}>Sign out</button>
       </header>
       {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
-      {section === "agents" ? <ConnectorPane />
+      {section === "agents" ? <AgentConnections key={agentEntry} entry={agentEntry} onChat={(id) => {
+        setAttempt((previous) => previous + 1);
+        openChat(id);
+      }} />
         : section === "friends" ? <p class="home-content">Friends aren’t available in Home yet.</p>
         : draft ? <section class="home-content"><p>Connect an agent to start a private chat.</p>
-          <button type="button" class="primary" onClick={() => openSection("agents")}>Connect my agent</button></section>
+          <button type="button" class="primary" onClick={() => openSection("agents", "picker")}>Connect my agent</button></section>
         : <>
           {failed && <p class="home-content" role="alert">{unavailable} <button type="button" class="quiet" onClick={() => {
             setFailed(false);
             setAttempt(attempt + 1);
           }}>Try again</button></p>}
           {failed || (chats && requested === welcome.id)
-            ? <PonyWelcome intro="Connect an agent to get started in your private Home." onConnect={() => openSection("agents")} />
+            ? <PonyWelcome intro="Connect an agent to get started in your private Home." onConnect={() => openSection("agents", "picker")} />
             : chats === null ? <p class="home-content" role="status">Opening your chats…</p>
             : selected ? <ChatHistory key={selected.id} chat={selected} />
             : <p class="home-content" role="alert">This conversation is unavailable. <button type="button" class="quiet" onClick={() => openChat(welcome.id)}>Open Pony welcome</button></p>}

@@ -27,6 +27,7 @@ export interface OwnedAgent {
   name: string;
   runtime: AgentRuntime;
   chatId?: string;
+  canReconnect?: boolean;
   grants: readonly AgentGrant[];
 }
 
@@ -40,18 +41,18 @@ export interface AgentAttempt {
 }
 
 type AgentProgress =
-  | { phase: "install" }
+  | { phase: "install"; note?: string }
   | { phase: "approval" | "denied" | "expired" | "approved" | "checked-in"; attempt: AgentAttempt }
   | { phase: "replied"; attempt: AgentAttempt; chatId: string; reply: string };
 
 export type AgentSetup =
   | { view: "list" }
-  | { view: "picker"; workspace: AgentWorkspace; anotherRuntime?: true }
+  | { view: "picker"; workspace: AgentWorkspace; anotherRuntime?: true; excludeRuntime?: AgentRuntime }
   | {
       view: "setup";
       workspace: AgentWorkspace;
       runtime: AgentRuntime;
-      instructions: { text: string; validation: "preview" | "verified" };
+      instructions?: { text: string; validation: "preview" | "verified" | "documented" };
       progress: AgentProgress;
     };
 
@@ -74,12 +75,17 @@ export interface HomeAgentsProps {
   onChooseRuntime(runtime: AgentRuntime, workspaceId: string): void;
   onCloseSetup(): void;
   onCopy(text: string): Promise<void>;
-  onOpenApproval(target: AttemptTarget): void | Promise<void>;
+  onOpenApproval?(target: AttemptTarget): void | Promise<void>;
   onResume(target: AttemptTarget): void | Promise<void>;
   onOpenChat(chatId: string): void;
   onReconnect(target: GrantTarget): void | Promise<void>;
   onDisconnect(target: GrantTarget): void | Promise<void>;
   onAddSecondRuntime(target: AttemptTarget): void;
+  nameEditor?: { name: string; change(name: string): void; start(): Promise<void> };
+  approvalInRuntime?: boolean;
+  sendHello?: () => Promise<void>;
+  chatReady?: boolean;
+  retryStart?: () => Promise<void>;
 }
 
 const grantStatus = {
@@ -151,11 +157,11 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                         <h4>{grant.workspace.name}</h4>
                         <p>{grantStatus[grant.status]}</p>
                         {!disconnected && <Permissions entries={grant.permissions} />}
-                        <AsyncAction
+                        {disconnected && agent.canReconnect === false ? <p>Reconnect from the original signed-in installation browser, while its app session is active.</p> : <AsyncAction
                           label={disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}
                           run={() => disconnected ? onReconnect(target) : onDisconnect(target)}
-                        />
+                        />}
                       </li>
                     );
                   })}
@@ -177,7 +183,7 @@ type SetupView = Extract<AgentSetup, { view: "setup" }>;
 
 function CopySetup({ runtime, instructions, onCopy }: {
   runtime: AgentRuntime;
-  instructions: SetupView["instructions"];
+  instructions: NonNullable<SetupView["instructions"]>;
   onCopy: HomeAgentsProps["onCopy"];
 }) {
   const [feedback, setFeedback] = useState("");
@@ -192,10 +198,15 @@ function CopySetup({ runtime, instructions, onCopy }: {
   return (
     <>
       {instructions.validation === "preview" && <p>Preview only. Setup instructions haven’t been verified for this client.</p>}
-      {runtime === "other" && <p>Requires a client that supports MCP Streamable HTTP with OAuth.</p>}
-      {instructions.validation === "verified" && (
+      {runtime === "other" && <p>Requires MCP Streamable HTTP, OAuth and a Client ID Metadata Document.</p>}
+      {instructions.validation !== "preview" && (
         <p>{runtime === "other" ? "Add this URL to your MCP client." : `Run this command in a terminal to add Pony to ${runtimeNames[runtime]}.`}</p>
       )}
+      {instructions.validation === "documented" && <p>{{
+        codex: "If sign-in doesn’t open, run codex mcp login pony-home.",
+        "claude-code": "In Claude Code, open /mcp, choose pony-home, then authenticate.",
+        other: "Start OAuth sign-in from your client.",
+      }[runtime]} Use this same browser for approval.</p>}
       <pre><code>{instructions.text}</code></pre>
       <button type="button" onClick={copy}>{copyLabels[runtime]}</button>
       <p role="status">{feedback}</p>
@@ -210,7 +221,11 @@ function SetupProgress({ setup, actions }: {
   const { progress, runtime, workspace } = setup;
   const runtimeLabel = runtime === "other" ? "the MCP client" : runtimeNames[runtime];
   if (progress.phase === "install" || progress.attempt.runtime !== runtime || progress.attempt.workspaceId !== workspace.id) {
-    return <p role="status">Waiting for {runtimeLabel} to request approval.</p>;
+    if (actions.nameEditor || !setup.instructions) return null;
+    return <>
+      <p role="status">{progress.phase === "install" && progress.note ? progress.note : `Waiting for ${runtimeLabel} to request approval.`}</p>
+      {actions.retryStart && <AsyncAction label="Restart setup" failure="Couldn’t restart setup. Try again." run={actions.retryStart} />}
+    </>;
   }
   const { attempt } = progress;
   const target = { attemptId: attempt.id, agentId: attempt.agent.id, workspaceId: attempt.workspaceId };
@@ -218,7 +233,7 @@ function SetupProgress({ setup, actions }: {
     approval: "Review this request before approving access.",
     denied: "Approval denied. You can try again.",
     expired: "Approval link expired.",
-    approved: `Approved. Waiting for ${runtimeLabel} to check in.`,
+    approved: `Approved. In ${runtimeLabel}, ask the agent to use Pony’s hello tool in workspace home.`,
     "checked-in": "Connected. Waiting for the first reply.",
     replied: "First reply received.",
   }[progress.phase];
@@ -228,15 +243,20 @@ function SetupProgress({ setup, actions }: {
       <p>App: {attempt.appName}</p>
       <Permissions entries={attempt.permissions} />
       <p role="status">{status}</p>
-      {(progress.phase === "approval" || progress.phase === "denied" || progress.phase === "expired") && (
+      {progress.phase === "approval" && actions.approvalInRuntime && <p>Open the approval page from your agent app in this browser.</p>}
+      {((progress.phase === "approval" && !actions.approvalInRuntime) || progress.phase === "denied" || progress.phase === "expired") && (
         <AsyncAction
           attemptId={attempt.id}
           primary
           label={{ approval: "Open approval", denied: "Try again", expired: "Resume setup" }[progress.phase]}
           failure={progress.phase === "approval" ? "Couldn’t open approval. Try again." : "Couldn’t restart setup. Try again."}
-          run={() => progress.phase === "approval" ? actions.onOpenApproval(target) : actions.onResume(target)}
+          run={() => progress.phase === "approval" ? actions.onOpenApproval?.(target) : actions.onResume(target)}
         />
       )}
+      {progress.phase === "checked-in" && actions.sendHello && (
+        <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />
+      )}
+      {progress.phase === "checked-in" && actions.chatReady && <p>Ask the agent to read its private Home chat and reply directly to your hello.</p>}
       {progress.phase === "replied" && (
         <>
           <blockquote>{progress.reply}</blockquote>
@@ -272,7 +292,7 @@ export function HomeAgents(props: HomeAgentsProps) {
               <h3 ref={setupHeading} tabIndex={-1}>{setup.anotherRuntime ? "Choose a second runtime" : "Choose a runtime"}</h3>
               <p>Workspace: {setup.workspace.name}</p>
               <div class="home-agent-actions">
-                {(Object.keys(runtimeNames) as AgentRuntime[]).map((runtime) => (
+                {(Object.keys(runtimeNames) as AgentRuntime[]).filter((runtime) => runtime !== setup.excludeRuntime).map((runtime) => (
                   <button type="button" key={runtime} onClick={() => props.onChooseRuntime(runtime, setup.workspace.id)}>
                     {runtimeNames[runtime]}
                   </button>
@@ -283,8 +303,14 @@ export function HomeAgents(props: HomeAgentsProps) {
             <>
               <h3 ref={setupHeading} tabIndex={-1}>Connect {runtimeNames[setup.runtime]}</h3>
               <p>Workspace: {setup.workspace.name}</p>
-              <CopySetup key={JSON.stringify([setup.workspace.id, setup.runtime, setup.instructions.text, setup.instructions.validation])}
-                runtime={setup.runtime} instructions={setup.instructions} onCopy={props.onCopy} />
+              {props.nameEditor && <div class="home-agent-actions">
+                <label>Agent name <input class="field" maxLength={60} value={props.nameEditor.name}
+                  onInput={(event) => props.nameEditor?.change(event.currentTarget.value)} /></label>
+                <AsyncAction primary label="Continue to setup" failure="Couldn’t start setup. Enter an agent name and try again."
+                  run={props.nameEditor.start} />
+              </div>}
+              {setup.instructions && <CopySetup key={JSON.stringify([setup.workspace.id, setup.runtime, setup.instructions.text, setup.instructions.validation])}
+                runtime={setup.runtime} instructions={setup.instructions} onCopy={props.onCopy} />}
               <SetupProgress key={JSON.stringify([setup.workspace.id, setup.runtime])} setup={setup} actions={props} />
             </>
           )}

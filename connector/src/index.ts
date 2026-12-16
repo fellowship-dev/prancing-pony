@@ -17,6 +17,7 @@ const OPAQUE = /^[a-f0-9]{64}$/;
 const APP_ID = /^app-[a-f0-9]{20}$/;
 const MANAGE = "/workspaces";
 const HOME_START = "/api/home/agents/start";
+const HOME_SETUP = "/api/home/agents/setup";
 const HOME_CONSENT = "/workspaces/home/consent";
 
 type ToolInput = { required?: string[]; properties?: Record<string, object> };
@@ -88,8 +89,11 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const state = saidOnceIn(url.searchParams, "state");
     if (!state && !routes.length) return page("Connect to Pony Home",
       paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
-    if (state && homeBinding(env) && await store.bindHomeSignIn(browserId, requestHash)) {
-      return page("Connect to Pony Home", paragraph("Allow " + appName + " to read and reply in private Home conversations it joins.")
+    const homeStart = state && homeBinding(env) && await store.bindHomeSignIn(browserId, requestHash, appName);
+    if (homeStart) {
+      return page("Connect to Pony Home", paragraph("Agent: " + homeStart.name)
+        + paragraph("Workspace: Home")
+        + paragraph("Allow " + appName + " to read and reply in private Home conversations it joins.")
         + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Approve Home")
         + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")
         + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
@@ -263,8 +267,30 @@ export default {
           const verified = await home.browser(forwarded, "");
           if (!verified.ok) return verified;
           const browser = cookieFrom(request) || randomHex(32);
-          const expiresAt = await current(env).startHome(await sha256(browser), await verified.json());
-          return json({ endpoint: url.origin + "/mcp", expiresAt }, 200, { "set-cookie": cookieHeader(browser) });
+          const setup = await current(env).startHome(await sha256(browser), await verified.json());
+          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, { "set-cookie": cookieHeader(browser) });
+        }
+        if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
+          const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");
+          if (!session.ok) return session;
+          const store = current(env);
+          const { accountId } = await session.json();
+          const setup = await store.homeSetup(await browserHash(request), accountId);
+          if (!setup) return json({ setup: null });
+          const { installation, runtime, name, expires, appName, request: pending, phase } = setup;
+          const inventory = await home.agentInventory(forwarded);
+          if (inventory.status !== 200) return homeAgentError(inventory.status);
+          const agent = inventory.agents.find((row) => row.installation === installation);
+          const [state] = await store.homeInstallationStates([installation], "");
+          const now = Date.now();
+          const expired = phase !== "denied" && !state?.live &&
+            (expires <= now || (phase === "approval" && !await store.signInWaiting(pending, now)) ||
+             (phase === "approved" && !await store.homeCodePending(installation, now)));
+          return json({ setup: {
+            id: await sha256(installation), runtime, name, expiresAt: expires, appName,
+            phase: expired ? "expired" : phase, endpoint: url.origin + "/mcp",
+            agentId: state?.live ? agent?.id : undefined,
+          } });
         }
         if (url.pathname === "/api/home/agents" && request.method === "GET" && !url.search) {
           const inventory = await home.agentInventory(forwarded);

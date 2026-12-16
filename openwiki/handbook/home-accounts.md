@@ -138,11 +138,22 @@ require their respective follow-on integrations.
 ## Start an agent from Home
 
 POST `/api/home/agents/start` with `name` and `runtime` from a verified
-Home session. It returns the shared MCP endpoint and an expiry. Open OAuth
-sign-in from the agent app in the same browser. **Approve Home** requires the
-original Home account, an OAuth state value, and the connector browser
-cookie. **Cancel** ends the pending Home start. Configured team workspaces
-can still be selected in the chooser.
+Home session. It returns the shared MCP endpoint, an opaque attempt ID and an
+expiry. My Agents offers the Codex and Claude Code CLI paths and the MCP URL
+for clients that support Streamable HTTP and OAuth Client ID Metadata
+Documents. Open OAuth sign-in from the agent app in the same browser.
+The approval page names the agent, app and Home grant. **Approve Home**
+requires the original Home account, an OAuth state value, and the connector
+browser cookie. **Cancel** ends the pending Home start. Configured team
+workspaces keep their own approval flow.
+
+GET `/api/home/agents/setup` returns the current attempt for the verified
+account and connector browser. It lets My Agents restore setup after a
+reload and distinguish an absent request, a pending approval, a decline,
+expiry and accepted consent. My Agents uses the inventory grant state for
+check-in. After check-in, **Send a hello** creates or opens the private DM
+and sends one retry-safe message. The reply preview requires a stored reply
+by that agent to the hello in that same DM.
 
 Token exchange issues the connector grant after validating the normal OAuth
 client, redirect, audience and PKCE proof. The first authenticated Home tool
