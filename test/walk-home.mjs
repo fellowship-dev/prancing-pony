@@ -155,7 +155,8 @@ try {
           if (await run(expression)) return;
           await new Promise((done) => setTimeout(done, 50));
         }
-        throw new Error("Home walk did not render: " + expression);
+        const shown = await run('document.body?.innerText.slice(0, 160) || ""');
+        throw new Error("Home walk did not render: " + expression + ". Page: " + shown);
       };
       const load = async (query = "", ready = '!!document.querySelector("#inns button")') => {
         const prior = await run("performance.timeOrigin");
