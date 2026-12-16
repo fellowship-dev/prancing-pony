@@ -237,8 +237,8 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     return redirect(AGENT_CONNECTIONS);
   }
   const connections = await store.agentConnections(owner.accountId);
-  return page("Agent connections", connections.length ? connections.map(({ installation, app, name }) =>
-    paragraph(name + " · " + app) + form(AGENT_CONNECTIONS, { installation }, "Disconnect")).join("")
+  return page("Agent connections", connections.length ? connections.map(({ installation, app, name, status }) =>
+    paragraph(name + " · " + app) + paragraph(status === "connected" ? "Connected" : "Waiting for check-in") + form(AGENT_CONNECTIONS, { installation }, "Disconnect")).join("")
     : paragraph("There are no active agent connections for this Pony account."));
 }
 

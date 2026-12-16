@@ -19,7 +19,7 @@ type HomeSetupRow = HomeStart & {
 type AgentChoice = { accountId: string; session: string; agent: string; name: string; runtime: "codex" | "other"; create: boolean };
 type AgentSignIn = {
   browser: string; installation: string; app: string; back: string; decision: string;
-  choice: string; approved: number;
+  choice: string; approved: number; firstCheckInAt: number | null;
 };
 type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
@@ -67,8 +67,14 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_signins (
       request TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL UNIQUE,
       app TEXT NOT NULL, back TEXT NOT NULL, expires INTEGER NOT NULL,
-      decision TEXT NOT NULL DEFAULT '', account TEXT NOT NULL DEFAULT '', choice TEXT NOT NULL DEFAULT '', approved INTEGER NOT NULL DEFAULT 0
+      decision TEXT NOT NULL DEFAULT '', account TEXT NOT NULL DEFAULT '', choice TEXT NOT NULL DEFAULT '', approved INTEGER NOT NULL DEFAULT 0,
+      firstCheckInAt INTEGER
     )`);
+    try {
+      this.sql.exec("SELECT firstCheckInAt FROM connector_agent_signins LIMIT 0");
+    } catch {
+      this.sql.exec("ALTER TABLE connector_agent_signins ADD COLUMN firstCheckInAt INTEGER");
+    }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_activation (
       installation TEXT PRIMARY KEY, browser TEXT NOT NULL, accountId TEXT NOT NULL, name TEXT NOT NULL, runtime TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
@@ -91,7 +97,7 @@ export class ConnectorDirectory extends Directory {
     const now = Date.now();
     const waiting = this.signInWaiting(request, now);
     if (!waiting) return;
-    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved FROM connector_agent_signins
+    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved, firstCheckInAt FROM connector_agent_signins
       WHERE browser = ? AND request = ? AND expires > ? AND approved = 0`, browser, request, now).toArray()[0];
     const runtime = waiting.client_id === CODEX_CLIENT ? "codex" : "other";
     if (attempt) return { ...attempt, runtime, callbackOrigin: new URL(waiting.redirect_uri).origin } as const;
@@ -144,13 +150,16 @@ export class ConnectorDirectory extends Directory {
     return !!this.agentConnection(installation);
   }
 
-  agentConnections(account: string): { installation: string; app: string; name: string }[] {
+  agentConnections(account: string) {
     const rows: AgentSignIn[] = this.sql.exec(`SELECT attempts.* FROM connector_agent_signins AS attempts
       JOIN connector_installations AS installs ON attempts.installation = installs.installation
       JOIN oauth_grants AS grants ON attempts.installation = grants.label
       WHERE attempts.account = ? AND attempts.approved = 1 AND installs.expires > ?
         AND grants.refresh_expires_at > ? AND grants.refresh_hash <> ''`, account, Date.now(), Date.now()).toArray();
-    return rows.map(({ installation, app, choice }) => ({ installation, app, name: (JSON.parse(choice) as AgentChoice).name }));
+    return rows.map(({ installation, app, choice, firstCheckInAt }) => ({
+      installation, app, name: (JSON.parse(choice) as AgentChoice).name, firstCheckInAt,
+      status: firstCheckInAt === null ? "waiting-for-check-in" : "connected",
+    } as const));
   }
 
   async disconnectAgent(account: string, installation: string): Promise<boolean> {
@@ -171,9 +180,10 @@ export class ConnectorDirectory extends Directory {
       if (!this.appFor(accessHash)) return null;
       const { session, ...choice }: AgentChoice = JSON.parse(connection.choice);
       const retained = await home.retainConnectAgent({ ...choice, installation: connection.installation });
-      return retained && this.appFor(accessHash)
-        ? { installation: connection.installation, owner: choice.accountId, agent: choice.agent, runtime: choice.runtime, rooms: [], actions: [] }
-        : null;
+      if (!retained || !this.appFor(accessHash)) return null;
+      this.sql.exec("UPDATE connector_agent_signins SET firstCheckInAt = ? WHERE installation = ? AND firstCheckInAt IS NULL",
+        Date.now(), connection.installation);
+      return { installation: connection.installation, owner: choice.accountId, agent: choice.agent, runtime: choice.runtime, rooms: [], actions: [] };
     });
   }
 
