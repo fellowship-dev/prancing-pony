@@ -49,12 +49,18 @@ try {
       };
       const pick = (scope, label) => `[...document.querySelectorAll("${scope} button")].find(button => (button.getAttribute("aria-label") || button.textContent.trim()) === ${JSON.stringify(label)})`;
       const click = async (scope, label) => {
-        const point = await run(`(() => {
+        const hitTest = `(() => {
           const button = ${pick(scope, label)};
+          if (!button) return null;
           const box = button.getBoundingClientRect();
           const x = box.left + box.width / 2, y = box.top + box.height / 2;
           return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
-        })()`);
+        })()`;
+        let point = await run(hitTest);
+        for (let attempts = 0; !point && attempts < 30; attempts++) {
+          await frame();
+          point = await run(hitTest);
+        }
         assert.ok(point, label + " is visible and tappable");
         for (const type of ["mousePressed", "mouseReleased"]) {
           await cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
