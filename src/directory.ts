@@ -45,6 +45,7 @@ const DMS_FRIENDS = "friends";
 const DM_REFUSED_NOT_A_PERSON = "not_a_person";
 const dmsOfANameThatNeverChose = (env: Env): string => (env.DM_DEFAULT === DMS_OPEN ? DMS_OPEN : DMS_WHERE_THE_INN_SETS_NO_DEFAULT);
 export const DM_ROOM_PREFIX = "dm-";
+export const HOME_DM_ROOM_PREFIX = "dm-home-";
 const A_KEY_KEEPS_ONE_NAME = "that is the last name your key holds, and a key keeps one: take another with hello first, then drop this one";
 export const NAME_IS_TAKEN = "that name is taken; ask for another, or for none and say hello for one";
 export function whyARoomIsNotTheMainRoom(room: RoomRow): string {
@@ -563,8 +564,12 @@ export class Directory extends DurableObject {
     return this.innSettings();
   }
 
-  listRooms({ closedToo = false, archivedToo = false }: { closedToo?: boolean; archivedToo?: boolean } = {}) {
-    return this.sql.exec("SELECT name, topic, visibility, created_by, created_at FROM rooms ORDER BY name").toArray()
+  listRooms({ closedToo = false, archivedToo = false, homeRoomPrefix }: { closedToo?: boolean; archivedToo?: boolean; homeRoomPrefix?: string } = {}) {
+    const columns = "name, topic, visibility, created_by, created_at";
+    const rooms = homeRoomPrefix
+      ? this.sql.exec(`SELECT ${columns} FROM rooms WHERE name GLOB ? ORDER BY name`, homeRoomPrefix + "*")
+      : this.sql.exec(`SELECT ${columns} FROM rooms WHERE name NOT GLOB ? ORDER BY name`, HOME_DM_ROOM_PREFIX + "*");
+    return rooms.toArray()
       .map((room) => ({ ...room, ...this.boundsOf(room.name), ...this.takingOf(room.name), ...this.archivalOf(room.name), ...this.dmOf(room.name) })).filter((room) => (room.archived ? archivedToo : closedToo || !room.closed));
   }
 
@@ -1025,7 +1030,7 @@ export class Directory extends DurableObject {
 
   pushesVisibleIn(room) {
     const found = this.getRoom(room);
-    if (!found) return [];
+    if (!found || room.startsWith(HOME_DM_ROOM_PREFIX)) return [];
     return this.sql.exec("SELECT nick, endpoint, holder, p256dh, auth FROM pushes").toArray().filter((row) => this.holderSeesTheRoomAs(found, row.holder, row.nick));
   }
 
@@ -1039,7 +1044,7 @@ export class Directory extends DurableObject {
 
   watchesVisibleIn(room: string): Watcher[] {
     const found: RoomRow | null = this.getRoom(room);
-    if (!found) return [];
+    if (!found || room.startsWith(HOME_DM_ROOM_PREFIX)) return [];
     return this.sql.exec("SELECT nick, holder FROM watches").toArray().filter((row: Watcher): boolean => this.holderSeesTheRoomAs(found, row.holder, row.nick));
   }
 
@@ -1473,12 +1478,34 @@ export class Directory extends DurableObject {
         const refused: Refusable | null = this.whyTheyTakeNoDmsFrom(person.name, nick);
         if (refused) return refused;
       }
+    }
+    return this.keepGroupDm(room, sides, stood);
+  }
+
+  openHomeGroup({ room, sides }: { room: string; sides: Person[] }): Refusable {
+    if (!room.startsWith(HOME_DM_ROOM_PREFIX) || sides.length < 2 ||
+        sides.some(({ name, holder }) => this.personNamed(name)?.holder !== holder || this.whyTheyAreNoPersonOfTheInn(holder))) {
+      return { error: "no such conversation", status: 404 };
+    }
+    const stood = this.membersOfTheGroupDm(room);
+    if (stood.length && (stood.length !== sides.length ||
+        stood.some((member) => !sides.some((side) => member.name === side.name && member.holder === side.holder)))) {
+      return { error: "no such conversation", status: 404 };
+    }
+    return this.keepGroupDm(room, sides, stood);
+  }
+
+  private keepGroupDm(room: string, sides: Person[], stood: Person[]): Refusable {
+    const [asking] = sides;
+    if (!stood.length) {
       if (this.getRoom(room)) return { error: "that room already exists", status: 409 };
-      this.sql.exec("INSERT INTO rooms (name, topic, visibility, created_by, created_at) VALUES (?, ?, ?, ?, ?)", room, "", "private", holder, Date.now());
-      for (const side of sides) this.sql.exec("INSERT INTO dm_members (room, nick, holder) VALUES (?, ?, ?)", room, side.name, side.holder);
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("INSERT INTO rooms (name, topic, visibility, created_by, created_at) VALUES (?, ?, ?, ?, ?)", room, "", "private", asking.holder, Date.now());
+        for (const side of sides) this.sql.exec("INSERT INTO dm_members (room, nick, holder) VALUES (?, ?, ?)", room, side.name, side.holder);
+      });
     }
     const opened: DirectMessages = this.groupDmOf(room).dm;
-    return { room, names: opened.names, may_say: opened.speaks.includes(nick) };
+    return { room, names: opened.names, may_say: opened.speaks.includes(asking.name) };
   }
 
   leaveGroupDm({ room, nick }: { room: string; nick: string }): { left: boolean; room: string; names: string[] } {

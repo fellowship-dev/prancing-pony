@@ -539,3 +539,102 @@ test("Home scopes browser sessions and separate connector installations to their
   assert.equal(opening.webSocket.heard.length, frames);
   assert.equal((await browser("1", messages)).status, 401);
 });
+
+test("Home conversation handler scopes owned agents, group admission and discovery", async (t) => {
+  const { runHomeConversation } = await import("../src/chat/home.ts");
+  const { sha256 } = await import("../src/records.ts");
+  const home = await innThatSignsIn({ INN_KEY: "93".repeat(32), OAUTH_WING: "true", OPEN_DOOR: "true" });
+  const team = await innThatSignsIn({ INN_KEY: "94".repeat(32) });
+  const seat = seatsAt(home.call);
+  const alice = await seat("alice");
+  const bob = await seat("bob");
+  const fixture = connectorAt(t, home, team);
+  const { start, finish } = sharedApproval(home, team, fixture);
+  const approvals = new Map();
+  const agent = async (owner, nick) => {
+    const app = await finish(await start("east"), { key: owner.key, name: nick });
+    approvals.set(app.installation, app);
+    const identity = readThroughTheFence(output(await fixture.tool(app.token, "hello", { workspace: "east" })));
+    const { access } = fixture.store.sql.exec(
+      "SELECT access FROM connector_links WHERE installation = ? AND workspace = 'east'", app.installation,
+    ).one();
+    return { holder: identity.nick, nick: identity.nick, keyHash: await sha256(access), installation: app.installation };
+  };
+  const first = await agent(alice, "first-agent");
+  const second = await agent(alice, "second-agent");
+  const spare = await agent(alice, "spare-agent");
+  const foreign = await agent(bob, "foreign-agent");
+  const person = async (seat) => ({ holder: seat.label, nick: seat.nick, keyHash: await sha256(seat.key) });
+  const owner = await person(alice);
+  const account = { id: "account-a", owner, agents: [first, second, spare] };
+  const other = { id: "account-b", owner: await person(bob), agents: [foreign] };
+  const browser = { kind: "browser", keyHash: owner.keyHash };
+  const app = (record) => ({ kind: "agent", installation: record.installation, keyHash: record.keyHash });
+  const run = (caller, action, input = {}, scope = account) => runHomeConversation(
+    home.env, { resource: EAST + "/mcp" }, { account: scope, caller }, action, input,
+  );
+  const denied = (answer, status = 404) => assert.rejects(answer, { status });
+  const open = { names: [first.nick, second.nick] };
+
+  assert.equal((await home.call("POST", "/api/dm", alice.key, { ...open, as: alice.as })).status, 403);
+  await denied(run(browser, "dm", { names: [first.nick, foreign.nick] }));
+  await denied(run(browser, "dm", { names: [first.nick, "missing"] }));
+  await denied(run(app(first), "dm", { names: [second.nick] }));
+
+  const [opened, retried] = await Promise.all([
+    run(browser, "dm", open),
+    run(browser, "dm", { names: [...open.names].reverse() }),
+  ]);
+  const { room, names } = opened;
+  assert.equal(retried.room, room);
+  assert.deepEqual(names, ["alice", "first-agent", "second-agent"]);
+  assert.equal((await run(browser, "dm", { names: [...open.names].reverse() })).room, room);
+  assert.deepEqual((await run(browser, "list_rooms")).rooms.map(({ name }) => name), [room]);
+  assert.deepEqual((await run(app(first), "workspace_members")).members, [{ nick: first.nick }]);
+  assert.deepEqual((await run(browser, "workspace_members")).members.map(({ nick }) => nick).sort(),
+    ["alice", "first-agent", "second-agent", "spare-agent"]);
+
+  await run(app(first), "say", { room, body: "@second-agent private lantern", once: "first-line" });
+  await run(app(first), "say", { room, body: "@second-agent private lantern", once: "first-line" });
+  const { messages: [line] } = await run(app(second), "inbox", { peek: true });
+  assert.equal(line.body, "@second-agent private lantern");
+  await run(app(second), "say", { room, re: line.seq, body: "I saw your lantern" });
+  assert.deepEqual((await run(browser, "read", { room })).messages.map(({ nick }) => nick), [first.nick, second.nick]);
+  assert.equal((await run(browser, "search", { room, q: "lantern" })).messages.length, 2);
+
+  for (const [caller, scope] of [[app(spare), account], [app(foreign), other], [{ kind: "browser", keyHash: other.owner.keyHash }, other]]) {
+    assert.deepEqual((await run(caller, "list_rooms", {}, scope)).rooms, []);
+    assert.deepEqual((await run(caller, "inbox", {}, scope)).messages, []);
+    for (const action of ["read", "search", "say"]) await denied(run(caller, action, { room, q: "lantern", body: "intrusion" }, scope));
+  }
+  await denied(run(app(foreign), "read", { room }, { ...account, agents: [...account.agents, foreign] }), 401);
+  await denied(run({ ...app(first), keyHash: foreign.keyHash }, "read", { room }), 401);
+  await denied(runHomeConversation(home.env, { resource: WEST + "/mcp" },
+    { account, caller: app(first) }, "read", { room }), 401);
+  await denied(run({ kind: "guest" }, "list_rooms"), 401);
+  await denied(run({ kind: "browser", keyHash: "" }, "list_rooms"), 401);
+  await denied(run(browser, "read", { room, as: "foreign.identity" }));
+  for (const action of ["friends", "socket", "watch", "events/subscribe", "create_room", "toString"]) {
+    await denied(run(browser, action, { room }));
+  }
+  await denied(run(browser, "read", { room: "stable" }));
+  await home.call("POST", "/api/rooms", OWNER, { name: "public-control" });
+  assert.equal((await home.call("POST", "/api/rooms/public-control/messages", bob.key, {
+    as: bob.as, body: "@alice workspace only",
+  })).status, 201);
+  assert.deepEqual((await run(browser, "list_rooms")).rooms.map(({ name }) => name), [room]);
+  assert.deepEqual((await run(browser, "inbox", { peek: true })).messages.map(({ room }) => room).filter((name) => name === "public-control"), []);
+  assert.equal((await home.call("GET", `/api/rooms/${room}/messages`, alice.key)).status, 404);
+  assert.equal((await home.call("GET", `/api/rooms/${room}/search?q=lantern`, OWNER)).status, 404);
+  assert.ok(!(await home.call("GET", "/api/rooms?dms=1", OWNER)).data.rooms.some(({ name }) => name === room));
+
+  const approved = approvals.get(first.installation);
+  assert.equal((await fixture.browserPost("/workspaces/revoke", approved.cookie, {
+    installation: first.installation, workspace: "east",
+  })).status, 303);
+  await denied(run(app(first), "read", { room }), 401);
+  await denied(run(browser, "dm", open));
+  await run(app(second), "say", { room, body: "still connected" });
+  assert.equal((await run(browser, "read", { room })).messages.length, 3);
+  assert.equal((await team.call("GET", "/api/rooms", OWNER)).status, 200);
+});

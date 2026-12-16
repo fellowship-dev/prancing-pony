@@ -71,6 +71,7 @@ interface Auth {
   rooms: string[];
   guest?: boolean;
   only?: string;
+  homeRoomPrefix?: string;
   oauth?: { resource: string; seatLink?: string };
   ip?: string;
 }

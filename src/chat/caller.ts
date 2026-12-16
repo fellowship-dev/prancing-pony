@@ -1,6 +1,6 @@
 import { HttpError, innKey, innKeyHex, sha256, signText } from "../records.ts";
 import { displayNameWithNothingHiddenInIt, isInnkeeperName } from "../display-names.ts";
-import { DM_ROOM_PREFIX, holdsItsPlaceAs } from "../directory.ts";
+import { DM_ROOM_PREFIX, HOME_DM_ROOM_PREFIX, holdsItsPlaceAs } from "../directory.ts";
 import type { InnSettingsKept, NotifyLevel } from "../directory.ts";
 import { TINTS } from "../inn-rules.ts";
 import type { Tint } from "../inn-rules.ts";
@@ -164,7 +164,14 @@ export async function nameAKeyWatches(env: Env, auth: Auth, { as, name }: { as?:
 const isInItAs = (auth: Auth, room: RoomRow, nick: string | null): boolean => !auth.guest && !auth.only && holdsItsPlaceAs(holderIn(auth), room, nick);
 const seesTheRoomThatIsNoDm = (auth: Auth, room: RoomRow): boolean => (auth.only ? room.name === auth.only : auth.owner || room.visibility === "public" || auth.rooms.includes(room.name));
 
-export const canSee = (auth: Auth, room: RoomRow, nick: string | null = null): boolean => (room.dm ? auth.owner || isInItAs(auth, room, nick) : seesTheRoomThatIsNoDm(auth, room));
+export const roomIsInScope = (auth: Auth, name: string): boolean =>
+  auth.homeRoomPrefix ? name.startsWith(auth.homeRoomPrefix) : !name.startsWith(HOME_DM_ROOM_PREFIX);
+
+export const canSee = (auth: Auth, room: RoomRow, nick: string | null = null): boolean => {
+  if (!roomIsInScope(auth, room.name)) return false;
+  if (auth.homeRoomPrefix) return isInItAs(auth, room, nick);
+  return room.dm ? auth.owner || isInItAs(auth, room, nick) : seesTheRoomThatIsNoDm(auth, room);
+};
 export const isListedFor = (auth: Auth, room: RoomRow, nick: string | null = null): boolean => canSee(auth, room, nick) && (!room.dm || isInItAs(auth, room, nick));
 export const sees = async (env: Env, auth: Auth, room: RoomRow, as: unknown): Promise<boolean> => canSee(auth, room, room.dm ? await nameAsking(env, auth, as) : null);
 export const isADmRoomName = (name: unknown): boolean => String(name || "").startsWith(DM_ROOM_PREFIX);
@@ -182,7 +189,9 @@ export const whyNoLineIsTakenFrom = (room: RoomRow, nick: string): string => {
 };
 
 async function roomAndWhetherTheAskerIsInIt(env: Env, auth: Auth, name: unknown, as: unknown): Promise<{ room: RoomRow; isInIt: boolean }> {
-  const room: RoomRow | null = await directory(env).getRoom(String(name || "").replace(/^#/, ""));
+  const roomName = String(name || "").replace(/^#/, "");
+  if (!roomIsInScope(auth, roomName)) throw new HttpError(404, "no such room");
+  const room: RoomRow | null = await directory(env).getRoom(roomName);
   const nick: string | null = room?.dm ? await nameAsking(env, auth, as) : null;
   if (!room || !canSee(auth, room, nick)) throw new HttpError(404, "no such room");
   return { room, isInIt: !room.dm || isInItAs(auth, room, nick) };

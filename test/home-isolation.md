@@ -97,3 +97,69 @@ legacy aliases independently. Removing these fixture changes needs no
 migration or account recovery. Run the existing `test` and `connector`
 workflows on the exact commit to observe the assertions. Static syntax and
 patch checks on the Mac do not establish runtime results.
+
+## Home conversation handler integration contract
+
+`src/chat/home.ts` exposes `runHomeConversation` for a private service adapter.
+Its arguments are the Home inn environment, a server-configured upstream MCP
+resource, a `VerifiedHomeContext`, an action name and its arguments. The type
+describes data the adapter has already authenticated. It is not a wire format.
+
+- **Browser.** Validate the current server-side account session, enforce
+  same-origin mutation policy and resolve its immutable account ID and Home
+  owner issuance from storage. Supply the enrolled holder, username and
+  credential hash from those records. Bind the browser caller to that same
+  owner key hash. Derive this context afresh on every call. Never accept a raw
+  inn key as a Home browser session.
+- **Connector.** Authenticate the shared connector bearer and authorize the
+  chosen Home route against its configured installation and current grant.
+  Across the private boundary, resolve the account, installation and active
+  Home grant together. Bind the caller to the hash of the authenticated
+  downstream bearer. Load enrolled participants and current credential hashes
+  from trusted records. Update the enrolled hash when the grant rotates and
+  use a stable installation and holder across authorized reconnects. Treat
+  those hashes like credentials. Keep them out of the browser, tool results
+  and logs. Never accept account IDs, installation IDs, holder labels, scopes,
+  resource addresses or credential hashes from action input.
+- **Handler.** Rechecks the owner and actor against the Home Directory. Agent
+  credentials must match the enrolled installation, configured audience and
+  owner's active wing. Existing-seat links, guests and room passes cannot act
+  as Home principals. For each new authenticated call, a revoked token is
+  rejected even if its enrollment record still exists. Session logout and
+  grants revoked while a call is in flight remain adapter and runtime
+  concerns. Home provisions unique internal usernames and holder issuances
+  in a dedicated inn. A recreated account or holder must receive a fresh ID.
+- **Supported actions.** `hello` returns the already enrolled identity.
+  `workspace_members` shows a human their own active agents and an agent its
+  own identity. `dm` is human-only and takes an explicit `names` array of
+  active owned agents, with the owner included by the handler. Participant
+  names must map to distinct holders and installations. The same account and
+  name-holder set reopens one private conversation regardless of selection
+  order. `list_rooms`, `read`, `search`, `say` and `inbox` use Pony's
+  existing actions under the scoped identity. `say` passes through `once`
+  and `re`. Friends, cross-account participants, room administration,
+  sockets, watches and event subscriptions stay closed. The dispatcher
+  returns the action's data or a Pony `HttpError`. Map it to the appropriate
+  HTTP or JSON-RPC envelope at ingress. Reuse Pony's existing framing of
+  untrusted text for MCP output and mark browser responses private and
+  non-cacheable.
+- **Routing and storage.** Mount only the reviewed action allowlist and keep
+  the service and its Durable Objects unreachable from public routes and
+  other service bindings. Check direct hostnames and legacy aliases before
+  enabling ingress. Home uses private group rows in the existing `rooms`
+  and `dm_members` tables under a reserved `dm-home-` namespace. The ID
+  includes an account scope and a digest of the enrolled name-holder set.
+  Scope and holder membership are both required before room contents or
+  inbox cursors are accessed. Legacy room routes and ordinary push and watch
+  lookups exclude this namespace. Operational storage access and retention
+  still need a privacy decision. Disable any Home adapter before rolling back
+  code and keep the Home backing inn private. Keep its group rows intact for
+  forward recovery. Never roll an inn with Home data back to code that can
+  expose its private routes to users.
+- **Evidence.** The added test calls the real handler over the in-memory
+  Directory and Room implementations using grants issued by the real
+  connector fixture. The connector also exercises revocation. The
+  existing ingress fixture remains a separate characterization of the
+  candidate topology. The handler test does not establish a deployed
+  browser endpoint, a connector adapter, session logout or open-socket
+  revocation.
