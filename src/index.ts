@@ -23,6 +23,7 @@ const LETS_A_PAGE_READ_THE_SIGN_IN_HEADER = { "access-control-expose-headers": "
 
 export default {
   async fetch(request, env) {
+    if (env.HOME_STORAGE === "true") return new Response(null, { status: 404, headers: NEVER_KEPT });
     if (artifacts.isAtTheArtifactAddress(env, request)) return artifacts.serveAtTheArtifactAddress(request, env);
     const path = new URL(request.url).pathname;
     const shared = path.startsWith("/api/") || path.startsWith("/files/") || path === "/mcp" || (signInIsOn(env) && isOpenToPagesElsewhere(path));

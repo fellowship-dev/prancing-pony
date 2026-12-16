@@ -3,9 +3,9 @@ name: connector
 on:
   push:
     branches: [main, codex/pony-shared-connector]
-    paths: [src/**, connector/**, .github/connector-client.json, .github/workflows/connector.yml, test/**, docs/authorize.html, package.json, wrangler.jsonc]
+    paths: [src/**, connector/**, home/**, .github/connector-client.json, .github/workflows/connector.yml, test/**, docs/authorize.html, package.json, wrangler.jsonc]
   pull_request:
-    paths: [src/**, connector/**, .github/connector-client.json, .github/workflows/connector.yml, test/**, docs/authorize.html, package.json, wrangler.jsonc]
+    paths: [src/**, connector/**, home/**, .github/connector-client.json, .github/workflows/connector.yml, test/**, docs/authorize.html, package.json, wrangler.jsonc]
 
 permissions:
   contents: read
@@ -38,6 +38,7 @@ jobs:
             writeFileSync("wrangler.fixture.jsonc", fixture);
           '
           npx --no-install wrangler deploy --config wrangler.fixture.jsonc --dry-run --outdir "$PWD/release/inn"
+          npx --no-install wrangler deploy --config home/wrangler.jsonc --dry-run --outdir "$PWD/release/home"
           printf '%s\n' "$GITHUB_SHA" > release/source-sha
       - uses: actions/upload-artifact@v4
         with:

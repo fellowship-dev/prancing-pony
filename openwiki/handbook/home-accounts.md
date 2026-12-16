@@ -1,0 +1,153 @@
+---
+type: handbook
+title: "Home account ingress"
+description: "The personal account and browser session contract for the Home service"
+tags: [pony, handbook]
+---
+# Home account ingress
+
+The account module is called by trusted Home ingress at one canonical HTTPS
+origin. Construct `HomeAccounts` with a **single authoritative SQLite-backed
+Durable Object** for the account namespace. Pass its synchronous storage and
+transaction API, the exact origin, a dedicated stable 256-bit hex Home key,
+and an awaited mail transport. Every replica must route to the same object
+identity. Splitting this store would split email uniqueness and abuse limits.
+The account module owns its four `home_*` tables in that object. The host is
+responsible for storage lifecycle and backups.
+
+## Browser requests
+
+Serve these paths on the browser's Home origin and preserve the original
+request URL, Origin, Fetch Metadata and cookie. Forward `Set-Cookie` as
+received. Deny direct service ingress and alternate hostnames before routing.
+Use the platform-verified client IP for `trustedNetwork` on code requests.
+Read it at the public edge, before any internal forwarding, and never take it
+from a caller-selected forwarding header or JSON field. The module groups
+IPv6 requests by /64. Apply edge request limits before forwarding to SQLite.
+
+| Method and path under `/api/home/account` | Request and result |
+| --- | --- |
+| `POST /code` | Send JSON `{email}`. A `202` returns `{challengeId, expiresAt}`, with expiry in epoch milliseconds, and sets a cookie for a fresh browser attempt. Keep the latest challenge ID with that browser's form. The same entry point serves enrollment and returning sign-in. |
+| `POST /verify` | Send JSON `{challengeId, code}` with the browser cookie. Treat the code as a six-character string. A `200` returns `{accountId}` and a fresh session cookie. |
+| `GET /session` | Returns `{accountId}` for an active browser session or `401`. |
+| `POST /logout` | Invalidates the presented session and outstanding attempt, clears the cookie and returns `204`. |
+
+POSTs require the exact configured Origin. A conflicting Fetch Metadata value
+is denied. Code and verify accept JSON bodies up to 2 KiB. Serialize account
+mutations in the client and present the latest challenge. If code issuance
+returns `401` with `restart: true`, clear the ended credential through
+logout and request a code again. Sign out before requesting another code on this browser.
+On a delivery failure or superseded send, request a fresh code within the
+rate limits.
+
+The browser cookie is opaque, host-only, Secure, HttpOnly and SameSite=Strict.
+The pending cookie lasts up to ten minutes from its first issuance. Reissuing
+an anonymous proof replaces the previous challenge within that window.
+Successful verification atomically consumes the proof, resolves the verified
+address to one account, and issues a fresh browser credential. If sign-out
+and verification overlap, sign-out clears the pending proof or the resulting
+session, whichever exists. A session expires after one hour
+idle or twelve hours total, whichever comes first. Each active browser
+session can sign out independently. A response lost after commit requires a
+fresh sign-in. Account responses use `Cache-Control: no-store`.
+
+## Trusted handoff
+
+For a protected Home request, call `authenticate(request)` in the trusted
+account service. Its result is an account ID derived from the active
+server-side session. Deny a null result before dispatch. A browser-visible
+account ID is a display value and carries no authority. Never authorize from
+an account header, URL parameter, raw inn credential or MCP bearer on this
+browser path. Forward the derived principal only across private trusted
+ingress and re-evaluate session admission for each request. Downstream
+membership, grant, participant and socket lifecycle checks belong to their
+own boundaries. An account ID alone conveys no access to an inn, room or
+agent.
+
+The mail adapter receives `{to, code, challengeId}`. Use the recipient and
+code to deliver a Home sign-in message and keep all three values out of logs
+and public responses, except the challenge ID returned to the requesting
+browser. A delivery failure counts against the budget and leaves the
+challenge unusable. Home allows three sends per address bucket per hour, five
+per network per hour, 200 per rolling day, and five guesses per proof. The
+address bucket groups plus aliases for rate limiting. Identity retains the
+full case-normalized verified address, including the plus tag. Home code
+hashes, account lookups and rate counters use the Home key and store. Trial
+proofs, counters and allocator state remain in the trial service. Before
+binding a real sender, verify Home's allocation and the trial sender's
+remaining capacity with the operator.
+
+Key continuity preserves stable email lookup. Rotating this key without a
+lookup migration would orphan existing accounts from returning sign-in. Keep
+the key and data through rollback. The account-path rollback is to remove
+Home ingress while preserving its store for recovery. The legacy inn and
+trial entry points are outside this module.
+
+The SQLite fixture covers account behavior through the same request handler;
+hosted ingress, actual email delivery and browser cookie handling need their
+own acceptance. The session and request checks follow [OWASP Session
+Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+and [OWASP CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+## Connector and conversation routes
+
+The app connector forwards `/api/home/` to the named `HomeBrowserService`
+RPC entrypoint after checking the canonical origin. The Home Worker has no
+public routes. Its HTTP entrypoints answer 404, and the legacy inn Worker
+also answers 404 when configured with `HOME_STORAGE=true`. Ordinary team
+workspaces keep their own bindings. A configuration must never publish an
+inn or bind it as a team workspace over the Home namespaces.
+
+The first authenticated conversation request provisions the personal holder
+in the Home Directory. The Directory atomically records the account ID,
+holder, and credential hash in `home_holders`, alongside the ordinary key and
+nickname records. Concurrent retries and later sessions reuse this holder.
+A revoked holder remains associated with the account and fails admission.
+The credential is a random internal hash with no browser bearer. The
+conversation handler verifies holder ownership and liveness before running
+an action. Only the server creates the account scope, assigns the nickname,
+and selects the credential and resource.
+
+Conversation requests are same-origin JSON POSTs to
+`/api/home/conversations/<action>` with the Home session cookie and up to
+16 KiB of JSON. The supported actions are `hello`, `workspace_members`,
+`list_rooms`, `read`, `search`, `say`, `inbox`, and `dm`. `hello` returns
+`{nick}`. Actions accept the existing conversation arguments, excluding
+identity and wait arguments. Account IDs and credentials confer no authority
+through headers, the URL, or the request body. This browser slice supplies
+only the account's personal holder, so participant admission remains closed
+until the authorized agent ownership flow supplies verified grant context.
+No Home socket or event route is exposed by this adapter.
+
+## Burr's deployment proposal
+
+- Deploy `home/wrangler.jsonc` as a private Worker with its own SQLite
+  `HOME_ACCOUNTS`, `DIRECTORY`, and `ROOMS` namespaces. Retain the `home`
+  account object identity and the existing Directory and room addressing.
+  The Home Worker uses its own stable `INN_KEY` and `HOME_ACCOUNT_KEY`. It
+  needs no keeper token. Store both keys securely and preserve them with
+  the namespace identities, account data, and conversation records through
+  rollback.
+- Bind `HOME_BROWSER` on the connector to that Worker with
+  `entrypoint: "HomeBrowserService"`. Set `HOME_ORIGIN` to the exact
+  connector origin. Reserve `HOME_STORAGE=true` for the dedicated private
+  Home Worker. Keep `HOME_ENABLED` off on both ends until the release is
+  accepted. Disabling the connector flag removes browser ingress while
+  keeping the Home store and session expiry intact. Restore by re-enabling
+  the same binding with unchanged keys and object identities.
+- Bind approved email delivery as `HOME_EMAIL`, with approved
+  `HOME_MAIL_FROM` and `HOME_MAIL_REPLY_TO`. Confirm sender and provider
+  capacity for up to 200 Home sends per rolling day alongside trial and
+  other traffic. Apply edge request limits. Verify network throttling for
+  direct requests and any same-zone Worker forwarding path approved for Home.
+  Verify provider behavior with an
+  approved test inbox, and keep request headers and proof values out of
+  logging. Home's limits and challenge store are independent of the trial
+  allocator even if the provider is shared.
+- Burr needs approval for the exact live bindings, keys, sender allocation
+  and any new spend or access. Before activation, confirm private Worker
+  and legacy denial, verify email delivery and an actual browser session on
+  the canonical origin, and reconcile the service and binding changes with
+  the operational catalog. The fixture uses a synthetic email transport
+  and local binding stand-ins in CI. It cannot establish hosted RPC,
+  provider capacity, or browser cookie behavior.

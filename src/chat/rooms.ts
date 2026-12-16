@@ -1,5 +1,5 @@
 import { HttpError, verifyRecord } from "../records.ts";
-import { ROOM_NAME, directory, roomStub, nickIn, speakerIn, isListedFor, isADmRoomName, findRoom, roomToChange, nameAsking, nameAsked, holderIn, notifyLevelByDefault, unlessTheDirectoryRunsOlderCode, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly, mustNotHaveComeWithARoom } from "./caller.ts";
+import { ROOM_NAME, directory, roomStub, nickIn, speakerIn, isListedFor, isADmRoomName, findRoom, roomToChange, nameAsking, nameAsked, holderIn, notifyLevelByDefault, unlessTheDirectoryRunsOlderCode, MODERATOR, mustHold, mustNotBeArchived, orRefuse, rateLimitFor, ownerOnly, mustNotHaveComeWithARoom, roomIsInScope } from "./caller.ts";
 import { NOTIFY_LEVELS, whyARoomIsNotTheMainRoom } from "../directory.ts";
 import type { NotifyLevel } from "../directory.ts";
 import { tellOfRemoval } from "./people.ts";
@@ -41,7 +41,12 @@ interface InnSignedLine {
 export async function listRooms(env: Env, auth: Auth, { closed, archived, as, dms }: { closed?: unknown; archived?: unknown; as?: unknown; dms?: unknown } = {}): Promise<RoomRow[]> {
   const everyDmToo: boolean = auth.owner && (dms === true || dms === "1");
   const nick: string | null = everyDmToo ? null : await nameAsking(env, auth, as);
-  return (await directory(env).listRooms({ closedToo: closed === true || closed === "1", archivedToo: archived === true || archived === "1" })).filter((room: RoomRow) => everyDmToo || isListedFor(auth, room, nick));
+  const rooms = await directory(env).listRooms({
+    closedToo: closed === true || closed === "1",
+    archivedToo: archived === true || archived === "1",
+    homeRoomPrefix: auth.homeRoomPrefix,
+  });
+  return rooms.filter((room: RoomRow) => roomIsInScope(auth, room.name) && (everyDmToo || isListedFor(auth, room, nick)));
 }
 
 interface NotifyAsked extends RoomAndNickAsked {
