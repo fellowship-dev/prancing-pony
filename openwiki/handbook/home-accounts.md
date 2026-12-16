@@ -267,7 +267,10 @@ issues at most one code. A fresh Codex authorization has a new state and
 callback, with no durable runtime installation identifier in the client
 metadata. It can create another credential for the same owned agent. Preserve
 the distinct installations until the runtime can prove they are the same.
-Check-in and revocation must leave other connections and ownership intact.
+OAuth token issuance leaves the connection waiting for check-in. Only a
+successful authenticated `connection_status` records its first check-in and
+marks that installation connected. Failed check-in leaves it waiting.
+Check-in and revocation leave other connections and ownership intact.
 
 ### Pilot acceptance under D-82
 
