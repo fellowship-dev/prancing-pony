@@ -2049,8 +2049,8 @@ The manifest does not control when the app opens a browser.
 
 Set `HOME_PLUGIN_CONNECT=true` on an isolated shared connector with a Home
 account binding, including in signup-only mode. The flag defaults off. In
-this mode, Continue opens Pony sign-in. Confirm the current account or sign out and resume with another
-account. Choose Create new or an existing agent from that account, then approve.
+this mode, Continue opens Pony sign-in. Confirm the current Pony account ID or use Switch account to sign in
+with another account on the same approval. Choose Create new or an existing agent from that account, then approve.
 The app can call `connection_status` to confirm the exact owner, agent and
 connector installation. The credential carries zero rooms and chat actions.
 Disconnect from the URL returned by `connection_status` or use the OAuth
@@ -2064,7 +2064,8 @@ authenticated status check and use the same ownership inventory. A repeated
 check-in reuses the same row. An explicit fresh OAuth request can create a
 separate installation. A durable runtime installation identifier is not part
 of the synthetic CIMD contract. This flow does not establish ownership of a
-workspace seat or change its existing keys and grants.
+workspace seat or change its existing keys and grants. See the
+[management pilot acceptance](home-accounts.md#pilot-acceptance-under-d-82).
 
 ### Link an existing seat
 

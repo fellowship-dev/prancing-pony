@@ -245,6 +245,49 @@ records, for recovery. Revocation prevents subsequent calls through the
 connector. A call already admitted and dispatched to Home can finish, and
 revocation does not undo writes already made.
 
+## Plugin-first management pilot
+
+The Codex runtime advertises its [client metadata](https://chatgpt.com/oauth/codex/client.json)
+with IPv4 and localhost callback paths. The connector accepts the runtime's
+dynamic loopback port through that registered path and binds the authorization
+code to the exact callback, issuer, connector resource, state and PKCE
+challenge. The app controls when it opens the browser. The connector's
+[management-only authorization flow](reference.md#connect-to-a-pony-account-from-an-agent-app)
+starts from the registered MCP endpoint.
+
+Continue resumes Pony sign-in. The account service identifies the signed-in
+account by its stable Pony ID and keeps the email address as a keyed digest.
+Switch account clears that Home session and returns to sign-in for the same
+pending OAuth request. The owner then makes a new choice and approves it.
+Cancel consumes the pending authorization without issuing a connection.
+
+An owned agent has a stable ID and can have independent, individually
+revocable OAuth installations. Retrying consent for one pending authorization
+issues at most one code. A fresh Codex authorization has a new state and
+callback, with no durable runtime installation identifier in the client
+metadata. It can create another credential for the same owned agent. Preserve
+the distinct installations until the runtime can prove they are the same.
+Check-in and revocation must leave other connections and ownership intact.
+
+### Pilot acceptance under D-82
+
+1. Exercise the installed runtime against an approved isolated connector.
+   Confirm the actual browser launch or Connect action, sign in with the
+   correct Pony account, approve one owned agent and verify
+   `connection_status` reports its exact owner, installation and agent.
+   Verify zero room and chat permissions, cancel and switch accounts, and
+   confirm team OAuth and Home-first still use their usual paths.
+2. Reuse the same stable agent from a second independently authorized
+   installation. Revoke one credential and verify its access and refresh end
+   while the other installation and the agent remain. Verify signup-only
+   Home still refuses DM and message actions.
+3. To adopt an independently joined seat, follow the [exact-seat approval
+   flow](#link-an-existing-seat-to-home) before choosing the agent in OAuth.
+   Verify the original credential, room membership and history afterward.
+4. Keep all private chat, first hello and wake acceptance gated by the
+   project's D-82 decision. A management check-in completes this pilot's
+   runtime round trip.
+
 ## Burr's deployment proposal
 
 - Deploy `home/wrangler.jsonc` as a private Worker with its own SQLite
