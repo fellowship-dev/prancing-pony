@@ -26,17 +26,13 @@ interface MessageComposerProps {
 export function MessageComposer({ id, ready, showMessage, resolveChat, sendMessage, onSent, onCancel, onOpenChat, recipientsId, children }: MessageComposerProps) {
   const [body, setBody] = useState("");
   const [pending, setPending] = useState<PendingMessage | null>(null);
-  const [refusedRetry, setRefusedRetry] = useState<HomeChat | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
 
-  const conversationToCheck = pending?.chat ?? refusedRetry;
-
   function discard() {
     setBody("");
     setPending(null);
-    setRefusedRetry(null);
     setError("");
   }
 
@@ -46,15 +42,12 @@ export function MessageComposer({ id, ready, showMessage, resolveChat, sendMessa
     if (submitting.current || (!pending && (!ready || !words))) return;
     submitting.current = true;
     setBusy(true);
-    setRefusedRetry(null);
     setError("");
     let message = pending;
     try {
       message ??= { chat: await resolveChat(), body: words, once: crypto.randomUUID() };
       const refusal = await sendMessage(message.chat.id, message.body, message.once);
       if (refusal) {
-        setPending(null);
-        setRefusedRetry(pending?.chat ?? null);
         setError(pending ? refusal + " Check the conversation before sending again. Your earlier attempt may have arrived." : refusal);
         return;
       }
@@ -91,9 +84,9 @@ export function MessageComposer({ id, ready, showMessage, resolveChat, sendMessa
       }}>{pending ? "Back to Chats" : "Cancel"}</button>}
       {(!onOpenChat && (pending || error)) && <button type="button" class="quiet" disabled={busy}
         onClick={discard}>Discard draft</button>}
-      {onOpenChat && conversationToCheck && <button type="button" class="quiet" disabled={busy} onClick={() => {
+      {onOpenChat && pending && <button type="button" class="quiet" disabled={busy} onClick={() => {
         discard();
-        onOpenChat(conversationToCheck);
+        onOpenChat(pending.chat);
       }}>Discard draft and open chat</button>}
     </div>
   </form>;

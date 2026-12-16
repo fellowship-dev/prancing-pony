@@ -27,9 +27,13 @@ async function openGroup(ids: string[]) {
 async function sendMessage(room: string, body: string, once: string) {
   requests.sends.push({ room, body, once });
   if (body === "Fixture refusal") {
-    if (requests.sends.length === 4) throw new Error("No response");
-    return "Home didn’t accept this message. Shorten it and try again.";
+    if (!delivered.has(once)) {
+      delivered.set(once, body);
+      throw new Error("No response");
+    }
+    return "Home didn’t accept this retry. Try again later.";
   }
+  if (body === "Immediate refusal") return "Home didn’t accept this message. Shorten it and try again.";
   delivered.set(once, body);
   if (requests.sends.length === 1 || body === "Fixture lost on navigation") throw new Error("Message response lost");
 }
