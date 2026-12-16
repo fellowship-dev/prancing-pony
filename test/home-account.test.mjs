@@ -1,0 +1,224 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { HomeAccounts } from "../home/src/accounts.ts";
+import { namespace } from "./inn.mjs";
+import { startWorld } from "./start-world.mjs";
+
+const origin = "https://home.example";
+const email = "alice@example.com";
+const at = 1_800_000_000_000;
+const minute = 60_000;
+
+function fixture() {
+  const letters = [];
+  const config = {
+    origin,
+    key: "a1".repeat(32),
+    async sendCode(letter) { letters.push(letter); },
+  };
+  let failInsert = false;
+  class ObjectWithAccounts {
+    constructor(ctx) {
+      return new HomeAccounts({
+        ...ctx.storage,
+        sql: {
+          exec(query, ...values) {
+            if (failInsert && query.startsWith("INSERT INTO home_sessions")) throw new Error("forced write failure");
+            return ctx.storage.sql.exec(query, ...values);
+          },
+        },
+      }, config);
+    }
+  }
+  const accounts = namespace(ObjectWithAccounts);
+  let now = at;
+  let network = "203.0.113.9";
+  const request = (path, cookie, body, headers) => new Request(origin + "/api/home/account/" + path, {
+    method: path === "session" ? "GET" : "POST",
+    headers: { origin, "content-type": "application/json", ...(cookie ? { cookie } : {}), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const call = (path, cookie, body, headers) => accounts.get("home").handle(request(path, cookie, body, headers), network, () => now);
+  const send = async (address = email, cookie) => {
+    const response = await call("code", cookie, { email: address });
+    assert.equal(response.status, 202);
+    const { challengeId } = await response.json();
+    return {
+      code: letters.find((letter) => letter.challengeId === challengeId).code,
+      challengeId,
+      cookie: response.headers.get("set-cookie")?.split(";")[0] ?? cookie,
+      headers: response.headers,
+    };
+  };
+  const verify = ({ cookie, code, challengeId }, headers) => call("verify", cookie, { code, challengeId }, headers);
+  const session = async (response) => {
+    assert.equal(response.status, 200);
+    return { cookie: response.headers.get("set-cookie").split(";")[0], ...await response.json() };
+  };
+  return {
+    call, send, verify, session, letters, config, request,
+    advance: (ms) => { now += ms; },
+    network: (value) => { network = value; },
+    restart: () => accounts.wakesAs(ObjectWithAccounts),
+    failSessionInsert: (enabled) => { failInsert = enabled; },
+    principal: (cookie) => accounts.get("home").authenticate(request("session", cookie), () => now),
+  };
+}
+
+test("a verified email creates one stable account and a returning browser gets a fresh session", async () => {
+  const world = fixture();
+  const proof = await world.send(" Alice@Example.com ");
+  const stored = await world.session(await world.verify(proof));
+  assert.match(proof.headers.get("set-cookie"), /^__Host-pony-home=[a-f0-9]{64}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=600$/);
+  assert.notEqual(proof.cookie, stored.cookie);
+  assert.equal(await world.principal(proof.cookie), null);
+  assert.equal((await world.principal(stored.cookie)).accountId, stored.accountId);
+  assert.equal((await world.verify(proof)).status, 401);
+  world.restart();
+  const again = await world.session(await world.verify(await world.send()));
+  assert.equal(again.accountId, stored.accountId);
+  assert.notEqual(again.cookie, stored.cookie);
+
+  const logout = await world.call("logout", stored.cookie);
+  assert.match(logout.headers.get("set-cookie"), /Max-Age=0$/);
+  assert.equal(await world.principal(stored.cookie), null);
+  assert.equal((await world.principal(again.cookie)).accountId, stored.accountId);
+});
+
+test("proofs expire at ten minutes and session expiry is enforced at the server", async () => {
+  const world = fixture();
+  const proof = await world.send();
+  world.advance(10 * minute);
+  assert.equal((await world.verify(proof)).status, 401);
+  const account = await world.session(await world.verify(await world.send()));
+  world.advance(60 * minute);
+  assert.equal(await world.principal(account.cookie), null);
+
+  const active = await world.session(await world.verify(await world.send()));
+  for (let n = 0; n < 24; n++) {
+    world.advance(30 * minute);
+    const principal = await world.principal(active.cookie);
+    assert.equal(principal?.accountId, n < 23 ? active.accountId : undefined);
+  }
+});
+
+test("one transaction wins simultaneous redemption and durable identity creation converges", async () => {
+  const world = fixture();
+  const proof = await world.send();
+  const results = await Promise.all([world.verify(proof), world.verify(proof)]);
+  assert.deepEqual(results.map((value) => value.status).sort(), [200, 401]);
+  const winner = await world.session(results.find((value) => value.ok));
+  assert.equal((await world.principal(winner.cookie)).accountId, winner.accountId);
+
+  const another = fixture();
+  const [a, b] = await Promise.all([another.send(), another.send("ALICE@example.com")]);
+  const [first, second] = await Promise.all([another.verify(a).then(another.session), another.verify(b).then(another.session)]);
+  assert.equal(first.accountId, second.accountId);
+  assert.notEqual(first.cookie, second.cookie);
+});
+
+test("browser binding, reissue, rotation, and sign-out reject stale attempts", async () => {
+  const world = fixture();
+  const proof = await world.send();
+  const other = await world.send("bob@example.com");
+  assert.equal((await world.verify({ ...proof, cookie: other.cookie })).status, 401);
+  const newer = await world.send(email, proof.cookie);
+  assert.equal((await world.verify(proof)).status, 401);
+  const first = await world.session(await world.verify(newer));
+  const pending = await world.send(email, first.cookie);
+  const rotated = await world.session(await world.verify(pending));
+  assert.equal(rotated.accountId, first.accountId);
+  assert.equal(await world.principal(first.cookie), null);
+  assert.equal((await world.call("code", first.cookie, { email })).status, 401);
+  world.advance(61 * minute);
+  const outstanding = await world.send(email);
+  await world.call("logout", outstanding.cookie);
+  assert.equal((await world.verify(outstanding)).status, 401);
+});
+
+test("only the canonical origin can issue, verify, or log out; other credential types cannot authenticate", async () => {
+  const world = fixture();
+  for (const headers of [{ origin: "" }, { origin: "https://app.example" }, { origin: "null" }, { "sec-fetch-site": "same-site" }]) {
+    assert.equal((await world.call("code", null, { email }, headers)).status, 403);
+  }
+  const proof = await world.send();
+  assert.equal((await world.verify(proof, { origin: "https://app.example" })).status, 403);
+  const account = await world.session(await world.verify(proof));
+  assert.equal((await world.call("logout", account.cookie, undefined, { origin: "https://app.example" })).status, 403);
+  assert.equal((await world.call("session", null, undefined, { authorization: "Bearer " + account.cookie.split("=")[1], "x-home-account": account.accountId })).status, 401);
+  assert.equal((await world.call("session", account.cookie, undefined, { origin: "https://app.example" })).status, 403);
+  const direct = new Request("https://other.example/api/home/account/session", { headers: { cookie: account.cookie } });
+  const changedOrigin = new HomeAccounts({ sql: { exec: () => {} } }, world.config);
+  assert.equal(await changedOrigin.authenticate(direct, () => at), null);
+});
+
+test("Home and trial codes, counters, account identity, and allocation stay independent", async () => {
+  const world = fixture();
+  const trial = startWorld();
+  const trialCode = await trial.codeFor(email);
+  const proof = await world.send();
+  assert.equal((await world.verify({ ...proof, challengeId: trialCode, code: trialCode })).status, 401);
+  if (trialCode !== proof.code) assert.equal((await world.verify({ ...proof, code: trialCode })).status, 401);
+  const home = await world.session(await world.verify(proof));
+  const alias = await world.session(await world.verify(await world.send("alice+other@example.com")));
+  assert.notEqual(home.accountId, alias.accountId);
+  await world.send("alice+third@example.com");
+  assert.equal((await world.call("code", null, { email: "alice+fourth@example.com" })).status, 429);
+  assert.equal((await trial.call("POST", "/api/start/check", { email, code: trialCode })).status, 200);
+  assert.equal(trial.letters.length, 1);
+  assert.equal(trial.rows("SELECT * FROM tables").length, 0);
+});
+
+test("wrong guesses lock the proof and send failures leave no redeemable proof", async () => {
+  const world = fixture();
+  const proof = await world.send();
+  const wrong = proof.code === "000000" ? "000001" : "000000";
+  for (let n = 0; n < 5; n++) assert.equal((await world.verify({ ...proof, code: wrong })).status, 401);
+  assert.equal((await world.verify(proof)).status, 429);
+  world.config.sendCode = async (letter) => { world.letters.push(letter); throw new Error("transport failed"); };
+  assert.equal((await world.call("code", proof.cookie, { email })).status, 503);
+  assert.equal((await world.verify(proof)).status, 401);
+});
+
+test("the network limit groups IPv6 addresses and applies across addresses and browsers", async () => {
+  const world = fixture();
+  for (let n = 0; n < 5; n++) {
+    world.network("2001:db8:1:2::" + n);
+    await world.send("person" + n + "@example.com");
+  }
+  world.network("2001:db8:1:2:ffff::1");
+  assert.equal((await world.call("code", null, { email })).status, 429);
+  world.network("2001:db8:1:3::1");
+  await world.send();
+});
+
+
+test("a failed session write rolls back proof consumption and old session rotation", async () => {
+  const world = fixture();
+  const first = await world.session(await world.verify(await world.send()));
+  const pending = await world.send(email, first.cookie);
+  world.failSessionInsert(true);
+  assert.equal((await world.verify(pending)).status, 503);
+  assert.equal((await world.principal(first.cookie)).accountId, first.accountId);
+  world.failSessionInsert(false);
+  const rotated = await world.session(await world.verify(pending));
+  assert.equal(rotated.accountId, first.accountId);
+  assert.equal(await world.principal(first.cookie), null);
+});
+
+test("logout invalidates a re-verification proof before it can restore access", async () => {
+  const world = fixture();
+  const signedIn = await world.session(await world.verify(await world.send()));
+  const pending = await world.send(email, signedIn.cookie);
+  assert.equal((await world.call("logout", signedIn.cookie)).status, 204);
+  assert.equal((await world.verify(pending)).status, 401);
+  assert.equal(await world.principal(signedIn.cookie), null);
+});
+
+test("Home rejects oversized requests and refuses code delivery without a trusted network", async () => {
+  const world = fixture();
+  assert.equal((await world.call("code", null, { email, other: "a".repeat(2048) })).status, 413);
+  world.network("");
+  assert.equal((await world.call("code", null, { email })).status, 503);
+  assert.deepEqual(world.letters, []);
+});

@@ -5,6 +5,7 @@
 - [Claude Code in one install](claude-code.md) - Pony handbook. Claude Code in one install
 - [Running an inn on Cloudflare](cloudflare.md) - Pony handbook. Running an inn on Cloudflare
 - [Contributing](contributing.md) - Pony handbook. Contributing
+- [Home account ingress](home-accounts.md) - Personal account and browser session contract
 - [Hosting workspaces for others](hosting-workspaces.md) - Pony handbook. Hosting workspaces for others
 - [Self-serve workspaces](self-serve.md) - Pony handbook. Self-serve workspaces
 - [Installing `pony` as one executable](install.md) - Pony handbook. Installing `pony` as one executable
