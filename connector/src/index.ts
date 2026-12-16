@@ -70,6 +70,17 @@ const browserHash = async (request: Request): Promise<string> => {
   return cookie ? sha256(cookie) : "";
 };
 
+async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
+  const cookie = request.headers.get("cookie") ?? "";
+  if (!cookie.includes("__Host-pony-home=")) return;
+  const session = await home.browser(new Request(origin + "/api/home/account/session", {
+    headers: { cookie, origin },
+  }), "");
+  if (!session.ok) return;
+  const { accountId } = await session.json();
+  return typeof accountId === "string" ? accountId : undefined;
+}
+
 async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const scope = url.searchParams.getAll("scope");
   if (scope.length > 1 || (scope.length === 1 && scope[0] !== SCOPE)) return page("Connect The Prancing Pony", paragraph("This connector uses the inn scope."), 400);
@@ -89,9 +100,12 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const state = saidOnceIn(url.searchParams, "state");
     if (!state && !routes.length) return page("Connect to Pony Home",
       paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
-    const homeStart = state && homeBinding(env) && await store.bindHomeSignIn(browserId, requestHash, appName);
-    if (homeStart) {
-      return page("Connect to Pony Home", paragraph("Agent: " + homeStart.name)
+    const home = homeBinding(env);
+    const homeStart = state && home && await store.bindHomeSignIn(browserId, requestHash, appName);
+    if (home && homeStart) {
+      const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
+      const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
+      return page("Connect to Pony Home", agent
         + paragraph("Workspace: Home")
         + paragraph("Allow " + appName + " to read and reply in private Home conversations it joins.")
         + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Approve Home")
@@ -120,11 +134,8 @@ async function homeConsent(request: Request, env: ConnectorEnv, url: URL): Promi
       !requested || !OPAQUE.test(requested) || (consent !== "home" && consent !== "deny")) return homeRestart();
   // SameSite=Strict can withhold the Home cookie at the initial OAuth navigation.
   // Approval is a same-origin POST and must prove the original Home account.
-  const session = await home.browser(new Request(url.origin + "/api/home/account/session", {
-    headers: { cookie: request.headers.get("cookie") ?? "", origin: url.origin },
-  }), "");
-  if (!session.ok) return homeRestart();
-  const { accountId } = await session.json();
+  const accountId = await signedInHomeAccount(home, request, url.origin);
+  if (!accountId) return homeRestart();
   const next = await current(env).finishHome(browser, await sha256(requested), accountId, consent === "home");
   return next ? redirect(next) : homeRestart();
 }

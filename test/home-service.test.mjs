@@ -165,7 +165,7 @@ test("verified Home starts two independent OAuth installs without any team works
     assert.doesNotMatch(page, /first workspace|invitation/i);
     const request = page.match(/name="request" value="([a-f0-9]{64})"/)?.[1];
     assert.ok(request);
-    return { request, keys, state, callback, client };
+    return { request, keys, state, callback, client, page };
   }
   const consent = (attempt, browser, owner, choice = "home", more = {}, source = origin) =>
     send("/workspaces/home/consent", {
@@ -215,7 +215,11 @@ test("verified Home starts two independent OAuth installs without any team works
   await begin(browser, CLAUDE, CALLBACK, "bad-redirect", { redirect_uri: "https://wrong.test/callback" }, 400);
   await begin(browser, CLAUDE, CALLBACK, "", {}, 400);
   const abandoned = await begin(browser, CLAUDE, CALLBACK, "abandoned");
-  const denied = await begin(browser, CLAUDE, CALLBACK, "denied");
+  assert.doesNotMatch(abandoned.page, /Agent: First/);
+  const anotherAccount = await begin(browser + "; " + bob.cookie, CLAUDE, CALLBACK, "other-account");
+  assert.doesNotMatch(anotherAccount.page, /Agent: First/);
+  const denied = await begin(browser + "; " + alice.cookie, CLAUDE, CALLBACK, "denied");
+  assert.match(denied.page, /Agent: First/);
   assert.equal((await status(alice)).phase, "approval");
   assert.equal((await status(alice)).appName, "Claude (claude.ai)");
   assert.equal((await consent(abandoned, browser, alice)).status, 400);
