@@ -6,6 +6,7 @@ export interface HomeParticipant {
   id: string;
   name: string;
   kind: "agent" | "friend";
+  runtimeLabel?: string;
 }
 
 interface NewChatProps {
@@ -72,12 +73,12 @@ export function NewChat({ active, loadParticipants, openGroup, sendMessage, onCo
         : <>
           <fieldset disabled={busy}>
             <legend>People and agents</legend>
-            {options.map(({ id, name, kind }) => <label class="home-participant" key={id}>
+            {options.map(({ id, name, kind, runtimeLabel }) => <label class="home-participant" key={id}>
               <input type="checkbox" checked={picked.includes(id)} onChange={(event) => {
                 const checked = event.currentTarget.checked;
                 setPicked((previous) => checked ? [...previous, id] : previous.filter((person) => person !== id));
               }} />
-              <span>{name} <small>{kind === "agent" ? "Agent" : "Friend"}</small></span>
+              <span>{name} <small>{runtimeLabel ?? (kind === "agent" ? "Agent" : "Friend")}</small></span>
             </label>)}
           </fieldset>
           {selected.length > 0 && <p id="home-chat-recipients"><strong>Sending to</strong> {selected.map(({ name }) => name).join(", ")}</p>}

@@ -459,7 +459,10 @@ try {
           origin: teamOrigin, receipt: joined.home.receipt, attempt: "a".repeat(64),
         })).status, 200);
         const invitedWelcome = 'document.querySelector(".home-welcome")?.textContent.includes("You joined Fixture Team")';
-        await visit("", invitedWelcome);
+        await visit("?workspace=" + encodeURIComponent("https://wrong.example"), '!!document.querySelector(".home-app [role=alert]")');
+        assert.equal(await run(invitedWelcome), false);
+        await visit("?workspace=" + encodeURIComponent(teamOrigin), invitedWelcome);
+        assert.equal(await run('new URLSearchParams(location.search).has("workspace")'), false);
         assert.equal(await run(`document.querySelector('.home-welcome a').href`), teamOrigin + "/");
         await click("main", "Connect my agent");
         const prefill = `document.querySelector('[aria-label="Invited workspace"]')?.textContent.includes("Selected workspace Fixture Team")`;
@@ -544,7 +547,7 @@ try {
         await showNavigation();
         await click("#rooms", "New chat");
         await until('document.querySelectorAll(".home-new-chat input[type=checkbox]").length === 1');
-        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width));
+        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width + " Claude Code"));
         await click(".home-new-chat", "Cancel");
         await showNavigation();
         await click("#rooms", "My Agents");

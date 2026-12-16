@@ -4,7 +4,7 @@ import { AsyncAction } from "./async-action.tsx";
 
 export type AgentRuntime = "codex" | "claude-code" | "other";
 
-const runtimeNames = { codex: "Codex", "claude-code": "Claude Code", other: "Other" } as const;
+export const runtimeNames = { codex: "Codex", "claude-code": "Claude Code", other: "Other" } as const;
 const copyLabels = {
   codex: "Copy Codex command",
   "claude-code": "Copy Claude Code command",

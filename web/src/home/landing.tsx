@@ -2,7 +2,7 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeRequestError, homeRequest } from "./api.ts";
 import { AgentConnections } from "./agent-connections.tsx";
-import type { OwnedAgent } from "./agents.tsx";
+import { runtimeNames, type OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate } from "./account.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeChat, type HomeSection } from "./home.tsx";
@@ -30,7 +30,7 @@ async function loadParticipants(signal: AbortSignal): Promise<HomeParticipant[]>
   const eligible = new Set(members.map(({ nick }) => nick));
   return agents.filter(({ id, grants }) => eligible.has(id) &&
       grants.some(({ id: grant, status }) => grant === "home" && status === "connected"))
-    .map(({ id, name }) => ({ id, name, kind: "agent" }));
+    .map(({ id, name, runtime }) => ({ id, name, kind: "agent", runtimeLabel: runtimeNames[runtime] }));
 }
 
 async function openGroup(names: string[]): Promise<string> {
@@ -96,10 +96,22 @@ function useInvitedWorkspace(attempt: number) {
   useEffect(() => {
     const active = new AbortController();
     const source = inviteOpener();
+    function keepSelection(selected: InvitedWorkspace | null) {
+      if (active.signal.aborted) return;
+      const url = new URL(location.href);
+      const origin = url.searchParams.get("workspace");
+      const matched = selected && (!origin || selected.href === origin + "/") ? selected : null;
+      if (matched && origin) {
+        url.searchParams.delete("workspace");
+        history.replaceState(history.state, "", url);
+      }
+      setWorkspace(matched);
+      setInviteFailed(!!origin && !matched);
+    }
     if (!source) {
       void homeRequest<{ selection: InvitedWorkspace | null }>("invite", active.signal)
-        .then(({ selection }) => { if (!active.signal.aborted) setWorkspace(selection); })
-        .catch(() => { if (!active.signal.aborted) setWorkspace(null); });
+        .then(({ selection }) => keepSelection(selection))
+        .catch(() => keepSelection(null));
       return () => active.abort();
     }
     const { opener, origin } = source;
@@ -117,12 +129,7 @@ function useInvitedWorkspace(attempt: number) {
         const selected = await homeRequest<InvitedWorkspace>("invite", active.signal, { origin, receipt, attempt });
         if (selected.href !== origin + "/" || typeof selected.name !== "string" ||
             !/^[a-z0-9][a-z0-9-]{0,39}$/.test(selected.workspace)) throw new Error(unavailable);
-        if (!active.signal.aborted) {
-          const url = new URL(location.href);
-          url.searchParams.delete("workspace");
-          history.replaceState(history.state, "", url);
-          setWorkspace(selected);
-        }
+        keepSelection(selected);
       } catch {
         if (!active.signal.aborted) setInviteFailed(true);
       }
