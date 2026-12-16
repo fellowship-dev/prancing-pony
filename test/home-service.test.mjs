@@ -1,48 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import connector from "../connector/src/index.ts";
-import home, { HomeBrowserService, HomeAccountDirectory } from "../home/worker.ts";
-import { makeEnv, namespace, worker as legacy } from "./inn.mjs";
+import home, { HomeAccountDirectory } from "../home/worker.ts";
+import { worker as legacy } from "./inn.mjs";
 import { Directory } from "../src/directory.ts";
 
-const origin = "https://app.prancingpony.chat";
-const base = origin + "/api/home/";
-const cookieOf = (response) => response.headers.get("set-cookie").split(";")[0];
+import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
+import { sha256 } from "../src/records.ts";
 
-function fixture() {
-  const letters = [];
-  const env = makeEnv({
-    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: origin, HOME_ACCOUNT_KEY: "21".repeat(32),
-    HOME_EMAIL: { async send(letter) { letters.push(letter); return { messageId: "fixture" }; } },
-    HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test", OWNER_TOKEN: undefined,
-  });
-  env.HOME_ACCOUNTS = namespace(HomeAccountDirectory, env);
-  const edge = { CONNECTOR_ORIGIN: origin, HOME_ENABLED: "true", HOME_BROWSER: new HomeBrowserService({}, env) };
-  const request = (path, cookie, body, headers = {}, url = base) => new Request(url + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      origin, "content-type": "application/json", "cf-connecting-ip": "203.0.113.9",
-      ...(cookie ? { cookie } : {}), ...headers,
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const call = (path, cookie, body, headers) => connector.fetch(request(path, cookie, body, headers), edge);
-  async function signIn(email) {
-    const sent = await call("account/code", undefined, { email });
-    assert.equal(sent.status, 202);
-    const { challengeId } = await sent.json();
-    const letter = letters.findLast(({ to }) => to === email.toLowerCase());
-    assert.match(letter.text, /10 minutes/);
-    const code = /\b\d{6}\b/.exec(letter.text)[0];
-    const verified = await call("account/verify", cookieOf(sent), { challengeId, code });
-    assert.equal(verified.status, 200);
-    return { cookie: cookieOf(verified), ...(await verified.json()) };
-  }
-  return { edge, env, request, call, signIn, directory: env.DIRECTORY.get("directory") };
-}
+const homePage = origin + "/home";
 
 test("the connector composes verified account sessions with one private holder per account", async () => {
-  const { call, request, signIn, directory, env, edge } = fixture();
+  const { call, request, signIn, directory, env, edge } = homeServiceFixture();
   const alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
   const again = await signIn("ALICE@example.test");
@@ -74,6 +43,13 @@ test("the connector composes verified account sessions with one private holder p
   assert.deepEqual(await (await call("conversations/workspace_members", bob.cookie, {})).json(), { members: [{ nick: other }] });
   assert.deepEqual(await (await call("conversations/list_rooms", alice.cookie, {})).json(), { rooms: [] });
   assert.equal((await call("conversations/dm", alice.cookie, { names: [other] })).status, 404);
+  // Seed a stored room directly. Creating it through an agent grant is a later unit.
+  const room = "dm-home-" + (await sha256(alice.accountId)).slice(0, 32) + "-" + "a".repeat(24);
+  assert.equal(directory.openHomeGroup({ room, sides: [{ name: nick, holder: nick }, { name: other, holder: other }] }).room, room);
+  assert.deepEqual((await (await call("conversations/list_rooms", alice.cookie, {})).json()).rooms.map(({ name }) => name), [room]);
+  assert.deepEqual(await (await call("conversations/list_rooms", bob.cookie, {})).json(), { rooms: [] });
+  assert.equal((await call("conversations/read", bob.cookie, { room })).status, 404);
+
   for (const action of ["read", "search", "say"]) {
     assert.equal((await call("conversations/" + action, alice.cookie, {
       room: "dm-home-" + "a".repeat(32) + "-" + "b".repeat(24),
@@ -95,7 +71,7 @@ test("the connector composes verified account sessions with one private holder p
 });
 
 test("public service ingress stays closed and disabling either side preserves Home", async () => {
-  const { edge, env, request, call, signIn } = fixture();
+  const { edge, env, request, call, signIn } = homeServiceFixture();
   const { cookie, accountId } = await signIn("owner@example.test");
   const who = await (await call("conversations/hello", cookie, {})).json();
   for (const path of ["account/session", "conversations/hello"]) {
@@ -117,4 +93,34 @@ test("public service ingress stays closed and disabling either side preserves Ho
   env.DIRECTORY.wakesAs(Directory);
   assert.deepEqual(await (await call("account/session", cookie)).json(), { accountId });
   assert.deepEqual(await (await call("conversations/hello", cookie, {})).json(), who);
+});
+
+test("only the configured canonical Home route serves the shell", async () => {
+  const { edge } = homeServiceFixture();
+  const served = [];
+  edge.HOME_ASSETS = { fetch(request) {
+    served.push(new URL(request.url).pathname);
+    return Promise.resolve(new Response(request.method === "HEAD" ? null : "<main>Home shell</main>", {
+      headers: { "content-type": "text/html", "cache-control": "public, max-age=3600" },
+    }));
+  } };
+  const get = (url = homePage, method = "GET") => connector.fetch(new Request(url, { method }), edge);
+  const landing = await get(homePage + "?chat=private");
+  assert.equal(landing.status, 200);
+  assert.equal(landing.headers.get("cache-control"), "no-store");
+  assert.equal(await landing.text(), "<main>Home shell</main>");
+  assert.equal((await get(homePage, "HEAD")).status, 200);
+  assert.equal((await get(homePage, "POST")).status, 405);
+  for (const path of ["/home.html", "/home/", "/start", "/app/main.js"]) {
+    assert.equal((await get(origin + path)).status, 404);
+  }
+  assert.deepEqual(served, ["/home.html", "/home.html"]);
+  assert.equal((await get(origin + "/mcp", "POST")).status, 401);
+  assert.equal((await get("https://other.test/home")).status, 404);
+  delete edge.HOME_BROWSER;
+  assert.equal((await get()).status, 404);
+  edge.HOME_BROWSER = {};
+  delete edge.HOME_ENABLED;
+  assert.equal((await get()).status, 404);
+  assert.equal((await get(origin + "/app/home.js")).status, 404);
 });

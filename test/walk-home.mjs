@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import connector from "../connector/src/index.ts";
+import { sha256 } from "../src/records.ts";
+import { assetsFrom } from "./inn.mjs";
+import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { openChrome, servePage } from "./browser.mjs";
 
 const accountPath = "/api/home/account/";
@@ -88,6 +92,25 @@ try {
     ${imports}<body><script type="module" src="/app/home.js"></script></body></html>`);
   const mock = accountFixture();
   const page = await servePage(pagePath, mock.route);
+  const service = homeServiceFixture();
+  const built = at("connector/site");
+  service.edge.HOME_ASSETS = assetsFrom(built);
+  const canonical = await servePage(join(built, "home.html"), async (request, response) => {
+    // Loopback HTTP for Chrome. The Worker and account objects still see their configured HTTPS origin.
+    const headers = new Headers(request.headers);
+    if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
+    headers.set("cf-connecting-ip", "203.0.113.9");
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const result = await connector.fetch(new Request(origin + request.url, {
+      method: request.method,
+      headers,
+      body: chunks.length ? Buffer.concat(chunks) : undefined,
+    }), service.edge);
+    response.writeHead(result.status, Object.fromEntries(result.headers));
+    response.end(Buffer.from(await result.arrayBuffer()));
+    return true;
+  });
   try {
     const { cdp, close } = await openChrome();
     try {
@@ -132,7 +155,7 @@ try {
           if (await run(expression)) return;
           await new Promise((done) => setTimeout(done, 50));
         }
-        throw new Error("Home fixture did not render: " + expression);
+        throw new Error("Home walk did not render: " + expression);
       };
       const load = async (query = "", ready = '!!document.querySelector("#inns button")') => {
         const prior = await run("performance.timeOrigin");
@@ -268,12 +291,70 @@ try {
         assert.equal(await run(emailReady), true);
         assert.equal(await run('!!document.querySelector("#inns button")'), false);
         assert.deepEqual(await storage(), []);
-        console.log(`ok ${width}×${height} Home fixture`);
+        console.log(`ok ${width}×${height} Home component fixture`);
+
+        const homeUrl = new URL("/home", canonical.address).href;
+        const visit = async (query, ready) => {
+          const prior = await run("performance.timeOrigin");
+          await cdp("Page.navigate", { url: homeUrl + query });
+          await until(`performance.timeOrigin !== ${prior} && location.pathname === "/home" && (${ready})`);
+        };
+        const address = `home-${width}@example.test`;
+        const ready = '!!document.querySelector("main .home-welcome")';
+        await visit("", emailReady);
+        await fill("input[type=email]", address);
+        await click("main", "Send code");
+        await until(codeReady);
+        const letter = service.letters.findLast(({ to }) => to === address);
+        await fill("input[autocomplete=one-time-code]", /\b\d{6}\b/.exec(letter.text)[0]);
+        await click("main", "Sign in");
+        await until(ready);
+        assert.equal(await run('document.querySelectorAll("#rooms button").length'), 4);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        await click("main", "Connect my agent");
+        assert.match(await run('document.querySelector("main").innerText'), /Agent connections to your private Home/);
+        await click("main", "Back to Chats");
+        await until(ready);
+        await shot(`home-canonical-${width}`);
+
+        // Seed an authorized private room in storage, with no OAuth or external email.
+        const account = await service.signIn(address);
+        const who = await (await service.call("conversations/hello", account.cookie, {})).json();
+        const other = service.directory.provisionHomeHolder(crypto.randomUUID());
+        const room = "dm-home-" + (await sha256(account.accountId)).slice(0, 32) + "-" + "d".repeat(24);
+        assert.equal(service.directory.openHomeGroup({ room, sides: [
+          { name: who.nick, holder: who.nick }, { name: other.nick, holder: other.holder },
+        ] }).room, room);
+        const message = "Private Home walk message";
+        assert.equal((await service.call("conversations/say", account.cookie, { room, body: message })).status, 200);
+        await visit("", ready);
+        await showNavigation();
+        await click("#rooms", other.nick);
+        const historyReady = `!!document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(message)})`;
+        await until(historyReady);
+        assert.equal(await run('new URLSearchParams(location.search).get("chat")'), room);
+        await run("history.back(); true");
+        await until(ready);
+        await run("history.forward(); true");
+        await until(historyReady);
+        await visit("?chat=" + room, historyReady);
+        await showNavigation();
+        await click("#rooms", "My Agents");
+        await click("main", "Back to Chats");
+        await until(historyReady);
+        await visit("?chat=denied", '!!document.querySelector("[role=alert]")?.textContent.includes("This conversation is unavailable")');
+        assert.equal(await run(historyReady), false);
+        await click("main", "Sign out");
+        await until(emailReady);
+        await visit("?chat=" + room, emailReady);
+        assert.equal(await run(historyReady), false);
+        console.log(`ok ${width}×${height} canonical Home with browser cookies, local Workers and fixture mail`);
       }
     } finally {
       await close();
     }
   } finally {
+    canonical.close();
     page.close();
   }
 } finally {

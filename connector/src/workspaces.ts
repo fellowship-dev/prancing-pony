@@ -14,6 +14,7 @@ type Configured = { name: string; origin: string; binding: string };
 export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
   HOME_ENABLED?: string;
+  HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
   HOME_BROWSER?: { browser(request: Request, trustedNetwork: string): Promise<Response> };
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };

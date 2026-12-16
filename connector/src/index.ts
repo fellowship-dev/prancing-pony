@@ -165,12 +165,39 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
   return rpc(id, { ...answer.result, _meta: { workspace: answer.workspace, nick: answer.nick } });
 }
 
+function isHomeAsset(path: string): boolean {
+  return path === "/app/home.js" || path === "/app/page.css" || path === "/icon.svg" ||
+    path === "/icon-180.png" || path.startsWith("/app/vendor/");
+}
+
+async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  if (env.HOME_ENABLED !== "true" || !env.HOME_BROWSER || !env.HOME_ASSETS) {
+    return new Response(null, { status: 404, headers: PRIVATE });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { ...PRIVATE, allow: "GET, HEAD" } });
+  }
+  const shell = url.pathname === "/home";
+  const asset = new URL(shell ? "/home.html" : url.pathname, url.origin);
+  try {
+    const response = await env.HOME_ASSETS.fetch(new Request(asset, { method: request.method }));
+    if (!shell) return response;
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(PRIVATE)) headers.set(name, value);
+    headers.set("content-security-policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'");
+    return new Response(response.body, { status: response.status, headers });
+  } catch {
+    return page("Pony Home", paragraph("Home is unavailable. Try again."), 503);
+  }
+}
+
 export default {
   async fetch(request: Request, env: ConnectorEnv): Promise<Response> {
     const url = new URL(request.url);
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
     if (url.pathname.startsWith("/api/home/")) {
       if (env.HOME_ENABLED !== "true" || !env.HOME_BROWSER) return json({ error: "not found" }, 404);
       const headers = new Headers();

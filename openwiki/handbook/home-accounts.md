@@ -119,6 +119,23 @@ only the account's personal holder, so participant admission remains closed
 until the authorized agent ownership flow supplies verified grant context.
 No Home socket or event route is exposed by this adapter.
 
+## Browser landing
+
+The connector serves `GET /home` when `HOME_ENABLED=true` and both
+`HOME_BROWSER` and `HOME_ASSETS` are bound. `npm run build:home` packages
+the Home shell and shared page assets in `connector/site` for the connector
+Worker. Build these assets before packaging or deploying that Worker,
+including configurations that leave the flag off. The connector CI artifact
+includes the asset directory alongside the bundled Worker.
+
+The browser verifies the Home session, then loads the personal holder and
+private conversation list from the same origin. A selected conversation uses
+`/home?chat=<room>` and is read only after it appears in the authorized list.
+The Pony welcome card is local introductory content. It has no stored
+conversation or messages. Its button opens a pane reserved for the agent
+connection flow. Agent setup, new chats, Friends and team invite continuation
+require their respective follow-on integrations.
+
 ## Burr's deployment proposal
 
 - Deploy `home/wrangler.jsonc` as a private Worker with its own SQLite
@@ -149,5 +166,6 @@ No Home socket or event route is exposed by this adapter.
   and legacy denial, verify email delivery and an actual browser session on
   the canonical origin, and reconcile the service and binding changes with
   the operational catalog. The fixture uses a synthetic email transport
-  and local binding stand-ins in CI. It cannot establish hosted RPC,
-  provider capacity, or browser cookie behavior.
+  and local binding stand-ins in CI. The canonical browser walk exercises
+  cookies on loopback with the real account handlers. Hosted RPC, production
+  cookie behavior and provider capacity require live checks.

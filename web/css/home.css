@@ -14,3 +14,12 @@
 .home-account [role="status"]:not(:empty),
 .home-account-error:not(:empty) { margin-top: var(--space-2); }
 .home-account-error { color: var(--negative); }
+
+#app.home-app { grid-template-columns: 64px 256px minmax(0, 1fr); }
+.home-app .home-sign-out { margin-inline-start: auto; flex-shrink: 0; }
+.home-app .home-content { margin: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
+.home-history { list-style: none; padding: 0; }
+.home-history li p { white-space: pre-wrap; }
+@media (max-width: 760px) {
+  #app.home-app { grid-template-columns: minmax(0, 1fr); }
+}

@@ -11,7 +11,7 @@ export interface HomeChat {
 
 interface HomeSidebarProps {
   section: HomeSection;
-  chats: readonly HomeChat[];
+  chats: readonly HomeChat[] | null;
   selectedChat: string | null;
   onSection(section: "friends" | "agents"): void;
   onChat(id: string): void;
@@ -51,19 +51,19 @@ export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, o
       <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} />
       <h2 class="label home-chats-heading">Chats</h2>
       <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />
-      {chats.length === 0 && <p class="label">No chats yet</p>}
-      {chats.map(({ id, name, unread }) => (
+      {chats?.length === 0 && <p class="label">No chats yet</p>}
+      {chats?.map(({ id, name, unread }) => (
         <HomeRow key={id} name={name} shape="lock" current={section === "chats" && id === selectedChat} unread={unread === true} onOpen={() => onChat(id)} />
       ))}
     </div>
   );
 }
 
-export function PonyWelcome({ onConnect }: { onConnect(): void }) {
+export function PonyWelcome({ onConnect, intro = "This is your private welcome chat. Connect an agent to start a conversation." }: { onConnect(): void; intro?: string }) {
   return (
     <section class="home-welcome">
       <h2>Welcome to The Prancing Pony</h2>
-      <p>This is your private welcome chat. Connect an agent to start a conversation.</p>
+      <p>{intro}</p>
       <button type="button" class="primary" onClick={onConnect}>Connect my agent</button>
     </section>
   );
