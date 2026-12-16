@@ -99,6 +99,38 @@ test("public service ingress stays closed and disabling either side preserves Ho
   assert.deepEqual(await (await call("conversations/hello", cookie, {})).json(), who);
 });
 
+test("signup-only mode can verify an account without opening conversations or agent setup", async () => {
+  const { edge, env, request, call, signIn } = homeServiceFixture();
+  edge.HOME_ENABLED = "false";
+  edge.HOME_SIGNUP_ONLY = "true";
+  env.HOME_ENABLED = "false";
+  env.HOME_SIGNUP_ONLY = "true";
+  const { cookie, accountId } = await signIn("signup-only@example.test");
+  assert.deepEqual(await (await call("account/session", cookie)).json(), { accountId, signupOnly: true });
+
+  edge.HOME_ENABLED = "true";
+  env.HOME_ENABLED = "true";
+  for (const path of ["agents/start", "conversations/hello", "conversations/say", "conversations/list_rooms", "invite"]) {
+    assert.equal((await call(path, cookie, {})).status, 404);
+    assert.equal((await edge.HOME_BROWSER.browser(request(path, cookie, {}), "203.0.113.9")).status, 404);
+  }
+  const privateAccounts = env.HOME_ACCOUNTS.get("home");
+  assert.deepEqual(await privateAccounts.agentInventory(request("agents", cookie)), { status: 404 });
+  assert.equal((await privateAccounts.disconnectAgent(request("agents/disconnect", cookie, {}))).status, 404);
+  assert.equal(await privateAccounts.inviteSelection(request("invite", cookie)), null);
+  assert.equal(await privateAccounts.inviteAttempt(request("invite", cookie, {}), "https://pony.test", "pony", "a".repeat(64)), null);
+
+  delete edge.HOME_SIGNUP_ONLY;
+  assert.deepEqual(await (await call("account/session", cookie)).json(), { accountId, signupOnly: true });
+  assert.equal((await call("agents/setup", cookie)).status, 404);
+  edge.HOME_SIGNUP_ONLY = "true";
+  delete env.HOME_SIGNUP_ONLY;
+  assert.deepEqual(await (await call("account/session", cookie)).json(), { accountId, signupOnly: true });
+  assert.equal((await call("conversations/hello", cookie, {})).status, 404);
+  assert.equal((await call("account/logout", cookie, {})).status, 204);
+  assert.equal((await call("account/session", cookie)).status, 401);
+});
+
 test("only the configured canonical Home route serves the shell", async () => {
   const { edge } = homeServiceFixture();
   const served = [];
@@ -131,7 +163,7 @@ test("only the configured canonical Home route serves the shell", async () => {
 });
 
 test("verified Home starts two independent OAuth installs without any team workspace", { timeout: 10_000 }, async (t) => {
-  const { edge, call, signIn, directory } = homeServiceFixture();
+  const { edge, env, call, signIn, directory } = homeServiceFixture();
   edge.CONNECTOR_WORKSPACES = {};
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const store = edge.DIRECTORY.get("directory");
@@ -255,6 +287,9 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.deepEqual(await agents(alice), []);
 
   const first = await begin(browser, CLAUDE, CALLBACK, "first");
+  env.HOME_SIGNUP_ONLY = "true";
+  assert.equal((await consent(first, browser, alice)).status, 400);
+  delete env.HOME_SIGNUP_ONLY;
   const confirmations = await Promise.all([consent(first, browser, alice), consent(first, browser, alice)]);
   assert.deepEqual(confirmations.map(({ status }) => status).sort(), [303, 400]);
   const back = approvedAt(first, confirmations.find(({ status }) => status === 303));
@@ -267,6 +302,11 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.deepEqual(await agents(alice), []);
   assert.equal(store.sql.exec("SELECT * FROM connector_installations").toArray().length, 0);
   assert.equal(activation.mock.callCount(), 0);
+  env.HOME_SIGNUP_ONLY = "true";
+  const blockedExchange = await token(first, back);
+  assert.equal(blockedExchange.status, 400);
+  assert.equal((await blockedExchange.json()).error, "invalid_grant");
+  delete env.HOME_SIGNUP_ONLY;
   const exchange = token(first, back);
   const exchanged = await Promise.race([exchange, activationEntered.promise]);
   if (!exchanged) activationReleased.resolve();
@@ -456,4 +496,18 @@ test("verified Home starts two independent OAuth installs without any team works
   const revokedRow = (await agents(ownerBrowser)).find(({ id }) => id === firstHome[0].nick);
   assert.equal(revokedRow.grants[0].status, "disconnected");
   assert.equal(revokedRow.canReconnect, false);
+
+  assert.equal((await launch(ownerBrowser, "Unused", "claude-code")).status, 200);
+  const unused = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "unused-before-signup-only");
+  const unusedBack = approvedAt(unused, await consent(unused, browser, alice));
+  const unusedExchange = await token(unused, unusedBack);
+  assert.equal(unusedExchange.status, 200);
+  const unusedAccess = (await unusedExchange.json()).access_token;
+  env.HOME_SIGNUP_ONLY = "true";
+  assert.equal((await token(unused, unusedBack)).status, 400);
+  delete env.HOME_SIGNUP_ONLY;
+  assert.equal((await send("/mcp", {
+    headers: { authorization: "Bearer " + unusedAccess, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  })).status, 401);
 });

@@ -42,9 +42,10 @@ async function readSession() {
   const response = await accountRequest("session");
   if (response.status === 401) return null;
   if (response.status !== 200) throw new Error(unavailable);
-  const accountId = (await response.json().catch(() => null))?.accountId;
+  const result = await response.json().catch(() => null);
+  const accountId = result?.accountId;
   if (typeof accountId !== "string" || !accountId) throw new Error(unavailable);
-  return accountId as string;
+  return { accountId: accountId as string, signupOnly: result?.signupOnly === true };
 }
 
 async function logout() {
@@ -59,7 +60,7 @@ async function requestError(response: Response, fallback: string): Promise<Error
 }
 
 export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps) {
-  const [session, setSession] = useState<string | null | undefined>(undefined);
+  const [session, setSession] = useState<Awaited<ReturnType<typeof readSession>> | undefined>(undefined);
   const [challengeId, setChallengeId] = useState(() => savedChallenge());
   const [expiresAt, setExpiresAt] = useState(0);
   const [expired, setExpired] = useState(false);
@@ -98,9 +99,9 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
   };
 
   const checkSession = () => perform(async () => {
-    const accountId = await readSession();
-    if (accountId) changeChallenge("");
-    setSession(accountId);
+    const verified = await readSession();
+    if (verified) changeChallenge("");
+    setSession(verified);
   });
 
   useEffect(() => { void checkSession(); }, []);
@@ -147,13 +148,13 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
       throw await requestError(response, "Couldn’t sign in. Try again.");
     }
     changeChallenge("");
-    const accountId = await readSession();
-    if (!accountId) {
+    const verified = await readSession();
+    if (!verified) {
       setSession(null);
       throw new Error("That session ended. Ask for a new code.");
     }
     email.current = "";
-    setSession(accountId);
+    setSession(verified);
   });
 
   const signOut = () => void perform(async () => {
@@ -172,7 +173,15 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
     setAskEmail(true);
   };
 
-  if (session) return children({ accountId: session, signOut, signingOut: busy, signOutError: error });
+  if (session?.signupOnly) return <main class="home-account">
+    <section class="doorCard" aria-label="Personal account">
+      <h1>Your email is verified</h1>
+      <p>Your free Pony account is ready. This preview covers signup.</p>
+      <button type="button" class="quiet" disabled={busy} onClick={signOut}>Sign out</button>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  </main>;
+  if (session) return children({ accountId: session.accountId, signOut, signingOut: busy, signOutError: error });
 
   return (
     <main class="home-account">

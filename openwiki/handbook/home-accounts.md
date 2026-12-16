@@ -261,6 +261,11 @@ revocation does not undo writes already made.
   accepted. Disabling the connector flag removes browser ingress while
   keeping the Home store and session expiry intact. Restore by re-enabling
   the same binding with unchanged keys and object identities.
+- For a signup-only rollout, set `HOME_SIGNUP_ONLY=true` on both Workers
+  with `HOME_ENABLED=false`. The browser can confirm an email and manage its
+  session. Conversation, invitation and agent routes remain closed, even if
+  `HOME_ENABLED` is set. Turn off `HOME_SIGNUP_ONLY` to close signup again.
+  Start the hosted check with the existing recipient-restricted sender.
 - Bind approved email delivery as `HOME_EMAIL`, with approved
   `HOME_MAIL_FROM` and `HOME_MAIL_REPLY_TO`. Confirm sender and provider
   capacity for up to 200 Home sends per rolling day alongside trial and

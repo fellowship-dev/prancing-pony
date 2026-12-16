@@ -1,4 +1,4 @@
-import { fieldsOf } from "../../home/src/accounts.ts";
+import { fieldsOf, isHomeAccountPath } from "../../home/src/accounts.ts";
 import { Refused } from "../../start/src/http.ts";
 import { TOOLS } from "../../src/actions.ts";
 import { directory } from "../../src/chat/caller.ts";
@@ -7,7 +7,7 @@ import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, s
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
-import { CALLBACK, homeBinding, workspaces } from "./workspaces.ts";
+import { CALLBACK, homeAccountBinding, homeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -77,15 +77,16 @@ async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"
     headers: { cookie, origin },
   }), "");
   if (!session.ok) return;
-  const { accountId } = await session.json();
-  return typeof accountId === "string" ? accountId : undefined;
+  const { accountId, signupOnly } = await session.json();
+  return !signupOnly && typeof accountId === "string" ? accountId : undefined;
 }
 
 async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const scope = url.searchParams.getAll("scope");
   if (scope.length > 1 || (scope.length === 1 && scope[0] !== SCOPE)) return page("Connect The Prancing Pony", paragraph("This connector uses the inn scope."), 400);
   const routes = workspaces(env);
-  if (!routes.length && !homeBinding(env)) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
+  const home = homeBinding(env);
+  if (!routes.length && !home) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
   const browser = cookieFrom(request) || randomHex(32);
   return askToSignIn(env, url, request.headers.get("cf-connecting-ip") || "unknown", async (approved) => {
     const requestId = String(approved.request);
@@ -100,9 +101,8 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const state = saidOnceIn(url.searchParams, "state");
     if (!state && !routes.length) return page("Connect to Pony Home",
       paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
-    const home = homeBinding(env);
     const homeStart = state && home && await store.bindHomeSignIn(browserId, requestHash, appName);
-    if (home && homeStart) {
+    if (home && homeStart && await home.chatEnabled().catch(() => false)) {
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
       const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
       return page("Connect to Pony Home", agent
@@ -245,7 +245,7 @@ function isHomeAsset(path: string): boolean {
 }
 
 async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
-  if (env.HOME_ENABLED !== "true" || !env.HOME_BROWSER || !env.HOME_ASSETS) {
+  if (!homeAccountBinding(env) || !env.HOME_ASSETS) {
     return new Response(null, { status: 404, headers: PRIVATE });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -334,7 +334,8 @@ export default {
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
     if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
     if (url.pathname.startsWith("/api/home/")) {
-      const home = homeBinding(env);
+      const account = isHomeAccountPath(url.pathname);
+      const home = account ? homeAccountBinding(env) : homeBinding(env);
       if (!home) return json({ error: "not found" }, 404);
       if (url.pathname === "/api/home/invite") return continueHomeInvite(request, env, url);
       const headers = new Headers();
@@ -344,6 +345,11 @@ export default {
       }
       try {
         const forwarded = new Request(request, { headers });
+        if (account) {
+          const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
+          if (env.HOME_SIGNUP_ONLY !== "true" || !response.ok || url.pathname !== "/api/home/account/session") return response;
+          return json({ ...await response.json(), signupOnly: true });
+        }
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
           const verified = await home.browser(forwarded, "");
@@ -355,8 +361,9 @@ export default {
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
           const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");
           if (!session.ok) return session;
+          const { accountId, signupOnly } = await session.json();
+          if (signupOnly) return homeAgentError(404);
           const store = current(env);
-          const { accountId } = await session.json();
           const setup = await store.homeSetup(await browserHash(request), accountId);
           if (!setup) return json({ setup: null });
           const { installation, runtime, name, expires, appName, request: pending, phase } = setup;
