@@ -131,9 +131,42 @@ The browser verifies the Home session, then loads the personal holder and
 private conversation list from the same origin. A selected conversation uses
 `/home?chat=<room>` and is read only after it appears in the authorized list.
 The Pony welcome card is local introductory content. It has no stored
-conversation or messages. Its button opens a pane reserved for the agent
-connection flow. Agent setup, new chats, Friends and team invite continuation
-require their respective follow-on integrations.
+conversation or messages. Its button opens the agent connection pane.
+
+### New chat wiring
+
+New chat gets its choices from the signed-in Home service. The browser
+compares `hello.nick` with the owner-scoped `workspace_members.members`
+roster and uses the other active members' `nick` values as the IDs accepted
+by Home `dm`. This roster currently contains the owner and active owned
+agents from verified grant context. The connector forwards only live installations to the private browser service,
+which checks Home grants before it lists eligible participants. Personal Friends need an explicitly
+authorized contact source and server-side participant admission. The
+authorized contact in the browser walk is fixture data.
+
+The picker displays the selected names and sends distinct IDs in
+`dm {names}`. The service checks current authority and returns
+`{room, may_say}`. Repeating `dm` with the same authorized participants
+resolves to the same room. The first message and follow-ups use
+`say {room, body, once}` and require a returned sequence number. Each
+new submission gets a fresh marker. If delivery is uncertain, **Retry
+send** uses the same room, text and marker. The room deduplicates by
+speaker and marker within its recent history. A definite refusal makes
+the text editable and lets the sender discard the draft. If an earlier
+attempt was uncertain, check the conversation before submitting again.
+
+A new chat retains an uncertain send in memory if you return to **New
+chat** in the same Home session. Leaving an existing conversation clears
+its in-memory draft. After navigating away from that conversation,
+reloading Home, or signing out, check the conversation history before
+sending again.
+
+Home opens the group after confirmation if the new chat composer is still
+open. In an existing conversation, a confirmed send refreshes the history
+in place. Use **Refresh messages** to read later replies. The browser
+walk includes responsive selection, simulated lost and refused responses,
+and a browser send through the fixture Home service. Hosted grant wiring
+and a real two-runtime exchange require separate acceptance.
 
 ## Start an agent from Home
 

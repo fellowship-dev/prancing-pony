@@ -133,18 +133,29 @@ async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Re
   const browser = await browserHash(request);
   const installation = saidOnceIn(url.searchParams, "installation");
   const kept = await current(env).installations(browser);
+  const workspaceId = saidOnceIn(url.searchParams, "workspace");
+  const preferred = workspaceId && homeBinding(env)
+    ? workspaces(env).find(({ id, invites }) => id === workspaceId && invites)
+    : undefined;
   if (!installation) {
-    const content = kept.length ? kept.map(({ installation: id, app }) => link(MANAGE + "?installation=" + id, app + " · " + id.slice(-6))).join("")
+    const content = kept.length ? kept.map(({ installation: id, app }) => {
+      const query = new URLSearchParams({ installation: id, ...(preferred ? { workspace: preferred.id } : {}) });
+      return link(MANAGE + "?" + query, app + " · " + id.slice(-6));
+    }).join("")
       : paragraph("Open your agent app and sign in to the Pony connector from this browser.");
-    return page("Manage workspaces", content);
+    return page("Manage workspaces", (preferred ? paragraph("Selected workspace: " + preferred.name) : "") + content);
   }
   const selected = kept.find(({ installation: id }) => id === installation);
   const linked = selected && await current(env).manage(browser, installation);
   if (!linked) return page("Manage workspaces", paragraph("Open the connection in the browser used to approve it.") + link(MANAGE, "Your connections"), 404);
   const available = workspaces(env).filter(({ id }) => !linked.some((one) => one.id === id));
+  const selectedWorkspace = available.find(({ id }) => id === preferred?.id);
+  const others = available.filter(({ id }) => id !== selectedWorkspace?.id);
   return page("Manage workspaces", paragraph(selected.app) + heading("Approved")
     + (linked.length ? linked.map(({ id, name, nick }) => paragraph(name + " · " + nick) + form("/workspaces/revoke", { installation, workspace: id }, "Revoke " + name)).join("") : paragraph("No workspaces are approved."))
-    + (available.length ? heading("Add a workspace") + available.map(({ id, name }) => form("/workspaces/connect", { installation, workspace: id }, "Approve " + name)).join("") : "")
+    + (selectedWorkspace ? heading("Selected workspace: " + selectedWorkspace.name)
+      + form("/workspaces/connect", { installation, workspace: selectedWorkspace.id }, "Continue to " + selectedWorkspace.name + " approval") : "")
+    + (others.length ? heading("Add a workspace") + others.map(({ id, name }) => form("/workspaces/connect", { installation, workspace: id }, "Approve " + name)).join("") : "")
     + link(MANAGE, "Your connections"));
 }
 

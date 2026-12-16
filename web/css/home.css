@@ -40,3 +40,13 @@
 .home-agent-setup pre, .home-agent-setup blockquote { margin: 0; padding: var(--space-3); background: var(--surface-page); border-radius: var(--radius-sm); }
 .home-agent-setup pre { white-space: pre-wrap; }
 .home-agent-setup [role="status"]:empty { margin-top: calc(-1 * var(--space-2)); }
+
+.home-new-chat { width: min(38rem, calc(100% - 2 * var(--space-4))); }
+.home-new-chat h3 { margin-block-start: 0; }
+.home-new-chat fieldset { min-width: 0; margin: 0; border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); }
+.home-participant { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; cursor: pointer; }
+.home-participant small { color: var(--text-muted); }
+.home-composer textarea.field { display: block; height: auto; padding-block: var(--space-2); resize: vertical; border-color: var(--border-control); }
+.home-chat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.home-chat-actions .primary { width: auto; padding-inline: var(--space-4); }
+.home-composer { max-width: 38rem; }

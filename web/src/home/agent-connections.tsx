@@ -53,7 +53,11 @@ function installInstructions(runtime: AgentRuntime, endpoint: string) {
   return url.href;
 }
 
-export function AgentConnections({ entry, onChat }: { entry: "list" | "picker" | "resume"; onChat(id: string): void }) {
+export function AgentConnections({ entry, invitedWorkspace, onChat }: {
+  entry: "list" | "picker" | "resume";
+  invitedWorkspace: { workspace: string; name: string } | null;
+  onChat(id: string): void;
+}) {
   const [view, setView] = useState<"list" | "picker" | "name" | "resume">(entry);
   const [runtime, setRuntime] = useState<AgentRuntime>("codex");
   const [excludeRuntime, setExcludeRuntime] = useState<AgentRuntime>();
@@ -231,6 +235,11 @@ export function AgentConnections({ entry, onChat }: { entry: "list" | "picker" |
       <button class="primary" type="button" onClick={approveReconnect}>Approve Home</button>
       <button type="button" onClick={() => setReconnect(null)}>Cancel</button>
       {reconnectError && <p role="alert">Approval couldn’t finish. Reopen Reconnect to Home to try again.</p>}
+    </section>}
+    {invitedWorkspace && <section class="home-content" aria-label="Invited workspace">
+      <p>Selected workspace <strong>{invitedWorkspace.name}</strong></p>
+      <p>Connect your agent to Home first, then choose the connection to review {invitedWorkspace.name} access.</p>
+      <p><a href={"/workspaces?" + new URLSearchParams({ workspace: invitedWorkspace.workspace })}>Review {invitedWorkspace.name} access</a></p>
     </section>}
     <HomeAgents agents={agents} setup={displayed} approvalInRuntime onAddAgent={() => picker()}
       onChooseRuntime={(chosen) => { setRuntime(chosen); setName(names[chosen]); setView("name"); }}

@@ -143,7 +143,7 @@ try {
       const key = async (name, code) => {
         for (const type of ["keyDown", "keyUp"]) {
           await cdp("Input.dispatchKeyEvent", {
-            type, key: name, code: name, windowsVirtualKeyCode: code,
+            type, key: name, code: name === " " ? "Space" : name, windowsVirtualKeyCode: code,
             ...(name === "Enter" && type === "keyDown" ? { text: "\r", unmodifiedText: "\r" } : {}),
           });
         }
@@ -154,6 +154,7 @@ try {
         const hitTest = `(() => {
           const button = ${pick(scope, label)};
           if (!button) return null;
+          button.scrollIntoView({ block: "nearest" });
           const box = button.getBoundingClientRect();
           const x = box.left + box.width / 2, y = box.top + box.height / 2;
           return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
@@ -247,13 +248,118 @@ try {
         assert.match(await run('document.querySelector("#rooms").innerText'), /No chats yet/);
         await click("#rooms", "New chat");
         assert.match(await run('document.querySelector("main").innerText'), /Choose participants/);
-        mock.reset();
-        const emailReady = '!!document.querySelector("input[type=email]")';
-        const codeReady = '!!document.querySelector("input[autocomplete=one-time-code]")';
+        await click("main", "Cancel");
+
         const fill = async (selector, value) => {
           await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
           await cdp("Input.insertText", { text: value });
         };
+        await load("?group");
+        await showNavigation();
+        await click("#rooms", "Evening plans, unread messages");
+        await showNavigation();
+        await click("#rooms", "New chat");
+        const checkboxes = 'document.querySelectorAll(".home-new-chat input[type=checkbox]")';
+        await until(`${checkboxes}.length === 3 && document.activeElement.textContent === "Choose participants"`);
+        assert.deepEqual(await run(`[...${checkboxes}].map(input => input.labels[0].textContent.trim())`),
+          ["Aster Agent", "Birch agent Agent", "Rowan Friend"]);
+        await key("Tab", 9);
+        assert.equal(await run(`document.activeElement === ${checkboxes}[0]`), true);
+        await key(" ", 32);
+        assert.equal(await run(`${checkboxes}[0].checked`), true);
+        await run(`${checkboxes}[1].labels[0].click(); true`);
+        await frame();
+        await run(`${checkboxes}[2].labels[0].click(); true`);
+        await until('document.querySelector("#home-chat-recipients")?.textContent.includes("Aster, Birch agent, Rowan")');
+        assert.equal(await run(`${pick(".home-new-chat", "Send message")}.disabled`), true);
+        const firstMessage = "Aster, suggest a name. Birch agent, choose one and explain.";
+        await fill("#home-first-message", firstMessage);
+        await shot(`home-new-chat-${width}`);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        await click(".home-new-chat", "Send message");
+        await until('document.querySelector(".home-new-chat [role=alert]")?.textContent.includes("couldn’t open")');
+        assert.equal(await run("window.homeGroupRequests.sends.length"), 0);
+        await click(".home-new-chat", "Send message");
+        await until('document.querySelector(".home-new-chat [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        assert.equal(await run('document.querySelector("#home-first-message").readOnly'), true);
+        await click(".home-new-chat", "Back to Chats");
+        assert.match(await run('document.querySelector("main").innerText'), /Evening plans with Rowan/);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until(`!!${pick(".home-new-chat", "Retry send")}`);
+        // A second activation before the render commits must share the first in-flight request.
+        await run(`(() => {
+          const form = document.querySelector(".home-new-chat form");
+          form.requestSubmit();
+          form.requestSubmit();
+        })()`);
+        await until('document.querySelector("#rooms [aria-current]")?.textContent.includes("Aster, Birch agent, Rowan")');
+        const groupRequests = await run("window.homeGroupRequests");
+        const ids = ["agent-one", "agent-two", "contact-rowan"];
+        assert.deepEqual(groupRequests.opens, [ids, ids]);
+        assert.deepEqual(groupRequests.sends, Array(2).fill({
+          room: "group-fixture", body: firstMessage, once: groupRequests.sends[0]?.once,
+        }));
+        assert.match(groupRequests.sends[0].once, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(await run("[...window.homeGroupDelivered.values()]"), [firstMessage]);
+        const history = () => run('[...document.querySelectorAll(".home-history li p")].map(line => line.textContent)');
+        await until('document.querySelector(".home-history")?.textContent.includes("Aster, suggest a name.")');
+        assert.deepEqual(await history(), [firstMessage]);
+
+        const reply = "#home-chat-message";
+        const followUp = "Tell me more about that choice.";
+        await fill(reply, followUp);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-history")?.textContent.includes("Tell me more")');
+        assert.deepEqual(await history(), [firstMessage, followUp]);
+        const followUpRequest = (await run("window.homeGroupRequests")).sends[2];
+        assert.equal(followUpRequest.room, "group-fixture");
+        assert.notEqual(followUpRequest.once, groupRequests.sends[0].once);
+
+        const refused = "Fixture refusal";
+        await fill(reply, refused);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        await click('main section[aria-label]', "Retry send");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("Check the conversation")');
+        assert.equal(await run('document.querySelector("#home-chat-message").readOnly'), true);
+        assert.equal(await run(`!!${pick("main section[aria-label]", "Send message")}`), false);
+        assert.deepEqual((await run("window.homeGroupRequests")).sends.slice(3, 5),
+          Array(2).fill({ room: "group-fixture", body: refused, once: (await run("window.homeGroupRequests")).sends[3].once }));
+        await click('main section[aria-label]', "Refresh messages");
+        await until('document.querySelector(".home-history")?.textContent.includes("Fixture refusal")');
+        assert.deepEqual(await history(), [firstMessage, followUp, refused]);
+        await click('main section[aria-label]', "Discard draft");
+        const correction = "Corrected follow-up.";
+        await fill(reply, correction);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-history")?.textContent.includes("Corrected follow-up.")');
+        assert.deepEqual(await history(), [firstMessage, followUp, refused, correction]);
+        const correctedRequests = (await run("window.homeGroupRequests")).sends;
+        assert.notEqual(correctedRequests[5].once, correctedRequests[3].once);
+        assert.equal(correctedRequests[5].body, correction);
+
+        await fill(reply, "Immediate refusal");
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("Shorten it")');
+        assert.equal(await run('document.querySelector("#home-chat-message").readOnly'), false);
+        await run('document.querySelector("#home-chat-message").select()');
+        await fill(reply, "Fixture lost on navigation");
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        await showNavigation();
+        await click("#rooms", "Pony welcome");
+        await showNavigation();
+        await click("#rooms", "Aster, Birch agent, Rowan");
+        await until('document.querySelector(".home-history")?.textContent.includes("Fixture lost on navigation")');
+        assert.equal(await run('document.querySelector("#home-chat-message").value'), "");
+        assert.equal(await run("window.homeGroupRequests.sends.length"), 7);
+        assert.deepEqual(await history(), [firstMessage, followUp, correction, "Fixture lost on navigation"]);
+        assert.match(await run('document.querySelector("#rooms [aria-current]").textContent'), /Aster, Birch agent, Rowan/);
+
+        mock.reset();
+        const emailReady = '!!document.querySelector("input[type=email]")';
+        const codeReady = '!!document.querySelector("input[autocomplete=one-time-code]")';
         const storage = () => run("Object.values(sessionStorage)");
         await load("?account", emailReady);
         assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
@@ -416,6 +522,12 @@ try {
         await visit("", ready);
         await until(ready);
         await shot(`home-canonical-${width}`);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until('document.querySelector(".home-new-chat")?.innerText.includes("Connect an agent to start a private chat.")');
+        assert.equal(await run('!!document.querySelector(".home-new-chat input[type=checkbox]")'), false);
+        await click(".home-new-chat", "Cancel");
+        await until(ready);
 
         // Seed an authorized private room in storage, with no OAuth or external email.
         const account = await service.signIn(address);
@@ -437,7 +549,15 @@ try {
         await until(ready);
         await run("history.forward(); true");
         await until(historyReady);
-        await visit("?chat=" + room, historyReady);
+        const browserReply = "Follow-up from Home";
+        await fill(reply, browserReply);
+        await click("main section[aria-label]", "Send message");
+        const replyReady = 'document.querySelector(".home-history")?.textContent.includes("Follow-up from Home")';
+        await until(replyReady);
+        await visit("?chat=" + room, replyReady);
+        assert.deepEqual(await history(), [message, browserReply]);
+        assert.equal(await run('document.querySelector("#home-chat-message").value'), "");
+        assert.equal(await run(`!!${pick("main section[aria-label]", "Retry send")}`), false);
         await showNavigation();
         await click("#rooms", "My Agents");
         await click("main", "Back to Chats");
