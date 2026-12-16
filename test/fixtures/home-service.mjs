@@ -15,7 +15,10 @@ export function homeServiceFixture() {
     HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test", OWNER_TOKEN: undefined,
   });
   env.HOME_ACCOUNTS = namespace(HomeAccountDirectory, env);
-  const edge = { CONNECTOR_ORIGIN: origin, HOME_ENABLED: "true", HOME_BROWSER: new HomeBrowserService({}, env) };
+  const edge = {
+    CONNECTOR_ORIGIN: origin, CONNECTOR_WORKSPACES: {}, HOME_ENABLED: "true",
+    HOME_BROWSER: new HomeBrowserService({}, env),
+  };
   const request = (path, cookie, body, headers = {}, url = base) => new Request(url + path, {
     method: body === undefined ? "GET" : "POST",
     headers: {
