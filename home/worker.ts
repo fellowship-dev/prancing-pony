@@ -85,6 +85,8 @@ export { Room } from "../src/room.ts";
 export class HomeBrowserService extends WorkerEntrypoint {
   fetch(): Response { return missing(); }
 
+  async chatEnabled(): Promise<boolean> { return enabled(this.env); }
+
   async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
     const env: HomeEnv = this.env;
     if (!enabled(env) || request.method !== (selection ? "POST" : "GET") ||
@@ -157,11 +159,11 @@ export class HomeAccountDirectory extends DurableObject {
   }
 
   async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
-    return await this.#accounts?.inviteSelection(request, selection) ?? null;
+    return enabled(this.env) ? await this.#accounts?.inviteSelection(request, selection) ?? null : null;
   }
 
   async inviteAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<string | null> {
-    if (!/^[0-9a-f]{64}$/.test(attempt)) return null;
+    if (!enabled(this.env) || !/^[0-9a-f]{64}$/.test(attempt)) return null;
     const session = await this.#accounts?.authenticate(request);
     if (!session) return null;
     return sha256(JSON.stringify(["home-invite-v1", session.accountId, origin, workspace, attempt]));
@@ -245,7 +247,7 @@ export class HomeAccountDirectory extends DurableObject {
   }
 
   async agentInventory(request: Request): Promise<Inventory> {
-    if (!this.#accounts) return { status: 404 };
+    if (!this.#accounts || !enabled(this.env)) return { status: 404 };
     const session = await this.#accounts.authenticate(request);
     if (!session) return { status: 401 };
     const store = directory(this.env);
@@ -259,6 +261,7 @@ export class HomeAccountDirectory extends DurableObject {
   }
 
   async disconnectAgent(request: Request): Promise<Response> {
+    if (!enabled(this.env)) return missing();
     const session = await this.#accounts?.authenticate(request);
     if (!session) return answer(401, { error: "Sign in to Home." });
     const { id } = await fieldsOf(request);
@@ -277,7 +280,13 @@ export class HomeAccountDirectory extends DurableObject {
       return details ? answer(200, { accountId: session.accountId, ...details })
         : answer(400, { error: "Choose an agent name and runtime." });
     }
-    if (isHomeAccountPath(url.pathname)) return this.#accounts.handle(request, trustedNetwork);
+    if (isHomeAccountPath(url.pathname)) {
+      const response = await this.#accounts.handle(request, trustedNetwork);
+      if (signupOnly(env) && response.ok && url.pathname === "/api/home/account/session") {
+        return answer(200, { ...await response.json(), signupOnly: true });
+      }
+      return response;
+    }
 
     if (request.method === "POST" && !url.search && url.pathname === "/api/home/agents/disconnect") {
       try {

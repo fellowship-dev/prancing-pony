@@ -77,15 +77,17 @@ async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"
     headers: { cookie, origin },
   }), "");
   if (!session.ok) return;
-  const { accountId } = await session.json();
-  return typeof accountId === "string" ? accountId : undefined;
+  const { accountId, signupOnly } = await session.json();
+  return !signupOnly && typeof accountId === "string" ? accountId : undefined;
 }
 
 async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const scope = url.searchParams.getAll("scope");
   if (scope.length > 1 || (scope.length === 1 && scope[0] !== SCOPE)) return page("Connect The Prancing Pony", paragraph("This connector uses the inn scope."), 400);
   const routes = workspaces(env);
-  if (!routes.length && !homeBinding(env)) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
+  const availableHome = homeBinding(env);
+  const home = availableHome && await availableHome.chatEnabled().catch(() => false) ? availableHome : undefined;
+  if (!routes.length && !home) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
   const browser = cookieFrom(request) || randomHex(32);
   return askToSignIn(env, url, request.headers.get("cf-connecting-ip") || "unknown", async (approved) => {
     const requestId = String(approved.request);
@@ -100,7 +102,6 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const state = saidOnceIn(url.searchParams, "state");
     if (!state && !routes.length) return page("Connect to Pony Home",
       paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
-    const home = homeBinding(env);
     const homeStart = state && home && await store.bindHomeSignIn(browserId, requestHash, appName);
     if (home && homeStart) {
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
@@ -362,7 +363,8 @@ export default {
           const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");
           if (!session.ok) return session;
           const store = current(env);
-          const { accountId } = await session.json();
+          const { accountId, signupOnly } = await session.json();
+          if (signupOnly) return homeAgentError(404);
           const setup = await store.homeSetup(await browserHash(request), accountId);
           if (!setup) return json({ setup: null });
           const { installation, runtime, name, expires, appName, request: pending, phase } = setup;

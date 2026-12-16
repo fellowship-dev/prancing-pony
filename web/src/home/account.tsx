@@ -99,9 +99,9 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
   };
 
   const checkSession = () => perform(async () => {
-    const accountId = await readSession();
-    if (accountId) changeChallenge("");
-    setSession(accountId);
+    const verified = await readSession();
+    if (verified) changeChallenge("");
+    setSession(verified);
   });
 
   useEffect(() => { void checkSession(); }, []);
@@ -148,13 +148,13 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
       throw await requestError(response, "Couldn’t sign in. Try again.");
     }
     changeChallenge("");
-    const accountId = await readSession();
-    if (!accountId) {
+    const verified = await readSession();
+    if (!verified) {
       setSession(null);
       throw new Error("That session ended. Ask for a new code.");
     }
     email.current = "";
-    setSession(accountId);
+    setSession(verified);
   });
 
   const signOut = () => void perform(async () => {

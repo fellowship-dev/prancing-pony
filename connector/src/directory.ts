@@ -244,9 +244,13 @@ export class ConnectorDirectory extends Directory {
 
   override exchangeCode(asked: Parameters<Directory["exchangeCode"]>[0]): ReturnType<Directory["exchangeCode"]> {
     // The shared OAuth code replay path can also terminate the installation.
-    const installation = homeBinding(this.env) && this.unexpiredCode(asked.codeHash, asked.now ?? Date.now())?.label;
+    const installation = this.unexpiredCode(asked.codeHash, asked.now ?? Date.now())?.label;
     if (!installation) return this.tradeCode(asked);
     return this.lock(installation + ":home-consent", async () => {
+      const pending = this.sql.exec("SELECT 1 FROM connector_home_activation WHERE installation = ?", installation).toArray().length;
+      if (pending && !await homeBinding(this.env)?.chatEnabled().catch(() => false)) {
+        return { oauthError: "invalid_grant", description: "Home agent setup is unavailable." };
+      }
       const wasLive = this.liveHomeInstallation(installation);
       const result = this.tradeCode(asked);
       if (wasLive && !this.liveHomeInstallation(installation)) await this.clearLinkedHomeInstallation(installation);
