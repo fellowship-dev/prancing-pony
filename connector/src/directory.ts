@@ -247,7 +247,8 @@ export class ConnectorDirectory extends Directory {
     const installation = this.unexpiredCode(asked.codeHash, asked.now ?? Date.now())?.label;
     if (!installation) return this.tradeCode(asked);
     return this.lock(installation + ":home-consent", async () => {
-      const pending = this.sql.exec("SELECT 1 FROM connector_home_activation WHERE installation = ?", installation).toArray().length;
+      const untraded = this.unexpiredCode(asked.codeHash, asked.now ?? Date.now())?.code_challenge;
+      const pending = untraded && this.sql.exec("SELECT 1 FROM connector_home_activation WHERE installation = ?", installation).toArray()[0];
       if (pending && !await homeBinding(this.env)?.chatEnabled().catch(() => false)) {
         return { oauthError: "invalid_grant", description: "Home agent setup is unavailable." };
       }

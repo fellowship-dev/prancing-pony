@@ -496,4 +496,18 @@ test("verified Home starts two independent OAuth installs without any team works
   const revokedRow = (await agents(ownerBrowser)).find(({ id }) => id === firstHome[0].nick);
   assert.equal(revokedRow.grants[0].status, "disconnected");
   assert.equal(revokedRow.canReconnect, false);
+
+  assert.equal((await launch(ownerBrowser, "Unused", "claude-code")).status, 200);
+  const unused = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "unused-before-signup-only");
+  const unusedBack = approvedAt(unused, await consent(unused, browser, alice));
+  const unusedExchange = await token(unused, unusedBack);
+  assert.equal(unusedExchange.status, 200);
+  const unusedAccess = (await unusedExchange.json()).access_token;
+  env.HOME_SIGNUP_ONLY = "true";
+  assert.equal((await token(unused, unusedBack)).status, 400);
+  delete env.HOME_SIGNUP_ONLY;
+  assert.equal((await send("/mcp", {
+    headers: { authorization: "Bearer " + unusedAccess, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  })).status, 401);
 });
