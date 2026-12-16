@@ -23,3 +23,19 @@
 @media (max-width: 760px) {
   #app.home-app { grid-template-columns: minmax(0, 1fr); }
 }
+
+.home-agents { min-height: 0; overflow: auto; padding: var(--space-4); overflow-wrap: anywhere; }
+.home-agents ul { padding: 0; margin: 0; list-style: none; }
+.home-agents h3, .home-agents h4 { margin: 0; }
+.home-agents p { margin: 0; }
+.home-agents button { min-height: 44px; max-width: 100%; width: fit-content; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-sm); }
+.home-agents button:not(.primary):hover { background: var(--surface-hover); }
+.home-agents .home-agent-list { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.home-agents > p { margin-top: var(--space-3); }
+.home-agent-card { display: grid; gap: var(--space-2); max-width: 38rem; padding: var(--space-4); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
+.home-agent-card h3 { font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
+.home-agent-grant { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: var(--line-hair) solid var(--border); }
+.home-agent-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.home-agent-setup pre, .home-agent-setup blockquote { margin: 0; padding: var(--space-3); background: var(--surface-page); border-radius: var(--radius-sm); }
+.home-agent-setup pre { white-space: pre-wrap; }
+.home-agent-setup [role="status"]:empty { margin-top: calc(-1 * var(--space-2)); }
