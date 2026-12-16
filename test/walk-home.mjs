@@ -124,7 +124,7 @@ try {
       const key = async (name, code) => {
         for (const type of ["keyDown", "keyUp"]) {
           await cdp("Input.dispatchKeyEvent", {
-            type, key: name, code: name, windowsVirtualKeyCode: code,
+            type, key: name, code: name === " " ? "Space" : name, windowsVirtualKeyCode: code,
             ...(name === "Enter" && type === "keyDown" ? { text: "\r", unmodifiedText: "\r" } : {}),
           });
         }
@@ -224,13 +224,65 @@ try {
         assert.match(await run('document.querySelector("#rooms").innerText'), /No chats yet/);
         await click("#rooms", "New chat");
         assert.match(await run('document.querySelector("main").innerText'), /Choose participants/);
-        mock.reset();
-        const emailReady = '!!document.querySelector("input[type=email]")';
-        const codeReady = '!!document.querySelector("input[autocomplete=one-time-code]")';
+        await click("main", "Cancel");
+
         const fill = async (selector, value) => {
           await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
           await cdp("Input.insertText", { text: value });
         };
+        await load("?group");
+        await showNavigation();
+        await click("#rooms", "Evening plans, unread messages");
+        await showNavigation();
+        await click("#rooms", "New chat");
+        const checkboxes = 'document.querySelectorAll(".home-new-chat input[type=checkbox]")';
+        await until(`${checkboxes}.length === 3 && document.activeElement.textContent === "Choose participants"`);
+        assert.deepEqual(await run(`[...${checkboxes}].map(input => input.labels[0].textContent.trim())`),
+          ["Aster Agent", "Birch agent Agent", "Rowan Friend"]);
+        await key("Tab", 9);
+        assert.equal(await run(`document.activeElement === ${checkboxes}[0]`), true);
+        await key(" ", 32);
+        assert.equal(await run(`${checkboxes}[0].checked`), true);
+        await run(`${checkboxes}[1].labels[0].click(); true`);
+        await frame();
+        await run(`${checkboxes}[2].labels[0].click(); true`);
+        await until('document.querySelector("#home-chat-recipients")?.textContent.includes("Aster, Birch agent, Rowan")');
+        assert.equal(await run(`${pick(".home-new-chat", "Send message")}.disabled`), true);
+        const firstMessage = "Aster, suggest a name. Birch agent, choose one and explain.";
+        await fill("#home-first-message", firstMessage);
+        await shot(`home-new-chat-${width}`);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        await click(".home-new-chat", "Send message");
+        await until('document.querySelector(".home-new-chat [role=alert]")?.textContent.includes("couldn’t open")');
+        assert.equal(await run("window.homeGroupRequests.sends.length"), 0);
+        await click(".home-new-chat", "Send message");
+        await until('document.querySelector(".home-new-chat [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        assert.equal(await run('document.querySelector("#home-first-message").readOnly'), true);
+        await click(".home-new-chat", "Back to Chats");
+        assert.match(await run('document.querySelector("main").innerText'), /Evening plans with Rowan/);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until(`!!${pick(".home-new-chat", "Retry send")}`);
+        // A second activation before the render commits must share the first in-flight request.
+        await run(`(() => {
+          const form = document.querySelector(".home-new-chat form");
+          form.requestSubmit();
+          form.requestSubmit();
+        })()`);
+        await until('document.querySelector("#rooms [aria-current]")?.textContent.includes("Aster, Birch agent, Rowan")');
+        const groupRequests = await run("window.homeGroupRequests");
+        const ids = ["agent-one", "agent-two", "contact-rowan"];
+        assert.deepEqual(groupRequests.opens, [ids, ids]);
+        assert.deepEqual(groupRequests.sends, Array(2).fill({
+          room: "group-fixture", body: firstMessage, once: groupRequests.sends[0]?.once,
+        }));
+        assert.match(groupRequests.sends[0].once, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(await run("[...window.homeGroupDelivered.values()]"), [firstMessage]);
+        assert.deepEqual(await run('[...document.querySelectorAll("main section[aria-label] p")].map(line => line.textContent)'), [firstMessage]);
+
+        mock.reset();
+        const emailReady = '!!document.querySelector("input[type=email]")';
+        const codeReady = '!!document.querySelector("input[autocomplete=one-time-code]")';
         const storage = () => run("Object.values(sessionStorage)");
         await load("?account", emailReady);
         assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
@@ -317,6 +369,12 @@ try {
         await click("main", "Back to Chats");
         await until(ready);
         await shot(`home-canonical-${width}`);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until('document.querySelector(".home-new-chat")?.innerText.includes("Connect an agent to start a private chat.")');
+        assert.equal(await run('!!document.querySelector(".home-new-chat input[type=checkbox]")'), false);
+        await click(".home-new-chat", "Cancel");
+        await until(ready);
 
         // Seed an authorized private room in storage, with no OAuth or external email.
         const account = await service.signIn(address);

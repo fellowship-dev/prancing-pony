@@ -132,9 +132,34 @@ The browser verifies the Home session, then loads the personal holder and
 private conversation list from the same origin. A selected conversation uses
 `/home?chat=<room>` and is read only after it appears in the authorized list.
 The Pony welcome card is local introductory content. It has no stored
-conversation or messages. Its button opens a pane reserved for the agent
-connection flow. Agent setup, new chats, Friends and team invite continuation
-require their respective follow-on integrations.
+conversation or messages. Its button opens the agent connection pane.
+
+### New chat wiring
+
+New chat gets its choices from the signed-in Home service. The browser
+compares `hello.nick` with the owner-scoped `workspace_members.members`
+roster and uses the other active members' `nick` values as the IDs accepted
+by Home `dm`. This roster currently contains the owner and active owned
+agents from verified grant context. The browser service must supply those
+grants before live agent choices appear. Personal Friends need an explicitly
+authorized contact source and server-side participant admission. The
+authorized contact in the browser walk is fixture data.
+
+The picker displays the selected names and sends distinct IDs in
+`dm {names}`. The service checks current authority and returns
+`{room, may_say}`. Repeating `dm` with the same authorized participants
+resolves to the same room. A first message uses `say {room, body, once}`
+and requires a returned sequence number. If its result is uncertain,
+retrying from the open Home session sends the same room, text and marker.
+The room deduplicates by speaker and marker within its recent history.
+The pending action lives in memory across Home navigation. After reload or
+sign-out, open the conversation and check its history before sending again.
+
+Home opens the selected chat after confirmation if the composer is still
+open. The history displays stored lines and their authors. Use **Refresh
+messages** to read later replies. The browser walk covers responsive
+selection and simulated lost responses. Hosted grant wiring and a real
+two-runtime exchange require separate acceptance.
 
 ## Burr's deployment proposal
 
