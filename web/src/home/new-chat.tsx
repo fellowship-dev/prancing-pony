@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { HomeChat } from "./home.tsx";
+import { MessageComposer, type SendHomeMessage } from "./message-composer.tsx";
 
 export interface HomeParticipant {
   id: string;
@@ -11,16 +12,10 @@ interface NewChatProps {
   active: boolean;
   loadParticipants(signal: AbortSignal): Promise<readonly HomeParticipant[]>;
   openGroup(ids: string[]): Promise<string>;
-  sendMessage(room: string, body: string, once: string): Promise<string | void>;
+  sendMessage: SendHomeMessage;
   onConnect(): void;
   onCancel(): void;
   onSent(chat: HomeChat): void;
-}
-
-interface PendingMessage {
-  chat: HomeChat;
-  body: string;
-  once: string;
 }
 
 export function NewChat({ active, loadParticipants, openGroup, sendMessage, onConnect, onCancel, onSent }: NewChatProps) {
@@ -28,11 +23,6 @@ export function NewChat({ active, loadParticipants, openGroup, sendMessage, onCo
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [picked, setPicked] = useState<string[]>([]);
-  const [body, setBody] = useState("");
-  const [retry, setRetry] = useState<PendingMessage | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submitting = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -55,52 +45,25 @@ export function NewChat({ active, loadParticipants, openGroup, sendMessage, onCo
 
   const selected = options?.filter(({ id }) => picked.includes(id)) ?? [];
 
-  function reset() {
-    setPicked([]);
-    setBody("");
-    setRetry(null);
-    setError("");
+  async function resolveChat(): Promise<HomeChat> {
+    const id = await openGroup(selected.map((person) => person.id));
+    return { id, name: selected.map((person) => person.name).join(", ") };
   }
 
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
-    const words = body.trim();
-    if (submitting.current || (!retry && (!selected.length || !words))) return;
-    submitting.current = true;
-    setBusy(true);
-    setError("");
-    let message = retry;
-    try {
-      if (!message) {
-        const once = crypto.randomUUID();
-        const id = await openGroup(selected.map((person) => person.id));
-        const name = selected.map((person) => person.name).join(", ");
-        message = { chat: { id, name }, body: words, once };
-      }
-      const refusal = await sendMessage(message.chat.id, message.body, message.once);
-      if (refusal) {
-        if (retry) throw new Error(refusal);
-        setError(refusal);
-        return;
-      }
-    } catch {
-      setRetry(message);
-      setError(message
-        ? "Delivery couldn’t be confirmed. Try sending the same message again."
-        : "The private chat couldn’t open. Check your selection or try again.");
-      return;
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
-    reset();
-    onSent(message.chat);
+  function openChat(chat: HomeChat) {
+    setPicked([]);
+    onSent(chat);
   }
 
   return <section class="home-content home-new-chat" hidden={!active}>
     <h3 ref={heading} tabIndex={-1}>Choose participants</h3>
-    <form onSubmit={submit}>
-      {retry ? <p id="home-chat-recipients"><strong>Sending to</strong> {retry.chat.name}</p>
+    <MessageComposer id="home-first-message" ready={selected.length > 0} showMessage={!!options?.length}
+      resolveChat={resolveChat} sendMessage={sendMessage} recipientsId="home-chat-recipients" onSent={openChat}
+      onOpenChat={openChat} onCancel={(keepDraft) => {
+        if (!keepDraft) setPicked([]);
+        onCancel();
+      }}>
+      {(busy, pending) => pending ? <p id="home-chat-recipients"><strong>Sending to</strong> {pending.name}</p>
         : loadFailed ? <p role="alert">Participants couldn’t load. <button type="button" class="quiet"
           onClick={() => setLoadAttempt(loadAttempt + 1)}>Try again</button></p>
         : options === null ? <p role="status">Loading participants…</p>
@@ -119,22 +82,6 @@ export function NewChat({ active, loadParticipants, openGroup, sendMessage, onCo
           </fieldset>
           {selected.length > 0 && <p id="home-chat-recipients"><strong>Sending to</strong> {selected.map(({ name }) => name).join(", ")}</p>}
         </>}
-      {(retry || (options && options.length > 0)) && <div>
-        <label for="home-first-message">Message</label>
-        <textarea id="home-first-message" class="field" rows={4} value={body} readOnly={busy || !!retry}
-          aria-describedby={retry || selected.length ? "home-chat-recipients" : undefined}
-          onInput={(event) => setBody(event.currentTarget.value)} />
-      </div>}
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">Sending…</p>}
-      <div class="home-chat-actions">
-        {(retry || (options && options.length > 0)) && <button type="submit" class="primary"
-          disabled={busy || (!retry && (!selected.length || !body.trim()))}>{retry ? "Retry send" : "Send message"}</button>}
-        <button type="button" class="quiet" disabled={busy} onClick={() => {
-          if (!retry) reset();
-          onCancel();
-        }}>{retry ? "Back to Chats" : "Cancel"}</button>
-      </div>
-    </form>
+    </MessageComposer>
   </section>;
 }

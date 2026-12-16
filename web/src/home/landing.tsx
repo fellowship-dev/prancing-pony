@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeAccountGate } from "./account.tsx";
+import { ChatHistory, type Line } from "./chat-history.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeChat, type HomeSection } from "./home.tsx";
 import { NewChat, type HomeParticipant } from "./new-chat.tsx";
 
@@ -11,12 +12,6 @@ interface Room {
   name: string;
   visibility: string;
   dm?: { names: string[] };
-}
-
-interface Line {
-  seq: number;
-  nick: string;
-  body: string;
 }
 
 class ConversationError extends Error {
@@ -57,8 +52,19 @@ async function sendMessage(room: string, body: string, once: string): Promise<st
     const { seq } = await conversation<{ seq: number }>("say", { room, body, once });
     if (!Number.isSafeInteger(seq) || seq < 1) throw new Error(unavailable);
   } catch (error) {
-    if (error instanceof ConversationError && (error.status === 400 || error.status === 413)) {
-      return "Home didn’t accept this message. Shorten it and try again.";
+    if (error instanceof ConversationError) {
+      switch (error.status) {
+        case 400:
+        case 413:
+          return "Home didn’t accept this message. Shorten it and try again.";
+        case 401:
+          return "Your Home session expired. Sign in again before sending.";
+        case 403:
+        case 404:
+          return "You can’t send to this conversation right now.";
+        case 429:
+          return "Home is receiving too many messages. Wait a moment before sending again.";
+      }
     }
     throw error;
   }
@@ -66,28 +72,10 @@ async function sendMessage(room: string, body: string, once: string): Promise<st
 
 const requestedChat = () => new URLSearchParams(location.search).get("chat") || welcome.id;
 
-function ChatHistory({ chat }: { chat: HomeChat }) {
-  const [lines, setLines] = useState<Line[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const load = new AbortController();
-    void conversation<{ messages: Line[] }>("read", { room: chat.id, peek: true }, load.signal).then(({ messages }) => {
-      if (!Array.isArray(messages)) throw new Error(unavailable);
-      if (!load.signal.aborted) setLines(messages);
-    }).catch(() => { if (!load.signal.aborted) setFailed(true); });
-    return () => load.abort();
-  }, [chat.id, attempt]);
-
-  return <section class="home-content" aria-label={chat.name}>
-    {failed ? <p role="alert">This conversation couldn’t load. <button class="quiet" type="button" onClick={() => {
-      setFailed(false);
-      setAttempt(attempt + 1);
-    }}>Try again</button></p> : lines === null ? <p role="status">Loading conversation…</p>
-      : lines.length === 0 ? <p>No messages yet.</p>
-      : <ol class="home-history">{lines.map(({ seq, nick, body }) => <li key={seq}><strong>{nick}</strong><p>{body}</p></li>)}</ol>}
-    {!failed && lines !== null && <button type="button" class="quiet" onClick={() => setAttempt(attempt + 1)}>Refresh messages</button>}
-  </section>;
+async function readMessages(room: string, signal: AbortSignal): Promise<Line[]> {
+  const { messages } = await conversation<{ messages: Line[] }>("read", { room, peek: true }, signal);
+  if (!Array.isArray(messages)) throw new Error(unavailable);
+  return messages;
 }
 
 function ConnectorPane() {
@@ -194,7 +182,7 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
           {failed || (chats && requested === welcome.id)
             ? <PonyWelcome intro="Connect an agent to get started in your private Home." onConnect={() => openSection("agents")} />
             : chats === null ? <p class="home-content" role="status">Opening your chats…</p>
-            : selected ? <ChatHistory key={selected.id} chat={selected} />
+            : selected ? <ChatHistory key={selected.id} chat={selected} readMessages={readMessages} sendMessage={sendMessage} />
             : <p class="home-content" role="alert">This conversation is unavailable. <button type="button" class="quiet" onClick={() => openChat(welcome.id)}>Open Pony welcome</button></p>}
         </>}
     </main>

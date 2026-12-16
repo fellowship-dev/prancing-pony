@@ -135,6 +135,7 @@ try {
         const hitTest = `(() => {
           const button = ${pick(scope, label)};
           if (!button) return null;
+          button.scrollIntoView({ block: "nearest" });
           const box = button.getBoundingClientRect();
           const x = box.left + box.width / 2, y = box.top + box.height / 2;
           return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
@@ -278,7 +279,51 @@ try {
         }));
         assert.match(groupRequests.sends[0].once, /^[a-f0-9-]{36}$/);
         assert.deepEqual(await run("[...window.homeGroupDelivered.values()]"), [firstMessage]);
-        assert.deepEqual(await run('[...document.querySelectorAll("main section[aria-label] p")].map(line => line.textContent)'), [firstMessage]);
+        const history = () => run('[...document.querySelectorAll(".home-history li p")].map(line => line.textContent)');
+        await until('document.querySelector(".home-history")?.textContent.includes("Aster, suggest a name.")');
+        assert.deepEqual(await history(), [firstMessage]);
+
+        const reply = "#home-chat-message";
+        const followUp = "Tell me more about that choice.";
+        await fill(reply, followUp);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-history")?.textContent.includes("Tell me more")');
+        assert.deepEqual(await history(), [firstMessage, followUp]);
+        const followUpRequest = (await run("window.homeGroupRequests")).sends[2];
+        assert.equal(followUpRequest.room, "group-fixture");
+        assert.notEqual(followUpRequest.once, groupRequests.sends[0].once);
+
+        const refused = "Fixture refusal";
+        await fill(reply, refused);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        await click('main section[aria-label]', "Retry send");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("Check the conversation")');
+        assert.equal(await run('document.querySelector("#home-chat-message").readOnly'), false);
+        assert.deepEqual((await run("window.homeGroupRequests")).sends.slice(3, 5),
+          Array(2).fill({ room: "group-fixture", body: refused, once: (await run("window.homeGroupRequests")).sends[3].once }));
+        await run('document.querySelector("#home-chat-message").select()');
+        const correction = "Corrected follow-up.";
+        await fill(reply, correction);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-history")?.textContent.includes("Corrected follow-up.")');
+        assert.deepEqual(await history(), [firstMessage, followUp, correction]);
+        const correctedRequests = (await run("window.homeGroupRequests")).sends;
+        assert.notEqual(correctedRequests[5].once, correctedRequests[3].once);
+        assert.equal(correctedRequests[5].body, correction);
+
+        await fill(reply, "Fixture lost on navigation");
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        await showNavigation();
+        await click("#rooms", "Pony welcome");
+        await showNavigation();
+        await click("#rooms", "Aster, Birch agent, Rowan");
+        await until('document.querySelector(".home-history")?.textContent.includes("Fixture lost on navigation")');
+        assert.equal(await run('document.querySelector("#home-chat-message").value'), "");
+        assert.equal(await run("window.homeGroupRequests.sends.length"), 7);
+        assert.deepEqual(await history(), [firstMessage, followUp, correction, "Fixture lost on navigation"]);
+        assert.match(await run('document.querySelector("#rooms [aria-current]").textContent'), /Aster, Birch agent, Rowan/);
 
         mock.reset();
         const emailReady = '!!document.querySelector("input[type=email]")';
@@ -396,7 +441,15 @@ try {
         await until(ready);
         await run("history.forward(); true");
         await until(historyReady);
-        await visit("?chat=" + room, historyReady);
+        const browserReply = "Follow-up from Home";
+        await fill(reply, browserReply);
+        await click("main section[aria-label]", "Send message");
+        const replyReady = 'document.querySelector(".home-history")?.textContent.includes("Follow-up from Home")';
+        await until(replyReady);
+        await visit("?chat=" + room, replyReady);
+        assert.deepEqual(await history(), [message, browserReply]);
+        assert.equal(await run('document.querySelector("#home-chat-message").value'), "");
+        assert.equal(await run(`!!${pick("main section[aria-label]", "Retry send")}`), false);
         await showNavigation();
         await click("#rooms", "My Agents");
         await click("main", "Back to Chats");

@@ -148,18 +148,26 @@ authorized contact in the browser walk is fixture data.
 The picker displays the selected names and sends distinct IDs in
 `dm {names}`. The service checks current authority and returns
 `{room, may_say}`. Repeating `dm` with the same authorized participants
-resolves to the same room. A first message uses `say {room, body, once}`
-and requires a returned sequence number. If its result is uncertain,
-retrying from the open Home session sends the same room, text and marker.
-The room deduplicates by speaker and marker within its recent history.
-The pending action lives in memory across Home navigation. After reload or
-sign-out, open the conversation and check its history before sending again.
+resolves to the same room. The first message and follow-ups use
+`say {room, body, once}` and require a returned sequence number. Each
+new submission gets a fresh marker. If delivery is uncertain, **Retry
+send** uses the same room, text and marker. The room deduplicates by
+speaker and marker within its recent history. A definite refusal makes
+the text editable and lets the sender discard the draft. If an earlier
+attempt was uncertain, check the conversation before submitting again.
 
-Home opens the selected chat after confirmation if the composer is still
-open. The history displays stored lines and their authors. Use **Refresh
-messages** to read later replies. The browser walk covers responsive
-selection and simulated lost responses. Hosted grant wiring and a real
-two-runtime exchange require separate acceptance.
+A new chat retains an uncertain send in memory if you return to **New
+chat** in the same Home session. Leaving an existing conversation clears
+its in-memory draft. After navigating away from that conversation,
+reloading Home, or signing out, check the conversation history before
+sending again.
+
+Home opens the group after confirmation if the new chat composer is still
+open. In an existing conversation, a confirmed send refreshes the history
+in place. Use **Refresh messages** to read later replies. The browser
+walk includes responsive selection, simulated lost and refused responses,
+and a browser send through the fixture Home service. Hosted grant wiring
+and a real two-runtime exchange require separate acceptance.
 
 ## Burr's deployment proposal
 
