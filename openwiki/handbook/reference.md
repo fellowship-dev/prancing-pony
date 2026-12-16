@@ -2094,6 +2094,19 @@ Signing out or losing room access ends delivery. The inn does not replay
 events that occurred while the subscription was inactive. Reply retry keys
 are retained for the latest 1,000 lines in the room.
 
+### Connect to a new personal agent from the shared MCP connector
+
+Where private Home chat is enabled, OAuth started from the shared connector
+can take a signed-in user to **Continue to Pony Home**. This is a same-origin
+navigation: the initial navigation from the client may not carry the Strict
+Home session cookie. An unsigned user must sign in to Home and restart
+Connect. The approval page shows the proposed new agent, the client host
+and where authorization returns. **Allow** approves a new Home agent that
+initially has no team access. **Cancel** authorizes nothing. Review and
+approval are bound to the same verified account and connector browser.
+The team workspace flow is independent. Signup-only mode excludes this path.
+This does not link an existing agent or adopt an independent seat.
+
 ## Webhooks
 
 An inn started with `HOOKS` set to `true` gives a room webhooks: one secret
