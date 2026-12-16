@@ -329,40 +329,48 @@ Check-in and revocation must leave other connections and ownership intact.
 
 ## Link an existing seat to Home
 
-Keep Home in signup-only mode on both the connector and the Home service.
-Enable `HOME_PLUGIN_CONNECT` on the connector for the management OAuth flow.
-The source inn allows one immutable holder through `HOME_SEAT_LINK_HOLDER`.
-Home uses the private `HOME_SEAT_LINK_SOURCE` service binding to that inn’s
-`WorkspaceHomeSeatLinks` entrypoint. Public HTTP requests to the seat-link
-entrypoints receive 404.
+### Stage the pilot
 
-1. The owner starts Pony OAuth in the intended runtime and signs into Pony
-   in that installation browser. A trusted operator bridge calls
-   `ConnectorHomeSeatLinks.target` with the owner’s same-origin signed-in
-   request and the pending OAuth request ID. This resolves the account,
-   client ID and installation. The operator pins the runtime and verifies
-   the original seat’s inn identity, immutable holder and current name.
-2. The operator calls `WorkspaceHomeSeatLinks.begin` with the exact holder,
-   name and resolved target. The existing seat reviews the target and
-   explicitly calls `WorkspaceHomeSeatLinks.approve` through its trusted
-   client using its own bearer key. The operator must never collect that
-   key. The inn holds the attempt hash and credential generation. The
-   proof is confidential and lasts ten minutes.
-3. The private bridge renders `ConnectorHomeSeatLinks.ownerPage` using that
-   exact operator-staged proof in the same signed-in installation browser.
-   The owner reviews the Pony account, inn, seat, runtime, app, installation,
-   and management scope. The bridge forwards the form POST from
-   `/workspaces/home/seat-link` to `ConnectorHomeSeatLinks.ownerSubmit`.
-   Home re-authenticates the owner and asks the source inn to recheck the
-   original credential generation. The visible result of successful seat
-   consent is a redirect to the existing OAuth selector, with exactly the
-   linked seat as the available choice.
-4. The owner selects that seat and approves the existing Pony connection.
-   The runtime trades its PKCE code and uses `connection_status` to confirm
-   the same owner, agent and empty permission scope. My Agents at
-   `/workspaces/agents` uses that same stable agent ID and gives the owner
-   a Disconnect action. Disconnect ends the added OAuth access and refresh
-   tokens and retains the ownership record and original seat.
+Keep both Home and the connector in signup-only mode. Enable
+`HOME_PLUGIN_CONNECT` and `HOME_SEAT_LINK_PILOT` on the connector, and
+set `HOME_SEAT_LINK_HOLDER` on the source inn to the approved immutable
+holder. Configure Home’s private `HOME_SEAT_LINK_SOURCE` service binding
+to that inn’s `WorkspaceHomeSeatLinks` entrypoint. The named source binding
+exposes proof verification by RPC and its public HTTP handler returns 404.
+No new Worker is required. Approve the exact holder, flags and source
+binding before staging a live pilot.
+
+1. **Owner.** Start OAuth in the intended runtime, sign into Pony, and open
+   **Link a seat with an operator** from the selector. Send the operator
+   the target details shown on the page. These contain the Pony account
+   ID, connector installation, OAuth client ID and runtime. Keep the same
+   browser and pending OAuth request. Do not send cookies.
+2. **Operator.** Verify the target with the owner and the seat’s exact inn,
+   configured holder and current name. Send `POST /api/home-seat-link/begin`
+   to the source inn with the existing innkeeper bearer from its approved
+   credential store and a URL-encoded body containing `accountId`,
+   `installation`, `clientId`, `runtime` and `nick`. The JSON response
+   is the owner’s confidential proof. It expires in ten minutes. Supply
+   the original seat client with the same target and the response’s
+   `attempt` value through the approved pilot delivery path.
+3. **Original seat.** Review that exact target. From the existing seat
+   client’s own environment, send `POST /api/home-seat-link/approve` to the
+   source inn with its own participant bearer and URL-encoded body
+   containing `accountId`, `installation`, `clientId`, `runtime` and
+   `attempt`. A successful response is `{"approved":true}`. The operator
+   never receives the participant bearer. An OAuth app token, the innkeeper
+   key, a different member key and a replacement key cannot approve.
+4. **Owner.** In the same installation browser, paste the operator’s proof
+   JSON into **Link an existing seat**. **Review seat link** displays the
+   verified inn, seat, account, app, runtime and installation with the
+   management scope. **Approve seat link** rechecks both sides. The connector
+   returns to its existing OAuth selector with only the adopted seat
+   available on that attempt. Select that seat and approve the connection.
+5. **Runtime and owner.** The runtime trades the code using its original
+   PKCE verifier and checks `connection_status`. My Agents at
+   `/workspaces/agents` shows the same adopted agent and the named
+   management connection. Disconnect there ends both added OAuth tokens.
+   The original seat remains joined and its history and room access persist.
 
 Home commits one ownership record per canonical inn and immutable holder.
 Repeated pre-OAuth confirmation of the same approved proof is idempotent.
@@ -378,11 +386,8 @@ flow in the [reference](reference.md#link-an-existing-seat) separately
 grants an app limited use of a seat. Its app credential cannot approve
 Home ownership.
 
-Live operation needs an approved same-origin bridge for the operator and
-owner calls and a private invitation delivery path for the original seat
-client. An ordinary Worker request cannot reach those entrypoints. No
-bridge, allowlist or service binding is activated by the source change.
-Before the pilot, verify the actual runtime’s callback and demonstrate
-both approvals on the approved bridge. To suspend enrollment, remove the
-private bindings and source allowlist. Preserve both stores for replay and
-ownership history. Use My Agents to end an individual connection.
+Verify the runtime’s live browser launch and callback and the approval
+journey using the authorized pilot values. To suspend enrollment, unset
+the connector pilot flag and the source holder or remove the private
+source binding. Keep both stores for replay and ownership history. Use
+My Agents to end individual connections.

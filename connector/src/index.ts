@@ -1,4 +1,3 @@
-import { WorkerEntrypoint } from "cloudflare:workers";
 import { fieldsOf, isHomeAccountPath } from "../../home/src/accounts.ts";
 import { Refused } from "../../start/src/http.ts";
 import { TOOLS } from "../../src/actions.ts";
@@ -7,7 +6,7 @@ import { INSTRUCTIONS } from "../../src/mcp.ts";
 import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
-import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
+import { form, heading, link, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
@@ -20,6 +19,7 @@ const MANAGE = "/workspaces";
 const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
 const AGENT_CONNECTIONS = "/workspaces/agents";
+const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
 
@@ -73,66 +73,58 @@ const browserHash = async (request: Request): Promise<string> => {
   return cookie ? sha256(cookie) : "";
 };
 
-export class ConnectorHomeSeatLinks extends WorkerEntrypoint {
-  fetch(): Response { return homeAgentError(404); }
-
-  async target(request: Request, oauthRequest: string) {
-    const env: ConnectorEnv = this.env;
-    const home = pluginHomeBinding(env);
-    if (!home || request.method !== "GET" || new URL(request.url).origin !== env.CONNECTOR_ORIGIN) return null;
-    const pending = await this.#pending(request, oauthRequest);
-    const owner = pending && await home.connectOwner(request);
-    return owner && pending ? { installation: pending.id, clientId: pending.clientId, runtime: pending.runtime, accountId: owner.accountId } : null;
+async function seatLinkDoor(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = pluginHomeBinding(env);
+  if (env.HOME_SEAT_LINK_PILOT !== "true" || env.HOME_SIGNUP_ONLY !== "true" || !home ||
+      request.headers.has("upgrade")) return homeAgentError(404);
+  const browser = await browserHash(request);
+  const posting = request.method === "POST";
+  if (posting && (url.search || request.headers.get("origin") !== url.origin ||
+      ![null, "same-origin"].includes(request.headers.get("sec-fetch-site")))) return homeAgentError(404);
+  const fields = posting ? await formOf(request) : url.searchParams;
+  const field = (name: string) => fields ? saidOnceIn(fields, name) : "";
+  const oauthRequest = field("request");
+  if (!fields || !browser || !OPAQUE.test(oauthRequest)) return homeAgentError(404);
+  const store = current(env);
+  const requestHash = await sha256(oauthRequest);
+  const pending = await store.pendingSeatLinkInstallation(browser, requestHash);
+  const identity = new Request(request.url, { headers: request.headers });
+  const owner = pending && await home.connectOwner(identity, pending.id);
+  if (!owner || !pending) return homeAgentError(404);
+  const target = { accountId: owner.accountId, installation: pending.id, clientId: pending.clientId, runtime: pending.runtime };
+  const back = AGENT_CONNECT + "?request=" + oauthRequest;
+  if (!posting && [...fields.keys()].length === 1) {
+    return page("Link an existing seat", paragraph("Give these details to the pilot operator.")
+      + paragraph(JSON.stringify(target)) + seatLinkProofForm(oauthRequest) + link(back, "Return to agent selection"));
   }
-
-  async ownerPage(request: Request, oauthRequest: string, linkDetails: {
-    attempt: string; inn: string; holder: string; nick: string; runtime: string;
-  }): Promise<Response> {
-    const target = await this.target(request, oauthRequest);
-    const { attempt, inn, holder, nick, runtime } = linkDetails;
-    if (!target || !OPAQUE.test(attempt) || runtime !== target.runtime) return homeAgentError(404);
-    return page("Link an existing seat", paragraph("Pony account: " + target.accountId)
-      + paragraph("Seat: " + linkDetails.nick + " · " + linkDetails.holder)
-      + paragraph("Inn: " + linkDetails.inn)
-      + paragraph("Runtime: " + linkDetails.runtime)
+  if (!posting) return homeAgentError(404);
+  if (field("proof") && [...fields.keys()].length === 2) {
+    let envelope: unknown;
+    try { envelope = JSON.parse(field("proof")); }
+    catch { return homeAgentError(404); }
+    if (!envelope || typeof envelope !== "object") return homeAgentError(404);
+    const { attempt, inn, holder, nick, runtime } = envelope as Record<string, unknown>;
+    if (typeof attempt !== "string" || !OPAQUE.test(attempt) || typeof inn !== "string" ||
+        typeof holder !== "string" || typeof nick !== "string" || runtime !== pending.runtime ||
+        !await home.reviewSeatLink(identity, pending, { attempt, inn, holder, nick, runtime })) return homeAgentError(404);
+    return page("Approve seat link", paragraph("Pony account: " + target.accountId)
+      + paragraph("Seat: " + nick + " · " + holder)
+      + paragraph("Inn: " + inn)
+      + paragraph("Runtime: " + runtime)
       + paragraph("App: " + target.clientId + " · Installation: " + target.installation)
       + paragraph("Home management only. Room access: none. Chat actions: none.")
-      + form("/workspaces/home/seat-link", { request: oauthRequest, attempt, inn, holder, nick, runtime }, "Approve seat link"));
+      + form(SEAT_LINK, { request: oauthRequest, attempt, inn, holder, nick, runtime }, "Approve seat link")
+      + link(back, "Cancel"));
   }
-
-  async ownerSubmit(request: Request): Promise<Response> {
-    const env: ConnectorEnv = this.env;
-    const url = new URL(request.url);
-    if (url.origin !== env.CONNECTOR_ORIGIN || url.pathname !== "/workspaces/home/seat-link" || url.search ||
-        request.method !== "POST" || request.headers.get("origin") !== url.origin ||
-        ![null, "same-origin"].includes(request.headers.get("sec-fetch-site")) || request.headers.has("upgrade")) return homeAgentError(404);
-    const fields = await formOf(request);
-    const names = ["request", "attempt", "inn", "holder", "nick", "runtime"];
-    if (!fields || [...fields.keys()].length !== names.length || names.some((name) => !saidOnceIn(fields, name))) return homeAgentError(404);
-    const oauthRequest = saidOnceIn(fields, "request");
-    const headers = new Headers(request.headers);
-    headers.set("content-type", "application/json");
-    headers.delete("content-length");
-    const body = Object.fromEntries(names.slice(1).map((name) => [name, saidOnceIn(fields, name)]));
-    const response = await this.#confirm(new Request(request.url, { method: "POST", headers,
-      body: JSON.stringify({ ...body, consent: "management" }) }), oauthRequest);
-    return response.ok ? redirect(AGENT_CONNECT + "?request=" + oauthRequest) : response;
-  }
-
-  async #confirm(request: Request, oauthRequest: string): Promise<Response> {
-    const env: ConnectorEnv = this.env;
-    const home = pluginHomeBinding(env);
-    if (!home || new URL(request.url).origin !== env.CONNECTOR_ORIGIN) return homeAgentError(404);
-    const browser = await browserHash(request);
-    if (!OPAQUE.test(oauthRequest) || !browser) return homeAgentError(404);
-    return await current(env).confirmPendingSeatLink(request, browser, await sha256(oauthRequest)) ?? homeAgentError(404);
-  }
-
-  async #pending(request: Request, oauthRequest: string) {
-    const browser = await browserHash(request);
-    return OPAQUE.test(oauthRequest) && browser
-      ? await current(this.env).pendingSeatLinkInstallation(browser, await sha256(oauthRequest)) : null;
-  }
+  const names = ["request", "attempt", "inn", "holder", "nick", "runtime"];
+  if ([...fields.keys()].length !== names.length || names.some((name) => !field(name))) return homeAgentError(404);
+  const headers = new Headers(request.headers);
+  headers.set("content-type", "application/json");
+  headers.delete("content-length");
+  const body = Object.fromEntries(names.slice(1).map((name) => [name, field(name)]));
+  const response = await store.confirmPendingSeatLink(new Request(request.url, { method: "POST", headers,
+    body: JSON.stringify({ ...body, consent: "management" }) }), browser, requestHash);
+  return response?.ok ? redirect(back) : response ?? homeAgentError(404);
 }
 
 async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
@@ -261,6 +253,8 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     + heading("Connect existing")
     + (choices.length ? choices.map(({ id, name }) => formFor({ action: "select", agent: id }, name + " · " + id.slice(-6))).join("")
       : paragraph("This account has no agents yet."))
+    + (env.HOME_SEAT_LINK_PILOT === "true" && env.HOME_SIGNUP_ONLY === "true" && !owner.reserved
+      ? link(SEAT_LINK + "?request=" + requestId, "Link a seat with an operator") : "")
     + cancel, 200, "", attempt.callbackOrigin);
 
   if (action === "approve" || action === "deny") {
@@ -521,6 +515,7 @@ export default {
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    if (url.pathname === SEAT_LINK && ["GET", "POST"].includes(request.method)) return seatLinkDoor(request, env, url);
     if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
     if (url.pathname.startsWith("/api/home/")) {
       const account = isHomeAccountPath(url.pathname);

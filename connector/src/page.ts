@@ -28,3 +28,8 @@ export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/wo
   const fields = Object.entries(values).map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
   return `<form method="post" action="${action}">${fields}<button class="quiet" type="submit">${escapeHtml(label)}</button></form>`;
 }
+
+
+export function seatLinkProofForm(request: string): string {
+  return `<form method="post" action="/workspaces/home/seat-link"><input type="hidden" name="request" value="${escapeHtml(request)}"><label>Proof from the pilot operator <textarea name="proof" required maxlength="2048"></textarea></label><button class="quiet" type="submit">Review seat link</button></form>`;
+}

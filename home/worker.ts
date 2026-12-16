@@ -35,6 +35,14 @@ export interface HomeInstallation {
   expires: number;
 }
 
+interface HomeSeatLinkDetails {
+  attempt: string;
+  inn: string;
+  holder: string;
+  nick: string;
+  runtime: string;
+}
+
 interface HomeConnectAgent {
   accountId: string;
   installation: string;
@@ -127,6 +135,12 @@ export class HomeBrowserService extends WorkerEntrypoint {
     const env: HomeEnv = this.env;
     if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).manageAgent(request, installation);
+  }
+
+  async reviewSeatLink(request: Request, installation: PendingHomeSeatInstallation, details: HomeSeatLinkDetails): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!signupOnly(env) || !env.HOME_SEAT_LINK_SOURCE || new URL(request.url).origin !== env.HOME_ORIGIN) return false;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).reviewSeatLink(request, installation, details);
   }
 
   async confirmSeatLink(request: Request, installation: PendingHomeSeatInstallation): Promise<Response> {
@@ -243,6 +257,22 @@ export class HomeAccountDirectory extends DurableObject {
     }
   }
 
+  private async verifiedSeatLink(accountId: string, installation: PendingHomeSeatInstallation, details: Record<string, unknown>) {
+    const env: HomeEnv = this.env;
+    const { attempt, inn, holder, nick, runtime } = details;
+    if (!signupOnly(env) || !env.HOME_SEAT_LINK_SOURCE || installation.expires <= Date.now() ||
+        typeof attempt !== "string" || !/^[0-9a-f]{64}$/.test(attempt) ||
+        typeof inn !== "string" || runtime !== installation.runtime) return null;
+    const target = { accountId, installation: installation.id, clientId: installation.clientId, runtime };
+    const proof = await env.HOME_SEAT_LINK_SOURCE.proof(attempt, target, inn);
+    return proof && proof.holder === holder && proof.name === nick ? { attempt, target, proof } : null;
+  }
+
+  async reviewSeatLink(request: Request, installation: PendingHomeSeatInstallation, details: HomeSeatLinkDetails): Promise<boolean> {
+    const account = await this.#accounts?.authenticate(request);
+    return !!account && !!await this.verifiedSeatLink(account.accountId, installation, { ...details });
+  }
+
   async confirmSeatLink(request: Request, installation: PendingHomeSeatInstallation): Promise<Response> {
     const env: HomeEnv = this.env;
     const url = new URL(request.url);
@@ -252,14 +282,12 @@ export class HomeAccountDirectory extends DurableObject {
     try {
       const session = await this.#accounts.authenticate(request);
       if (!session) return answer(401, { error: "Sign in to Home." });
-      const { attempt, inn, holder, nick, runtime, consent } = await fieldsOf(request);
-      if (consent !== "management" || typeof attempt !== "string" || !/^[0-9a-f]{64}$/.test(attempt) ||
-          typeof inn !== "string" || runtime !== installation.runtime) return missing();
-      const target = { accountId: session.accountId, installation: installation.id, clientId: installation.clientId, runtime };
-      const proof = await env.HOME_SEAT_LINK_SOURCE.proof(attempt, target, inn);
-      if (!proof || proof.holder !== holder || proof.name !== nick) return missing();
-      const hash = await sha256(attempt);
-      return installation.expires > Date.now() && await directory(env).confirmHomeSeatLink(hash, target, proof)
+      const fields = await fieldsOf(request);
+      if (fields.consent !== "management") return missing();
+      const verified = await this.verifiedSeatLink(session.accountId, installation, fields);
+      if (!verified) return missing();
+      const hash = await sha256(verified.attempt);
+      return installation.expires > Date.now() && await directory(env).confirmHomeSeatLink(hash, verified.target, verified.proof)
         ? answer(200, { approved: true }) : missing();
     } catch (error) {
       if (error instanceof Refused) return answer(error.status, { error: error.message });

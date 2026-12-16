@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import connector, { ConnectorDirectory, ConnectorHomeSeatLinks } from "../connector/src/index.ts";
-import { WorkspaceHomeSeatLinks } from "../src/index.ts";
+import connector, { ConnectorDirectory } from "../connector/src/index.ts";
+import sourceWorker, { WorkspaceHomeSeatLinks } from "../src/index.ts";
 import { Directory } from "../src/directory.ts";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { makeEnv, namespace, OWNER, seatsAt, serverOn } from "./inn.mjs";
@@ -17,7 +17,7 @@ const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]
 
 async function fixture(t) {
   const { edge, env, request, signIn, call: homeCall } = homeServiceFixture();
-  edge.HOME_PLUGIN_CONNECT = "true";
+  edge.HOME_PLUGIN_CONNECT = edge.HOME_SEAT_LINK_PILOT = "true";
   edge.HOME_SIGNUP_ONLY = env.HOME_SIGNUP_ONLY = "true";
   delete edge.HOME_ENABLED;
   delete env.HOME_ENABLED;
@@ -29,7 +29,6 @@ async function fixture(t) {
   const sourceEnv = makeEnv({ HOME_SEAT_LINK_HOLDER: holder });
   const source = new WorkspaceHomeSeatLinks({}, sourceEnv);
   env.HOME_SEAT_LINK_SOURCE = source;
-  const ingress = new ConnectorHomeSeatLinks({}, edge);
   const alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
   const call = serverOn(sourceEnv);
@@ -54,7 +53,10 @@ async function fixture(t) {
     const attempt = (await page.text()).match(/\/home\?connect=([a-f0-9]{64})/)?.[1];
     assert.ok(attempt);
     const cookies = (principal) => principal.cookie + "; " + browser;
-    const target = await ingress.target(request("account/session", cookies(owner)), attempt);
+    const opened = await send("/workspaces/home/seat-link?request=" + attempt, { cookie: cookies(owner) });
+    assert.equal(opened.status, 200);
+    const decoded = (await opened.text()).match(/<p>(\{&quot;accountId&quot;.*?\})<\/p>/)?.[1].replaceAll("&quot;", '"');
+    const target = JSON.parse(decoded);
     assert.equal(target.runtime, "codex");
     assert.equal(target.accountId, owner.accountId);
     assert.equal(target.clientId, client);
@@ -66,42 +68,43 @@ async function fixture(t) {
       }),
       exchange: (code) => send("/oauth/token", { form: { grant_type: "authorization_code", client_id: client,
         redirect_uri: callback, code_verifier: verifier, resource, code } }),
-      preview: (link, principal = owner) => ingress.ownerPage(request("account/session", cookies(principal)), attempt, link),
+      preview: (link, principal = owner) => send("/workspaces/home/seat-link", {
+        cookie: cookies(principal), form: { request: attempt, proof: JSON.stringify(link) },
+      }),
       confirm: (link, principal = owner, cookie = cookies(principal)) =>
-        ingress.ownerSubmit(new Request(origin + "/workspaces/home/seat-link", {
-          method: "POST", headers: { origin, cookie },
-          body: new URLSearchParams({ request: attempt, attempt: link.attempt, inn: link.inn,
-            holder: link.holder, nick: link.nick, runtime: link.runtime }),
-        })),
+        send("/workspaces/home/seat-link", { cookie, form: { request: attempt, attempt: link.attempt,
+          inn: link.inn, holder: link.holder, nick: link.nick, runtime: link.runtime } }),
     };
   }
+  const sourceForm = (action, key, fields) => sourceWorker.fetch(new Request("https://pony.test/api/home-seat-link/" + action, {
+    method: "POST", headers: { authorization: "Bearer " + key }, body: new URLSearchParams(fields),
+  }), sourceEnv);
   async function begin(oauth) {
-    const link = await source.begin(holder, nick, oauth.target);
-    assert.ok(link);
-    return { ...link, consent: "management", runtime: oauth.target.runtime };
+    const response = await sourceForm("begin", OWNER, { ...oauth.target, nick });
+    assert.equal(response.status, 200);
+    return response.json();
   }
-  const approve = (link, target, key = seat.key) => source.approve(new Request("https://pony.test/seat-link", {
-    method: "POST", headers: { authorization: "Bearer " + key },
-  }), link.attempt, target);
+  const approve = async (link, target, key = seat.key) =>
+    (await sourceForm("approve", key, { ...target, attempt: link.attempt })).ok;
   const roomWrite = async (body) => {
     const response = await call("POST", "/api/rooms/fixture-room/messages", seat.key, { as: seat.as, body });
     assert.ok(response.status >= 200 && response.status < 300, JSON.stringify(response.data));
     assert.equal((await call("GET", "/api/rooms/fixture-room/messages", seat.key)).status, 200);
   };
-  return { edge, env, request, homeCall, alice, bob, source, sourceEnv, ingress, other, oauth, begin, approve, roomWrite, send };
+  return { edge, env, request, homeCall, alice, bob, source, sourceEnv, sourceForm, other, oauth, begin, approve, roomWrite, send };
 }
 
 test("exact-seat ownership and a real OAuth installation work in signup-only mode", async (t) => {
-  const { edge, env, request, homeCall, alice, bob, source, sourceEnv, ingress, other, oauth, begin, approve, roomWrite, send } = await fixture(t);
+  const { edge, env, request, homeCall, alice, bob, source, sourceEnv, sourceForm, other, oauth, begin, approve, roomWrite, send } = await fixture(t);
   const first = await oauth(alice, "first");
   const competing = await oauth(alice, "competing");
   const stale = field(await (await first.post(alice, "create")).text(), "decision");
   assert.ok(stale);
   await roomWrite("Before linking");
-  assert.equal(await source.begin(other.label, other.nick, first.target), null);
+  assert.equal((await sourceForm("begin", OWNER, { ...first.target, nick: other.nick })).status, 404);
+  assert.equal((await sourceForm("begin", other.key, { ...first.target, nick })).status, 404);
   const link = await begin(first);
-  assert.equal(await source.begin(holder, nick, { ...competing.target, accountId: bob.accountId }), null);
-  assert.equal((await ingress.fetch()).status, 404);
+  assert.equal((await sourceForm("begin", OWNER, { ...competing.target, accountId: bob.accountId, nick })).status, 404);
   assert.equal((await source.fetch()).status, 404);
   assert.equal((await connector.fetch(request("agents/confirm-seat-link", first.cookies(alice), link), edge)).status, 404);
   assert.equal((await first.confirm(link)).status, 404);
@@ -119,6 +122,10 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   assert.equal((await first.confirm(link)).status, 404);
   await roomWrite("During pilot suspension");
   sourceEnv.HOME_SEAT_LINK_HOLDER = holder;
+  delete edge.HOME_SEAT_LINK_PILOT;
+  assert.equal((await first.confirm(link)).status, 404);
+  edge.HOME_SEAT_LINK_PILOT = "true";
+  assert.equal((await first.preview(link, bob)).status, 404);
   const consent = await (await first.preview(link)).text();
   assert.match(consent, /Approve seat link/);
   assert.match(consent, /Home management only. Room access: none. Chat actions: none./);
