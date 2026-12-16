@@ -100,7 +100,7 @@ try {
         await enter();
         await action("approval:try-codex-retry:birch:rowan");
         await click("Approve fixture request", "aside");
-        await see("Approved. Waiting for Codex to check in.");
+        await see("Approved. In Codex, ask the agent to use Pony’s hello tool");
         assert.doesNotMatch(await run('document.querySelector(".home-agent-setup").innerText'), /Open chat|Connect a second runtime/);
         await click("Observe check-in", "aside");
         await see("Connected. Waiting for the first reply.");
@@ -122,7 +122,7 @@ try {
         await enter();
         await focused("Choose a runtime");
         await click("Other");
-        await see("Streamable HTTP with OAuth");
+        await see("MCP Streamable HTTP, OAuth and a Client ID Metadata Document.");
         await see("Waiting for the MCP client to request approval.");
         await click("Copy MCP URL");
         await action("copy:https://pony.example/mcp");
