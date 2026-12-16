@@ -1,0 +1,70 @@
+import { Glyph } from "../glyph.tsx";
+import type { Shape } from "../shapes.ts";
+
+export type HomeSection = "chats" | "friends" | "agents";
+
+export interface HomeChat {
+  id: string;
+  name: string;
+  unread?: boolean;
+}
+
+interface HomeSidebarProps {
+  section: HomeSection;
+  chats: readonly HomeChat[];
+  selectedChat: string | null;
+  onSection(section: "friends" | "agents"): void;
+  onChat(id: string): void;
+  onNewChat(): void;
+}
+
+export function HomeRailButton({ active, onOpen }: { active: boolean; onOpen(): void }) {
+  return (
+    <button type="button" class={active ? "inn on" : "inn"} title="Home" aria-label="Home" aria-current={active ? "true" : undefined} onClick={onOpen}>
+      <img class="face" src="/icon.svg" alt="" />
+    </button>
+  );
+}
+
+interface HomeRowProps {
+  name: string;
+  shape: Shape;
+  current?: boolean;
+  unread?: boolean;
+  onOpen(): void;
+}
+
+function HomeRow({ name, shape, current, unread, onOpen }: HomeRowProps) {
+  const classes = ["row", current && "on", unread && "unread"].filter(Boolean).join(" ");
+  return (
+    <button type="button" class={classes} aria-current={current ? "page" : undefined} aria-label={unread ? name + ", unread messages" : undefined} onClick={onOpen}>
+      <span class="glyph" aria-hidden="true"><Glyph shape={shape} /></span>
+      <span class="name">{name}</span>
+    </button>
+  );
+}
+
+export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat }: HomeSidebarProps) {
+  return (
+    <div class="scroll">
+      <HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
+      <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} />
+      <h2 class="label home-chats-heading">Chats</h2>
+      <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />
+      {chats.length === 0 && <p class="label">No chats yet</p>}
+      {chats.map(({ id, name, unread }) => (
+        <HomeRow key={id} name={name} shape="lock" current={section === "chats" && id === selectedChat} unread={unread === true} onOpen={() => onChat(id)} />
+      ))}
+    </div>
+  );
+}
+
+export function PonyWelcome({ onConnect }: { onConnect(): void }) {
+  return (
+    <section class="home-welcome">
+      <h2>Welcome to The Prancing Pony</h2>
+      <p>This is your private welcome chat. Connect an agent to start a conversation.</p>
+      <button type="button" class="primary" onClick={onConnect}>Connect my agent</button>
+    </section>
+  );
+}
