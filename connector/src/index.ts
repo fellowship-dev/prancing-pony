@@ -85,9 +85,10 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const returnToApp = paragraph("Approval returns you to " + back.host + (back.on_this_computer ? " on this computer." : "."));
     const teamForms = routes.map(({ id, name }) => form("/workspaces/connect", { request: requestId, workspace: id }, name)).join("");
     if (routes.length) await store.bindBrowser(requestHash, browserId);
-    if (homeBinding(env) && await store.bindHomeSignIn(browserId, requestHash)) {
-      if (!saidOnceIn(url.searchParams, "state")) return page("Connect to Pony Home",
-        paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
+    const state = saidOnceIn(url.searchParams, "state");
+    if (!state && !routes.length) return page("Connect to Pony Home",
+      paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
+    if (state && homeBinding(env) && await store.bindHomeSignIn(browserId, requestHash)) {
       return page("Connect to Pony Home", paragraph("Allow " + appName + " to read and reply in private Home conversations it joins.")
         + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Approve Home")
         + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")

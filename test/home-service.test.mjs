@@ -336,13 +336,18 @@ test("verified Home starts two independent OAuth installs without any team works
     const { challenge } = pkce();
     return send("/oauth/authorize?" + new URLSearchParams({
       response_type: "code", client_id: CLAUDE_CODE, redirect_uri: ON_THIS_COMPUTER,
-      code_challenge_method: "S256", code_challenge: challenge, state, resource: origin + "/mcp",
+      code_challenge_method: "S256", code_challenge: challenge, ...(state ? { state } : {}), resource: origin + "/mcp",
     }), { cookie: browser });
   };
   assert.equal((await launch(ownerBrowser, "Second", "claude-code")).status, 200);
   const chooser = await (await choose("cancel-with-team")).text();
   assert.match(chooser, /Approve Home/);
   assert.match(chooser, /Choose a team workspace/);
+  const noState = await choose();
+  assert.equal(noState.status, 200);
+  const legacyTeamChooser = await noState.text();
+  assert.match(legacyTeamChooser, /Choose the first workspace/);
+  assert.doesNotMatch(legacyTeamChooser, /Approve Home/);
   const cancelRequest = chooser.match(/name="request" value="([a-f0-9]{64})"/)[1];
   assert.equal((await consent({ request: cancelRequest }, browser, alice, "deny")).status, 303);
   const teamChooser = await (await choose("team-after-cancel")).text();
