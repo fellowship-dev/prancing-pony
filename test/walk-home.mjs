@@ -544,6 +544,7 @@ try {
         await showNavigation();
         await click("#rooms", "New chat");
         await until('document.querySelectorAll(".home-new-chat input[type=checkbox]").length === 1');
+        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width));
         await click(".home-new-chat", "Cancel");
         await showNavigation();
         await click("#rooms", "My Agents");

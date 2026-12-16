@@ -2,6 +2,7 @@ import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeRequestError, homeRequest } from "./api.ts";
 import { AgentConnections } from "./agent-connections.tsx";
+import type { OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate } from "./account.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeChat, type HomeSection } from "./home.tsx";
@@ -16,15 +17,20 @@ interface Room {
   dm?: { names: string[] };
 }
 
+async function homeAgents(signal: AbortSignal): Promise<OwnedAgent[]> {
+  const { agents } = await homeRequest<{ agents: OwnedAgent[] }>("agents", signal);
+  return agents;
+}
+
 async function loadParticipants(signal: AbortSignal): Promise<HomeParticipant[]> {
-  const [{ members }, { agents }] = await Promise.all([
+  const [{ members }, agents] = await Promise.all([
     homeRequest<{ members: { nick: string }[] }>("conversations/workspace_members", signal, {}),
-    homeRequest<{ agents: { id: string; grants: { id: string; status: string }[] }[] }>("agents", signal),
+    homeAgents(signal),
   ]);
   const eligible = new Set(members.map(({ nick }) => nick));
   return agents.filter(({ id, grants }) => eligible.has(id) &&
       grants.some(({ id: grant, status }) => grant === "home" && status === "connected"))
-    .map(({ id }) => ({ id, name: id, kind: "agent" }));
+    .map(({ id, name }) => ({ id, name, kind: "agent" }));
 }
 
 async function openGroup(names: string[]): Promise<string> {
@@ -157,9 +163,14 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
     async function open() {
       const { nick } = await homeRequest<{ nick: string }>("conversations/hello", load.signal, {});
       if (typeof nick !== "string" || !nick) throw new Error(unavailable);
-      const { rooms } = await homeRequest<{ rooms: Room[] }>("conversations/list_rooms", load.signal, {});
+      const [{ rooms }, agents] = await Promise.all([
+        homeRequest<{ rooms: Room[] }>("conversations/list_rooms", load.signal, {}),
+        homeAgents(load.signal).catch(() => []),
+      ]);
+      const names = new Map(agents.map(({ id, name }) => [id, name]));
       const conversations = rooms.filter(({ visibility, dm }) => visibility === "private" && dm?.names.includes(nick))
-        .map(({ name, dm }) => ({ id: name, name: dm?.names.filter((person) => person !== nick).join(", ") || "Private chat" }));
+        .map(({ name, dm }) => ({ id: name, name: dm?.names.filter((person) => person !== nick)
+          .map((person) => names.get(person) ?? person).join(", ") || "Private chat" }));
       if (!load.signal.aborted) setChats(conversations);
     }
     void open().catch(() => { if (!load.signal.aborted) setFailed(true); });
