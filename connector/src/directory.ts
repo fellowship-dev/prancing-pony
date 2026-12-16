@@ -1,4 +1,4 @@
-import type { HomeAgentStart } from "../../home/worker.ts";
+import type { HomeAgentStart, PendingHomeSeatInstallation } from "../../home/worker.ts";
 import { Directory } from "../../src/directory.ts";
 import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
 import { sha256 } from "../../src/records.ts";
@@ -19,7 +19,7 @@ type HomeSetupRow = HomeStart & {
 type AgentChoice = { accountId: string; session: string; agent: string; name: string; runtime: "codex" | "other"; create: boolean };
 type AgentSignIn = {
   browser: string; installation: string; app: string; back: string; decision: string;
-  choice: string; approved: number; firstCheckInAt: number | null;
+  choice: string; approved: number; account: string; expires: number; firstCheckInAt: number | null;
 };
 type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
@@ -97,7 +97,7 @@ export class ConnectorDirectory extends Directory {
     const now = Date.now();
     const waiting = this.signInWaiting(request, now);
     if (!waiting) return;
-    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved, firstCheckInAt FROM connector_agent_signins
+    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved, expires, firstCheckInAt FROM connector_agent_signins
       WHERE browser = ? AND request = ? AND expires > ? AND approved = 0`, browser, request, now).toArray()[0];
     const runtime = waiting.client_id === CODEX_CLIENT ? "codex" : "other";
     if (attempt) return { ...attempt, runtime, callbackOrigin: new URL(waiting.redirect_uri).origin } as const;
@@ -118,27 +118,39 @@ export class ConnectorDirectory extends Directory {
       WHERE browser = ? AND request = ? AND approved = 0`, browser, requestHash);
   }
 
-  async finishAgentSignIn(browser: string, requestHash: string, accountId: string, session: string, decision: string, approved: boolean) {
+  async finishAgentSignIn(browser: string, requestHash: string, accountId: string, session: string, decision: string, approved: boolean, request: Request) {
     const code = "pony_ac_" + randomHex(32);
     const codeHash = await sha256(code);
-    return this.ctx.storage.transactionSync(() => {
-      const now = Date.now();
-      const waiting = this.signInWaiting(requestHash, now);
-      const attempt = this.agentSignIn(browser, requestHash);
-      if (!waiting || !attempt || waiting.resource !== mcpDoorAt(this.env.CONNECTOR_ORIGIN)) return null;
-      const back = { redirectUri: waiting.redirect_uri, state: waiting.state };
+    const pending = this.agentSignIn(browser, requestHash);
+    if (!pending) return null;
+    return this.lock(pending.installation + ":home-consent", async () => {
+      const home = pluginHomeBinding(this.env);
+      const owner = approved ? await home?.connectOwner(request, pending.installation) : null;
       if (!approved) {
-        this.denySignIn({ requestHash, now });
-        this.sql.exec("DELETE FROM connector_agent_signins WHERE request = ?", requestHash);
-        return addressToGoBackTo(back, this.env.CONNECTOR_ORIGIN, { error: "access_denied" });
+        if (!this.agentSignIn(browser, requestHash)) return null;
+        await home?.releaseSeatLink(accountId, pending.installation);
       }
-      if (!attempt.choice || !decision || decision !== attempt.decision) return null;
-      const choice: AgentChoice = JSON.parse(attempt.choice);
-      if (choice.accountId !== accountId || choice.session !== session) return null;
-      this.sentBackWithACode(waiting, attempt.installation, codeHash, now);
-      this.sql.exec("UPDATE connector_agent_signins SET approved = 1, decision = '' WHERE request = ?", requestHash);
-      this.sql.exec("DELETE FROM connector_requests WHERE request = ?", requestHash);
-      return addressToGoBackTo(back, this.env.CONNECTOR_ORIGIN, { code });
+      if (approved && (!owner || owner.accountId !== accountId || owner.session !== session)) return null;
+      return this.ctx.storage.transactionSync(() => {
+        const now = Date.now();
+        const waiting = this.signInWaiting(requestHash, now);
+        const attempt = this.agentSignIn(browser, requestHash);
+        if (!waiting || !attempt || waiting.resource !== mcpDoorAt(this.env.CONNECTOR_ORIGIN)) return null;
+        const back = { redirectUri: waiting.redirect_uri, state: waiting.state };
+        if (!approved) {
+          this.denySignIn({ requestHash, now });
+          this.sql.exec("DELETE FROM connector_agent_signins WHERE request = ?", requestHash);
+          return addressToGoBackTo(back, this.env.CONNECTOR_ORIGIN, { error: "access_denied" });
+        }
+        if (!attempt.choice || !decision || decision !== attempt.decision) return null;
+        const choice: AgentChoice = JSON.parse(attempt.choice);
+        if (choice.accountId !== accountId || choice.session !== session ||
+            (owner?.reserved && (choice.create || !owner.agents.some(({ id }) => id === choice.agent)))) return null;
+        this.sentBackWithACode(waiting, attempt.installation, codeHash, now);
+        this.sql.exec("UPDATE connector_agent_signins SET approved = 1, decision = '' WHERE request = ?", requestHash);
+        this.sql.exec("DELETE FROM connector_requests WHERE request = ?", requestHash);
+        return addressToGoBackTo(back, this.env.CONNECTOR_ORIGIN, { code });
+      });
     });
   }
 
@@ -156,18 +168,49 @@ export class ConnectorDirectory extends Directory {
       JOIN oauth_grants AS grants ON attempts.installation = grants.label
       WHERE attempts.account = ? AND attempts.approved = 1 AND installs.expires > ?
         AND grants.refresh_expires_at > ? AND grants.refresh_hash <> ''`, account, Date.now(), Date.now()).toArray();
-    return rows.map(({ installation, app, choice, firstCheckInAt }) => ({
-      installation, app, name: (JSON.parse(choice) as AgentChoice).name, firstCheckInAt,
-      status: firstCheckInAt === null ? "waiting-for-check-in" : "connected",
-    } as const));
+    return rows.map(({ installation, app, choice, firstCheckInAt }) => {
+      const { name, agent } = JSON.parse(choice) as AgentChoice;
+      return { installation, app, name, agent, firstCheckInAt,
+        status: firstCheckInAt === null ? "waiting-for-check-in" : "connected" } as const;
+    });
   }
 
-  async disconnectAgent(account: string, installation: string): Promise<boolean> {
+  async disconnectAgent(account: string, installation: string, linked = false): Promise<boolean> {
     return this.lock(installation + ":home-consent", async () => {
       const connection = this.agentConnection(installation);
-      if (!connection || (JSON.parse(connection.choice) as AgentChoice).accountId !== account) return false;
-      this.endGrantTokens(installation);
+      if (connection && connection.account !== account) return false;
+      if (linked && !await pluginHomeBinding(this.env)?.disconnectSeatLink(account, installation)) return false;
+      if (!connection && !linked) return false;
+      if (connection) {
+        this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
+        this.endGrantTokens(installation);
+      }
       return true;
+    });
+  }
+
+  pendingSeatLinkInstallation(browser: string, requestHash: string): PendingHomeSeatInstallation | null {
+    const attempt = this.agentSignIn(browser, requestHash);
+    const waiting = attempt && this.signInWaiting(requestHash, Date.now());
+    return waiting && waiting.resource === mcpDoorAt(this.env.CONNECTOR_ORIGIN)
+      ? { id: attempt.installation, clientId: waiting.client_id, expires: Math.min(waiting.expires_at, attempt.expires), runtime: attempt.runtime } : null;
+  }
+
+  async confirmPendingSeatLink(request: Request, browser: string, requestHash: string): Promise<Response | null> {
+    const home = pluginHomeBinding(this.env);
+    const kept = this.pendingSeatLinkInstallation(browser, requestHash);
+    if (!home || !kept) return null;
+    return this.lock(kept.id + ":home-consent", async () => {
+      const pending = this.pendingSeatLinkInstallation(browser, requestHash);
+      if (!pending) return null;
+      const response = await home.confirmSeatLink(request, pending);
+      if (!response.ok) return response;
+      const { previous } = await response.json() as { previous: string[] };
+      for (const ended of previous) {
+        this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", ended);
+        this.endGrantTokens(ended);
+      }
+      return new Response(null, { status: 204 });
     });
   }
 
@@ -372,9 +415,10 @@ export class ConnectorDirectory extends Directory {
       if (pending && !await homeBinding(this.env)?.chatEnabled().catch(() => false)) {
         return { oauthError: "invalid_grant", description: "Home agent setup is unavailable." };
       }
-      const wasLive = this.liveHomeInstallation(installation);
+      const wasLive = this.liveHomeInstallation(installation) ||
+        (this.isAgentConnection(installation) && !!this.grantOf(installation)?.refresh_hash);
       const result = this.tradeCode(asked);
-      if (wasLive && !this.liveHomeInstallation(installation)) await this.clearLinkedHomeInstallation(installation);
+      if (wasLive && !this.grantOf(installation)?.refresh_hash) await this.clearLinkedHomeInstallation(installation);
       return result;
     });
   }
@@ -384,7 +428,7 @@ export class ConnectorDirectory extends Directory {
     if (!installation) return super.signOutByToken(asked);
     return this.lock(installation + ":home-consent", async () => {
       const ended = await super.signOutByToken(asked);
-      if (ended && !this.isAgentConnection(installation)) await this.clearLinkedHomeInstallation(installation);
+      if (ended) await this.clearLinkedHomeInstallation(installation);
       return ended;
     });
   }
@@ -392,7 +436,10 @@ export class ConnectorDirectory extends Directory {
   private async clearLinkedHomeInstallation(installation: string): Promise<void> {
     this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
     try {
-      await homeBinding(this.env)?.endInstallation(installation);
+      const plugin = this.agentConnection(installation);
+      await (homeBinding(this.env) ?? pluginHomeBinding(this.env))?.endInstallation(
+        installation, plugin?.firstCheckInAt === null ? plugin.account : undefined,
+      );
     } catch {
       // The connector has already ended the grant. Home status and admission check it on read.
     }

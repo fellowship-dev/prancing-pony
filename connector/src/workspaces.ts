@@ -17,9 +17,10 @@ export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
   HOME_ENABLED?: string;
   HOME_PLUGIN_CONNECT?: string;
+  HOME_SEAT_LINK_PILOT?: string;
   HOME_SIGNUP_ONLY?: string;
   HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt" | "inviteSelection" | "chatEnabled" | "connectOwner" | "retainConnectAgent">;
+  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "reviewSeatLink" | "confirmSeatLink" | "releaseSeatLink" | "disconnectSeatLink" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt" | "inviteSelection" | "chatEnabled" | "connectOwner" | "retainConnectAgent">;
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
 

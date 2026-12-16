@@ -43,6 +43,7 @@ interface Env {
   OWNER_TOKEN?: string;
   HOME_STORAGE?: string;
   HOME_INVITE_ORIGIN?: string;
+  HOME_SEAT_LINK_HOLDER?: string;
   INN_KEY?: string;
   INN_NAME?: string;
   INN_ABOUT?: string;

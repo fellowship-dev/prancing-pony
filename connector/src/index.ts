@@ -6,7 +6,7 @@ import { INSTRUCTIONS } from "../../src/mcp.ts";
 import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
-import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
+import { form, heading, link, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
@@ -19,6 +19,7 @@ const MANAGE = "/workspaces";
 const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
 const AGENT_CONNECTIONS = "/workspaces/agents";
+const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
 
@@ -71,6 +72,61 @@ const browserHash = async (request: Request): Promise<string> => {
   const cookie = cookieFrom(request);
   return cookie ? sha256(cookie) : "";
 };
+
+async function seatLinkDoor(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = pluginHomeBinding(env);
+  if (env.HOME_SEAT_LINK_PILOT !== "true" || env.HOME_SIGNUP_ONLY !== "true" || !home ||
+      request.headers.has("upgrade")) return homeAgentError(404);
+  const browser = await browserHash(request);
+  const posting = request.method === "POST";
+  if (posting && (url.search || request.headers.get("origin") !== url.origin ||
+      ![null, "same-origin"].includes(request.headers.get("sec-fetch-site")))) return homeAgentError(404);
+  const fields = posting ? await formOf(request) : url.searchParams;
+  const field = (name: string) => fields ? saidOnceIn(fields, name) : "";
+  const oauthRequest = field("request");
+  if (!fields || !browser || !OPAQUE.test(oauthRequest)) return homeAgentError(404);
+  const store = current(env);
+  const requestHash = await sha256(oauthRequest);
+  const pending = await store.pendingSeatLinkInstallation(browser, requestHash);
+  const identity = new Request(request.url, { headers: request.headers });
+  const owner = pending && await home.connectOwner(identity, pending.id);
+  if (!owner || !pending) return homeAgentError(404);
+  const target = { accountId: owner.accountId, installation: pending.id, clientId: pending.clientId, runtime: pending.runtime };
+  const back = AGENT_CONNECT + "?request=" + oauthRequest;
+  if (!posting && [...fields.keys()].length === 1) {
+    return page("Link an existing seat", paragraph("Give these details to the pilot operator.")
+      + paragraph(JSON.stringify(target)) + seatLinkProofForm(oauthRequest) + link(back, "Return to agent selection"));
+  }
+  if (!posting) return homeAgentError(404);
+  if (field("proof") && [...fields.keys()].length === 2) {
+    let envelope: unknown;
+    try { envelope = JSON.parse(field("proof")); }
+    catch { return homeAgentError(404); }
+    if (!envelope || typeof envelope !== "object") return homeAgentError(404);
+    const { attempt, inn, holder, nick, runtime: proofRuntime } = envelope as Record<string, unknown>;
+    const runtime = pending.runtime;
+    if (typeof attempt !== "string" || !OPAQUE.test(attempt) || typeof inn !== "string" ||
+        typeof holder !== "string" || typeof nick !== "string" || proofRuntime !== runtime ||
+        !await home.reviewSeatLink(identity, pending, { attempt, inn, holder, nick, runtime })) return homeAgentError(404);
+    return page("Approve seat link", paragraph("Pony account: " + target.accountId)
+      + paragraph("Seat: " + nick + " · " + holder)
+      + paragraph("Inn: " + inn)
+      + paragraph("Runtime: " + runtime)
+      + paragraph("App: " + target.clientId + " · Installation: " + target.installation)
+      + paragraph("Home management only. Room access: none. Chat actions: none.")
+      + form(SEAT_LINK, { request: oauthRequest, attempt, inn, holder, nick, runtime }, "Approve seat link")
+      + link(back, "Cancel"));
+  }
+  const names = ["request", "attempt", "inn", "holder", "nick", "runtime"];
+  if ([...fields.keys()].length !== names.length || names.some((name) => !field(name))) return homeAgentError(404);
+  const headers = new Headers(request.headers);
+  headers.set("content-type", "application/json");
+  headers.delete("content-length");
+  const body = Object.fromEntries(names.slice(1).map((name) => [name, field(name)]));
+  const response = await store.confirmPendingSeatLink(new Request(request.url, { method: "POST", headers,
+    body: JSON.stringify({ ...body, consent: "management" }) }), browser, requestHash);
+  return response?.ok ? redirect(back) : response ?? homeAgentError(404);
+}
 
 async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
   const cookie = request.headers.get("cookie") ?? "";
@@ -167,7 +223,8 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   const attempt = await store.agentSignIn(browser, requestHash);
   if (!attempt) return agentRestart();
   const signIn = "/home?connect=" + requestId;
-  const owner = await home.connectOwner(request);
+  const identity = new Request(request.url, { headers: request.headers });
+  const owner = await home.connectOwner(identity, attempt.installation);
   if (!owner) return posting ? agentRestart() : redirect(signIn);
   const action = field("action");
   const allowed = ["request", ...(posting ? ["action", ...(action === "select" ? ["agent"] : action === "approve" ? ["decision"] : [])] : [])];
@@ -191,21 +248,24 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   const app = paragraph("Agent app: " + attempt.app)
     + (attempt.runtime === "codex" ? paragraph("Runtime: Codex") : "");
   const cancel = formFor({ action: "deny" }, "Cancel");
+  const choices = owner.agents;
   if (!posting) return page("Choose an agent", account + app
-    + formFor({ action: "create" }, "Create new")
+    + (owner.reserved ? "" : formFor({ action: "create" }, "Create new"))
     + heading("Connect existing")
-    + (owner.agents.length ? owner.agents.map(({ id, name }) => formFor({ action: "select", agent: id }, name + " · " + id.slice(-6))).join("")
+    + (choices.length ? choices.map(({ id, name }) => formFor({ action: "select", agent: id }, name + " · " + id.slice(-6))).join("")
       : paragraph("This account has no agents yet."))
+    + (env.HOME_SEAT_LINK_PILOT === "true" && env.HOME_SIGNUP_ONLY === "true" && !owner.reserved
+      ? link(SEAT_LINK + "?request=" + requestId, "Link a seat with an operator") : "")
     + cancel, 200, "", attempt.callbackOrigin);
 
   if (action === "approve" || action === "deny") {
     const next = await store.finishAgentSignIn(browser, requestHash, owner.accountId, owner.session,
-      field("decision"), action === "approve");
+      field("decision"), action === "approve", identity);
     return next ? redirect(next) : agentRestart();
   }
 
-  const create = action === "create";
-  const selected = action === "select" ? owner.agents.find(({ id }) => id === field("agent")) : undefined;
+  const create = action === "create" && !owner.reserved;
+  const selected = action === "select" ? choices.find(({ id }) => id === field("agent")) : undefined;
   if (!create && !selected) return agentRestart();
   const agent = selected?.id ?? "agent-" + randomHex(9);
   const name = selected?.name ?? "New agent";
@@ -228,18 +288,31 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
   if (!owner) return page("Agent connections", paragraph("Sign in to Pony to manage your agent connections.") + link("/home", "Open Pony"), 401);
   const store = current(env);
   if (request.method === "POST") {
-    const fields = request.headers.get("origin") === url.origin && await formOf(request);
+    const fields = request.headers.get("origin") === url.origin &&
+      [null, "same-origin"].includes(request.headers.get("sec-fetch-site")) && await formOf(request);
     const installation = fields ? saidOnceIn(fields, "installation") : "";
-    if (!fields || [...fields.keys()].length !== 1 || !APP_ID.test(installation) ||
-        !await store.disconnectAgent(owner.accountId, installation)) {
-      return page("Agent connections", paragraph("This connection is unavailable."), 404);
+    if (!fields || [...fields.keys()].length !== 1 || !APP_ID.test(installation)) {
+      return page("My Agents", paragraph("This connection is unavailable."), 404);
     }
+    const linked = owner.seatLinks.some((seat) => seat.installation === installation);
+    const ended = await store.disconnectAgent(owner.accountId, installation, linked);
+    if (!ended) return page("My Agents", paragraph("This connection is unavailable."), 404);
     return redirect(AGENT_CONNECTIONS);
   }
   const connections = await store.agentConnections(owner.accountId);
-  return page("Agent connections", connections.length ? connections.map(({ installation, app, name, status }) =>
-    paragraph(name + " · " + app) + paragraph(status === "connected" ? "Connected" : "Waiting for check-in") + form(AGENT_CONNECTIONS, { installation }, "Disconnect")).join("")
-    : paragraph("There are no active agent connections for this Pony account."));
+  const linkedInstalls = new Set(owner.seatLinks.map(({ installation }) => installation));
+  const regular = connections.filter(({ installation }) => !linkedInstalls.has(installation)).map(({ installation, app, name, status }) =>
+    paragraph(name + " · " + app) + paragraph(status === "connected" ? "Connected" : "Waiting for check-in")
+      + form(AGENT_CONNECTIONS, { installation }, "Disconnect"));
+  const exact = owner.seatLinks.map(({ installation, id, name, disconnectedAt, retryable }) => {
+    const active = connections.find((connection) => connection.installation === installation && connection.agent === id);
+    const status = disconnectedAt !== null ? "Disconnected" : retryable ? "Start app sign-in again"
+      : active?.status === "connected" ? "Connected" : active ? "Waiting for check-in" : "Waiting for app sign-in";
+    return heading(name) + paragraph(status + " · Home management · No room access")
+      + (disconnectedAt === null ? form(AGENT_CONNECTIONS, { installation }, "Disconnect") : "");
+  });
+  const entries = [...exact, ...regular];
+  return page("My Agents", entries.length ? entries.join("") : paragraph("There are no active agent connections for this Pony account."));
 }
 
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -445,6 +518,7 @@ export default {
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    if (url.pathname === SEAT_LINK && ["GET", "POST"].includes(request.method)) return seatLinkDoor(request, env, url);
     if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
     if (url.pathname.startsWith("/api/home/")) {
       const account = isHomeAccountPath(url.pathname);
@@ -461,7 +535,7 @@ export default {
         if (account) {
           const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
           if (env.HOME_SIGNUP_ONLY !== "true" || !response.ok || url.pathname !== "/api/home/account/session") return response;
-          return json({ ...await response.json(), signupOnly: true });
+          return json({ ...await response.json(), signupOnly: true, ...(pluginHomeBinding(env) ? { pluginConnect: true } : {}) });
         }
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
@@ -499,10 +573,10 @@ export default {
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           if (!inventory.agents.length) return json({ agents: [] });
           const states = await current(env).homeInstallationStates(inventory.agents.map(({ installation }) => installation), await browserHash(request));
-          return json({ agents: inventory.agents.map(({ installation, grants, ...agent }, index) => {
+          return json({ agents: inventory.agents.map(({ installation, grants, managementOnly, ...agent }, index) => {
             const { live, inThisBrowser } = states[index];
             const scoped = live ? grants : grants.map((grant) => ({ ...grant, status: "disconnected" }));
-            return { ...agent, grants: scoped, canReconnect: inThisBrowser && scoped.some(({ status }) => status === "disconnected") };
+            return { ...agent, grants: scoped, canReconnect: !managementOnly && inThisBrowser && scoped.some(({ status }) => status === "disconnected") };
           }) });
         }
         if (url.pathname === "/api/home/agents/prepare" || url.pathname === "/api/home/agents/approve") {
@@ -513,7 +587,7 @@ export default {
             if (typeof id !== "string" || installation !== undefined) return homeAgentError(404);
             const inventory = await home.agentInventory(forwarded);
             if (inventory.status !== 200) return homeAgentError(inventory.status);
-            selected = inventory.agents.find((agent) => agent.id === id)?.installation;
+            selected = inventory.agents.find((agent) => agent.id === id && !agent.managementOnly)?.installation;
           }
           if (typeof selected !== "string" || !APP_ID.test(selected)) return homeAgentError(404);
           return await current(env).manageHomeAgent(forwarded, await browserHash(request), selected) ?? homeAgentError(404);
@@ -522,7 +596,7 @@ export default {
             (url.pathname === "/api/home/conversations/dm" || url.pathname === "/api/home/conversations/workspace_members")) {
           const inventory = await home.agentInventory(forwarded);
           if (inventory.status !== 200) return homeAgentError(inventory.status);
-          const installations = inventory.agents.map(({ installation }) => installation);
+          const installations = inventory.agents.filter(({ managementOnly }) => !managementOnly).map(({ installation }) => installation);
           const states = installations.length ? await current(env).homeInstallationStates(installations, "") : [];
           return await home.browser(forwarded, "", installations.filter((_, index) => states[index].live));
         }

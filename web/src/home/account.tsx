@@ -46,7 +46,7 @@ async function readSession() {
   const result = await response.json().catch(() => null);
   const accountId = result?.accountId;
   if (typeof accountId !== "string" || !accountId) throw new Error(unavailable);
-  return { accountId: accountId as string, signupOnly: result?.signupOnly === true };
+  return { accountId: accountId as string, signupOnly: result?.signupOnly === true, pluginConnect: result?.pluginConnect === true };
 }
 
 async function logout() {
@@ -177,7 +177,8 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   if (session?.signupOnly && !accountOnly) return <main class="home-account">
     <section class="doorCard" aria-label="Personal account">
       <h1>Your email is verified</h1>
-      <p>Your free Pony account is ready. This preview covers signup.</p>
+      <p>Your free Pony account is ready.</p>
+      {session.pluginConnect && <p><a href="/workspaces/agents">My Agents</a></p>}
       <button type="button" class="quiet" disabled={busy} onClick={signOut}>Sign out</button>
       {error && <p role="alert">{error}</p>}
     </section>

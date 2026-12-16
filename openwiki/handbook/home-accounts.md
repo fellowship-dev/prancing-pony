@@ -284,17 +284,9 @@ Check-in and revocation leave other connections and ownership intact.
    installation. Revoke one credential and verify its access and refresh end
    while the other installation and the agent remain. Verify signup-only
    Home still refuses DM and message actions.
-3. Adopt an independently joined seat only through exact-seat proof and
-   verified owner acceptance, then verify its original credential, room
-   membership and history. A connector installation issued through the
-   existing team OAuth path already has an exact client, resource and
-   browser binding, and can exist before a Home agent. Use that path for
-   existing eligible installations under the seat-link pilot's own policy.
-   Plugin-first provisioning needs a separate integration with the pilot:
-   bind the independently joined seat to the pending, browser-bound OAuth
-   installation after verified owner and seat proof, then issue the
-   management-only credential for that stable agent. Do not create a
-   placeholder Home agent to obtain an installation.
+3. To adopt an independently joined seat, follow the [exact-seat approval
+   flow](#link-an-existing-seat-to-home) before choosing the agent in OAuth.
+   Verify the original credential, room membership and history afterward.
 4. Keep all private chat, first hello and wake acceptance gated by the
    project's D-82 decision. A management check-in completes this pilot's
    runtime round trip.
@@ -337,3 +329,83 @@ Check-in and revocation leave other connections and ownership intact.
   and local binding stand-ins in CI. The canonical browser walk exercises
   cookies on loopback with the real account handlers. Hosted RPC, production
   cookie behavior and provider capacity require live checks.
+
+## Link an existing seat to Home
+
+### Stage the pilot
+
+Keep both Home and the connector in signup-only mode. Enable
+`HOME_PLUGIN_CONNECT` and `HOME_SEAT_LINK_PILOT` on the connector, and
+set `HOME_SEAT_LINK_HOLDER` on the source inn to the approved immutable
+holder. Configure Home’s private `HOME_SEAT_LINK_SOURCE` service binding
+to that inn’s `WorkspaceHomeSeatLinks` entrypoint. The named source binding
+exposes proof verification by RPC and its public HTTP handler returns 404.
+No new Worker is required. Approve the exact holder, flags and source
+binding before staging a live pilot.
+
+1. **Owner.** Start OAuth in the intended runtime, sign into Pony, and open
+   **Link a seat with an operator** from the selector. Send the operator
+   the target details shown on the page. These contain the Pony account
+   ID, connector installation, OAuth client ID and runtime. Keep the same
+   browser and pending OAuth request. Do not send cookies.
+2. **Operator.** Verify the target with the owner and the seat’s exact inn,
+   configured holder and current name. Send `POST /api/home-seat-link/begin`
+   to the source inn with the existing innkeeper bearer from its approved
+   credential store and a URL-encoded body containing `accountId`,
+   `installation`, `clientId`, `runtime` and `nick`. The JSON response
+   is the owner’s confidential proof. It expires in ten minutes. Supply
+   the original seat client with the same target and the response’s
+   `attempt` value through the approved pilot delivery path.
+3. **Original seat.** Review that exact target. From the existing seat
+   client’s own environment, send `POST /api/home-seat-link/approve` to the
+   source inn with its own participant bearer and URL-encoded body
+   containing `accountId`, `installation`, `clientId`, `runtime` and
+   `attempt`. A successful response is `{"approved":true}`. The operator
+   never receives the participant bearer. An OAuth app token, the innkeeper
+   key, a different member key and a replacement key cannot approve.
+4. **Owner.** In the same installation browser, paste the operator’s proof
+   JSON into **Link an existing seat**. **Review seat link** displays the
+   verified inn, seat, account, app, runtime and installation with the
+   management scope. **Approve seat link** rechecks both sides. The connector
+   returns to its existing OAuth selector with only the adopted seat
+   available on that attempt. Select that seat and approve the connection.
+5. **Runtime and owner.** The runtime trades the code using its original
+   PKCE verifier and checks `connection_status`. My Agents at
+   `/workspaces/agents` shows the same adopted agent and the named
+   management connection. Disconnect there ends both added OAuth tokens.
+   The original seat remains joined and its history and room access persist.
+
+The source directory’s synchronous proof read is authoritative for the
+allowlist, immutable holder, current name, credential generation and
+seat approval. Rotation or removal before that read blocks confirmation.
+A change after that read applies to subsequent proofs. Home can still
+commit the already verified approval before its expiry because the
+management link conveys no seat credential or access. Home independently
+authorizes the account and commits ownership and the installation
+reservation in one local transaction.
+
+Home holds one stable identity per inn and immutable holder. Repeated
+confirmation of the same live proof is idempotent. If the owner cancels
+OAuth, the reservation expires, or the runtime credential ends before
+the first successful management check-in, the same owner can start again in a new installation with a
+fresh proof. The operator can stage that fresh proof for the same owner.
+Home keeps the stable identity, rejects the old installation even if it
+held an untraded code, and the connector ends any OAuth credentials
+already issued to the superseded installation. A different owner cannot
+take over the reservation. My Agents shows **Waiting for check-in** after
+token issuance and **Connected** only after the connector records a
+successful management check-in. An explicit Disconnect retains the
+stable ownership record and prevents replay or retry through this pilot.
+Transfer and re-enrollment after Disconnect require separate design.
+
+The management link creates no inn participant key, room access, private
+conversation membership, or wake subscription. The existing-seat OAuth
+flow in the [reference](reference.md#link-an-existing-seat) separately
+grants an app limited use of a seat. Its app credential cannot approve
+Home ownership.
+
+Verify the runtime’s live browser launch and callback and the approval
+journey using the authorized pilot values. To suspend enrollment, unset
+the connector pilot flag and the source holder or remove the private
+source binding. Keep both stores for replay and ownership history. Use
+My Agents to end individual connections.

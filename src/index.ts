@@ -5,11 +5,12 @@ import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
 import * as artifacts from "./artifacts.ts";
 import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
-import { logFault, sha256 } from "./records.ts";
+import { innKey, logFault, sha256 } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
 import { ANSWERS, HOLDER, KEY_HASH, NICK, toldToTheRoom } from "./room-socket.ts";
 import { watchOf } from "./watch.ts";
-import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
+import type { HomeSeatLinkTarget, HomeSeatProof } from "./directory.ts";
+import { randomHex, formOf, saidOnceIn, discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 
 export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
@@ -33,6 +34,48 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
         !/^[0-9a-f]{64}$/.test(receiptHash) || !/^[0-9a-f]{64}$/.test(attemptHash)) return false;
     return directory(env).consumeHomeInviteReceipt(receiptHash, attemptHash, workspaceOrigin, alreadyBound);
   }
+}
+
+export class WorkspaceHomeSeatLinks extends WorkerEntrypoint {
+  fetch(): Response { return new Response(null, { status: 404, headers: NEVER_KEPT }); }
+
+  async proof(attempt: string, target: HomeSeatLinkTarget, expectedInn: string): Promise<HomeSeatProof | null> {
+    const env: Env = this.env;
+    if (!env.HOME_SEAT_LINK_HOLDER || !/^[0-9a-f]{64}$/.test(attempt)) return null;
+    const { id: inn } = await innKey(env);
+    if (inn !== expectedInn) return null;
+    const approved = await directory(env).homeSeatProof(await sha256(attempt), target);
+    return approved ? { ...approved, inn } : null;
+  }
+}
+
+async function homeSeatLinkDoor(request: Request, env: Env, path: string): Promise<Response> {
+  const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+  const missing = () => Response.json({ error: "not found" }, { status: 404, headers });
+  const holder = env.HOME_SEAT_LINK_HOLDER;
+  const bearer = request.headers.get("authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1];
+  if (!holder || !bearer || request.method !== "POST" || new URL(request.url).search || request.headers.has("upgrade")) return missing();
+  const generation = await sha256(bearer);
+  const begin = path === "/api/home-seat-link/begin";
+  if (begin && (!env.OWNER_TOKEN || generation !== await sha256(env.OWNER_TOKEN))) return missing();
+  const fields = await formOf(request);
+  if (!fields) return missing();
+  const field = (name: string) => saidOnceIn(fields, name);
+  const target = { accountId: field("accountId"), installation: field("installation"), clientId: field("clientId"), runtime: field("runtime") };
+  if (![target.accountId, target.installation, target.clientId, target.runtime].every(Boolean) ||
+      [...fields.keys()].length !== 5) return missing();
+  const store = directory(env);
+  if (begin) {
+    const nick = field("nick");
+    if (!nick) return missing();
+    const attempt = randomHex(32);
+    const { id: inn } = await innKey(env);
+    return await store.startHomeSeatLink(await sha256(attempt), holder, nick, target)
+      ? Response.json({ attempt, inn, holder, nick, runtime: target.runtime }, { headers }) : missing();
+  }
+  const attempt = field("attempt");
+  return /^[0-9a-f]{64}$/.test(attempt) && await store.approveHomeSeatLink(await sha256(attempt), target, generation)
+    ? Response.json({ approved: true }, { headers }) : missing();
 }
 
 const CORS = {
@@ -121,6 +164,10 @@ async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
+
+  if (path === "/api/home-seat-link/begin" || path === "/api/home-seat-link/approve") {
+    return homeSeatLinkDoor(request, env, path);
+  }
 
   const invitation = path.startsWith("/join/") && (method === "GET" || method === "HEAD");
   if (invitation && !(wantsHtml(request) && servesThePage(env))) {

@@ -24,7 +24,12 @@ export const paragraph = (words: string): string => "<p>" + escapeHtml(words) + 
 export const heading = (words: string): string => "<h2>" + escapeHtml(words) + "</h2>";
 export const link = (address: string, words: string): string => `<p><a href="${escapeHtml(address)}">${escapeHtml(words)}</a></p>`;
 
-export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent" | "/workspaces/agent" | "/workspaces/agents", values: Record<string, string>, label: string): string {
+export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent" | "/workspaces/agent" | "/workspaces/agents" | "/workspaces/home/seat-link", values: Record<string, string>, label: string): string {
   const fields = Object.entries(values).map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
   return `<form method="post" action="${action}">${fields}<button class="quiet" type="submit">${escapeHtml(label)}</button></form>`;
+}
+
+
+export function seatLinkProofForm(request: string): string {
+  return `<form method="post" action="/workspaces/home/seat-link"><input type="hidden" name="request" value="${escapeHtml(request)}"><label>Proof from the pilot operator <textarea name="proof" required maxlength="2048"></textarea></label><button class="quiet" type="submit">Review seat link</button></form>`;
 }
