@@ -12,6 +12,7 @@ const out = resolve(process.argv[2] || "walk-home-out");
 try {
   const imports = readFileSync(at("docs/index.html"), "utf8").match(/<script type="importmap">.*<\/script>/)[0];
   cpSync(at("web/vendor"), join(folder, "app/vendor"), { recursive: true });
+  cpSync(at("docs/icon.svg"), join(folder, "icon.svg"));
   await build({
     entryPoints: { home: at("test/fixtures/home.tsx"), page: at("web/css/page.css") },
     bundle: true,
@@ -84,6 +85,7 @@ try {
         assert.equal(await run('document.querySelector("main button.primary").textContent'), "Connect my agent");
         assert.match(await run('document.querySelector("main").innerText'), /private welcome chat/i);
         assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        assert.equal(await run('document.querySelector("#inns img").decode().then(() => true, () => false)'), true);
         await shot(`home-welcome-${width}`);
 
         await showNavigation();
