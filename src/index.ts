@@ -1,9 +1,11 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { directory } from "./chat/caller.ts";
 import * as chat from "./chat.ts";
 import { handleMcp } from "./mcp.ts";
 import * as files from "./files.ts";
 import * as artifacts from "./artifacts.ts";
 import { doorFor, doorIsShutWhilePaused, offersSockets, switchedOff } from "./actions.ts";
-import { logFault } from "./records.ts";
+import { logFault, sha256 } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
 import { ANSWERS, HOLDER, KEY_HASH, NICK, toldToTheRoom } from "./room-socket.ts";
 import { watchOf } from "./watch.ts";
@@ -12,6 +14,17 @@ import { discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, s
 export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
 export { NameWatch } from "./watch.ts";
+
+export class WorkspaceHomeInvites extends WorkerEntrypoint {
+  fetch(): Response { return new Response(null, { status: 404, headers: NEVER_KEPT }); }
+
+  async consume(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<boolean> {
+    const env: Env = this.env;
+    if (env.HOME_STORAGE === "true" || !env.HOME_INVITE_ORIGIN || env.HOME_INVITE_ORIGIN !== homeOrigin ||
+        !/^[0-9a-f]{64}$/.test(receipt) || !/^[0-9a-f]{64}$/.test(attemptHash)) return false;
+    return directory(env).consumeHomeInviteReceipt(await sha256(receipt), attemptHash, workspaceOrigin);
+  }
+}
 
 const CORS = {
   "access-control-allow-origin": "*",

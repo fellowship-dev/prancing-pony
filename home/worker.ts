@@ -1,7 +1,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { directory } from "../src/chat/caller.ts";
 import { runHomeConversation } from "../src/chat/home.ts";
-import { HttpError } from "../src/records.ts";
+import { HttpError, sha256 } from "../src/records.ts";
 import { answer, Refused } from "../start/src/http.ts";
 import { send } from "../start/src/mail.ts";
 import type { Mailer } from "../start/src/env.ts";
@@ -40,6 +40,12 @@ export { Room } from "../src/room.ts";
 export class HomeBrowserService extends WorkerEntrypoint {
   fetch(): Response { return missing(); }
 
+  async inviteAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<string | null> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) || request.method !== "POST" || new URL(request.url).origin !== env.HOME_ORIGIN) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).inviteAttempt(request, origin, workspace, attempt);
+  }
+
   async browser(request: Request, trustedNetwork: string): Promise<Response> {
     const env: HomeEnv = this.env;
     if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
@@ -66,6 +72,13 @@ export class HomeAccountDirectory extends DurableObject {
         });
       },
     });
+  }
+
+  async inviteAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<string | null> {
+    if (!/^[0-9a-f]{64}$/.test(attempt)) return null;
+    const session = await this.#accounts?.authenticate(request);
+    if (!session) return null;
+    return sha256(JSON.stringify(["home-invite-v1", session.accountId, origin, workspace, attempt]));
   }
 
   async browser(request: Request, trustedNetwork: string): Promise<Response> {

@@ -42,6 +42,7 @@ interface Env {
   AI?: import("./speech.ts").SpeechModel;
   OWNER_TOKEN?: string;
   HOME_STORAGE?: string;
+  HOME_INVITE_ORIGIN?: string;
   INN_KEY?: string;
   INN_NAME?: string;
   INN_ABOUT?: string;
