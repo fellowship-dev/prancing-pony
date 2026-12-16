@@ -311,3 +311,42 @@ test("a source change after proof leaves the verified management confirmation va
   assert.equal(await check(proof.attempt, first.target, proof.inn), null);
   assert.deepEqual(env.DIRECTORY.get("directory").homeAgentsFor(alice.accountId), []);
 });
+
+for (const termination of ["runtime revocation", "authorization-code replay"]) {
+  test(`${termination} releases an unfinished seat link without changing the original seat`, async (t) => {
+    const { alice, env, oauth, begin, approve, send, roomWrite } = await fixture(t);
+    const first = await oauth(alice, "unfinished");
+    const proof = await begin(first);
+    assert.equal(await approve(proof, first.target), true);
+    assert.equal((await first.confirm(proof)).status, 303);
+    const id = field(await (await first.pick(alice)).text(), "agent");
+    const decision = field(await (await first.post(alice, "select", { agent: id })).text(), "decision");
+    const approved = await first.post(alice, "approve", { decision });
+    const code = new URL(approved.headers.get("location")).searchParams.get("code");
+    const { access_token: access, refresh_token: refresh } = await (await first.exchange(code)).json();
+    assert.ok(access && refresh);
+    await roomWrite("Before ending an unfinished installation");
+    if (termination === "runtime revocation") {
+      const revoked = await send("/oauth/revoke", { form: { client_id: client, token: refresh } });
+      assert.equal(revoked.status, 200);
+    } else {
+      assert.equal((await first.exchange(code)).status, 400);
+    }
+    const callStatus = (token) => send("/mcp", { token, json: {
+      jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "connection_status", arguments: {} },
+    } });
+    assert.equal((await callStatus(access)).status, 401);
+    const renewed = await send("/oauth/token", { form: { grant_type: "refresh_token", refresh_token: refresh, client_id: client, resource } });
+    assert.equal(renewed.status, 400);
+    const linked = env.DIRECTORY.get("directory").linkedHomeSeats(alice.accountId);
+    assert.equal(linked[0].retryable, true);
+    assert.equal(linked[0].disconnectedAt, null);
+    const again = await oauth(alice, "recovered");
+    const fresh = await begin(again);
+    assert.equal(await approve(fresh, again.target), true);
+    assert.equal((await again.confirm(fresh)).status, 303);
+    assert.equal(field(await (await again.pick(alice)).text(), "agent"), id);
+    assert.equal((await first.exchange(code)).status, 400);
+    await roomWrite("After recovering the adopted agent");
+  });
+}

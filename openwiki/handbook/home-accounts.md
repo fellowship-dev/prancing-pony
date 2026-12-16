@@ -386,8 +386,8 @@ reservation in one local transaction.
 
 Home holds one stable identity per inn and immutable holder. Repeated
 confirmation of the same live proof is idempotent. If the owner cancels
-OAuth or the reservation expires before the first successful management
-check-in, the same owner can start again in a new installation with a
+OAuth, the reservation expires, or the runtime credential ends before
+the first successful management check-in, the same owner can start again in a new installation with a
 fresh proof. The operator can stage that fresh proof for the same owner.
 Home keeps the stable identity, rejects the old installation even if it
 held an untraded code, and the connector ends any OAuth credentials

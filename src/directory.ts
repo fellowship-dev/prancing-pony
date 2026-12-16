@@ -954,11 +954,11 @@ export class Directory extends DurableObject {
         AND (checked_in_at IS NOT NULL OR reservation_expires > ?)`, now, accountId, installation, agent, now).rowsWritten > 0;
   }
 
-  releaseLinkedHomeSeat(accountId: string, installation: string): void {
+  releaseLinkedHomeSeat(accountId: string, installation: string, failedCheckIn = false): void {
     if (this.env.HOME_STORAGE !== "true") return;
-    this.sql.exec(`UPDATE home_seat_links SET released_at = COALESCE(released_at, ?)
-      WHERE account_id = ? AND installation = ? AND checked_in_at IS NULL AND disconnected_at IS NULL`,
-      Date.now(), accountId, installation);
+    this.sql.exec(`UPDATE home_seat_links SET released_at = COALESCE(released_at, ?), checked_in_at = NULL
+      WHERE account_id = ? AND installation = ? AND (checked_in_at IS NULL OR ? = 1) AND disconnected_at IS NULL`,
+      Date.now(), accountId, installation, Number(failedCheckIn));
   }
 
   disconnectLinkedHomeSeat(accountId: string, installation: string): boolean {
@@ -1054,17 +1054,18 @@ export class Directory extends DurableObject {
     });
   }
 
-  endHomeInstallation(installation: string): void {
+  endHomeInstallation(installation: string, unconfirmedOwner?: string): void {
     if (this.env.HOME_STORAGE !== "true") return;
-    this.ctx.storage.transactionSync(() => this.clearHomeInstallation(installation, this.homeAgentFor(installation)));
+    this.ctx.storage.transactionSync(() => this.clearHomeInstallation(installation, this.homeAgentFor(installation), unconfirmedOwner));
   }
 
-  private clearHomeInstallation(installation: string, agent: HomeAgentRow | null): void {
+  private clearHomeInstallation(installation: string, agent: HomeAgentRow | null, unconfirmedOwner?: string): void {
     if (agent?.keyHash) {
       this.endGrantTokens(agent.holder);
       this.sql.exec("UPDATE home_agents SET key_hash = '' WHERE installation = ?", installation);
     }
-    this.sql.exec("UPDATE home_seat_links SET disconnected_at = COALESCE(disconnected_at, ?) WHERE installation = ?", Date.now(), installation);
+    if (unconfirmedOwner) this.releaseLinkedHomeSeat(unconfirmedOwner, installation, true);
+    else this.sql.exec("UPDATE home_seat_links SET disconnected_at = COALESCE(disconnected_at, ?) WHERE installation = ?", Date.now(), installation);
     this.sql.exec("DELETE FROM home_agent_attempts WHERE installation = ?", installation);
   }
 

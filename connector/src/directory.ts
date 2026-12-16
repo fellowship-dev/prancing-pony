@@ -436,7 +436,10 @@ export class ConnectorDirectory extends Directory {
   private async clearLinkedHomeInstallation(installation: string): Promise<void> {
     this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
     try {
-      await (homeBinding(this.env) ?? pluginHomeBinding(this.env))?.endInstallation(installation);
+      const plugin = this.agentConnection(installation);
+      await (homeBinding(this.env) ?? pluginHomeBinding(this.env))?.endInstallation(
+        installation, plugin?.firstCheckInAt === null ? plugin.account : undefined,
+      );
     } catch {
       // The connector has already ended the grant. Home status and admission check it on read.
     }

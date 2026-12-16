@@ -165,9 +165,9 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return (enabled(env) || signupOnly(env)) && await directory(env).disconnectLinkedHomeSeat(accountId, installation);
   }
 
-  async endInstallation(installation: string): Promise<void> {
+  async endInstallation(installation: string, unconfirmedOwner?: string): Promise<void> {
     const env: HomeEnv = this.env;
-    if (enabled(env) || signupOnly(env)) await directory(env).endHomeInstallation(installation);
+    if (enabled(env) || signupOnly(env)) await directory(env).endHomeInstallation(installation, unconfirmedOwner);
   }
 
   async connectOwner(request: Request, installation?: string) {
