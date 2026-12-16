@@ -532,7 +532,7 @@ try {
         await click(".home-agents", "Back to My Agents");
         await click("main", "Resume setup for Walk agent " + width);
         await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
-        await click(".home-agents", "Open chat");
+        await click(".home-agent-setup", "Open chat");
         await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
         assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
         await showNavigation();
