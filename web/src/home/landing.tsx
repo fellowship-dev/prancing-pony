@@ -281,9 +281,9 @@ if (root) render(<HomeAccountGate accountOnly={connecting}>{({ accountId, ...ses
   ? <main class="home-account">
     <section class="doorCard">
       <h1>Connect an agent</h1>
-      <p>Pony account {accountId}</p>
+      <p>Signed in to Pony account {accountId}.</p>
       <a href={"/workspaces/agent?request=" + connect}>Continue</a>
-      <button type="button" class="quiet" disabled={session.signingOut} onClick={session.signOut}>Sign out</button>
+      <button type="button" class="quiet" disabled={session.signingOut} onClick={session.signOut}>Switch account</button>
       {session.signOutError && <p role="alert">{session.signOutError}</p>}
     </section>
   </main>

@@ -86,11 +86,13 @@ export class ConnectorDirectory extends Directory {
       VALUES (?, ?, ?, ?, ?, ?)`, request, browser, "app-" + randomHex(10), app, back, now + 10 * MINUTE);
   }
 
-  agentSignIn(browser: string, request: string): AgentSignIn | undefined {
+  agentSignIn(browser: string, request: string) {
     const now = Date.now();
-    if (!this.signInWaiting(request, now)) return;
-    return this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved FROM connector_agent_signins
+    const waiting = this.signInWaiting(request, now);
+    if (!waiting) return;
+    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved FROM connector_agent_signins
       WHERE browser = ? AND request = ? AND expires > ? AND approved = 0`, browser, request, now).toArray()[0];
+    if (attempt) return { ...attempt, callbackOrigin: new URL(waiting.redirect_uri).origin };
   }
 
   chooseAgent(browser: string, request: string, decision: string, choice: AgentChoice): boolean {
@@ -100,6 +102,11 @@ export class ConnectorDirectory extends Directory {
         decision, choice.accountId, JSON.stringify(choice), request);
       return true;
     });
+  }
+
+  clearAgentChoice(browser: string, requestHash: string): void {
+    this.sql.exec(`UPDATE connector_agent_signins SET decision = '', account = '', choice = ''
+      WHERE browser = ? AND request = ? AND approved = 0`, browser, requestHash);
   }
 
   async finishAgentSignIn(browser: string, requestHash: string, accountId: string, session: string, decision: string, approved: boolean) {

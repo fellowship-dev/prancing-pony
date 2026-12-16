@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 import { openChrome } from "./browser.mjs";
 import { namespace } from "./inn.mjs";
+import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 
 const CLIENT = "https://client.pony.test/metadata";
@@ -15,8 +16,9 @@ const agentPosts = [];
 const server = createServer(async (request, outgoing) => {
   try {
     const address = new URL(env.CONNECTOR_ORIGIN + request.url);
-    if (address.pathname === "/return") {
-      callbacks.push({ state: address.searchParams.get("state"), code: /^pony_ac_[a-f0-9]{64}$/.test(address.searchParams.get("code")) });
+    if (address.pathname === "/callback") {
+      callbacks.push({ host: request.headers.host, state: address.searchParams.get("state"), issuer: address.searchParams.get("iss"),
+        code: /^pony_ac_[a-f0-9]{64}$/.test(address.searchParams.get("code")) });
       outgoing.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
       outgoing.end("<h1>Runtime callback received</h1>");
       return;
@@ -48,7 +50,7 @@ const env = {
 env.DIRECTORY = namespace(ConnectorDirectory, env);
 globalThis.fetch = (address, options) => String(address) === CLIENT
   ? Promise.resolve(Response.json({ client_id: CLIENT, client_name: "Fixture app", redirect_uris: [local + "/return"] }))
-  : nativeFetch(address, options);
+  : String(address) === codexClient ? Promise.resolve(Response.json(codexMetadata)) : nativeFetch(address, options);
 
 const { cdp, close } = await openChrome((message, tell) => {
   if (message.method !== "Fetch.requestPaused") return;
@@ -108,10 +110,11 @@ try {
   const heading = (words) => "document.querySelector('h1')?.textContent === " + JSON.stringify(words);
   const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
     .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
-  for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
+  for (const [name, width, height, hostname] of [["desktop", 1280, 800, "127.0.0.1"], ["phone", 390, 844, "localhost"]]) {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
+    const callback = codexCallback(hostname, server.address().port);
     const params = new URLSearchParams({
-      client_id: CLIENT, redirect_uri: local + "/return", response_type: "code", code_challenge_method: "S256",
+      client_id: codexClient, redirect_uri: callback, response_type: "code", code_challenge_method: "S256",
       code_challenge: "A".repeat(43), resource: local + "/mcp", scope: "inn", state: name,
     });
     await cdp("Page.navigate", { url: local + "/oauth/authorize?" + params });
@@ -134,7 +137,7 @@ try {
     } catch (error) {
       throw new Error(name + " callback missing; connector POST status codes: " + agentPosts.join(", "), { cause: error });
     }
-    assert.deepEqual(callbacks.at(-1), { state: name, code: true });
+    assert.deepEqual(callbacks.at(-1), { host: new URL(callback).host, state: name, issuer: local, code: true });
     console.log(name + " Pony Connect walked Continue, owner choice, consent, and callback at " + width + " px");
   }
 } finally {

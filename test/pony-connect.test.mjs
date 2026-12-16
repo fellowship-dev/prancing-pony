@@ -4,9 +4,8 @@ import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { namespace } from "./inn.mjs";
 import { pkce } from "./sign-in.mjs";
+import { codexCallback, codexClient as client, codexMetadata } from "./fixtures/codex-cimd.mjs";
 
-const client = "https://runtime.example.test/cimd";
-const callback = "https://runtime.example.test/callback";
 const resource = origin + "/mcp";
 const requestFrom = (response) => response.headers.get("set-cookie").split(";")[0];
 const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
@@ -14,14 +13,11 @@ const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]
 test("plugin-first consent binds the verified session and chosen agent before issuing a management credential", async (t) => {
   const { edge, env, signIn, call, directory } = homeServiceFixture();
   edge.HOME_PLUGIN_CONNECT = "true";
-  edge.HOME_SIGNUP_ONLY = env.HOME_SIGNUP_ONLY = "true";
-  delete edge.HOME_ENABLED;
-  delete env.HOME_ENABLED;
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const connectorStore = edge.DIRECTORY.get("directory");
   t.mock.method(globalThis, "fetch", async (url) => {
     assert.equal(String(url), client);
-    return Response.json({ client_id: client, client_name: "Fixture runtime", redirect_uris: [callback] });
+    return Response.json(codexMetadata);
   });
   const send = (path, { cookie, form, token, json } = {}) => connector.fetch(new Request(origin + path, {
     method: form || json ? "POST" : "GET",
@@ -35,33 +31,57 @@ test("plugin-first consent binds the verified session and chosen agent before is
   directory.registerHomeAgent(wrong.accountId, "wrong-fixture", "agent-wrong", "Wrong owner’s agent", "other");
   directory.registerHomeAgent(right.accountId, "right-fixture", "agent-right", "Right owner’s agent", "other");
 
-  async function begin(state) {
+  async function begin(state, browserCookie, callback = codexCallback("127.0.0.1", 45721)) {
     const { verifier, challenge } = pkce();
     const page = await send("/oauth/authorize?" + new URLSearchParams({
       client_id: client, redirect_uri: callback, state, response_type: "code", code_challenge_method: "S256",
       code_challenge: challenge, resource, scope: "inn",
-    }));
+    }), { cookie: browserCookie });
     assert.equal(page.status, 200);
     const browser = requestFrom(page);
     const html = await page.text();
     const request = html.match(/\/home\?connect=([a-f0-9]{64})/)?.[1];
-    assert.match(html, /Continue/);
-    assert.ok(request);
     return {
+      html, browser, callback, request,
       get: (owner) => send("/workspaces/agent?request=" + request, { cookie: browser + "; " + owner.cookie }),
       post: (owner, action, input) => send("/workspaces/agent", { cookie: browser + "; " + owner.cookie,
         form: { request, action, ...input } }),
-      exchange: (code) => send("/oauth/token", { form: { grant_type: "authorization_code", client_id: client,
-        redirect_uri: callback, code_verifier: verifier, resource, code } }),
+      exchange: (code, target = resource) => send("/oauth/token", { form: { grant_type: "authorization_code", client_id: client,
+        redirect_uri: callback, code_verifier: verifier, resource: target, code } }),
     };
   }
   assert.equal((await rpc("", "initialize")).status, 401);
-  assert.equal((await send("/.well-known/oauth-authorization-server")).status, 200);
-  const first = await begin("fixture-state");
+  const discovery = await (await send("/.well-known/oauth-protected-resource/mcp")).json();
+  assert.equal(discovery.resource, resource);
+  assert.deepEqual(discovery.authorization_servers, [origin]);
+  const metadata = await (await send("/.well-known/oauth-authorization-server")).json();
+  assert.equal(metadata.issuer, origin);
+  assert.equal(metadata.client_id_metadata_document_supported, true);
+
+  const started = await call("agents/start", wrong.cookie, { name: "Home-first fixture", runtime: "codex" });
+  assert.equal(started.status, 200);
+  const homeFirst = await begin("home-first", requestFrom(started));
+  assert.match(homeFirst.html, /Approve Home/);
+  const canceled = await send("/workspaces/home/consent", {
+    cookie: homeFirst.browser + "; " + wrong.cookie,
+    form: { consent: "deny", request: field(homeFirst.html, "request") },
+  });
+  assert.equal(canceled.status, 303);
+  assert.equal(new URL(canceled.headers.get("location")).searchParams.get("error"), "access_denied");
+
+  const first = await begin("fixture-state", homeFirst.browser);
+  assert.ok(first.request, "canceling Home-first leaves a fresh Codex plugin attempt available");
+  assert.match(first.html, /Continue/);
+  edge.HOME_SIGNUP_ONLY = env.HOME_SIGNUP_ONLY = "true";
+  delete edge.HOME_ENABLED;
+  delete env.HOME_ENABLED;
   assert.match(await (await first.get(wrong)).text(), /Wrong owner’s agent/);
   const stale = field(await (await first.post(wrong, "select", { agent: "agent-wrong" })).text(), "decision");
   assert.ok(stale);
-  assert.equal((await call("account/logout", wrong.cookie, {})).status, 204);
+  const switched = await first.post(wrong, "switch");
+  assert.equal(switched.status, 303);
+  assert.equal(switched.headers.get("location"), "/home?connect=" + first.request);
+  assert.match(switched.headers.get("set-cookie"), /Max-Age=0/);
   assert.equal((await first.post(wrong, "approve", { decision: stale })).status, 400);
   const picker = await (await first.get(right)).text();
   assert.match(picker, /Right owner’s agent/);
@@ -75,8 +95,10 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const approvals = await Promise.all([first.post(right, "approve", { decision }), first.post(right, "approve", { decision })]);
   assert.deepEqual(approvals.map(({ status }) => status).sort(), [303, 400]);
   const bounce = new URL(approvals.find(({ status }) => status === 303).headers.get("location"));
-  assert.equal(bounce.origin + bounce.pathname, callback);
+  assert.equal(bounce.origin + bounce.pathname, first.callback);
   assert.equal(bounce.searchParams.get("state"), "fixture-state");
+  assert.equal(bounce.searchParams.get("iss"), origin);
+  assert.equal((await first.exchange(bounce.searchParams.get("code"), "https://other.example/mcp")).status, 400);
   const tokenResponse = await first.exchange(bounce.searchParams.get("code"));
   assert.equal(tokenResponse.status, 200);
   const tokens = await tokenResponse.json();
@@ -87,6 +109,19 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal(directory.homeAgentsFor(right.accountId).length, 1);
   assert.equal((await (await rpc(tokens.access_token, "tools/call", "say")).json()).error.code, -32601);
   assert.equal((await call("conversations/dm", right.cookie, { names: ["agent-right"] })).status, 404);
+
+  const repeat = await begin("same-agent-fresh-oauth", first.browser, codexCallback("localhost", 45722));
+  const repeatedChoice = await repeat.post(right, "select", { agent: "agent-right" });
+  const repeatedApproval = await repeat.post(right, "approve", { decision: field(await repeatedChoice.text(), "decision") });
+  const repeatBack = new URL(repeatedApproval.headers.get("location"));
+  assert.equal(repeatBack.origin + repeatBack.pathname, repeat.callback);
+  assert.equal(repeatBack.searchParams.get("iss"), origin);
+  assert.equal(repeatBack.searchParams.get("state"), "same-agent-fresh-oauth");
+  const repeatedToken = await (await repeat.exchange(repeatBack.searchParams.get("code"))).json();
+  const repeatedConnection = await status(repeatedToken.access_token);
+  assert.equal(repeatedConnection.agent, kept.agent);
+  assert.notEqual(repeatedConnection.installation, kept.installation);
+  assert.equal(directory.homeAgentsFor(right.accountId).length, 1);
 
   const second = await begin("create-state");
   const create = field(await (await second.post(right, "create", {})).text(), "decision");
@@ -99,6 +134,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal(directory.homeAgentsFor(right.accountId).length, 2);
   assert.equal((await send("/oauth/revoke", { form: { client_id: client, token: tokens.refresh_token } })).status, 200);
   assert.equal((await rpc(tokens.access_token, "ping")).status, 401);
+  assert.deepEqual(await status(repeatedToken.access_token), repeatedConnection);
   assert.deepEqual(await status(fresh.access_token), other);
   const intruder = await signIn("another@example.test");
   const disconnect = (owner) => send("/workspaces/agents", { cookie: owner.cookie, form: { installation: other.installation } });

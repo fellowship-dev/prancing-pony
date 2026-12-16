@@ -175,14 +175,26 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
       allowed.some((name) => fields.getAll(name).length !== 1)) return agentRestart();
   const formFor = (values: Record<string, string>, label: string) =>
     form(AGENT_CONNECT, { request: requestId, ...values }, label);
-  const account = paragraph("Pony account: " + owner.accountId) + link(signIn, "Use a different Pony account");
+  if (posting && action === "switch") {
+    await store.clearAgentChoice(browser, requestHash);
+    const logout = await home.browser(new Request(url.origin + "/api/home/account/logout", {
+      method: "POST", headers: { cookie: request.headers.get("cookie") ?? "", origin: url.origin },
+    }), "");
+    if (logout.status !== 204) return agentRestart();
+    const response = redirect(signIn);
+    const cookie = logout.headers.get("set-cookie");
+    if (cookie) response.headers.set("set-cookie", cookie);
+    return response;
+  }
+  const account = paragraph("Signed in to Pony account " + owner.accountId + ".")
+    + formFor({ action: "switch" }, "Switch account");
   const cancel = formFor({ action: "deny" }, "Cancel");
   if (!posting) return page("Choose an agent", account + paragraph("Agent app: " + attempt.app)
     + formFor({ action: "create" }, "Create new")
     + heading("Connect existing")
     + (owner.agents.length ? owner.agents.map(({ id, name }) => formFor({ action: "select", agent: id }, name + " · " + id.slice(-6))).join("")
       : paragraph("This account has no agents yet."))
-    + cancel);
+    + cancel, 200, "", attempt.callbackOrigin);
 
   if (action === "approve" || action === "deny") {
     const next = await store.finishAgentSignIn(browser, requestHash, owner.accountId, owner.session,
@@ -205,7 +217,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     + paragraph("Room access: none. Chat actions: none.")
     + paragraph("Approval returns you to " + attempt.back + ".")
     + formFor({ action: "approve", decision }, "Approve connection")
-    + link(AGENT_CONNECT + "?request=" + requestId, "Choose another agent") + cancel);
+    + link(AGENT_CONNECT + "?request=" + requestId, "Choose another agent") + cancel, 200, "", attempt.callbackOrigin);
 }
 
 async function manageAgentConnections(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {

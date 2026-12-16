@@ -10,10 +10,11 @@ const style = AUTHORIZATION_PAGE.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
 const css = new TextEncoder().encode(style);
 const cssHash = crypto.subtle.digest("SHA-256", css).then((digest) => btoa(String.fromCharCode(...new Uint8Array(digest))));
 
-export async function page(title: string, content: string, status = 200, cookie = ""): Promise<Response> {
+export async function page(title: string, content: string, status = 200, cookie = "", callbackOrigin = ""): Promise<Response> {
+  const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::[0-9]+)?$/.test(callbackOrigin) ? " " + callbackOrigin : "";
   const headers = {
     ...PRIVATE, "referrer-policy": "same-origin", "content-type": "text/html; charset=utf-8",
-    "content-security-policy": `default-src 'none'; style-src 'sha256-${await cssHash}'; form-action 'self' https:; frame-ancestors 'none'; base-uri 'none'`,
+    "content-security-policy": `default-src 'none'; style-src 'sha256-${await cssHash}'; form-action 'self' https:${loopback}; frame-ancestors 'none'; base-uri 'none'`,
     ...(cookie ? { "set-cookie": cookie } : {}),
   };
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${style}</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`, { status, headers });
