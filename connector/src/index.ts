@@ -361,9 +361,9 @@ export default {
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
           const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");
           if (!session.ok) return session;
-          const store = current(env);
           const { accountId, signupOnly } = await session.json();
           if (signupOnly) return homeAgentError(404);
+          const store = current(env);
           const setup = await store.homeSetup(await browserHash(request), accountId);
           if (!setup) return json({ setup: null });
           const { installation, runtime, name, expires, appName, request: pending, phase } = setup;
