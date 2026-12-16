@@ -88,6 +88,8 @@ jobs:
         run: npm run --silent types:page
       - name: The claim Worker's TypeScript under start/ passes the strict compiler with no fault
         run: npm run --silent types:start
+      - name: Home accounts pass the strict compiler with no fault
+        run: npx --yes --package typescript@5.9.3 tsc -p home --pretty false
       - name: The compiler finds no fault of a kind the source did not already have as JavaScript
         run: |
           had="error TS(2339|2345|2349|2362|2363|2365|2554|2794):"

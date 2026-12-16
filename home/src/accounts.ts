@@ -109,7 +109,7 @@ export class HomeAccounts {
     const proof = await this.hash("proof", challengeId + ":" + browser + ":" + code);
     const issued = this.store.issue(browser, !existing, challengeId, address, proof, bucket, network, now());
     if (issued === 401) return answer(401, { error: "This browser attempt has ended. Start again.", restart: true });
-    if (issued === 409) return answer(409, { error: "Sign out before changing accounts." });
+    if (issued === 409) return answer(409, { error: "Sign out before requesting another code." });
     if (issued === 429) return answer(429, { error: "Too many codes requested. Try again later." });
     try {
       await this.config.sendCode({ to: email.typed, code, challengeId });

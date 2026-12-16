@@ -36,17 +36,17 @@ POSTs require the exact configured Origin. A conflicting Fetch Metadata value
 is denied. Code and verify accept JSON bodies up to 2 KiB. Serialize account
 mutations in the client and present the latest challenge. If code issuance
 returns `401` with `restart: true`, clear the ended credential through
-logout and request a code again. Sign out before switching to another address.
+logout and request a code again. Sign out before requesting another code on this browser.
 On a delivery failure or superseded send, request a fresh code within the
 rate limits.
 
 The browser cookie is opaque, host-only, Secure, HttpOnly and SameSite=Strict.
 The pending cookie lasts up to ten minutes from its first issuance. Reissuing
-an anonymous proof replaces the previous challenge within that window. A
-signed-in browser can request re-verification for its own address, bounded by
-its current session's expiry. Successful verification atomically consumes the
-proof, resolves the verified address to one account, invalidates the old
-browser credential and issues a fresh one. A session expires after one hour
+an anonymous proof replaces the previous challenge within that window.
+Successful verification atomically consumes the proof, resolves the verified
+address to one account, and issues a fresh browser credential. If sign-out
+and verification overlap, sign-out clears the pending proof or the resulting
+session, whichever exists. A session expires after one hour
 idle or twelve hours total, whichever comes first. Each active browser
 session can sign out independently. A response lost after commit requires a
 fresh sign-in. Account responses use `Cache-Control: no-store`.

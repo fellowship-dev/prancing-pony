@@ -29,7 +29,6 @@ type Proof = {
 
 type Session = {
   account_id: string;
-  email_hash: string;
   expires_at: number;
   idle_until: number;
 };
@@ -51,7 +50,8 @@ export class HomeStore {
       code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL, sent INTEGER NOT NULL
     )`);
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_sessions (
-      browser_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES home_accounts(account_id),
+      browser_hash TEXT PRIMARY KEY, attempt_hash TEXT NOT NULL UNIQUE,
+      account_id TEXT NOT NULL REFERENCES home_accounts(account_id),
       expires_at INTEGER NOT NULL, idle_until INTEGER NOT NULL
     )`);
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_code_sends (
@@ -68,19 +68,17 @@ export class HomeStore {
 
   private session(browser: string, now: number): Session | undefined {
     return this.storage.sql.exec<Session>(
-      `SELECT a.account_id, a.email_hash, s.expires_at, s.idle_until
-       FROM home_sessions s JOIN home_accounts a USING (account_id)
-       WHERE s.browser_hash = ? AND expires_at > ? AND idle_until > ?`,
+      `SELECT account_id, expires_at, idle_until FROM home_sessions
+       WHERE browser_hash = ? AND expires_at > ? AND idle_until > ?`,
       browser, now, now,
     ).toArray()[0];
   }
 
   issue(browser: string, fresh: boolean, challenge: string, email: string, code: string, address: string, network: string, now: number): { expiresAt: number } | 401 | 409 | 429 {
     return this.storage.transactionSync(() => {
-      const session = this.session(browser, now);
-      if (session && session.email_hash !== email) return 409;
+      if (this.session(browser, now)) return 409;
       const attempt = this.proof(browser, now);
-      if (!fresh && !session && !attempt) return 401;
+      if (!fresh && !attempt) return 401;
       const sql = this.storage.sql;
       sql.exec("DELETE FROM home_code_sends WHERE sent_at <= ?", now - DAY);
       sql.exec("DELETE FROM home_attempts WHERE expires_at <= ?", now);
@@ -95,7 +93,7 @@ export class HomeStore {
       if (usage.total >= SENDS_PER_DAY || usage.addresses >= SENDS_PER_ADDRESS || usage.networks >= SENDS_PER_NETWORK) return 429;
 
       sql.exec("INSERT INTO home_code_sends VALUES (?, ?, ?)", address, network, now);
-      const expiresAt = Math.min(now + PROOF_MS, session?.expires_at ?? attempt?.expires_at ?? Infinity, session?.idle_until ?? Infinity);
+      const expiresAt = attempt?.expires_at ?? now + PROOF_MS;
       sql.exec("INSERT OR REPLACE INTO home_attempts VALUES (?, ?, ?, ?, ?, 0, 0)", browser, challenge, email, code, expiresAt);
       return { expiresAt };
     });
@@ -123,8 +121,8 @@ export class HomeStore {
       const [{ account_id: accountId }] = sql.exec<{ account_id: string }>(
         "SELECT account_id FROM home_accounts WHERE email_hash = ?", proof.email_hash,
       ).toArray();
-      this.invalidate(browser);
-      sql.exec("INSERT INTO home_sessions VALUES (?, ?, ?, ?)", newBrowser, accountId, now + SESSION_MS, now + IDLE_MS);
+      sql.exec("DELETE FROM home_attempts WHERE browser_hash = ?", browser);
+      sql.exec("INSERT INTO home_sessions VALUES (?, ?, ?, ?, ?)", newBrowser, browser, accountId, now + SESSION_MS, now + IDLE_MS);
       return { accountId };
     });
   }
@@ -141,12 +139,10 @@ export class HomeStore {
     });
   }
 
-  private invalidate(browser: string): void {
-    this.storage.sql.exec("DELETE FROM home_attempts WHERE browser_hash = ?", browser);
-    this.storage.sql.exec("DELETE FROM home_sessions WHERE browser_hash = ?", browser);
-  }
-
   logout(browser: string): void {
-    this.storage.transactionSync(() => this.invalidate(browser));
+    this.storage.transactionSync(() => {
+      this.storage.sql.exec("DELETE FROM home_attempts WHERE browser_hash = ?", browser);
+      this.storage.sql.exec("DELETE FROM home_sessions WHERE browser_hash = ? OR attempt_hash = ?", browser, browser);
+    });
   }
 }
