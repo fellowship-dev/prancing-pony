@@ -246,7 +246,10 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
       onCopy={(value) => navigator.clipboard.writeText(value)}
       onResume={resume} onOpenChat={onChat}
       onReconnect={prepare} onDisconnect={async (target) => {
-        validateGrant(target);
+        const owned = agents.find(({ id }) => id === target.agentId);
+        if (!owned?.grants.some(({ id, workspace }) => id === target.grantId && workspace.id === target.workspaceId)) {
+          throw new Error("This connection is unavailable");
+        }
         const request = signal();
         await homeRequest("agents/disconnect", request, { id: target.agentId });
         if (!request.aborted) refresh();

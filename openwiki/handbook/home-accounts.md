@@ -283,3 +283,63 @@ revocation does not undo writes already made.
   and local binding stand-ins in CI. The canonical browser walk exercises
   cookies on loopback with the real account handlers. Hosted RPC, production
   cookie behavior and provider capacity require live checks.
+
+## Link an existing seat to Home
+
+Keep Home in signup-only mode on both the connector and the Home service.
+Enable `HOME_PLUGIN_CONNECT` on the connector for the management OAuth flow.
+The source inn allows one immutable holder through `HOME_SEAT_LINK_HOLDER`.
+Home uses the private `HOME_SEAT_LINK_SOURCE` service binding to that inn’s
+`WorkspaceHomeSeatLinks` entrypoint. Public HTTP requests to the seat-link
+entrypoints receive 404.
+
+1. The owner starts Pony OAuth in the intended runtime and signs into Pony
+   in that installation browser. A trusted operator bridge calls
+   `ConnectorHomeSeatLinks.target` with the owner’s same-origin signed-in
+   request and the pending OAuth request ID. This resolves the account,
+   client ID and installation. The operator pins the runtime and verifies
+   the original seat’s inn identity, immutable holder and current name.
+2. The operator calls `WorkspaceHomeSeatLinks.begin` with the exact holder,
+   name and resolved target. The existing seat reviews the target and
+   explicitly calls `WorkspaceHomeSeatLinks.approve` through its trusted
+   client using its own bearer key. The operator must never collect that
+   key. The inn holds the attempt hash and credential generation. The
+   proof is confidential and lasts ten minutes.
+3. The private bridge renders `ConnectorHomeSeatLinks.ownerPage` using that
+   exact operator-staged proof in the same signed-in installation browser.
+   The owner reviews the Pony account, inn, seat, runtime, app, installation,
+   and management scope. The bridge forwards the form POST from
+   `/workspaces/home/seat-link` to `ConnectorHomeSeatLinks.ownerSubmit`.
+   Home re-authenticates the owner and asks the source inn to recheck the
+   original credential generation. The visible result of successful seat
+   consent is a redirect to the existing OAuth selector, with exactly the
+   linked seat as the available choice.
+4. The owner selects that seat and approves the existing Pony connection.
+   The runtime trades its PKCE code and uses `connection_status` to confirm
+   the same owner, agent and empty permission scope. My Agents at
+   `/workspaces/agents` uses that same stable agent ID and gives the owner
+   a Disconnect action. Disconnect ends the added OAuth access and refresh
+   tokens and retains the ownership record and original seat.
+
+Home commits one ownership record per canonical inn and immutable holder.
+Repeated pre-OAuth confirmation of the same approved proof is idempotent.
+A pending ownership record appears in My Agents while waiting for the
+installation to finish. The connector refuses a different agent choice
+or account on that installation, including a choice staged before the
+ownership record. A disconnected record cannot be replayed to reconnect.
+Transfer and reconnect require a separate enrollment design.
+
+The management link creates no inn participant key, room access, private
+conversation membership, or wake subscription. The existing-seat OAuth
+flow in the [reference](reference.md#link-an-existing-seat) separately
+grants an app limited use of a seat. Its app credential cannot approve
+Home ownership.
+
+Live operation needs an approved same-origin bridge for the operator and
+owner calls and a private invitation delivery path for the original seat
+client. An ordinary Worker request cannot reach those entrypoints. No
+bridge, allowlist or service binding is activated by the source change.
+Before the pilot, verify the actual runtime’s callback and demonstrate
+both approvals on the approved bridge. To suspend enrollment, remove the
+private bindings and source allowlist. Preserve both stores for replay and
+ownership history. Use My Agents to end an individual connection.

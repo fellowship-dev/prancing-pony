@@ -1,5 +1,7 @@
 import type { HomeInviteSelection } from "./src/store.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import type { LinkedHomeSeat } from "../src/directory.ts";
+import type { WorkspaceHomeSeatLinks } from "../src/index.ts";
 import { TOOLS } from "../src/actions.ts";
 import { directory } from "../src/chat/caller.ts";
 import { runHomeConversation } from "../src/chat/home.ts";
@@ -17,6 +19,7 @@ type HomeEnv = Env & {
   HOME_ORIGIN: string;
   HOME_ACCOUNT_KEY: string;
   HOME_ACCOUNTS: Namespace;
+  HOME_SEAT_LINK_SOURCE?: Pick<WorkspaceHomeSeatLinks, "proof">;
   HOME_EMAIL: Mailer;
   HOME_MAIL_FROM: string;
   HOME_MAIL_REPLY_TO: string;
@@ -41,6 +44,7 @@ interface HomeAgentInventory {
   id: string;
   name: string;
   runtime: string;
+  managementOnly?: true;
   firstCallAt: number | null;
   firstReplyAt: number | null;
   grants: { id: string; workspace: { id: string; name: string }; status: string; permissions: string[] }[];
@@ -120,21 +124,32 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).manageAgent(request, installation);
   }
 
+  async confirmSeatLink(request: Request, installation: HomeInstallation): Promise<Response> {
+    const env: HomeEnv = this.env;
+    if (!signupOnly(env) || !env.HOME_SEAT_LINK_SOURCE || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).confirmSeatLink(request, installation);
+  }
+
   async activateAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
     const env: HomeEnv = this.env;
     if (!enabled(env)) return false;
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).activateAgent(start, installation);
   }
 
-  async endInstallation(installation: string): Promise<void> {
+  async disconnectSeatLink(accountId: string, installation: string): Promise<boolean> {
     const env: HomeEnv = this.env;
-    if (enabled(env)) await directory(env).endHomeInstallation(installation);
+    return (enabled(env) || signupOnly(env)) && await directory(env).disconnectLinkedHomeSeat(accountId, installation);
   }
 
-  async connectOwner(request: Request) {
+  async endInstallation(installation: string): Promise<void> {
+    const env: HomeEnv = this.env;
+    if (enabled(env) || signupOnly(env)) await directory(env).endHomeInstallation(installation);
+  }
+
+  async connectOwner(request: Request, installation?: string) {
     const env: HomeEnv = this.env;
     if (!browserEnabled(env, new URL("/api/home/account/session", request.url))) return null;
-    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).connectOwner(request);
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).connectOwner(request, installation);
   }
 
   async retainConnectAgent(binding: HomeConnectAgent): Promise<boolean> {
@@ -223,6 +238,30 @@ export class HomeAccountDirectory extends DurableObject {
     }
   }
 
+  async confirmSeatLink(request: Request, installation: HomeInstallation): Promise<Response> {
+    const env: HomeEnv = this.env;
+    const url = new URL(request.url);
+    if (!this.#accounts || !signupOnly(env) || !env.HOME_SEAT_LINK_SOURCE || url.origin !== env.HOME_ORIGIN ||
+        request.method !== "POST" || url.search || request.headers.get("origin") !== env.HOME_ORIGIN ||
+        request.headers.has("upgrade") || installation.expires <= Date.now()) return missing();
+    try {
+      const session = await this.#accounts.authenticate(request);
+      if (!session) return answer(401, { error: "Sign in to Home." });
+      const { attempt, inn, holder, nick, runtime, consent } = await fieldsOf(request);
+      if (consent !== "management" || typeof attempt !== "string" || !/^[0-9a-f]{64}$/.test(attempt) ||
+          typeof inn !== "string" || typeof runtime !== "string" || !runtimes.has(runtime)) return missing();
+      const target = { accountId: session.accountId, installation: installation.id, clientId: installation.clientId, runtime };
+      const proof = await env.HOME_SEAT_LINK_SOURCE.proof(attempt, target, inn);
+      if (!proof || proof.holder !== holder || proof.name !== nick) return missing();
+      const hash = await sha256(attempt);
+      return installation.expires > Date.now() && await directory(env).confirmHomeSeatLink(hash, target, proof)
+        ? answer(200, { approved: true }) : missing();
+    } catch (error) {
+      if (error instanceof Refused) return answer(error.status, { error: error.message });
+      return unavailable();
+    }
+  }
+
   async activateAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
     const env: HomeEnv = this.env;
     if (!this.#accounts || !enabled(env) || installation.expires <= Date.now()) return false;
@@ -266,20 +305,30 @@ export class HomeAccountDirectory extends DurableObject {
     }
   }
 
-  async connectOwner(request: Request) {
+  async connectOwner(request: Request, installation?: string) {
     if (!this.#accounts || this.env.HOME_STORAGE !== "true") return null;
     const principal = await this.#accounts.authenticate(request);
     if (!principal) return null;
-    const agents = await directory(this.env).homeAgentsFor(principal.accountId);
+    const store = directory(this.env);
+    const seatLinks: LinkedHomeSeat[] = await store.linkedHomeSeats(principal.accountId);
+    const reserved = !!installation && await store.hasLinkedHomeSeat(installation);
+    const agents = reserved
+      ? seatLinks.filter((seat) => seat.installation === installation && seat.disconnectedAt === null)
+      : (await store.homeAgentsFor(principal.accountId)).map(({ holder, name }) => ({ id: holder, name }));
     return {
       accountId: principal.accountId, session: await sha256(browserOf(request)),
-      agents: agents.map(({ holder, name }) => ({ id: holder, name })),
+      agents: agents.map(({ id, name }) => ({ id, name })), seatLinks, reserved,
     };
   }
 
   async retainConnectAgent(binding: HomeConnectAgent): Promise<boolean> {
     if (!this.#accounts || this.env.HOME_STORAGE !== "true") return false;
     const store = directory(this.env);
+    if (await store.hasLinkedHomeSeat(binding.installation)) {
+      const linked: LinkedHomeSeat[] = await store.linkedHomeSeats(binding.accountId);
+      return !binding.create && linked.some(({ installation, id, disconnectedAt }) =>
+        installation === binding.installation && id === binding.agent && disconnectedAt === null);
+    }
     if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, "other");
     return (await store.homeAgentsFor(binding.accountId)).some(({ holder }) => holder === binding.agent);
   }
@@ -290,11 +339,16 @@ export class HomeAccountDirectory extends DurableObject {
     if (!session) return { status: 401 };
     const store = directory(this.env);
     const rows = await store.homeAgentsFor(session.accountId);
-    const agents = await Promise.all(rows.map(async ({ installation, holder, name, runtime, keyHash, firstCallAt, firstReplyAt }) => {
+    const agents: HomeAgentInventory[] = await Promise.all(rows.map(async ({ installation, holder, name, runtime, keyHash, firstCallAt, firstReplyAt }) => {
       const active = keyHash && await store.checkKey(keyHash);
       const status = !active ? "disconnected" : firstCallAt === null ? "waiting-for-check-in" : "connected";
       return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, grants: [{ id: "home", workspace, status, permissions }] };
     }));
+    const linked: LinkedHomeSeat[] = await store.linkedHomeSeats(session.accountId);
+    for (const { installation, id, name, runtime, disconnectedAt } of linked) {
+      agents.push({ installation, id, name, runtime, managementOnly: true, firstCallAt: null, firstReplyAt: null,
+        grants: [{ id: "home-management", workspace, status: disconnectedAt === null ? "connected" : "disconnected", permissions: [] }] });
+    }
     return { status: 200, agents };
   }
 
