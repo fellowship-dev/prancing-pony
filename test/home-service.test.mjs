@@ -108,6 +108,7 @@ test("only the configured canonical Home route serves the shell", async () => {
   const landing = await get(homePage + "?chat=private");
   assert.equal(landing.status, 200);
   assert.equal(landing.headers.get("cache-control"), "no-store");
+  assert.equal(landing.headers.get("referrer-policy"), "strict-origin");
   assert.equal(await landing.text(), "<main>Home shell</main>");
   assert.equal((await get(homePage, "HEAD")).status, 200);
   assert.equal((await get(homePage, "POST")).status, 405);

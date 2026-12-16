@@ -186,6 +186,7 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
     if (!shell) return response;
     const headers = new Headers(response.headers);
     for (const [name, value] of Object.entries(PRIVATE)) headers.set(name, value);
+    headers.set("referrer-policy", "strict-origin");
     headers.set("content-security-policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'");
     return new Response(response.body, { status: response.status, headers });
   } catch {
