@@ -10,8 +10,17 @@ const CLIENT = "https://client.pony.test/metadata";
 const INN = "https://east.pony.test";
 const nativeFetch = globalThis.fetch;
 const reached = [];
+const callbacks = [];
+const agentPosts = [];
 const server = createServer(async (request, outgoing) => {
   try {
+    const address = new URL(env.CONNECTOR_ORIGIN + request.url);
+    if (address.pathname === "/return") {
+      callbacks.push({ state: address.searchParams.get("state"), code: /^pony_ac_[a-f0-9]{64}$/.test(address.searchParams.get("code")) });
+      outgoing.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+      outgoing.end("<h1>Runtime callback received</h1>");
+      return;
+    }
     const body = [];
     for await (const part of request) body.push(part);
     const answer = await connector.fetch(new Request(env.CONNECTOR_ORIGIN + request.url, {
@@ -20,6 +29,7 @@ const server = createServer(async (request, outgoing) => {
     if (request.url === "/workspaces/connect") reached.push({
       origin: request.headers.origin, status: answer.status, location: answer.headers.get("location"),
     });
+    if (request.method === "POST" && address.pathname === "/workspaces/agent") agentPosts.push(answer.status);
     outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
     outgoing.end(Buffer.from(await answer.arrayBuffer()));
   } catch {
@@ -119,8 +129,12 @@ try {
     const screenshot = await cdp("Page.captureScreenshot");
     writeFileSync("release/pony-connect-" + name + ".png", Buffer.from(screenshot.data, "base64"));
     await click("button", "Approve connection");
-    await onScreen("location.pathname === '/return' && new URLSearchParams(location.search).has('code')",
-      name + " returns the authorization code to the fixture runtime");
+    try {
+      await onScreen(heading("Runtime callback received"), name + " returns the authorization code to the fixture runtime");
+    } catch (error) {
+      throw new Error(name + " callback missing; connector POST status codes: " + agentPosts.join(", "), { cause: error });
+    }
+    assert.deepEqual(callbacks.at(-1), { state: name, code: true });
     console.log(name + " Pony Connect walked Continue, owner choice, consent, and callback at " + width + " px");
   }
 } finally {

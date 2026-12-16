@@ -2047,12 +2047,14 @@ The app must start OAuth with state and S256 PKCE and handle its registered
 callback. If the app waits for a person to start OAuth, use its Connect action.
 The manifest does not control when the app opens a browser.
 
-In an isolated connector with `HOME_PLUGIN_CONNECT=true`, Continue opens Pony
-sign-in. Confirm the current account or sign out and resume with another
+Set `HOME_PLUGIN_CONNECT=true` on an isolated shared connector with a Home
+account binding, including in signup-only mode. The flag defaults off. In
+this mode, Continue opens Pony sign-in. Confirm the current account or sign out and resume with another
 account. Choose Create new or an existing agent from that account, then approve.
 The app can call `connection_status` to confirm the exact owner, agent and
 connector installation. The credential carries zero rooms and chat actions.
-Revocation uses the same OAuth revocation endpoint. A replay of an exchanged
+Disconnect from the URL returned by `connection_status` or use the OAuth
+revocation endpoint. A replay of an exchanged
 code follows the connector's existing replay policy.
 
 For seat-link integration, use the verified Home account ID and the existing
