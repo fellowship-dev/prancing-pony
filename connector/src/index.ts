@@ -1,4 +1,4 @@
-import { fieldsOf } from "../../home/src/accounts.ts";
+import { fieldsOf, isHomeAccountPath } from "../../home/src/accounts.ts";
 import { Refused } from "../../start/src/http.ts";
 import { TOOLS } from "../../src/actions.ts";
 import { directory } from "../../src/chat/caller.ts";
@@ -7,7 +7,7 @@ import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, s
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
-import { CALLBACK, homeBinding, workspaces } from "./workspaces.ts";
+import { CALLBACK, homeAccountBinding, homeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -245,7 +245,7 @@ function isHomeAsset(path: string): boolean {
 }
 
 async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
-  if (env.HOME_ENABLED !== "true" || !env.HOME_BROWSER || !env.HOME_ASSETS) {
+  if (!homeAccountBinding(env) || !env.HOME_ASSETS) {
     return new Response(null, { status: 404, headers: PRIVATE });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -334,7 +334,8 @@ export default {
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
     if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
     if (url.pathname.startsWith("/api/home/")) {
-      const home = homeBinding(env);
+      const account = isHomeAccountPath(url.pathname);
+      const home = account ? homeAccountBinding(env) : homeBinding(env);
       if (!home) return json({ error: "not found" }, 404);
       if (url.pathname === "/api/home/invite") return continueHomeInvite(request, env, url);
       const headers = new Headers();
@@ -344,6 +345,11 @@ export default {
       }
       try {
         const forwarded = new Request(request, { headers });
+        if (account) {
+          const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
+          if (env.HOME_SIGNUP_ONLY !== "true" || !response.ok || url.pathname !== "/api/home/account/session") return response;
+          return json({ ...await response.json(), signupOnly: true });
+        }
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
           const verified = await home.browser(forwarded, "");

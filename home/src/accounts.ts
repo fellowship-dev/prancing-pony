@@ -8,6 +8,7 @@ import type { HomeInviteSelection, HomePrincipal, HomeStorage } from "./store.ts
 
 const COOKIE = "__Host-pony-home";
 const PREFIX = "/api/home/account/";
+export const isHomeAccountPath = (path: string) => path.startsWith(PREFIX);
 const TOKEN = /^[0-9a-f]{64}$/;
 const MAX_BODY = 2048;
 

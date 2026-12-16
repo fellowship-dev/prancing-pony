@@ -9,10 +9,11 @@ import { HttpError, sha256 } from "../src/records.ts";
 import { answer, Refused } from "../start/src/http.ts";
 import { send } from "../start/src/mail.ts";
 import type { Mailer } from "../start/src/env.ts";
-import { fieldsOf, HomeAccounts } from "./src/accounts.ts";
+import { fieldsOf, HomeAccounts, isHomeAccountPath } from "./src/accounts.ts";
 
 type HomeEnv = Env & {
   HOME_ENABLED?: string;
+  HOME_SIGNUP_ONLY?: string;
   HOME_ORIGIN: string;
   HOME_ACCOUNT_KEY: string;
   HOME_ACCOUNTS: Namespace;
@@ -43,7 +44,11 @@ const homeResource = (env: HomeEnv) => env.HOME_ORIGIN + "/api/home/mcp";
 
 const missing = () => answer(404, { error: "not found" });
 const unavailable = () => answer(503, { error: "Home is unavailable." });
-const enabled = (env: HomeEnv) => env.HOME_ENABLED === "true" && env.HOME_STORAGE === "true";
+const enabled = (env: HomeEnv) =>
+  env.HOME_SIGNUP_ONLY !== "true" && env.HOME_ENABLED === "true" && env.HOME_STORAGE === "true";
+const signupOnly = (env: HomeEnv) => env.HOME_SIGNUP_ONLY === "true" && env.HOME_STORAGE === "true";
+const browserEnabled = (env: HomeEnv, url: URL) => url.origin === env.HOME_ORIGIN &&
+  (enabled(env) || (signupOnly(env) && isHomeAccountPath(url.pathname)));
 
 const allowedFields = new Map<string, readonly string[]>([
   ["hello", []],
@@ -95,7 +100,7 @@ export class HomeBrowserService extends WorkerEntrypoint {
 
   async browser(request: Request, trustedNetwork: string, liveInstallations: string[] = []): Promise<Response> {
     const env: HomeEnv = this.env;
-    if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
+    if (!browserEnabled(env, new URL(request.url))) return missing();
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).browser(request, trustedNetwork, liveInstallations);
   }
 
@@ -135,7 +140,7 @@ export class HomeAccountDirectory extends DurableObject {
 
   constructor(ctx: DurableObject["ctx"], env: HomeEnv) {
     super(ctx, env);
-    if (!enabled(env)) return;
+    if (!enabled(env) && !signupOnly(env)) return;
     if (!env.HOME_EMAIL || !env.HOME_MAIL_FROM || !env.HOME_MAIL_REPLY_TO) {
       throw new Error("Home requires a configured mail transport.");
     }
@@ -264,7 +269,7 @@ export class HomeAccountDirectory extends DurableObject {
   async browser(request: Request, trustedNetwork: string, liveInstallations: string[] = []): Promise<Response> {
     const env: HomeEnv = this.env;
     const url = new URL(request.url);
-    if (!this.#accounts || !enabled(env) || url.origin !== env.HOME_ORIGIN || request.headers.has("upgrade")) return missing();
+    if (!this.#accounts || !browserEnabled(env, url) || request.headers.has("upgrade")) return missing();
     if (url.pathname === "/api/home/agents/start" && request.method === "POST" && !url.search) {
       const session = await this.#accounts.authenticate(request);
       if (!session) return answer(401, { error: "Sign in to Home." });
@@ -272,7 +277,7 @@ export class HomeAccountDirectory extends DurableObject {
       return details ? answer(200, { accountId: session.accountId, ...details })
         : answer(400, { error: "Choose an agent name and runtime." });
     }
-    if (url.pathname.startsWith("/api/home/account/")) return this.#accounts.handle(request, trustedNetwork);
+    if (isHomeAccountPath(url.pathname)) return this.#accounts.handle(request, trustedNetwork);
 
     if (request.method === "POST" && !url.search && url.pathname === "/api/home/agents/disconnect") {
       try {

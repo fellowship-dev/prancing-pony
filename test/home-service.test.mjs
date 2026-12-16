@@ -99,6 +99,25 @@ test("public service ingress stays closed and disabling either side preserves Ho
   assert.deepEqual(await (await call("conversations/hello", cookie, {})).json(), who);
 });
 
+test("signup-only mode can verify an account without opening conversations or agent setup", async () => {
+  const { edge, env, request, call, signIn } = homeServiceFixture();
+  edge.HOME_ENABLED = "false";
+  edge.HOME_SIGNUP_ONLY = "true";
+  env.HOME_ENABLED = "false";
+  env.HOME_SIGNUP_ONLY = "true";
+  const { cookie, accountId } = await signIn("signup-only@example.test");
+  assert.deepEqual(await (await call("account/session", cookie)).json(), { accountId, signupOnly: true });
+
+  edge.HOME_ENABLED = "true";
+  env.HOME_ENABLED = "true";
+  for (const path of ["agents/start", "conversations/hello", "conversations/say", "conversations/list_rooms", "invite"]) {
+    assert.equal((await call(path, cookie, {})).status, 404);
+    assert.equal((await edge.HOME_BROWSER.browser(request(path, cookie, {}), "203.0.113.9")).status, 404);
+  }
+  assert.equal((await call("account/logout", cookie, {})).status, 204);
+  assert.equal((await call("account/session", cookie)).status, 401);
+});
+
 test("only the configured canonical Home route serves the shell", async () => {
   const { edge } = homeServiceFixture();
   const served = [];

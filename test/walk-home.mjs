@@ -433,6 +433,8 @@ try {
         };
         const address = `home-${width}@example.test`;
         const ready = '!!document.querySelector("main .home-welcome")';
+        service.edge.HOME_SIGNUP_ONLY = "true";
+        service.env.HOME_SIGNUP_ONLY = "true";
         await visit("", emailReady);
         await fill("input[type=email]", address);
         await click("main", "Send code");
@@ -440,7 +442,15 @@ try {
         const letter = service.letters.findLast(({ to }) => to === address);
         await fill("input[autocomplete=one-time-code]", /\b\d{6}\b/.exec(letter.text)[0]);
         await click("main", "Sign in");
-        await until(ready);
+        const signedUp = 'document.querySelector("main h1")?.textContent === "Your email is verified"';
+        await until(signedUp);
+        await visit("?chat=private", signedUp);
+        assert.equal(await run('!!document.querySelector("#rooms")'), false);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        await shot(`home-signup-verified-${width}`);
+        delete service.edge.HOME_SIGNUP_ONLY;
+        delete service.env.HOME_SIGNUP_ONLY;
+        await visit("", ready);
         assert.equal(await run('document.querySelectorAll("#rooms button").length'), 4);
         assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
         const teamOrigin = "https://pony.test";
