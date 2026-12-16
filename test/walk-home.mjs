@@ -353,8 +353,8 @@ try {
         await click("#rooms", "Aster, Birch agent, Rowan");
         await until('document.querySelector(".home-history")?.textContent.includes("Fixture lost on navigation")');
         assert.equal(await run('document.querySelector("#home-chat-message").value'), "");
-        assert.equal(await run("window.homeGroupRequests.sends.length"), 7);
-        assert.deepEqual(await history(), [firstMessage, followUp, correction, "Fixture lost on navigation"]);
+        assert.equal(await run("window.homeGroupRequests.sends.length"), 8);
+        assert.deepEqual(await history(), [firstMessage, followUp, refused, correction, "Fixture lost on navigation"]);
         assert.match(await run('document.querySelector("#rooms [aria-current]").textContent'), /Aster, Birch agent, Rowan/);
 
         mock.reset();

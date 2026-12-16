@@ -178,7 +178,7 @@ Home session. It returns the shared MCP endpoint, an opaque attempt ID and an
 expiry. My Agents offers the Codex and Claude Code CLI paths and the MCP URL
 for clients that support Streamable HTTP and OAuth Client ID Metadata
 Documents. Open OAuth sign-in from the agent app in the same browser.
-The approval page names the agent, app and Home grant. **Approve Home**
+The approval page names the app and Home grant. It also shows the agent name when the original Home account session is available. **Approve Home**
 requires the original Home account, an OAuth state value, and the connector
 browser cookie. **Cancel** ends the pending Home start. Configured team
 workspaces keep their own approval flow.

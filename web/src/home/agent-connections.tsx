@@ -43,7 +43,6 @@ async function firstExchange(agent: Agent, chatId: string, signal: AbortSignal):
 }
 
 function installInstructions(runtime: AgentRuntime, endpoint: string) {
-  // The only install target for personal Home is the current origin's connector.
   const url = new URL(endpoint);
   if (url.pathname !== "/mcp" || url.search || url.hash || !/^https:\/\/[a-z0-9.-]+(?::\d+)?\/mcp$/.test(url.href)) {
     throw new Error("Invalid Home connector endpoint");

@@ -75,7 +75,7 @@ export class ConnectorDirectory extends Directory {
       const existing: HomeSetupRow | undefined = this.sql.exec(
         "SELECT installation, accountId, name, runtime, expires, request, appName, phase FROM connector_home_starts WHERE browser = ?", browser,
       ).toArray()[0];
-      const resumable = existing && existing.expires > now && (
+      const resumable = existing && existing.expires > now && !this.grantOf(existing.installation) && (
         existing.phase === "install" ||
         (existing.phase === "approval" && this.signInWaiting(existing.request, now)) ||
         (existing.phase === "approved" && this.homeCodePending(existing.installation, now))
