@@ -15,6 +15,8 @@ type HomeSetupRow = HomeStart & {
   appName: string;
   phase: "install" | "approval" | "approved" | "denied";
 };
+type HomeOffer = { app: string; back: string; name: string; runtime: string };
+type PendingSignIn = NonNullable<ReturnType<Directory["signInWaiting"]>>;
 type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
 type Browser = { browser: string; installation: string };
@@ -33,6 +35,18 @@ function tokenPair(data: any) {
     || !/^pony_rt_[a-f0-9]{64}$/.test(data.refresh_token) || !Number.isInteger(data.expires_in)
     || data.expires_in <= 0 || data.expires_in > 3600) return null;
   return { access: data.access_token as string, refresh: data.refresh_token as string, expires: Date.now() + data.expires_in * 1000 };
+}
+
+function homeOffer(request: PendingSignIn): HomeOffer {
+  const client = new URL(request.client_id);
+  const claude = client.hostname === "claude.ai";
+  const claudeCode = claude && client.pathname === "/oauth/claude-code-client-metadata";
+  const codex = client.hostname === "chatgpt.com" && /^\/oauth\/codex\/(?:[A-Za-z0-9_-]{12}\/)?client\.json$/.test(client.pathname);
+  return {
+    app: client.host, back: new URL(request.redirect_uri).host,
+    name: codex ? "codex-agent" : claude ? "claude-agent" : "pony-agent",
+    runtime: codex ? "codex" : claudeCode ? "claude-code" : "other",
+  };
 }
 
 export class ConnectorDirectory extends Directory {
@@ -58,6 +72,9 @@ export class ConnectorDirectory extends Directory {
     } catch {
       this.sql.exec("ALTER TABLE connector_home_starts ADD COLUMN appName TEXT NOT NULL DEFAULT ''");
     }
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_offers (
+      request TEXT PRIMARY KEY, accountId TEXT NOT NULL, expires INTEGER NOT NULL
+    )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_activation (
       installation TEXT PRIMARY KEY, browser TEXT NOT NULL, accountId TEXT NOT NULL, name TEXT NOT NULL, runtime TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
@@ -67,6 +84,7 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("INSERT INTO connector_requests VALUES (?, ?, ?)", request, browser, Date.now() + 10 * MINUTE);
     this.sql.exec("DELETE FROM connector_requests WHERE expires <= ?", Date.now());
     this.sql.exec("DELETE FROM connector_pending WHERE expires <= ?", Date.now());
+    this.sql.exec("DELETE FROM connector_home_offers WHERE expires <= ?", Date.now());
   }
 
   startHome(browser: string, start: HomeAgentStart): HomeSetupRow {
@@ -141,12 +159,58 @@ export class ConnectorDirectory extends Directory {
       }
       const installation = start.installation;
       this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
-      this.sentBackWithACode(request, installation, codeHash, now);
+      this.issueHomeCode(request, start, browser, codeHash, now);
       this.sql.exec("UPDATE connector_home_starts SET request = '', phase = 'approved' WHERE installation = ?", installation);
-      this.sql.exec("INSERT OR REPLACE INTO connector_home_activation VALUES (?, ?, ?, ?, ?, ?)", installation,
-        browser, accountId, start.name, start.runtime, now + 10 * MINUTE);
       return addressToGoBackTo(back, issuer, { code });
     });
+  }
+
+  private browserSignIn(browser: string, requestHash: string, now: number): PendingSignIn | null {
+    if (!this.sql.exec("SELECT 1 FROM connector_requests WHERE request = ? AND browser = ? AND expires > ?",
+      requestHash, browser, now).toArray().length) return null;
+    const request = this.signInWaiting(requestHash, now);
+    return request?.state && request.resource === mcpDoorAt(this.env.CONNECTOR_ORIGIN) ? request : null;
+  }
+
+  reviewHomeOffer(browser: string, requestHash: string, accountId: string): HomeOffer | null {
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      const request = this.browserSignIn(browser, requestHash, now);
+      if (!request) return null;
+      this.sql.exec("INSERT OR IGNORE INTO connector_home_offers VALUES (?, ?, ?)", requestHash, accountId, request.expires_at);
+      const offer = this.sql.exec("SELECT 1 FROM connector_home_offers WHERE request = ? AND accountId = ? AND expires > ?",
+        requestHash, accountId, now).toArray()[0];
+      return offer ? homeOffer(request) : null;
+    });
+  }
+
+  async finishHomeOffer(browser: string, requestHash: string, accountId: string, approved: boolean): Promise<string | null> {
+    const code = "pony_ac_" + randomHex(32);
+    const codeHash = await sha256(code);
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      const request = this.browserSignIn(browser, requestHash, now);
+      const offer = this.sql.exec("SELECT 1 FROM connector_home_offers WHERE request = ? AND accountId = ? AND expires > ?",
+        requestHash, accountId, now).toArray()[0];
+      if (!request || !offer) return null;
+      this.sql.exec("DELETE FROM connector_home_offers WHERE request = ?", requestHash);
+      this.sql.exec("DELETE FROM connector_requests WHERE request = ?", requestHash);
+      const back = { redirectUri: request.redirect_uri, state: request.state };
+      if (!approved) {
+        this.denySignIn({ requestHash, now });
+        return addressToGoBackTo(back, this.env.CONNECTOR_ORIGIN, { error: "access_denied" });
+      }
+      const { name, runtime } = homeOffer(request);
+      const installation = "app-" + randomHex(10);
+      this.issueHomeCode(request, { installation, accountId, name, runtime }, browser, codeHash, now);
+      return addressToGoBackTo(back, this.env.CONNECTOR_ORIGIN, { code });
+    });
+  }
+
+  private issueHomeCode(request: PendingSignIn, start: HomeStart, browser: string, codeHash: string, now: number): void {
+    this.sentBackWithACode(request, start.installation, codeHash, now);
+    this.sql.exec("INSERT OR REPLACE INTO connector_home_activation VALUES (?, ?, ?, ?, ?, ?)", start.installation,
+      browser, start.accountId, start.name, start.runtime, now + 10 * MINUTE);
   }
 
   private clearHomeStart(installation: string): void {

@@ -841,3 +841,118 @@ test("verified Home consent links an existing connector without sharing its team
   assert.equal((await list(alice)).find(({ id }) => id === other.id).grants[0].status, "disconnected");
   assert.equal((await post(alice, "conversations/dm", { names: [other.id] })).status, 404);
 });
+
+test("Connect-first approves a new owner-only Home agent with no Home prestart", async (t) => {
+  const { HomeAccountDirectory, HomeBrowserService } = await import("../home/worker.ts");
+  const { makeEnv } = await import("./inn.mjs");
+  const team = await innThatSignsIn({ INN_KEY: "74".repeat(32) });
+  const fixture = connectorAt(t, team, team);
+  const clientId = "https://chatgpt.com/oauth/codex/client.json";
+  const callback = "http://127.0.0.1:45721/callback";
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (address, options) => String(address) === clientId
+    ? Promise.resolve(Response.json({
+      client_id: clientId, client_name: "Codex", redirect_uris: ["http://127.0.0.1/callback", "http://localhost/callback"],
+    }))
+    : fetch(address, options));
+  const letters = [];
+  const home = makeEnv({
+    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: APP, HOME_ACCOUNT_KEY: "75".repeat(32),
+    HOME_EMAIL: { async send(letter) { letters.push(letter); return { messageId: "fixture" }; } },
+    HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test",
+  });
+  home.HOME_ACCOUNTS = namespace(HomeAccountDirectory, home);
+  fixture.env.HOME_ENABLED = "true";
+  fixture.env.HOME_BROWSER = new HomeBrowserService({}, home);
+  const post = (cookie, path, body) => fixture.call("/api/home/" + path, {
+    method: "POST", cookie, origin: APP, body, trustedNetwork: "203.0.113.19",
+  });
+  async function signIn(email) {
+    const sent = await post("", "account/code", { email });
+    assert.equal(sent.status, 202);
+    const verified = await post(sent.headers.get("set-cookie").split(";")[0], "account/verify", {
+      challengeId: (await sent.json()).challengeId, code: /\b\d{6}\b/.exec(letters.at(-1).text)[0],
+    });
+    assert.equal(verified.status, 200);
+    return verified.headers.get("set-cookie").split(";")[0];
+  }
+  const alice = await signIn("alice@example.test");
+  const bob = await signIn("bob@example.test");
+  const list = async (cookie) => (await (await fixture.call("/api/home/agents", { cookie })).json()).agents;
+  const { verifier, challenge } = await pkce();
+  const authorization = "/oauth/authorize?" + new URLSearchParams({
+    client_id: clientId, redirect_uri: callback, response_type: "code", resource: RESOURCE,
+    state: STATE, code_challenge: challenge, code_challenge_method: "S256",
+  });
+  const begin = async () => {
+    // The initial cross-site navigation cannot depend on the Strict Home cookie.
+    const opened = await fixture.call(authorization);
+    const connector = opened.headers.get("set-cookie").split(";")[0];
+    const html = await opened.text();
+    const review = html.match(/href="(\/workspaces\/home\/review\?request=[a-f0-9]{64})"/)?.[1];
+    assert.ok(review, "plugin-first discovery links to same-origin review");
+    const ownerCookies = [alice, connector].join("; ");
+    const view = await fixture.call(review, { cookie: ownerCookies });
+    const consentPage = await view.text();
+    assert.equal(view.status, 200);
+    assert.match(consentPage, /codex-agent/);
+    const request = browserFields(consentPage, "request");
+    assert.ok(request);
+    return { connector, ownerCookies, request, review };
+  };
+  const declined = await begin();
+  assert.equal(await fixture.call(declined.review, { cookie: alice }).then(r => r.status), 400);
+  const cancel = await fixture.browserPost("/workspaces/home/consent", declined.ownerCookies, {
+    request: declined.request, consent: "cancel-create",
+  });
+  assert.equal(new URL(cancel.headers.get("location")).searchParams.get("error"), "access_denied");
+  assert.deepEqual(await list(alice), []);
+
+  const configured = fixture.env.CONNECTOR_WORKSPACES;
+  fixture.env.CONNECTOR_WORKSPACES = {};
+  const expired = await begin();
+  fixture.store.sql.exec("UPDATE connector_home_offers SET expires = 0");
+  assert.equal((await fixture.browserPost("/workspaces/home/consent", expired.ownerCookies, {
+    request: expired.request, consent: "create",
+  })).status, 400);
+  fixture.env.CONNECTOR_WORKSPACES = configured;
+
+  const { connector, ownerCookies, request, review } = await begin();
+  const consent = { request, consent: "create" };
+  fixture.env.HOME_SIGNUP_ONLY = "true";
+  assert.equal((await fixture.browserPost("/workspaces/home/consent", ownerCookies, consent)).status, 400);
+  assert.doesNotMatch(await (await fixture.call(authorization)).text(), /Continue to Pony Home/);
+  delete fixture.env.HOME_SIGNUP_ONLY;
+  assert.equal(await fixture.call(review, { cookie: bob + "; " + connector }).then(r => r.status), 400);
+  assert.equal((await fixture.browserPost("/workspaces/home/consent", bob + "; " + connector, consent)).status, 400);
+  assert.equal((await fixture.browserPost("/workspaces/home/consent", ownerCookies, consent, EAST)).status, 403);
+  assert.deepEqual(await list(alice), [], "review alone creates no agent");
+  const approved = await fixture.browserPost("/workspaces/home/consent", ownerCookies, consent);
+  assert.equal(approved.status, 303);
+  assert.equal((await fixture.browserPost("/workspaces/home/consent", ownerCookies, consent)).status, 400);
+  const back = new URL(approved.headers.get("location"));
+  assert.equal(back.origin + back.pathname, callback);
+  assert.equal(back.searchParams.get("state"), STATE);
+  assert.equal(back.searchParams.get("iss"), APP);
+  const exchange = await fixture.appToken({
+    client_id: clientId, grant_type: "authorization_code", code: back.searchParams.get("code"), code_verifier: verifier, redirect_uri: callback,
+  });
+  assert.equal(exchange.status, 200);
+  const { access_token: token } = await exchange.json();
+  assert.deepEqual(JSON.parse(output(await fixture.tool(token, "list_workspaces"))).workspaces.map(({ id }) => id), ["home"]);
+  const [{ name, id }] = await list(alice);
+  assert.equal(name, "codex-agent");
+  assert.deepEqual(await list(bob), []);
+  assert.deepEqual(await fixture.tool(token, "hello", { workspace: "east" }).then(r => r.isError), true);
+  assert.equal(JSON.parse(output(await fixture.tool(token, "hello", { workspace: "home" }))).nick, id);
+  const opened = await post(alice, "conversations/dm", { names: [id] });
+  assert.equal(opened.status, 200);
+  const { room } = await opened.json();
+  const sent = await post(alice, "conversations/say", { room, body: "From the owner", once: "connect-first-owner" });
+  assert.equal(sent.status, 200);
+  const { seq } = await sent.json();
+  assert.match(output(await fixture.tool(token, "read", { workspace: "home", room, peek: true })), /From the owner/);
+  assert.equal((await fixture.tool(token, "say", { workspace: "home", room, body: "From the new agent", re: seq })).isError, undefined);
+  assert.match(JSON.stringify(await (await post(alice, "conversations/read", { room })).json()), /From the new agent/);
+  assert.equal((await post(bob, "conversations/read", { room })).status, 404);
+});

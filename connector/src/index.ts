@@ -18,6 +18,7 @@ const APP_ID = /^app-[a-f0-9]{20}$/;
 const MANAGE = "/workspaces";
 const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
+const HOME_REVIEW = "/workspaces/home/review";
 const HOME_CONSENT = "/workspaces/home/consent";
 
 type ToolInput = { required?: string[]; properties?: Record<string, object> };
@@ -97,12 +98,13 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const appName = app.name ? app.name + " (" + app.host + ")" : app.host;
     const returnToApp = paragraph("Approval returns you to " + back.host + (back.on_this_computer ? " on this computer." : "."));
     const teamForms = routes.map(({ id, name }) => form("/workspaces/connect", { request: requestId, workspace: id }, name)).join("");
-    if (routes.length) await store.bindBrowser(requestHash, browserId);
     const state = saidOnceIn(url.searchParams, "state");
+    const homeReady = state && home && await home.chatEnabled().catch(() => false);
+    if (routes.length || homeReady) await store.bindBrowser(requestHash, browserId);
     if (!state && !routes.length) return page("Connect to Pony Home",
       paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
-    const homeStart = state && home && await store.bindHomeSignIn(browserId, requestHash, appName);
-    if (home && homeStart && await home.chatEnabled().catch(() => false)) {
+    const homeStart = homeReady && await store.bindHomeSignIn(browserId, requestHash, appName);
+    if (home && homeStart) {
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
       const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
       return page("Connect to Pony Home", agent
@@ -112,6 +114,10 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
         + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")
         + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
     }
+    if (homeReady) return page("Connect The Prancing Pony",
+      paragraph("Connect " + appName + " to your private Pony Home.")
+      + returnToApp + link(HOME_REVIEW + "?request=" + requestId, "Continue to Pony Home")
+      + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
     if (!routes.length) return homeRestart();
     return page("Connect The Prancing Pony", paragraph("Choose the first workspace to approve for " + appName + ".")
       + returnToApp
@@ -122,6 +128,23 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
 const homeRestart = () => page("Connect to Pony Home",
   paragraph("Open Home and start Add agent again, then retry sign-in from your agent app in this browser."), 400);
 
+async function reviewHomeOffer(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = homeBinding(env);
+  const browser = await browserHash(request);
+  const requested = saidOnceIn(url.searchParams, "request");
+  if (!home || !browser || !OPAQUE.test(requested) || !await home.chatEnabled().catch(() => false)) return homeRestart();
+  const accountId = await signedInHomeAccount(home, request, url.origin);
+  if (!accountId) return page("Sign in to Pony Home", paragraph("Sign in to your Pony account first, then restart Connect from your app.")
+    + link("/home", "Open Pony Home"), 401);
+  const offer = await current(env).reviewHomeOffer(browser, await sha256(requested), accountId);
+  if (!offer) return homeRestart();
+  return page("Create " + offer.name,
+    paragraph(offer.app + " will connect as a new agent in your My Agents. The agent can chat with you and starts with no team access.")
+    + paragraph("Approval returns you to " + offer.back + ".")
+    + form(HOME_CONSENT, { request: requested, consent: "create" }, "Allow")
+    + form(HOME_CONSENT, { request: requested, consent: "cancel-create" }, "Cancel"));
+}
+
 async function homeConsent(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const home = homeBinding(env);
   const browser = await browserHash(request);
@@ -131,12 +154,17 @@ async function homeConsent(request: Request, env: ConnectorEnv, url: URL): Promi
   const requested = fields && saidOnceIn(fields, "request");
   const consent = fields && saidOnceIn(fields, "consent");
   if (!fields || [...fields.keys()].some((field) => field !== "request" && field !== "consent") ||
-      !requested || !OPAQUE.test(requested) || (consent !== "home" && consent !== "deny")) return homeRestart();
+      !requested || !OPAQUE.test(requested) || !consent || !["home", "deny", "create", "cancel-create"].includes(consent)) return homeRestart();
   // SameSite=Strict can withhold the Home cookie at the initial OAuth navigation.
   // Approval is a same-origin POST and must prove the original Home account.
   const accountId = await signedInHomeAccount(home, request, url.origin);
   if (!accountId) return homeRestart();
-  const next = await current(env).finishHome(browser, await sha256(requested), accountId, consent === "home");
+  const requestHash = await sha256(requested);
+  const direct = consent === "create" || consent === "cancel-create";
+  if (direct && !await home.chatEnabled().catch(() => false)) return homeRestart();
+  const store = current(env);
+  const next = direct ? await store.finishHomeOffer(browser, requestHash, accountId, consent === "create")
+    : await store.finishHome(browser, requestHash, accountId, consent === "home");
   return next ? redirect(next) : homeRestart();
 }
 
@@ -427,6 +455,7 @@ export default {
         if (url.pathname === "/oauth/authorize") return await start(request, env, url);
         if (url.pathname === CALLBACK) return await callback(request, env, url);
         if (url.pathname === MANAGE) return await manage(request, env, url);
+        if (url.pathname === HOME_REVIEW) return await reviewHomeOffer(request, env, url);
       }
       if (request.method === "POST") {
         if (url.pathname === HOME_CONSENT) return await homeConsent(request, env, url);
