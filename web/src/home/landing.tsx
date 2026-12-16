@@ -74,7 +74,7 @@ interface InvitedWorkspace {
 function inviteOpener() {
   const origin = new URLSearchParams(location.search).get("workspace");
   const opener = window.opener as Window | null;
-  if (!opener || !origin) return null;
+  if (!opener || opener.closed || !origin) return null;
   try {
     const url = new URL(origin);
     if (url.protocol === "https:" && url.origin === origin && origin !== location.origin) return { opener, origin };
@@ -88,10 +88,15 @@ function useInvitedWorkspace(attempt: number) {
   const [workspace, setWorkspace] = useState<InvitedWorkspace | null>(null);
   const [inviteFailed, setInviteFailed] = useState(false);
   useEffect(() => {
-    const source = inviteOpener();
-    if (!source) return;
-    const { opener, origin } = source;
     const active = new AbortController();
+    const source = inviteOpener();
+    if (!source) {
+      void homeRequest<{ selection: InvitedWorkspace | null }>("invite", active.signal)
+        .then(({ selection }) => { if (!active.signal.aborted) setWorkspace(selection); })
+        .catch(() => { if (!active.signal.aborted) setWorkspace(null); });
+      return () => active.abort();
+    }
+    const { opener, origin } = source;
     let received = false;
 
     async function onInvite(event: MessageEvent) {
@@ -106,7 +111,12 @@ function useInvitedWorkspace(attempt: number) {
         const selected = await homeRequest<InvitedWorkspace>("invite", active.signal, { origin, receipt, attempt });
         if (selected.href !== origin + "/" || typeof selected.name !== "string" ||
             !/^[a-z0-9][a-z0-9-]{0,39}$/.test(selected.workspace)) throw new Error(unavailable);
-        if (!active.signal.aborted) setWorkspace(selected);
+        if (!active.signal.aborted) {
+          const url = new URL(location.href);
+          url.searchParams.delete("workspace");
+          history.replaceState(history.state, "", url);
+          setWorkspace(selected);
+        }
       } catch {
         if (!active.signal.aborted) setInviteFailed(true);
       }

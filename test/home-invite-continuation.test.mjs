@@ -58,7 +58,7 @@ function fixture() {
 
   const redeem = (code, name) => teamCall("POST", "/api/invites/redeem", null, { code, name, continue_home: true });
   const complete = (cookie, attempt, receipt, origin = teamOrigin) => homeCall("invite", cookie, { origin, attempt, receipt });
-  return { edge, teamCall, teamDirectory, signIn, invite, redeem, complete, homeCall, workspaceInvites };
+  return { edge, home, team, teamCall, teamDirectory, signIn, invite, redeem, complete, homeCall, workspaceInvites };
 }
 
 test("the real Home route binds a receipt to the first verified account and attempt, then recovers retries", async () => {
@@ -100,6 +100,7 @@ test("the real Home route binds a receipt to the first verified account and atte
 
   world.teamDirectory.setGrantAccessHash("alice", await sha256("replacement-key"));
   assert.equal((await world.complete(alice.cookie, attempt, receipt)).status, 409);
+  assert.deepEqual(await (await world.homeCall("invite", alice.cookie)).json(), { selection: null });
 
   const racingReceipt = (await world.redeem(await world.invite(), "racing")).data.home.receipt;
   const finish = await Promise.all([
@@ -107,6 +108,51 @@ test("the real Home route binds a receipt to the first verified account and atte
     world.complete(bob.cookie, "c".repeat(64), racingReceipt),
   ]);
   assert.deepEqual(finish.map(({ status }) => status).sort(), [200, 409]);
+});
+
+test("Home resumes only the verified workspace of the active session", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  const bob = await world.signIn("bob@example.test");
+  const joined = await world.redeem(await world.invite(), "alice");
+  const { receipt } = joined.data.home;
+  const resume = async (cookie) => {
+    const response = await world.homeCall("invite", cookie);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    return (await response.json()).selection;
+  };
+  assert.equal(await resume(alice.cookie), null);
+  assert.equal(await world.workspaceInvites.resume(await sha256(receipt), "a".repeat(64), homeOrigin, teamOrigin), false);
+  assert.equal((await world.complete(alice.cookie, "a".repeat(64), receipt)).status, 200);
+
+  world.home.HOME_ACCOUNTS.wakesAs(HomeAccountDirectory);
+  assert.deepEqual(await resume(alice.cookie), { workspace: "team", name: "Team", href: teamOrigin + "/" });
+  assert.equal(await resume(bob.cookie), null);
+  assert.equal(await resume(null), null);
+
+  const binding = world.edge.CONNECTOR_WORKSPACES.team;
+  delete binding.home_invite_binding;
+  assert.equal(await resume(alice.cookie), null);
+  binding.home_invite_binding = "INN_TEAM_HOME";
+  binding.origin = "https://replacement.example.test";
+  assert.equal(await resume(alice.cookie), null);
+  binding.origin = teamOrigin;
+  delete world.team.HOME_INVITE_ORIGIN;
+  assert.equal(await resume(alice.cookie), null);
+  world.team.HOME_INVITE_ORIGIN = homeOrigin;
+
+  assert.equal((await world.homeCall("account/logout", alice.cookie, {})).status, 204);
+  assert.equal(await resume(alice.cookie), null);
+  const again = await world.signIn("alice@example.test");
+  assert.equal(again.accountId, alice.accountId);
+  assert.equal(await resume(again.cookie), null);
+
+  const second = await world.redeem(await world.invite(), "new-member");
+  assert.equal((await world.complete(again.cookie, "b".repeat(64), second.data.home.receipt)).status, 200);
+  assert.equal((await resume(again.cookie)).workspace, "team");
+  world.teamDirectory.sql.exec("UPDATE home_invite_receipts SET expires_at = 0");
+  assert.equal(await resume(again.cookie), null);
 });
 
 test("an expired or disabled continuation preserves the original workspace entry", async () => {

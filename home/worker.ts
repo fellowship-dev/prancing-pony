@@ -1,3 +1,4 @@
+import type { HomeInviteSelection } from "./src/store.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { TOOLS } from "../src/actions.ts";
 import { directory } from "../src/chat/caller.ts";
@@ -79,6 +80,13 @@ export { Room } from "../src/room.ts";
 export class HomeBrowserService extends WorkerEntrypoint {
   fetch(): Response { return missing(); }
 
+  async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) || request.method !== (selection ? "POST" : "GET") ||
+        new URL(request.url).origin !== env.HOME_ORIGIN) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).inviteSelection(request, selection);
+  }
+
   async inviteAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<string | null> {
     const env: HomeEnv = this.env;
     if (!enabled(env) || request.method !== "POST" || new URL(request.url).origin !== env.HOME_ORIGIN) return null;
@@ -141,6 +149,10 @@ export class HomeAccountDirectory extends DurableObject {
         });
       },
     });
+  }
+
+  async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
+    return await this.#accounts?.inviteSelection(request, selection) ?? null;
   }
 
   async inviteAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<string | null> {

@@ -36,7 +36,11 @@ consumption and retries it, then verifies that key rotation stops recovery.
 
 The response contains the configured workspace ID, name and link. Home
 shows the workspace on its welcome card and carries the selection to My Agents.
-The consent flow for connecting an agent is owned by U4.
+A reload reads the selection from the active Home session. The configured
+workspace rechecks the bound receipt, expiry and live issuance before Home or
+the workspace approval page show a prefill. The fixture checks recovery after
+a storage object wake, other accounts, sign-out, and stale or missing workspace
+configuration. The browser walk reloads both Home surfaces.
 
 ## Bindings for a hosted rehearsal
 
@@ -45,10 +49,10 @@ origin hosting Pony Home. In the connector's workspace entry,
 `home_invite_binding` names a separate `INN_…` service binding for the
 `WorkspaceHomeInvites` entrypoint of that workspace Worker. The existing
 `binding` still serves the regular connector. The Home browser service must
-expose `inviteAttempt` and use its normal verified account configuration.
+expose `inviteAttempt` and `inviteSelection` and use its normal verified account
+configuration. The workspace entrypoint exposes `consume` and `resume`.
 
 The fixture does not configure deployed Workers. Use the integrated hosted
 candidate for desktop and mobile walks of the fresh join, lost response,
-existing membership and existing deep-link paths. An open workspace tab can
-re-send the same attempt after Home reloads. Workspace selection across closed
-tabs would require a separate persisted link and a fresh membership check.
+existing membership and existing deep-link paths. The workspace tab can resend
+the same attempt until it expires if Home did not receive the response.

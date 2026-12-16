@@ -1135,7 +1135,7 @@ export class Directory extends DurableObject {
     return expiresAt;
   }
 
-  consumeHomeInviteReceipt(receiptHash: string, attemptHash: string, origin: string): boolean {
+  consumeHomeInviteReceipt(receiptHash: string, attemptHash: string, origin: string, alreadyBound = false): boolean {
     return this.ctx.storage.transactionSync(() => {
       const receipt = this.sql.exec(
         "SELECT issuance_hash, holder, attempt_hash FROM home_invite_receipts WHERE receipt_hash = ? AND origin = ? AND expires_at > ?",
@@ -1147,6 +1147,7 @@ export class Directory extends DurableObject {
           this.whyTheyAreNoPersonOfTheInn(receipt.holder) ||
           this.sql.exec("SELECT 1 FROM agent_managers WHERE agent = ?", receipt.holder).toArray().length) return false;
       if (receipt.attempt_hash === attemptHash) return true;
+      if (alreadyBound) return false;
       return this.sql.exec(
         "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ?", attemptHash, receiptHash,
       ).rowsWritten === 1;

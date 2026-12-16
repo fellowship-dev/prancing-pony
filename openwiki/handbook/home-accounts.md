@@ -134,8 +134,12 @@ The Pony welcome card is local introductory content. It has no stored
 conversation or messages. Its button opens the agent connection pane.
 After a verified standard workspace invitation, the welcome card links back
 to that workspace. My Agents offers it as the selected workspace for review
-through the connector's existing workspace approval page. Home approval and
-workspace approval each require their own explicit action.
+through the connector's existing workspace approval page. Both pages recover
+the selection after reload while the same Home session and original workspace
+issuance are valid. Home keeps the proof server-side and consults the configured
+workspace again before showing the selection. Signing out, switching accounts,
+or losing the original issuance returns Home to its usual welcome. Home approval
+and workspace approval each require their own explicit action.
 
 ### New chat wiring
 

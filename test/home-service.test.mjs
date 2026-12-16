@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import home, { HomeAccountDirectory } from "../home/worker.ts";
-import { namespace, worker as legacy } from "./inn.mjs";
+import { namespace, OWNER, worker as legacy } from "./inn.mjs";
 import { Directory } from "../src/directory.ts";
+import { WorkspaceHomeInvites } from "../src/index.ts";
 
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { sha256 } from "../src/records.ts";
@@ -355,7 +356,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal((await call("conversations/read", bob.cookie, { room })).status, 404);
 
   const teamOrigin = "https://team.pony.test";
-  const team = await innThatSignsIn();
+  const team = await innThatSignsIn({ HOME_INVITE_ORIGIN: origin, ROOM_INVITES: "true" });
   publish("https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client.json", {
     redirect_uris: [origin + "/workspaces/callback"],
   });
@@ -363,12 +364,30 @@ test("verified Home starts two independent OAuth installs without any team works
     name: "Team", origin: teamOrigin, binding: "INN_TEAM", home_invite_binding: "INN_TEAM_HOME",
   };
   edge.INN_TEAM = { fetch: (request) => legacy.fetch(request, team.env) };
-  edge.INN_TEAM_HOME = { consume: () => { throw new Error("review never consumes an invitation"); } };
+  edge.INN_TEAM_HOME = new WorkspaceHomeInvites({}, team.env);
+  const { data: { code: inviteCode } } = await team.call("POST", "/api/invites", OWNER, { uses: 1 });
+  const redemption = await edge.INN_TEAM.fetch(new Request(teamOrigin + "/api/invites/redeem", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9" },
+    body: JSON.stringify({ code: inviteCode, name: "alice-member", continue_home: true }),
+  }));
+  assert.equal(redemption.status, 201);
+  const joined = await redemption.json();
+  assert.equal((await call("invite", alice.cookie, {
+    origin: teamOrigin, receipt: joined.home.receipt, attempt: "a".repeat(64),
+  })).status, 200);
+  const bothCookies = browser + "; " + alice.cookie;
   const installation = homeRows.find(({ nick }) => nick === firstHome[0].nick).installation;
-  const chooserPage = await send("/workspaces?workspace=team", { cookie: browser });
+  const chooserPage = await send("/workspaces?workspace=team", { cookie: bothCookies });
   assert.match(await chooserPage.text(), new RegExp("installation=" + installation + "&amp;workspace=team"));
-  const selectedPage = await send("/workspaces?installation=" + installation + "&workspace=team", { cookie: browser });
+  const manageTeam = "/workspaces?installation=" + installation + "&workspace=team";
+  const selectedPage = await send(manageTeam, { cookie: bothCookies });
   assert.match(await selectedPage.text(), /Selected workspace: Team[\s\S]+Continue to Team approval/);
+  const switched = await send(manageTeam, { cookie: browser + "; " + bob.cookie });
+  assert.doesNotMatch(await switched.text(), /Selected workspace:/);
+  await team.directory.setGrantAccessHash("alice-member", await sha256("replacement-key"));
+  const rotated = await send(manageTeam, { cookie: bothCookies });
+  assert.doesNotMatch(await rotated.text(), /Selected workspace:/);
   const unknownSelection = await send("/workspaces?installation=" + installation + "&workspace=unknown", { cookie: browser });
   assert.doesNotMatch(await unknownSelection.text(), /Selected workspace:/);
   assert.equal(store.sql.exec("SELECT * FROM connector_links").toArray().length, 0);

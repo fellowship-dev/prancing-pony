@@ -19,10 +19,19 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
   fetch(): Response { return new Response(null, { status: 404, headers: NEVER_KEPT }); }
 
   async consume(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<boolean> {
+    if (!/^[0-9a-f]{64}$/.test(receipt)) return false;
+    return this.#check(await sha256(receipt), attemptHash, homeOrigin, workspaceOrigin, false);
+  }
+
+  async resume(receiptHash: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<boolean> {
+    return this.#check(receiptHash, attemptHash, homeOrigin, workspaceOrigin, true);
+  }
+
+  async #check(receiptHash: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string, alreadyBound: boolean): Promise<boolean> {
     const env: Env = this.env;
     if (env.HOME_STORAGE === "true" || !env.HOME_INVITE_ORIGIN || env.HOME_INVITE_ORIGIN !== homeOrigin ||
-        !/^[0-9a-f]{64}$/.test(receipt) || !/^[0-9a-f]{64}$/.test(attemptHash)) return false;
-    return directory(env).consumeHomeInviteReceipt(await sha256(receipt), attemptHash, workspaceOrigin);
+        !/^[0-9a-f]{64}$/.test(receiptHash) || !/^[0-9a-f]{64}$/.test(attemptHash)) return false;
+    return directory(env).consumeHomeInviteReceipt(receiptHash, attemptHash, workspaceOrigin, alreadyBound);
   }
 }
 

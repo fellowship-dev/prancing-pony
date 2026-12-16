@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { sha256 } from "../src/records.ts";
-import { assetsFrom, namespace } from "./inn.mjs";
+import { assetsFrom, makeEnv, namespace, OWNER, serverOn } from "./inn.mjs";
+import { WorkspaceHomeInvites } from "../src/index.ts";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { openChrome, servePage } from "./browser.mjs";
 
@@ -100,6 +101,7 @@ try {
   const mock = accountFixture();
   const page = await servePage(pagePath, mock.route);
   const service = homeServiceFixture();
+  service.edge.CONNECTOR_WORKSPACES = {};
   service.edge.DIRECTORY = namespace(ConnectorDirectory, service.edge);
   let browserCookie = "";
   const provider = (path, { body, token } = {}) => connector.fetch(new Request(origin + path, {
@@ -441,6 +443,32 @@ try {
         await until(ready);
         assert.equal(await run('document.querySelectorAll("#rooms button").length'), 4);
         assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        const teamOrigin = "https://pony.test";
+        const team = makeEnv({ HOME_INVITE_ORIGIN: origin, ROOM_INVITES: "true" });
+        const teamCall = serverOn(team);
+        const { data: { code: inviteCode } } = await teamCall("POST", "/api/invites", OWNER, { uses: 1 });
+        const { data: joined } = await teamCall("POST", "/api/invites/redeem", null, {
+          code: inviteCode, name: "walk-member", continue_home: true,
+        });
+        service.edge.CONNECTOR_WORKSPACES.team = {
+          name: "Fixture Team", origin: teamOrigin, binding: "INN_TEAM", home_invite_binding: "INN_TEAM_HOME",
+        };
+        service.edge.INN_TEAM = { fetch() { throw new Error("unexpected workspace HTTP request"); } };
+        service.edge.INN_TEAM_HOME = new WorkspaceHomeInvites({}, team);
+        assert.equal((await service.call("invite", browserCookie, {
+          origin: teamOrigin, receipt: joined.home.receipt, attempt: "a".repeat(64),
+        })).status, 200);
+        const invitedWelcome = 'document.querySelector(".home-welcome")?.textContent.includes("You joined Fixture Team")';
+        await visit("", invitedWelcome);
+        assert.equal(await run(`document.querySelector('.home-welcome a').href`), teamOrigin + "/");
+        await click("main", "Connect my agent");
+        const prefill = `document.querySelector('[aria-label="Invited workspace"]')?.textContent.includes("Selected workspace Fixture Team")`;
+        await until(prefill);
+        await visit("?pane=agents", prefill);
+        await team.DIRECTORY.get("directory").setGrantAccessHash("walk-member", await sha256("replacement-key"));
+        await visit("", ready);
+        assert.equal(await run(invitedWelcome), false);
+        delete service.edge.CONNECTOR_WORKSPACES.team;
         await click("main", "Connect my agent");
         await click(".home-agents", "Claude Code");
         await run('document.querySelector(".home-agent-setup input").value = ""; true');

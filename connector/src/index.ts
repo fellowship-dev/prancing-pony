@@ -145,9 +145,8 @@ async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Re
   const installation = saidOnceIn(url.searchParams, "installation");
   const kept = await current(env).installations(browser);
   const workspaceId = saidOnceIn(url.searchParams, "workspace");
-  const preferred = workspaceId && homeBinding(env)
-    ? workspaces(env).find(({ id, invites }) => id === workspaceId && invites)
-    : undefined;
+  const invited = workspaceId ? await resumeHomeInvite(request, env, url) : null;
+  const preferred = invited?.id === workspaceId ? invited : null;
   if (!installation) {
     const content = kept.length ? kept.map(({ installation: id, app }) => {
       const query = new URLSearchParams({ installation: id, ...(preferred ? { workspace: preferred.id } : {}) });
@@ -267,8 +266,40 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
   }
 }
 
+function inviteIdentityRequest(request: Request, url: URL): Request {
+  const headers = new Headers();
+  for (const field of ["cookie", "origin", "sec-fetch-site"]) {
+    const value = request.headers.get(field);
+    if (value !== null) headers.set(field, value);
+  }
+  return new Request(url.origin + "/api/home/invite", { method: request.method, headers });
+}
+
+async function resumeHomeInvite(request: Request, env: ConnectorEnv, url: URL) {
+  try {
+    const kept = await homeBinding(env)?.inviteSelection(inviteIdentityRequest(request, url));
+    if (!kept) return null;
+    const selected = workspaces(env).find(({ id, origin }) => id === kept.workspace && origin === kept.origin);
+    if (!selected?.invites) return null;
+    const valid = await selected.invites.resume(kept.receiptHash, kept.attemptHash, url.origin, selected.origin);
+    return valid ? selected : null;
+  } catch {
+    return null;
+  }
+}
+
+function invitedWorkspace({ id, name, origin }: { id: string; name: string; origin: string }) {
+  return { workspace: id, name, href: origin + "/" };
+}
+
 async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
-  if (request.method !== "POST" || url.search || !env.HOME_BROWSER?.inviteAttempt) return json({ error: "not found" }, 404);
+  if (url.search) return json({ error: "not found" }, 404);
+  if (request.method === "GET") {
+    const selected = await resumeHomeInvite(request, env, url);
+    return json({ selection: selected ? invitedWorkspace(selected) : null });
+  }
+  const home = homeBinding(env);
+  if (request.method !== "POST" || !home?.inviteAttempt) return json({ error: "not found" }, 404);
   if (request.headers.get("origin") !== url.origin) return json({ error: "Open Pony Home to continue." }, 403);
   try {
     const { origin, receipt, attempt } = await fieldsOf(request, 1024);
@@ -278,18 +309,17 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
     }
     const selected = workspaces(env).find((workspace) => workspace.origin === origin);
     if (!selected?.invites) return json({ error: "This workspace is unavailable." }, 404);
-    const headers = new Headers({ origin: url.origin });
-    for (const field of ["cookie", "sec-fetch-site"]) {
-      const value = request.headers.get(field);
-      if (value !== null) headers.set(field, value);
-    }
-    const identityRequest = new Request(url, { method: "POST", headers });
-    const boundAttempt = await env.HOME_BROWSER.inviteAttempt(identityRequest, selected.origin, selected.id, attempt);
+    const identityRequest = inviteIdentityRequest(request, url);
+    const boundAttempt = await home.inviteAttempt(identityRequest, selected.origin, selected.id, attempt);
     if (!boundAttempt) return json({ error: "Sign in to Home." }, 401);
     if (!await selected.invites.consume(receipt, boundAttempt, url.origin, selected.origin)) {
       return json({ error: "This invitation continuation is no longer available." }, 409);
     }
-    return json({ workspace: selected.id, name: selected.name, href: selected.origin + "/" });
+    const kept = await home.inviteSelection(identityRequest, {
+      workspace: selected.id, origin: selected.origin, receiptHash: await sha256(receipt), attemptHash: boundAttempt,
+    });
+    if (!kept) return json({ error: "Sign in to Home." }, 401);
+    return json(invitedWorkspace(selected));
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.message }, error.status);
     return json({ error: "Home is unavailable." }, 503);

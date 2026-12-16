@@ -9,7 +9,7 @@ export interface Workspace {
   name: string;
   origin: string;
   service: { fetch(request: Request): Promise<Response> };
-  invites?: { consume(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<boolean> };
+  invites?: Pick<import("../../src/index.ts").WorkspaceHomeInvites, "consume" | "resume">;
 }
 
 type Configured = { name: string; origin: string; binding: string; home_invite_binding?: string };
@@ -17,7 +17,7 @@ export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
   HOME_ENABLED?: string;
   HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt">;
+  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt" | "inviteSelection">;
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
 
