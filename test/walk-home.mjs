@@ -518,9 +518,9 @@ try {
         await click(".home-agents", "Send a hello");
         await until('document.querySelector("main").innerText.includes("reply directly to your hello")');
 
-        const person = await service.signIn(address);
-        const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", person.cookie, {})).json()).rooms;
-        const [question] = (await (await service.call("conversations/read", person.cookie, { room: agentRoom, peek: true })).json()).messages;
+        const account = await service.signIn(address);
+        const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms;
+        const [question] = (await (await service.call("conversations/read", account.cookie, { room: agentRoom, peek: true })).json()).messages;
         const reply = "Hello from the fixture agent";
         await tool("say", { workspace: "home", room: agentRoom, re: question.seq, body: reply });
         await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
@@ -562,8 +562,7 @@ try {
         await click(".home-new-chat", "Cancel");
         await until(ready);
 
-        // Seed an authorized private room in storage, with no OAuth or external email.
-        const account = await service.signIn(address);
+        // Seed an authorized private room with the same signed-in account.
         const who = await (await service.call("conversations/hello", account.cookie, {})).json();
         const other = service.directory.provisionHomeHolder(crypto.randomUUID());
         const room = "dm-home-" + (await sha256(account.accountId)).slice(0, 32) + "-" + "d".repeat(24);
