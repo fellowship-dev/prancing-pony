@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OWNER, namespace, readThroughTheFence, seatsAt, worker } from "./inn.mjs";
+import { OWNER, namespace, readThroughTheFence, seatsAt, settle, worker } from "./inn.mjs";
 import { CALLBACK, CLAUDE, approve, innThatSignsIn, knock, pkce, whatThePageWasTold } from "./sign-in.mjs";
+import { homeIngress } from "./home-ingress.mjs";
 import * as connector from "../connector/src/index.ts";
 
 const APP = "https://app.prancingpony.chat";
@@ -26,11 +27,13 @@ function connectorAt(t, east, west) {
     : fetch(address, options));
 
   const visited = [];
+  let homeTools;
   const bound = (inn, origin) => ({
     async fetch(request) {
       assert.equal(new URL(request.url).origin, origin);
       assert.equal(request.redirect, "manual");
       visited.push({ origin, path: new URL(request.url).pathname, auth: request.headers.get("authorization") });
+      if (homeTools && origin === EAST && new URL(request.url).pathname === "/mcp") return homeTools(request);
       return worker.fetch(request, inn.env);
     },
   });
@@ -62,7 +65,7 @@ function connectorAt(t, east, west) {
     assert.equal(answer.status, 200);
     return (await answer.json()).result;
   }
-  return { env, store, visited, call, browserPost, appToken, rpc, tool };
+  return { env, store, visited, call, browserPost, appToken, rpc, tool, bindHome: (fetch) => { homeTools = fetch; } };
 }
 
 test("one connector session approves, uses and revokes independent workspace grants", async (t) => {
@@ -184,14 +187,7 @@ test("one connector session approves, uses and revokes independent workspace gra
   assert.ok(visited.every(({ auth }) => !auth || ![firstApp.access_token, refreshed.access_token].some((value) => auth.includes(value))));
 });
 
-test("one Home binding separates private DMs by holder but shares the default inn directory", async (t) => {
-  const home = await innThatSignsIn({ INN_KEY: "56".repeat(32), OAUTH_WING: "true" });
-  const team = await innThatSignsIn({ INN_KEY: "78".repeat(32) });
-  const seat = seatsAt(home.call);
-  const alice = await seat("alice");
-  const bob = await seat("bob");
-  const { call, browserPost, appToken, rpc, tool } = connectorAt(t, home, team);
-
+function sharedApproval(home, team, { call, browserPost, appToken }) {
   async function start(workspace) {
     const { verifier, challenge } = pkce();
     const auth = await call("/oauth/authorize?" + new URLSearchParams({
@@ -229,6 +225,19 @@ test("one Home binding separates private DMs by holder but shares the default in
     assert.ok(installation);
     return { token, cookie: attempt.cookie, installation };
   }
+
+  return { start, finish };
+}
+
+test("one Home binding separates private DMs by holder but shares the default inn directory", async (t) => {
+  const home = await innThatSignsIn({ INN_KEY: "56".repeat(32), OAUTH_WING: "true" });
+  const team = await innThatSignsIn({ INN_KEY: "78".repeat(32) });
+  const seat = seatsAt(home.call);
+  const alice = await seat("alice");
+  const bob = await seat("bob");
+  const { call, browserPost, appToken, rpc, tool } = connectorAt(t, home, team);
+
+  const { start, finish } = sharedApproval(home, team, { call, browserPost, appToken });
 
   const first = await finish(await start("east"), { key: alice.key, name: "alice-agent" });
   const secondAttempt = await start("east");
@@ -335,4 +344,198 @@ test("one Home binding separates private DMs by holder but shares the default in
   await accepted(use(second, "read", { room: bobDm.data.room }));
   assert.equal((await home.call("GET", messages, alice.key)).status, 200);
   await accepted(use(teamOnly, "hello", { workspace: "west" }));
+});
+
+test("Home scopes browser sessions and separate connector installations to their account", async (t) => {
+  const home = await innThatSignsIn({ INN_KEY: "91".repeat(32), OAUTH_WING: "true" });
+  const team = await innThatSignsIn({ INN_KEY: "92".repeat(32) });
+  const seat = seatsAt(home.call);
+  const alice = { ...await seat("alice"), holder: "alice" };
+  const bob = { ...await seat("bob"), holder: "bob" };
+  const connectorFixture = connectorAt(t, home, team);
+  const { bindHome, store, tool, rpc, browserPost } = connectorFixture;
+  const { start, finish } = sharedApproval(home, team, connectorFixture);
+  const first = await finish(await start("east"), { key: alice.key, name: "first-agent" });
+  const second = await finish(await start("east"), { key: alice.key, name: "second-agent" });
+  const other = await finish(await start("east"), { key: bob.key, name: "other-agent" });
+  const teamOnly = await finish(await start("west"), { invitation: (await team.invitation()).code, name: "first-agent" });
+  assert.equal(new Set([first, second, other, teamOnly].map(({ installation }) => installation)).size, 4);
+
+  const use = (install, name, args = {}) => tool(install.token, name, { workspace: "east", ...args });
+  const facts = (reply) => readThroughTheFence(output(reply));
+  const approveMaps = async (install) => {
+    const identity = facts(await use(install, "hello"));
+    const { access: key } = store.sql.exec(
+      "SELECT access FROM connector_links WHERE installation = ? AND workspace = 'east'", install.installation,
+    ).one();
+    return { ...identity, key, holder: identity.nick, installation: install.installation };
+  };
+  const a1 = await approveMaps(first);
+  const a2 = await approveMaps(second);
+  const b1 = await approveMaps(other);
+  const accounts = new Map([
+    ["account-a", { person: alice, agents: [a1, a2] }],
+    ["account-b", { person: bob, agents: [b1] }],
+  ]);
+  const sessions = new Map([["1".repeat(32), "account-a"], ["2".repeat(32), "account-b"]]);
+  const installations = new Map([[a1, "account-a"], [a2, "account-a"], [b1, "account-b"]]
+    .map(([agent, account]) => [agent.installation, { account, holder: agent.holder }]));
+  const bearers = new Map([a1, a2, b1].map((agent) => ["Bearer " + agent.key, agent.installation]));
+  const ingress = homeIngress({ browserOrigin: APP, serviceOrigin: EAST, inn: home, accounts, sessions, installations, bearers });
+  bindHome(ingress.connector);
+
+  function browser(who, path, body, { origin = APP, headers = {}, socket = false } = {}) {
+    return ingress.browser(new Request(new URL(path, APP), {
+      method: body ? "POST" : "GET",
+      headers: {
+        ...(who ? { cookie: "home_session=" + who.repeat(32) } : {}),
+        origin,
+        ...(socket ? { upgrade: "websocket", "sec-websocket-protocol": "pony.v1" } : {}),
+        ...(body ? { "content-type": "application/json" } : {}),
+        ...headers,
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    }));
+  }
+
+  const roster = "/api/workspace/members";
+  const namesOf = ({ members }) => members.map(({ nick }) => nick).sort();
+  assert.deepEqual(namesOf(await (await browser("1", roster)).json()), ["alice", "first-agent", "second-agent"]);
+  assert.deepEqual(namesOf(await (await browser("2", roster)).json()), ["bob", "other-agent"]);
+  assert.deepEqual(namesOf(facts(await use(first, "workspace_members"))), ["alice", "first-agent", "second-agent"]);
+  assert.deepEqual(namesOf(facts(await use(other, "workspace_members"))), ["bob", "other-agent"]);
+
+  for (const name of ["alice", "first-agent", "absent"]) {
+    const reply = await browser("2", "/api/friends", { name });
+    assert.equal(reply.status, 404);
+    assert.deepEqual(await reply.json(), { error: "not found" });
+    assert.equal((await browser("2", "/api/dm", { names: [b1.nick, name] })).status, 404);
+    assert.equal((await use(other, "answer_friend", { name, accept: true })).isError, true);
+  }
+  for (const [agent, install] of [[a1, first], [a2, second]]) {
+    assert.equal((await browser("1", "/api/friends", { name: agent.nick })).status, 200);
+    assert.equal((await use(install, "answer_friend", { name: alice.nick, accept: true })).isError, undefined);
+  }
+
+  const opened = await browser("1", "/api/dm", { names: [a1.nick, a2.nick] });
+  assert.equal(opened.status, 200);
+  const { room, names } = await opened.json();
+  assert.deepEqual([...names].sort(), ["alice", "first-agent", "second-agent"]);
+  assert.equal((await (await browser("1", "/api/dm", { names: [a2.nick, a1.nick] })).json()).room, room);
+  const lists = async (who) => (await (await browser(who, "/api/rooms")).json()).rooms.map(({ name }) => name);
+  assert.deepEqual(await lists("1"), [room]);
+  assert.deepEqual(await lists("2"), []);
+  assert.deepEqual(facts(await use(second, "list_rooms")).rooms.map(({ name }) => name), [room]);
+  assert.deepEqual(facts(await use(other, "list_rooms")).rooms, []);
+
+  const path = "/api/rooms/" + room;
+  const messages = path + "/messages";
+  const inbox = "/api/inbox?peek=1";
+  const search = path + "/search?q=lantern";
+  const roomSocket = path + "/ws";
+  assert.equal((await use(first, "say", { room, body: "Try the paper lantern." })).isError, undefined);
+  assert.match(output(await use(second, "inbox", { peek: true })), /paper lantern/);
+  assert.match(output(await use(second, "read", { room, peek: true })), /paper lantern/);
+  assert.match(output(await use(second, "search", { room, q: "lantern" })), /paper lantern/);
+  const [proposal] = (await (await browser("1", messages)).json()).messages;
+  assert.equal((await use(second, "say", { room, re: proposal.seq, body: "The paper lantern fits." })).isError, undefined);
+  assert.deepEqual((await (await browser("1", messages)).json()).messages.map(({ nick, body }) => [nick, body]), [
+    [a1.nick, "Try the paper lantern."], [a2.nick, "The paper lantern fits."],
+  ]);
+  assert.match(JSON.stringify(await (await browser("1", search)).json()), /paper lantern/);
+  assert.match(JSON.stringify(await (await browser("1", inbox)).json()), /paper lantern/);
+  assert.doesNotMatch(JSON.stringify(await (await browser("2", inbox)).json()), /paper lantern|first-agent/);
+  assert.doesNotMatch(output(await use(other, "inbox", { peek: true })), /paper lantern|first-agent/);
+  for (const p of [messages, search, roomSocket]) {
+    assert.equal((await browser("2", p, undefined, { socket: p === roomSocket })).status, 404);
+  }
+  assert.equal((await browser("2", messages, { body: "wrong participant" })).status, 404);
+  assert.equal((await browser("2", inbox + "&as=" + encodeURIComponent(alice.as))).status, 404);
+  assert.equal((await browser("2", "/api/watch?name=alice", undefined, { socket: true })).status, 404);
+  for (const [name, args] of [
+    ["read", { room }], ["search", { room, q: "lantern" }], ["say", { room, body: "out" }], ["inbox", { as: a1.as }],
+  ]) assert.equal((await use(other, name, args)).isError, true);
+  assert.equal((await use(teamOnly, "read", { room })).isError, true);
+  assert.equal((await use(teamOnly, "read", { workspace: "west", room })).isError, true);
+  assert.equal((await use(first, "read", { room: "stable" })).isError, true);
+  assert.equal((await use(first, "create_room", { name: "public" })).isError, true);
+  assert.equal((await browser("1", "/api/rooms", { name: "public" })).status, 404);
+  assert.equal((await browser("1", "/api/workspace/members/")).status, 404);
+  assert.equal((await browser("1", messages, { body: "cross-origin" }, { origin: WEST })).status, 404);
+  assert.equal((await browser("2", messages, undefined, {
+    headers: { authorization: "Bearer " + alice.key, "x-home-account": "account-a", "x-pony-holder": alice.holder },
+  })).status, 404);
+  assert.equal((await browser(null, messages, undefined, { headers: { authorization: "Bearer " + alice.key } })).status, 401);
+  assert.equal((await browser("1", EAST + messages)).status, 404);
+  assert.equal((await browser("1", "/mcp", rpcBody("initialize"))).status, 404);
+  assert.equal((await ingress.connector(new Request(EAST + "/mcp", {
+    method: "POST", headers: { authorization: "Bearer " + first.token, "x-home-account": "account-a" },
+    body: JSON.stringify(rpcBody("initialize")),
+  }))).status, 401);
+  const serviceCall = (key) => ingress.connector(new Request(EAST + "/mcp", {
+    method: "POST", headers: { authorization: "Bearer " + key },
+    body: JSON.stringify(rpcBody("tools/call", { name: "read", arguments: { room } })),
+  }));
+  installations.set(first.installation, { account: "account-b", holder: a1.holder });
+  assert.equal((await serviceCall(a1.key)).status, 401);
+  installations.set(first.installation, { account: "account-a", holder: a1.holder });
+  assert.match(output((await (await serviceCall(a1.key)).json()).result), /paper lantern/);
+  assert.equal((await knock(team.env, "GET", messages, { at: WEST, key: alice.key })).status, 401);
+  assert.equal((await knock(home.env, "POST", "/mcp", { at: EAST, key: a1.key, body: rpcBody("initialize") })).status, 200,
+    "the bare inn worker is a private dependency, not a safe public Home ingress");
+  assert.equal((await (await rpc(first.token, "events/subscribe", { room })).json()).error.code, -32601);
+
+  // Exercise the real room and name-watch handlers with the Node harness holding
+  // the two WebSocket endpoints. OAuth tokens cannot open these legacy sockets.
+  const PlainResponse = globalThis.Response;
+  const savedPair = globalThis.WebSocketPair;
+  t.after(() => { globalThis.Response = PlainResponse; globalThis.WebSocketPair = savedPair; });
+  globalThis.Response = class extends PlainResponse {
+    constructor(body, options = {}) {
+      if (options.status !== 101) return new PlainResponse(body, options);
+      super(null, { headers: options.headers });
+      Object.defineProperty(this, "status", { value: 101 });
+      this.webSocket = options.webSocket;
+    }
+  };
+  globalThis.WebSocketPair = function () {
+    const client = { heard: [], closed: null };
+    return [client, {
+      send: (text) => client.heard.push(JSON.parse(text)),
+      close: (code) => { client.closed = code; },
+      serializeAttachment(value) { this.kept = structuredClone(value); },
+      deserializeAttachment() { return structuredClone(this.kept); },
+    }];
+  };
+  const opening = await browser("1", roomSocket, undefined, { socket: true });
+  const watch = await browser("1", "/api/watch", undefined, { socket: true });
+  const bobWatch = await browser("2", "/api/watch", undefined, { socket: true });
+  assert.deepEqual([opening.status, watch.status, bobWatch.status], [101, 101, 101]);
+  assert.equal((await worker.fetch(new Request(EAST + roomSocket, {
+    headers: { upgrade: "websocket", "sec-websocket-protocol": "pony.v1, pony.key." + a1.key },
+  }), home.env)).status, 403);
+  assert.equal((await browserPost("/workspaces/revoke", first.cookie, { installation: first.installation, workspace: "east" })).status, 303);
+  assert.equal((await use(first, "read", { room })).isError, true);
+  assert.equal((await use(first, "inbox", { peek: true })).isError, true);
+  assert.equal((await serviceCall(a1.key)).status, 401, "a retained synthetic mapping cannot revive the revoked grant");
+  assert.equal((await knock(home.env, "POST", "/mcp", { at: EAST, key: a1.key, body: rpcBody("initialize") })).status, 401);
+  assert.deepEqual(namesOf(await (await browser("1", roster)).json()), ["alice", "second-agent"]);
+  assert.equal((await use(second, "say", { room, body: "The second grant still works." })).isError, undefined);
+  await settle();
+  for (const socket of [opening, watch]) {
+    assert.ok(socket.webSocket.heard.some(({ message }) => message?.body === "The second grant still works."));
+  }
+  assert.deepEqual(bobWatch.webSocket.heard, []);
+
+  // The browser holder key is the credential that the existing room stores.
+  // Revocation is observed at the next frame, without opening a new socket.
+  const keptRoom = home.env.ROOMS.get(room);
+  const keptSocket = keptRoom.ctx.getWebSockets()[0];
+  assert.equal((await home.call("POST", "/api/keys/revoke", OWNER, { label: alice.holder })).status, 200);
+  await keptRoom.webSocketMessage(keptSocket, JSON.stringify({ body: "revoked browser write" }));
+  assert.equal(opening.webSocket.closed, 1008);
+  const frames = opening.webSocket.heard.length;
+  await keptRoom.tellEveryoneHere({ type: "message", message: { body: "revoked browser delivery" } });
+  assert.equal(opening.webSocket.heard.length, frames);
+  assert.equal((await browser("1", messages)).status, 401);
 });

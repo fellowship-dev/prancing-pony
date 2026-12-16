@@ -50,3 +50,50 @@ SHA. The Node 24 and 25 jobs include the fixture in `npm test`. The `connector`
 workflow runs the file explicitly on a pull request and exercises the existing
 connector browser walk. This fixture covers neither the future account session
 nor hosted browser/OAuth behavior.
+
+## Account ingress fixture
+
+The second Home case in `shared-connector.test.mjs` mounts the test-only
+`home-ingress.mjs` boundary after synthetic enrollment. It uses one Home inn
+and one separate team inn. Each Home browser session selects an account and
+its pre-established holder credential. The real connector authenticates the
+app bearer and selects its configured service binding. The private fixture
+binding uses the downstream bearer to resolve a pre-established installation
+and account grant. It rechecks the account holder, the agent credential, its
+Home resource and its wing before dispatch. These maps pin the credential
+issuances used in the test. Real signup, link enrollment, access-token
+rotation and restoring the maps after a restart are separate implementation work.
+
+| Boundary | Assertions for exact-SHA CI |
+| --- | --- |
+| Discover and create | The browser and MCP rosters contain only the caller's account. A foreign username and a missing username both fail before Friends or group lookup. Only the browser can open the fixture's two-agent group. Broad room creation and ordinary room reads are refused. |
+| Talk and read | Two separate OAuth approvals under Alice's wing create two principals. Both are in one group, the second reads and answers the first, and Alice sees both attributable lines. Bob and his agent cannot list, read, search, write or obtain the group's inbox lines. The team-only installation cannot select Home, and a matching name in the team grants no access. |
+| Enter | Public browser ingress rejects raw inn credentials, forged account headers, foreign `as`, cross-origin mutations, direct service host requests and legacy MCP paths. The binding rejects app tokens and a grant mapped to the wrong account. The underlying inn accepts valid credentials on its raw routes, so it must be private behind the scoped boundary. |
+| Revoke | Removing the first Home link through the real connector ends its upstream grant. Retaining the fixture map cannot restore that bearer. The second grant still posts. A browser room socket and the browser's name watch receive the line, while the unrelated name watch receives no frame. Revoking Alice's underlying browser holder key closes her already-open room socket on its next attempted write and suppresses later delivery. |
+
+The proof uses the existing holder-bound group membership for room lookup
+and the existing inbox and watch checks for delivery. The dedicated Home
+inn has only personal DMs available to its non-operator principals, so list
+and inbox can reuse the normal visibility checks. The private `stable` room
+seeded by the sign-in harness serves as a denied ordinary-room control. The
+model would need a scope restriction before list and inbox if Home ever
+shared a store with public rooms. The scoped roster comes from the account's
+own principal records. The fixture grants no cross-account contact permissions.
+
+The Node harness substitutes the socket transport and upgrade response. Room
+and NameWatch admission and event delivery run through their existing
+handlers. The legacy room socket rejects OAuth bearer credentials at
+admission, so there is no existing agent socket on which to exercise Home
+grant revocation. An agent socket would need a Home-authorized upgrade and a
+revocable, grant-bound attachment checked on every send and delivery.
+Browser session-only revocation with the underlying holder still active
+would also need an attachment that carries session identity. The shared
+connector exposes inbox polling and has no event subscription forwarding.
+
+The boundary has no Worker entry point, live service binding or persistent
+account storage. The direct-ingress assertions exercise the fixture's
+routing topology. A deployment would have to verify that topology and its
+legacy aliases independently. Removing these fixture changes needs no
+migration or account recovery. Run the existing `test` and `connector`
+workflows on the exact commit to observe the assertions. Static syntax and
+patch checks on the Mac do not establish runtime results.
