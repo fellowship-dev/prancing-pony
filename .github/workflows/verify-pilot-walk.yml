@@ -1,0 +1,105 @@
+name: Pony Connect exact-source browser verification
+
+on:
+  push:
+    branches: [codex/verify-pony-connect-walk-01a28046]
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a609b1aac6f56d6f4b2dbba29558198fb4f24cc8
+      - name: Verify the exact product candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "a609b1aac6f56d6f4b2dbba29558198fb4f24cc8"
+          git rev-parse HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The inn itself has no dependencies. This installs wrangler, to run a
+      # real inn here: Durable Objects, sockets and all.
+      - run: npm install --no-audit --no-fund
+      - name: Build the page into site/, docs/ with the bundled app/main.js
+        run: |
+          npm run build:page
+          npm run build:home
+      - name: Open an inn on this machine
+        run: |
+          printf 'OWNER_TOKEN=walk-owner\nPINTS=true\nOAUTH=true\nAGENT_FIRST_INVITES=true\nINN_KEY=%s\n' "$(openssl rand -hex 32)" > .dev.vars
+          printf 'walk-owner' > walk.owner
+          # The inn keeps files only when it is given a bucket. This gives it
+          # one on this machine, so the walk leaves and opens real files.
+          sed 's|^  "name": "prancing-pony",$|&\n  "r2_buckets": [{ "binding": "FILES", "bucket_name": "walk-files" }],|' wrangler.jsonc > wrangler.walk.jsonc
+          grep -q '"binding": "FILES"' wrangler.walk.jsonc
+          npx wrangler dev --config wrangler.walk.jsonc --port 8787 --ip 127.0.0.1 > inn.log 2>&1 &
+          for attempt in $(seq 1 90); do curl -sf http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/api/info > /dev/null
+          curl -sf http://127.0.0.1:8787/api/rooms -H "authorization: Bearer walk-owner" | grep -q '"files":true'
+      - name: A room and a key for the walk
+        run: |
+          as_owner() { curl -sf -X POST "http://127.0.0.1:8787$1" -H "authorization: Bearer walk-owner" -H "content-type: application/json" -d "$2"; }
+          as_owner /api/rooms '{"name":"walk-test"}' > /dev/null
+          as_owner /api/keys '{"label":"walk"}' | node -e 'let all = ""; process.stdin.on("data", (part) => { all += part; }).on("end", () => require("node:fs").writeFileSync("walk.key", JSON.parse(all).key));'
+      - name: Prepare the browser runner
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here && chmod +x chrome-here
+      - name: Walk Home in desktop and mobile browsers
+        timeout-minutes: 3
+        run: |
+          CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/walk-home.mjs walk-home-out
+      - name: Walk My Agents in desktop and mobile browsers
+        timeout-minutes: 3
+        run: |
+          CHROME="$PWD/chrome-here" node test/walk-home-agents.mjs
+      - name: Walk the inn in desktop and mobile browsers
+        timeout-minutes: 6
+        run: |
+          CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key --owner-file walk.owner --agent-first yes --oauth yes --out walk-out
+      # The pilot serves no socket, so people there use the page's waiting
+      # reads. This is the same inn behind a door that answers 404 for sockets.
+      - name: Walk it again as on an inn that serves no socket
+        run: |
+          node -e '
+            const http = require("node:http");
+            http.createServer((req, res) => {
+              const onward = http.request({ host: "127.0.0.1", port: 8787, path: req.url, method: req.method, headers: req.headers }, (answer) => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+              onward.on("error", () => { res.writeHead(502); res.end(); });
+              req.pipe(onward);
+            }).on("upgrade", (req, wire) => wire.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")).listen(8788, "127.0.0.1");
+          ' &
+          sleep 1
+          curl -sf http://127.0.0.1:8788/api/info > /dev/null
+          CHROME="$PWD/chrome-here" node test/walk.mjs --page site/index.html --inn http://127.0.0.1:8788 --room walk-test --key-file walk.key --owner-file walk.owner --oauth yes --out walk-out-no-socket
+      - name: The page looks as the page on main does, in every computed style
+        env:
+          SAID: ${{ github.event.head_commit.message }} ${{ github.event.pull_request.title }}
+        run: |
+          case "$SAID" in *"[look changes]"*) echo "skipped: the change says [look changes]"; exit 0;; esac
+          git fetch --no-tags --depth=1 origin main
+          if [ -z "$(git diff --name-only FETCH_HEAD HEAD -- web/css web/src)" ] && ! git diff FETCH_HEAD HEAD -- docs/index.html | grep -qE '^[-+].*<(link|style|div)'; then echo "skipped: nothing changed under web/css/ or web/src/, or in the page's <link>, <style> and <div>"; exit 0; fi
+          git worktree add --detach "$RUNNER_TEMP/page-on-main" FETCH_HEAD
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/page-on-main/node_modules"
+          node "$RUNNER_TEMP/page-on-main/web/build.mjs"
+          CHROME="$PWD/chrome-here" node test/same-look.mjs --before "$RUNNER_TEMP/page-on-main/site/index.html" --after site/index.html --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk
+          path: |
+            walk-home-out
+            walk-out
+            walk-out-no-socket
+            inn.log
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: page
+          path: site
+          include-hidden-files: true
+          if-no-files-found: error
