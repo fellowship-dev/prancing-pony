@@ -40,7 +40,10 @@ try {
       const frame = () => run("new Promise(requestAnimationFrame)");
       const key = async (name, code) => {
         for (const type of ["keyDown", "keyUp"]) {
-          await cdp("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code });
+          await cdp("Input.dispatchKeyEvent", {
+            type, key: name, code: name, windowsVirtualKeyCode: code,
+            ...(name === "Enter" && type === "keyDown" ? { text: "\r", unmodifiedText: "\r" } : {}),
+          });
         }
         await frame();
       };
