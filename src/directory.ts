@@ -186,6 +186,7 @@ export interface LinkedHomeSeat {
   name: string;
   runtime: string;
   disconnectedAt: number | null;
+  retryable: boolean;
 }
 
 interface HomeAgentRow {
@@ -221,8 +222,13 @@ export class Directory extends DurableObject {
         id TEXT PRIMARY KEY, inn TEXT NOT NULL, holder TEXT NOT NULL, account_id TEXT NOT NULL,
         installation TEXT NOT NULL UNIQUE, name TEXT NOT NULL, runtime TEXT NOT NULL, attempt TEXT NOT NULL UNIQUE,
         seat_approved_at INTEGER NOT NULL, confirmed_at INTEGER NOT NULL, disconnected_at INTEGER,
+        reservation_expires INTEGER NOT NULL, released_at INTEGER, checked_in_at INTEGER,
         UNIQUE (inn, holder)
       )`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS home_seat_link_installations (
+        installation TEXT PRIMARY KEY, attempt TEXT NOT NULL UNIQUE, agent TEXT NOT NULL
+      )`);
+      this.sql.exec("CREATE INDEX IF NOT EXISTS home_seat_link_installations_agent ON home_seat_link_installations (agent)");
     }
     if (env.HOME_SEAT_LINK_HOLDER && env.HOME_STORAGE !== "true") {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS home_seat_link_attempts (
@@ -848,8 +854,11 @@ export class Directory extends DurableObject {
       const generation: { hash: string } | undefined = this.sql.exec("SELECT hash FROM keys WHERE label = ?", holder).toArray()[0];
       if (!generation || !this.exactHomeSeat(holder, nick, generation.hash)) return false;
       this.sql.exec("DELETE FROM home_seat_link_attempts WHERE expires <= ?", now);
-      const pending = this.sql.exec("SELECT 1 FROM home_seat_link_attempts WHERE holder = ?", holder).toArray()[0];
-      if (pending) return false;
+      const pending: { account_id: string; installation: string } | undefined = this.sql.exec(
+        "SELECT account_id, installation FROM home_seat_link_attempts WHERE holder = ?", holder,
+      ).toArray()[0];
+      if (pending && (pending.account_id !== target.accountId || pending.installation === target.installation)) return false;
+      if (pending) this.sql.exec("DELETE FROM home_seat_link_attempts WHERE holder = ?", holder);
       this.sql.exec("INSERT INTO home_seat_link_attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
         attempt, holder, nick, generation.hash, target.accountId, target.installation, target.clientId, target.runtime, now + 10 * A_MINUTE_MS);
       return true;
@@ -880,40 +889,76 @@ export class Directory extends DurableObject {
       ? { holder: row.holder, name: row.nick, approvedAt: row.approved_at, expires: row.expires } : null;
   }
 
-  confirmHomeSeatLink(attempt: string, target: HomeSeatLinkTarget, proof: HomeSeatProof): boolean {
-    if (this.env.HOME_STORAGE !== "true") return false;
+  confirmHomeSeatLink(attempt: string, target: HomeSeatLinkTarget, proof: HomeSeatProof, expires: number): string[] | null {
+    if (this.env.HOME_STORAGE !== "true") return null;
     return this.ctx.storage.transactionSync(() => {
       const now = Date.now();
-      if (proof.expires <= now || this.homeAgentFor(target.installation)) return false;
-      const kept: { account_id: string; installation: string; attempt: string; disconnected_at: number | null } | undefined =
-        this.sql.exec("SELECT account_id, installation, attempt, disconnected_at FROM home_seat_links WHERE inn = ? AND holder = ?",
-          proof.inn, proof.holder).toArray()[0];
-      if (kept) {
-        return kept.account_id === target.accountId && kept.installation === target.installation &&
-          kept.attempt === attempt && kept.disconnected_at === null;
+      if (proof.expires <= now || expires <= now || this.homeAgentFor(target.installation)) return null;
+      const kept: { id: string; account_id: string; installation: string; attempt: string; disconnected_at: number | null;
+        reservation_expires: number; released_at: number | null; checked_in_at: number | null } | undefined =
+        this.sql.exec(`SELECT id, account_id, installation, attempt, disconnected_at, reservation_expires, released_at, checked_in_at
+          FROM home_seat_links WHERE inn = ? AND holder = ?`, proof.inn, proof.holder).toArray()[0];
+      if (kept && (kept.account_id !== target.accountId || kept.disconnected_at !== null)) return null;
+      if (kept?.installation === target.installation) {
+        return kept.attempt === attempt && kept.released_at === null && kept.reservation_expires > now
+          ? this.previousSeatInstallations(kept.id, target.installation) : null;
       }
-      const occupied = this.sql.exec("SELECT 1 FROM home_seat_links WHERE installation = ? OR attempt = ?",
+      if (kept && (kept.checked_in_at !== null || (kept.released_at === null && kept.reservation_expires > now))) return null;
+      const occupied = this.sql.exec("SELECT 1 FROM home_seat_link_installations WHERE installation = ? OR attempt = ?",
         target.installation, attempt).toArray()[0];
-      if (occupied) return false;
-      this.sql.exec(`INSERT INTO home_seat_links
-        (id, inn, holder, account_id, installation, name, runtime, attempt, seat_approved_at, confirmed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        "agent-" + hashNobodyHolds().slice(0, 18), proof.inn, proof.holder, target.accountId,
-        target.installation, proof.name, target.runtime, attempt, proof.approvedAt, now);
+      if (occupied) return null;
+      const id = kept?.id ?? "agent-" + hashNobodyHolds().slice(0, 18);
+      if (kept) {
+        this.sql.exec(`UPDATE home_seat_links SET installation = ?, name = ?, runtime = ?, attempt = ?,
+          seat_approved_at = ?, confirmed_at = ?, reservation_expires = ?, released_at = NULL WHERE id = ?`,
+          target.installation, proof.name, target.runtime, attempt, proof.approvedAt, now, expires, id);
+      } else {
+        this.sql.exec(`INSERT INTO home_seat_links
+          (id, inn, holder, account_id, installation, name, runtime, attempt, seat_approved_at, confirmed_at, reservation_expires)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, proof.inn, proof.holder, target.accountId, target.installation, proof.name,
+          target.runtime, attempt, proof.approvedAt, now, expires);
+      }
+      this.sql.exec("INSERT INTO home_seat_link_installations VALUES (?, ?, ?)", target.installation, attempt, id);
       this.sql.exec("DELETE FROM home_agent_attempts WHERE installation = ?", target.installation);
-      return true;
+      return this.previousSeatInstallations(id, target.installation);
     });
+  }
+
+  private previousSeatInstallations(agent: string, installation: string): string[] {
+    const rows: { installation: string }[] = this.sql.exec(
+      "SELECT installation FROM home_seat_link_installations WHERE agent = ? AND installation <> ?", agent, installation,
+    ).toArray();
+    return rows.map((row) => row.installation);
   }
 
   linkedHomeSeats(accountId: string): LinkedHomeSeat[] {
     if (this.env.HOME_STORAGE !== "true") return [];
-    return this.sql.exec(`SELECT installation, id, name, runtime, disconnected_at AS disconnectedAt
-      FROM home_seat_links WHERE account_id = ? ORDER BY id`, accountId).toArray();
+    const rows: (Omit<LinkedHomeSeat, "retryable"> & { retryable: number })[] = this.sql.exec(`SELECT installation, id, name, runtime,
+      disconnected_at AS disconnectedAt, (checked_in_at IS NULL AND disconnected_at IS NULL AND
+        (released_at IS NOT NULL OR reservation_expires <= ?)) AS retryable
+      FROM home_seat_links WHERE account_id = ? ORDER BY id`, Date.now(), accountId).toArray();
+    return rows.map((row) => ({ ...row, retryable: !!row.retryable }));
   }
 
   hasLinkedHomeSeat(installation: string): boolean {
     if (this.env.HOME_STORAGE !== "true") return false;
-    return !!this.sql.exec("SELECT 1 FROM home_seat_links WHERE installation = ?", installation).toArray()[0];
+    return !!this.sql.exec("SELECT 1 FROM home_seat_link_installations WHERE installation = ?", installation).toArray()[0];
+  }
+
+  checkInLinkedHomeSeat(accountId: string, installation: string, agent: string): boolean {
+    if (this.env.HOME_STORAGE !== "true") return false;
+    const now = Date.now();
+    return this.sql.exec(`UPDATE home_seat_links SET checked_in_at = COALESCE(checked_in_at, ?)
+      WHERE account_id = ? AND installation = ? AND id = ? AND disconnected_at IS NULL AND released_at IS NULL
+        AND (checked_in_at IS NOT NULL OR reservation_expires > ?)`, now, accountId, installation, agent, now).rowsWritten > 0;
+  }
+
+  releaseLinkedHomeSeat(accountId: string, installation: string): void {
+    if (this.env.HOME_STORAGE !== "true") return;
+    this.sql.exec(`UPDATE home_seat_links SET released_at = COALESCE(released_at, ?)
+      WHERE account_id = ? AND installation = ? AND checked_in_at IS NULL AND disconnected_at IS NULL`,
+      Date.now(), accountId, installation);
   }
 
   disconnectLinkedHomeSeat(accountId: string, installation: string): boolean {

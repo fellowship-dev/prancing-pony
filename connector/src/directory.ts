@@ -19,7 +19,7 @@ type HomeSetupRow = HomeStart & {
 type AgentChoice = { accountId: string; session: string; agent: string; name: string; runtime: "codex" | "other"; create: boolean };
 type AgentSignIn = {
   browser: string; installation: string; app: string; back: string; decision: string;
-  choice: string; approved: number; account: string;
+  choice: string; approved: number; account: string; expires: number;
 };
 type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
@@ -91,7 +91,7 @@ export class ConnectorDirectory extends Directory {
     const now = Date.now();
     const waiting = this.signInWaiting(request, now);
     if (!waiting) return;
-    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved FROM connector_agent_signins
+    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT browser, installation, app, back, decision, choice, approved, expires FROM connector_agent_signins
       WHERE browser = ? AND request = ? AND expires > ? AND approved = 0`, browser, request, now).toArray()[0];
     const runtime = waiting.client_id === CODEX_CLIENT ? "codex" : "other";
     if (attempt) return { ...attempt, runtime, callbackOrigin: new URL(waiting.redirect_uri).origin } as const;
@@ -118,7 +118,9 @@ export class ConnectorDirectory extends Directory {
     const pending = this.agentSignIn(browser, requestHash);
     if (!pending) return null;
     return this.lock(pending.installation + ":home-consent", async () => {
-      const owner = approved ? await pluginHomeBinding(this.env)?.connectOwner(request, pending.installation) : null;
+      const home = pluginHomeBinding(this.env);
+      const owner = approved ? await home?.connectOwner(request, pending.installation) : null;
+      if (!approved) await home?.releaseSeatLink(accountId, pending.installation);
       if (approved && (!owner || owner.accountId !== accountId || owner.session !== session)) return null;
       return this.ctx.storage.transactionSync(() => {
         const now = Date.now();
@@ -181,7 +183,7 @@ export class ConnectorDirectory extends Directory {
     const attempt = this.agentSignIn(browser, requestHash);
     const waiting = attempt && this.signInWaiting(requestHash, Date.now());
     return waiting && waiting.resource === mcpDoorAt(this.env.CONNECTOR_ORIGIN)
-      ? { id: attempt.installation, clientId: waiting.client_id, expires: waiting.expires_at, runtime: attempt.runtime } : null;
+      ? { id: attempt.installation, clientId: waiting.client_id, expires: Math.min(waiting.expires_at, attempt.expires), runtime: attempt.runtime } : null;
   }
 
   async confirmPendingSeatLink(request: Request, browser: string, requestHash: string): Promise<Response | null> {
@@ -190,7 +192,15 @@ export class ConnectorDirectory extends Directory {
     if (!home || !kept) return null;
     return this.lock(kept.id + ":home-consent", async () => {
       const pending = this.pendingSeatLinkInstallation(browser, requestHash);
-      return pending ? home.confirmSeatLink(request, pending) : null;
+      if (!pending) return null;
+      const response = await home.confirmSeatLink(request, pending);
+      if (!response.ok) return response;
+      const { previous } = await response.json() as { previous: string[] };
+      for (const ended of previous) {
+        this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", ended);
+        this.endGrantTokens(ended);
+      }
+      return new Response(null, { status: 204 });
     });
   }
 

@@ -303,9 +303,9 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
   const linkedInstalls = new Set(owner.seatLinks.map(({ installation }) => installation));
   const regular = connections.filter(({ installation }) => !linkedInstalls.has(installation)).map(({ installation, app, name }) =>
     paragraph(name + " · " + app) + form(AGENT_CONNECTIONS, { installation }, "Disconnect"));
-  const exact = owner.seatLinks.map(({ installation, id, name, disconnectedAt }) => {
+  const exact = owner.seatLinks.map(({ installation, id, name, disconnectedAt, retryable }) => {
     const connected = connections.some((connection) => connection.installation === installation && connection.agent === id);
-    const status = disconnectedAt !== null ? "Disconnected" : connected ? "Connected" : "Waiting for app sign-in";
+    const status = disconnectedAt !== null ? "Disconnected" : connected ? "Connected" : retryable ? "Start app sign-in again" : "Waiting for app sign-in";
     return heading(name) + paragraph(status + " · Home management · No room access")
       + (disconnectedAt === null ? form(AGENT_CONNECTIONS, { installation }, "Disconnect") : "");
   });

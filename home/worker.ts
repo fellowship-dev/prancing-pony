@@ -155,6 +155,11 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).activateAgent(start, installation);
   }
 
+  async releaseSeatLink(accountId: string, installation: string): Promise<void> {
+    const env: HomeEnv = this.env;
+    if (signupOnly(env)) await directory(env).releaseLinkedHomeSeat(accountId, installation);
+  }
+
   async disconnectSeatLink(accountId: string, installation: string): Promise<boolean> {
     const env: HomeEnv = this.env;
     return (enabled(env) || signupOnly(env)) && await directory(env).disconnectLinkedHomeSeat(accountId, installation);
@@ -287,8 +292,8 @@ export class HomeAccountDirectory extends DurableObject {
       const verified = await this.verifiedSeatLink(session.accountId, installation, fields);
       if (!verified) return missing();
       const hash = await sha256(verified.attempt);
-      return installation.expires > Date.now() && await directory(env).confirmHomeSeatLink(hash, verified.target, verified.proof)
-        ? answer(200, { approved: true }) : missing();
+      const previous = await directory(env).confirmHomeSeatLink(hash, verified.target, verified.proof, installation.expires);
+      return previous ? answer(200, { approved: true, previous }) : missing();
     } catch (error) {
       if (error instanceof Refused) return answer(error.status, { error: error.message });
       return unavailable();
@@ -346,7 +351,7 @@ export class HomeAccountDirectory extends DurableObject {
     const seatLinks: LinkedHomeSeat[] = await store.linkedHomeSeats(principal.accountId);
     const reserved = !!installation && await store.hasLinkedHomeSeat(installation);
     const agents = reserved
-      ? seatLinks.filter((seat) => seat.installation === installation && seat.disconnectedAt === null)
+      ? seatLinks.filter((seat) => seat.installation === installation && seat.disconnectedAt === null && !seat.retryable)
       : (await store.homeAgentsFor(principal.accountId)).map(({ holder, name }) => ({ id: holder, name }));
     return {
       accountId: principal.accountId, session: await sha256(browserOf(request)),
@@ -358,9 +363,7 @@ export class HomeAccountDirectory extends DurableObject {
     if (!this.#accounts || this.env.HOME_STORAGE !== "true") return false;
     const store = directory(this.env);
     if (await store.hasLinkedHomeSeat(binding.installation)) {
-      const linked: LinkedHomeSeat[] = await store.linkedHomeSeats(binding.accountId);
-      return !binding.create && linked.some(({ installation, id, disconnectedAt }) =>
-        installation === binding.installation && id === binding.agent && disconnectedAt === null);
+      return !binding.create && await store.checkInLinkedHomeSeat(binding.accountId, binding.installation, binding.agent);
     }
     if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, binding.runtime);
     return (await store.homeAgentsFor(binding.accountId)).some(({ holder }) => holder === binding.agent);
