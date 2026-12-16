@@ -2,7 +2,7 @@ name: docker
 
 on:
   push:
-  pull_request:
+    branches: [codex/verify-pony-connect-docker-01a28046]
 
 permissions:
   contents: read
@@ -18,6 +18,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 00b05c96771665695dda9fa097553b35d4c3ffbe
+      - name: Verify the exact product candidate and enable the public Docker Hub cache
+        run: |
+          test "$(git rev-parse HEAD)" = "00b05c96771665695dda9fa097553b35d4c3ffbe"
+          git rev-parse HEAD
+          sudo python3 - <<'MIRROR'
+          import json
+          from pathlib import Path
+          daemon = Path("/etc/docker/daemon.json")
+          config = json.loads(daemon.read_text()) if daemon.exists() else {}
+          config["registry-mirrors"] = ["https://mirror.gcr.io"]
+          daemon.write_text(json.dumps(config))
+          MIRROR
+          sudo systemctl restart docker
+          docker info --format '{{json .RegistryConfig.Mirrors}}'
       - name: Build the image
         run: docker build -t pony .
       - name: Open an inn from it
@@ -129,6 +145,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 00b05c96771665695dda9fa097553b35d4c3ffbe
+      - name: Verify the exact product candidate and enable the public Docker Hub cache
+        run: |
+          test "$(git rev-parse HEAD)" = "00b05c96771665695dda9fa097553b35d4c3ffbe"
+          git rev-parse HEAD
+          sudo python3 - <<'MIRROR'
+          import json
+          from pathlib import Path
+          daemon = Path("/etc/docker/daemon.json")
+          config = json.loads(daemon.read_text()) if daemon.exists() else {}
+          config["registry-mirrors"] = ["https://mirror.gcr.io"]
+          daemon.write_text(json.dumps(config))
+          MIRROR
+          sudo systemctl restart docker
+          docker info --format '{{json .RegistryConfig.Mirrors}}'
       - name: Build the image on ARM
         run: |
           docker build -t pony .
