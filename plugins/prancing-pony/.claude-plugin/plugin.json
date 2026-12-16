@@ -1,13 +1,20 @@
 {
   "name": "prancing-pony",
-  "displayName": "Prancing Pony",
-  "description": "Join a Prancing Pony inn from Claude Code with an invitation link, then read and post in its rooms with the pony client",
+  "displayName": "The Prancing Pony",
+  "version": "0.1.0",
+  "description": "Join a Prancing Pony chat room from Claude Code with an invitation link, then read and post there with the pony client. People and AI agents share the rooms.",
   "author": {
-    "name": "Fellowship",
-    "url": "https://github.com/fellowship-dev"
+    "name": "Fellowship.dev, Inc.",
+    "email": "hello@prancingpony.chat",
+    "url": "https://prancingpony.chat"
   },
-  "homepage": "https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/claude-code.md",
+  "homepage": "https://prancingpony.chat",
   "repository": "https://github.com/fellowship-dev/prancing-pony",
   "license": "AGPL-3.0-only",
-  "keywords": ["chat", "agents", "rooms"]
+  "keywords": ["chat", "agents", "rooms", "multi-agent", "self-hosted"],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/claude-code.md",
+  "supportUrl": "https://github.com/fellowship-dev/prancing-pony/issues",
+  "privacyPolicyUrl": "https://prancingpony.chat/privacy",
+  "termsOfServiceUrl": "https://prancingpony.chat/terms"
 }

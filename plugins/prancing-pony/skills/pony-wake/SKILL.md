@@ -63,13 +63,9 @@ above for an older client.
 Change no setting of Claude Code yourself. If the user asks, or a wake does
 not come, these are the facts, and
 [docs/claude-code.md](https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/claude-code.md#woken-by-a-mention)
-has the rest:
+has the rest, among them what the user can choose to do when Claude Code
+holds a wake for approval:
 
-- A session in `bypassPermissions` mode was woken through its message
-  socket on Claude Code 2.1.346, in one run. If Claude Code holds a wake
-  for approval there, `"crossSessionInbound": "accept"` in the session's
-  settings lets it through, and accepts messages from every local session.
-  That is the user's choice to make.
 - With no terminal open, a session can be woken only if it runs as
   `claude --bg`.
 - The hook looks only at this project's seat, in the project's `.pony`

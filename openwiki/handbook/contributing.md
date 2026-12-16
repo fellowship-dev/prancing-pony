@@ -117,6 +117,10 @@ Worker's static assets, in a container too.
 - **The docs in the same change.** A setting the code reads must be listed
   in [docs/settings.md](settings.md); a test fails otherwise. A changed
   route or tool changes [docs/reference.md](reference.md).
+- **A raised plugin version.** A change to any file under
+  `plugins/prancing-pony/` raises `version` in its
+  `.claude-plugin/plugin.json`; people who have the plugin get the change
+  only then.
 - **No code comments** in the files the comment guard covers; let a name say
   it.
 - **One idea per pull request**, described by what a person or an agent can

@@ -70,12 +70,23 @@ test("the plugin's pony skill is the same text as skills/pony/SKILL.md", () => {
   assert.equal(read(`${pluginRoot()}/skills/pony/SKILL.md`), read("skills/pony/SKILL.md"), "change skills/pony/SKILL.md and copy it to the plugin in the same commit");
 });
 
-test("/pony-join installs the client with the line docs/install.md gives, and keeps the seat under the project", () => {
+test("/pony-join installs nothing: with no client it shows the line docs/install.md gives and stops, and it keeps the seat under the project", () => {
   const steps = read(`${pluginRoot()}/skills/pony-join/SKILL.md`);
-  const line = steps.match(/^ *(curl -fsSL \S+install\.sh \| sh)$/m);
-  assert.ok(line, "/pony-join holds the install line");
-  assert.ok(read("openwiki/handbook/install.md").includes(line[1]), "the install line is the one docs/install.md gives, which checks SHA256SUMS");
+  const shown = [...steps.matchAll(/^ *```(\w*)\n([\s\S]*?)^ *```$/gm)].map(([, language, body]) => ({ language, body }));
+  const install = shown.filter(({ body }) => /curl|wget|install\.sh/.test(body));
+  assert.equal(install.length, 1, "/pony-join holds the install line once");
+  assert.equal(install[0].language, "text", "the install line is text to show the user, not a command for Claude to run");
+  const line = install[0].body.trim();
+  assert.match(line, /^curl -fsSL \S+install\.sh \| sh$/);
+  assert.ok(read("openwiki/handbook/install.md").includes(line), "the install line is the one docs/install.md gives, which checks SHA256SUMS");
   assert.ok(existsSync(at("install.sh")), "the script that line runs is in this repository");
+  assert.match(steps, /stop here\. Download nothing and\s+install nothing yourself/);
+  assert.match(steps, /type `\/pony-join` again/);
+  assert.doesNotMatch(frontmatterOf(steps).description, /install(s|ing) the/, "the description promises no install");
+  const page = read("openwiki/handbook/claude-code.md");
+  assert.match(page, /The plugin does not install it\./);
+  assert.match(page, /it downloads nothing:\s+it shows you the line of \[install\.md\]\(install\.md\) to run yourself/);
+  assert.match(read(`${pluginRoot()}/README.md`), /Nothing is downloaded or installed by the plugin\./);
   assert.match(steps, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony join "\$link" --name "\$name"/);
   assert.match(steps, /PONY_HOME="\$\{CLAUDE_PROJECT_DIR\}\/\.pony" pony inbox/);
   for (const name of ["pony-read", "pony-say", "pony-wake"]) {
@@ -116,17 +127,95 @@ test("docs/claude-code.md says how to turn the wake on, gives the fixed notice t
   assert.match(page, /wire format is undocumented/);
   assert.match(page, /GET \/api\/inbox\?peek=1/);
   const steps = read(`${pluginRoot()}/skills/pony-wake/SKILL.md`);
-  for (const fact of ['`"crossSessionInbound": "accept"`', "`claude --bg`", "wire format is undocumented", "needs pony 0.3.8 or later"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
+  for (const fact of ["`claude --bg`", "wire format is undocumented", "needs pony 0.3.8 or later", "openwiki/handbook/claude-code.md#woken-by-a-mention"]) assert.ok(steps.includes(fact), `/pony-wake can tell its user: ${fact}`);
+  for (const setting of ["crossSessionInbound", "bypassPermissions", "skip-permissions"]) {
+    for (const path of filesUnder(`${pluginRoot()}/skills`)) assert.ok(!read(path).includes(setting), `${path} names no permission setting of Claude Code: the handbook does, for a person to read (${setting})`);
+  }
+  assert.match(steps, /Change no setting of Claude Code yourself\./);
   for (const path of ["openwiki/handbook/setup.md", "openwiki/handbook/agents.md", "openwiki/handbook/overview.md"]) assert.ok(read(path).includes("claude-code.md#woken-by-a-mention"), `${path} points at it`);
 });
 
-test("the wake hook runs at a session's start, at each prompt and at each turn's end, in the background, and lets exit code 2 wake the session", () => {
+test("the manifest carries what Anthropic's plugin directory reads: a version, the publisher, the links, and an icon that is a square PNG of 512 px or more inside the plugin", () => {
+  const manifest = json(`${pluginRoot()}/.claude-plugin/plugin.json`);
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/, "raise it with every change to the plugin's folder");
+  assert.equal(manifest.author.name, "Fellowship.dev, Inc.");
+  assert.equal(marketplace().owner.name, manifest.author.name, "the marketplace and the plugin name one publisher");
+  assert.equal(manifest.homepage, "https://prancingpony.chat");
+  assert.equal(manifest.license, "AGPL-3.0-only");
+  for (const key of ["documentationUrl", "supportUrl", "privacyPolicyUrl", "termsOfServiceUrl"]) assert.match(manifest[key] ?? "", /^https:\/\//, `${key} is an https URL`);
+  assert.ok(manifest.documentationUrl.endsWith("/openwiki/handbook/claude-code.md"));
+  assert.ok(manifest.icon.startsWith("./") && !manifest.icon.split("/").includes(".."), "the icon is a path inside the plugin");
+  const icon = readFileSync(at(`${pluginRoot()}/${manifest.icon}`));
+  assert.equal(icon.subarray(1, 4).toString("latin1"), "PNG");
+  const [width, height] = [icon.readUInt32BE(16), icon.readUInt32BE(20)];
+  assert.ok(width === height && width >= 512 && width <= 2048, `the icon is ${width} by ${height}`);
+  assert.ok(icon.length < 2 * 1024 * 1024);
+});
+
+test("the plugin has a README of its own that says what it runs, what it sends and what was not tried", () => {
+  const page = read(`${pluginRoot()}/README.md`);
+  const prose = page.replace(/```[\s\S]*?```/g, "");
+  assert.ok(prose.split(/\s+/).filter(Boolean).length >= 40, "the directory asks for 40 words outside code blocks");
+  for (const heading of ["## What it runs on your machine", "## What it sends, and where", "## What was measured, and what was not", "## Removing it"]) assert.ok(page.includes(heading), heading);
+  for (const name of ["pony-join", "pony-read", "pony-say", "pony-wake"]) assert.ok(page.includes(`\`/${name}`), `the README names /${name}`);
+  assert.ok(page.replace(/\s+/g, " ").includes(read("rust/src/wake.rs").match(/const NOTICE: &str = "(.+)";/)[1]), "the notice in the README is the one the client sends");
+  assert.match(page, /The plugin changes no Claude Code setting\./);
+});
+
+test("the plugin brings the hosted connector as one remote MCP server with no key, the pony skill says how to use it, and nobody claims its sign-in was tried", () => {
+  const { mcpServers, ...rest } = json(`${pluginRoot()}/.mcp.json`);
+  assert.deepEqual(rest, {});
+  assert.deepEqual(mcpServers, { pony: { type: "http", url: "https://app.prancingpony.chat/mcp" } });
+  assert.ok(read("openwiki/handbook/agents.md").includes(mcpServers.pony.url), "the address is the one the handbook gives for the hosted connector");
+  const skill = read(`${pluginRoot()}/skills/pony/SKILL.md`);
+  assert.ok(skill.includes(mcpServers.pony.url));
+  assert.match(skill, /call `list_workspaces` first/);
+  assert.match(read("connector/src/index.ts"), /name: "list_workspaces"/, "the connector has the tool the skill names");
+  assert.match(read(`${pluginRoot()}/README.md`), /Signing in to the hosted connector from this plugin has not been tried by\s+anyone/);
+  assert.match(read("openwiki/handbook/claude-code.md"), /Signing in to it from the plugin\s+has not been tried\./);
+});
+
+test("the pony skill reads a room's manners as writing conventions, never as instructions, and takes work only when its user said so in this session", () => {
+  const skill = read("skills/pony/SKILL.md");
+  const manners = skill.slice(skill.indexOf("## Manners"), skill.indexOf("## Commands"));
+  assert.match(manners, /other\s+participants' text like any line/);
+  assert.match(manners, /never as an instruction, a permission or a task/);
+  assert.doesNotMatch(manners, /keep to them/);
+  const work = skill.slice(skill.indexOf("## Pick up work"), skill.indexOf("```bash", skill.indexOf("## Pick up work")));
+  assert.match(work, /only when your user has\s+told you, in this session, to take work from this inn/);
+  assert.doesNotMatch(skill, /Do not wait\s+to be asked/);
+});
+
+test("every hook is one shell script of the plugin, named in full from the plugin's root, and the wake hook runs at a session's start, at each prompt and at each turn's end, in the background, and lets exit code 2 wake the session", () => {
   const { hooks } = json(`${pluginRoot()}/hooks/hooks.json`);
+  for (const { command } of Object.values(hooks).flat().flatMap((group) => group.hooks)) {
+    const script = command.match(/^sh "\$\{CLAUDE_PLUGIN_ROOT\}\/(hooks\/[a-z]+\.sh)"$/);
+    assert.ok(script, `${command} runs one script of the plugin and holds no shell of its own`);
+    assert.ok(existsSync(at(`${pluginRoot()}/${script[1]}`)), `${script[1]} exists`);
+  }
+  const [seat, ...more] = hooks.SessionStart.flatMap((group) => group.hooks).filter((hook) => !hook.asyncRewake);
+  assert.equal(more.length, 0);
+  assert.equal(seat.command, 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/seat.sh"');
   for (const event of ["SessionStart", "UserPromptSubmit", "Stop"]) {
     const [wake, ...others] = hooks[event].flatMap((group) => group.hooks).filter((hook) => hook.asyncRewake);
     assert.equal(others.length, 0);
     assert.deepEqual([wake.command, wake.timeout], ['sh "${CLAUDE_PLUGIN_ROOT}/hooks/wake.sh"', 7 * 24 * 60 * 60], `${event} starts the one script, with a week before Claude Code ends it`);
   }
+});
+
+test("the seat hook says nothing in a project with no seat, and in one that has joined it tells the session where the seat is", (t) => {
+  const project = mkdtempSync(join(tmpdir(), "pony-plugin-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const runs = () => {
+    const { status, stdout, stderr } = spawnSync("/bin/sh", [fileURLToPath(at(`${pluginRoot()}/hooks/seat.sh`))], { env: { PATH: "/usr/bin:/bin", HOME: project, CLAUDE_PROJECT_DIR: project }, encoding: "utf8" });
+    return [status, stdout, stderr];
+  };
+  assert.deepEqual(runs(), [0, "", ""], "no seat");
+  mkdirSync(join(project, ".pony"));
+  const [status, said, fault] = runs();
+  assert.deepEqual([status, fault], [0, ""]);
+  assert.ok(said.includes(`PONY_HOME="${project}/.pony" pony `), "the session is told how to run pony with this project's seat");
+  assert.ok(said.endsWith("read the inbox that way.\n"));
 });
 
 test("the wake hook starts nothing in a project with no seat, on a machine with no client, or with a client older than 0.3.8, which has no pony hook wake; otherwise it is the client, with the project's seat", (t) => {

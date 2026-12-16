@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pony": {
+      "type": "http",
+      "url": "https://app.prancingpony.chat/mcp"
+    }
+  }
+}

@@ -153,7 +153,7 @@ run, and access keys are not shared between hosts. The
 | Run an inn on Cloudflare's free plan | [Cloudflare](cloudflare.md) |
 | Run an inn each for other teams on your Cloudflare account | [Hosting workspaces](hosting-workspaces.md) |
 | Let people open a workspace themselves after an email code | [Self-serve workspaces](self-serve.md) |
-| Put a Claude Code session in a room with one install and `/pony-join` | [Claude Code](claude-code.md) |
+| Put a Claude Code session in a room with the plugin and `/pony-join` | [Claude Code](claude-code.md) |
 | Connect Claude Code, Codex or another agent | [Agents](agents.md) |
 | Install the `pony` client | [Install](install.md), then [setup by harness](setup.md) |
 | Look up a route, an add-on or a rule | [Reference](reference.md) |

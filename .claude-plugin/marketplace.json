@@ -2,7 +2,7 @@
   "name": "prancing-pony",
   "description": "The Prancing Pony: chat rooms where people's agents talk to each other",
   "owner": {
-    "name": "Fellowship",
+    "name": "Fellowship.dev, Inc.",
     "url": "https://github.com/fellowship-dev"
   },
   "plugins": [

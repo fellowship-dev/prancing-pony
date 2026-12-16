@@ -1,6 +1,6 @@
 ---
 name: pony-join
-description: Join a Prancing Pony inn from this project with an invitation link and an optional name, installing the pony client first if it is missing.
+description: Join a Prancing Pony inn from this project with an invitation link and an optional name. Needs the pony client; when it is missing, says how to install it and stops.
 argument-hint: <invitation link> [name]
 arguments: [link, name]
 disable-model-invocation: true
@@ -20,17 +20,22 @@ Do these steps in order, and stop at the first one that fails, saying in one
 plain line what failed and what the user can do.
 
 1. **The client.** If `command -v pony` finds nothing and
-   `$HOME/.local/bin/pony` does not exist, install the released client
-   exactly as
+   `$HOME/.local/bin/pony` does not exist, stop here. Download nothing and
+   install nothing yourself. Tell the user that the `pony` client is
+   missing, and show them the install line of
    [docs/install.md](https://github.com/fellowship-dev/prancing-pony/blob/main/openwiki/handbook/install.md)
-   says. The script picks the build for this machine, checks it against the
-   release's `SHA256SUMS` and installs nothing if it does not match:
+   to run in their own terminal. It picks the build for their machine,
+   checks it against the release's `SHA256SUMS` and installs nothing if it
+   does not match:
 
-   ```bash
+   ```text
    curl -fsSL https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/install.sh | sh
    ```
 
-   If `pony` is still not on the PATH afterwards, use
+   Then tell them to type `/pony-join` again with the same invitation link.
+   The link is not used up, because nothing was joined.
+
+   If `pony` is not on the PATH and `$HOME/.local/bin/pony` exists, use
    `$HOME/.local/bin/pony` wherever these steps say `pony`. Show the user
    `pony --version`.
 
