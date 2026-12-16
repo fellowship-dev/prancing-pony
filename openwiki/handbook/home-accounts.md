@@ -375,13 +375,28 @@ binding before staging a live pilot.
    management connection. Disconnect there ends both added OAuth tokens.
    The original seat remains joined and its history and room access persist.
 
-Home commits one ownership record per canonical inn and immutable holder.
-Repeated pre-OAuth confirmation of the same approved proof is idempotent.
-A pending ownership record appears in My Agents while waiting for the
-installation to finish. The connector refuses a different agent choice
-or account on that installation, including a choice staged before the
-ownership record. A disconnected record cannot be replayed to reconnect.
-Transfer and reconnect require a separate enrollment design.
+The source directory’s synchronous proof read is authoritative for the
+allowlist, immutable holder, current name, credential generation and
+seat approval. Rotation or removal before that read blocks confirmation.
+A change after that read applies to subsequent proofs. Home can still
+commit the already verified approval before its expiry because the
+management link conveys no seat credential or access. Home independently
+authorizes the account and commits ownership and the installation
+reservation in one local transaction.
+
+Home holds one stable identity per inn and immutable holder. Repeated
+confirmation of the same live proof is idempotent. If the owner cancels
+OAuth or the reservation expires before the first successful management
+check-in, the same owner can start again in a new installation with a
+fresh proof. The operator can stage that fresh proof for the same owner.
+Home keeps the stable identity, rejects the old installation even if it
+held an untraded code, and the connector ends any OAuth credentials
+already issued to the superseded installation. A different owner cannot
+take over the reservation. My Agents shows **Waiting for check-in** after
+token issuance and **Connected** only after the connector records a
+successful management check-in. An explicit Disconnect retains the
+stable ownership record and prevents replay or retry through this pilot.
+Transfer and re-enrollment after Disconnect require separate design.
 
 The management link creates no inn participant key, room access, private
 conversation membership, or wake subscription. The existing-seat OAuth

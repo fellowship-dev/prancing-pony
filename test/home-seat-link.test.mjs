@@ -152,6 +152,9 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   assert.equal(traded.status, 200);
   const { access_token: token, refresh_token: refresh } = await traded.json();
   const rpc = (method, name) => send("/mcp", { token, json: { jsonrpc: "2.0", id: 1, method, params: { name, arguments: {} } } });
+  const list = async (owner) => (await send("/workspaces/agents", { cookie: owner.cookie })).text();
+  assert.match(await list(alice), /Waiting for check-in · Home management/);
+  assert.doesNotMatch(await list(alice), /Connected · Home management/);
   const status = await (await rpc("tools/call", "connection_status")).json();
   assert.deepEqual(JSON.parse(status.result.content[0].text), {
     installation: first.target.installation, owner: alice.accountId, agent: id, runtime: "codex", rooms: [], actions: [], manage: origin + "/workspaces/agents",
@@ -166,7 +169,6 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   const homeDirectory = env.DIRECTORY.get("directory");
   assert.deepEqual(homeDirectory.homeAgentsFor(alice.accountId), []);
   assert.equal(homeDirectory.linkedHomeSeats(alice.accountId).length, 1);
-  const list = async (owner) => (await send("/workspaces/agents", { cookie: owner.cookie })).text();
   const inventory = await list(alice);
   assert.match(inventory, /My Agents/);
   assert.match(inventory, /Connected · Home management · No room access/);
@@ -220,4 +222,92 @@ test("a fresh proof cannot transfer an already owned seat", async (t) => {
   const store = env.DIRECTORY.get("directory");
   assert.equal(store.linkedHomeSeats(alice.accountId).length, 1);
   assert.deepEqual(store.linkedHomeSeats(bob.accountId), []);
+});
+
+
+test("cancellation and expiry let the same owner recover one adopted identity", async (t) => {
+  const { alice, bob, sourceEnv, env, oauth, begin, approve, send, roomWrite } = await fixture(t);
+  const first = await oauth(alice, "cancel-before-code");
+  const firstProof = await begin(first);
+  assert.equal(await approve(firstProof, first.target), true);
+  assert.equal((await first.confirm(firstProof)).status, 303);
+  const id = field(await (await first.pick(alice)).text(), "agent");
+  const staged = field(await (await first.post(alice, "select", { agent: id })).text(), "decision");
+  assert.ok(staged);
+  const denied = await first.post(alice, "deny");
+  assert.equal(new URL(denied.headers.get("location")).searchParams.get("error"), "access_denied");
+  assert.equal((await first.post(alice, "approve", { decision: staged })).status, 400);
+  assert.equal((await first.confirm(firstProof)).status, 404);
+  const list = async () => (await send("/workspaces/agents", { cookie: alice.cookie })).text();
+  assert.match(await list(), /Start app sign-in again/);
+
+  const second = await oauth(alice, "expire-after-code");
+  const secondProof = await begin(second);
+  assert.equal(await approve(secondProof, second.target), true);
+  assert.equal((await second.confirm(secondProof)).status, 303);
+  assert.equal(field(await (await second.pick(alice)).text(), "agent"), id);
+  const decision = field(await (await second.post(alice, "select", { agent: id })).text(), "decision");
+  const approved = await second.post(alice, "approve", { decision });
+  const secondCode = new URL(approved.headers.get("location")).searchParams.get("code");
+  const { access_token: staleToken, refresh_token: staleRefresh } = await (await second.exchange(secondCode)).json();
+  assert.ok(staleToken && staleRefresh);
+  assert.match(await list(), /Waiting for check-in/);
+  const homeDirectory = env.DIRECTORY.get("directory");
+  homeDirectory.sql.exec("UPDATE home_seat_links SET reservation_expires = 0");
+  assert.match(await list(), /Start app sign-in again/);
+
+  const checkIn = (token) => send("/mcp", { token, json: {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "connection_status", arguments: {} },
+  } });
+  assert.equal((await (await checkIn(staleToken)).json()).result.isError, true);
+  sourceEnv.DIRECTORY.get("directory").sql.exec("UPDATE home_seat_link_attempts SET expires = 0");
+  const stranger = await oauth(bob, "stranger");
+  const strangerProof = await begin(stranger);
+  assert.equal(await approve(strangerProof, stranger.target), true);
+  assert.equal((await stranger.confirm(strangerProof)).status, 404);
+  sourceEnv.DIRECTORY.get("directory").sql.exec("UPDATE home_seat_link_attempts SET expires = 0");
+
+  const final = await oauth(alice, "new-consent");
+  const proof = await begin(final);
+  assert.equal(await approve(proof, final.target), true);
+  assert.equal((await final.confirm(proof)).status, 303);
+  assert.equal((await checkIn(staleToken)).status, 401);
+  assert.equal((await send("/oauth/token", { form: { grant_type: "refresh_token",
+    refresh_token: staleRefresh, client_id: client, resource } })).status, 400);
+  assert.equal((await second.exchange(secondCode)).status, 400);
+  assert.equal(field(await (await final.pick(alice)).text(), "agent"), id);
+  assert.equal((await list()).match(/fixture-agent/g).length, 1);
+  assert.deepEqual(homeDirectory.linkedHomeSeats(alice.accountId).map((seat) => seat.id), [id]);
+  assert.deepEqual(homeDirectory.homeAgentsFor(alice.accountId), []);
+  const lastDecision = field(await (await final.post(alice, "select", { agent: id })).text(), "decision");
+  const last = await final.post(alice, "approve", { decision: lastDecision });
+  assert.equal(last.status, 303);
+  const code = new URL(last.headers.get("location")).searchParams.get("code");
+  const { access_token: token } = await (await final.exchange(code)).json();
+  const result = await (await checkIn(token)).json();
+  assert.equal(JSON.parse(result.result.content[0].text).agent, id);
+  await roomWrite("After recovering the management connection");
+});
+
+test("a source change after proof leaves the verified management confirmation valid", async (t) => {
+  const { alice, source, sourceEnv, env, oauth, begin, approve } = await fixture(t);
+  const first = await oauth(alice, "authority");
+  const proof = await begin(first);
+  assert.equal(await approve(proof, first.target), true);
+  assert.equal((await first.preview(proof)).status, 200);
+  const check = source.proof.bind(source);
+  t.mock.method(source, "proof", async (...args) => {
+    const verified = await check(...args);
+    assert.ok(verified);
+    const rotated = await sha256("fixture-next-key");
+    sourceEnv.DIRECTORY.get("directory").sql.exec("UPDATE keys SET hash = ? WHERE label = ?", rotated, holder);
+    delete sourceEnv.HOME_SEAT_LINK_HOLDER;
+    return verified;
+  });
+  assert.equal((await first.confirm(proof)).status, 303);
+  const kept = env.DIRECTORY.get("directory").linkedHomeSeats(alice.accountId);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].installation, first.target.installation);
+  assert.equal(await check(proof.attempt, first.target, proof.inn), null);
+  assert.deepEqual(env.DIRECTORY.get("directory").homeAgentsFor(alice.accountId), []);
 });
