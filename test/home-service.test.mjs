@@ -1,48 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import connector from "../connector/src/index.ts";
-import home, { HomeBrowserService, HomeAccountDirectory } from "../home/worker.ts";
-import { makeEnv, namespace, worker as legacy } from "./inn.mjs";
+import connector, { ConnectorDirectory } from "../connector/src/index.ts";
+import home, { HomeAccountDirectory } from "../home/worker.ts";
+import { namespace, OWNER, worker as legacy } from "./inn.mjs";
 import { Directory } from "../src/directory.ts";
+import { WorkspaceHomeInvites } from "../src/index.ts";
 
-const origin = "https://app.prancingpony.chat";
-const base = origin + "/api/home/";
+import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
+import { sha256 } from "../src/records.ts";
+
+import { CALLBACK, CLAUDE, CLAUDE_CODE, ON_THIS_COMPUTER, approve, innThatSignsIn, pkce, publish, whatThePageWasTold } from "./sign-in.mjs";
+
 const cookieOf = (response) => response.headers.get("set-cookie").split(";")[0];
-
-function fixture() {
-  const letters = [];
-  const env = makeEnv({
-    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: origin, HOME_ACCOUNT_KEY: "21".repeat(32),
-    HOME_EMAIL: { async send(letter) { letters.push(letter); return { messageId: "fixture" }; } },
-    HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test", OWNER_TOKEN: undefined,
-  });
-  env.HOME_ACCOUNTS = namespace(HomeAccountDirectory, env);
-  const edge = { CONNECTOR_ORIGIN: origin, HOME_ENABLED: "true", HOME_BROWSER: new HomeBrowserService({}, env) };
-  const request = (path, cookie, body, headers = {}, url = base) => new Request(url + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      origin, "content-type": "application/json", "cf-connecting-ip": "203.0.113.9",
-      ...(cookie ? { cookie } : {}), ...headers,
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const call = (path, cookie, body, headers) => connector.fetch(request(path, cookie, body, headers), edge);
-  async function signIn(email) {
-    const sent = await call("account/code", undefined, { email });
-    assert.equal(sent.status, 202);
-    const { challengeId } = await sent.json();
-    const letter = letters.findLast(({ to }) => to === email.toLowerCase());
-    assert.match(letter.text, /10 minutes/);
-    const code = /\b\d{6}\b/.exec(letter.text)[0];
-    const verified = await call("account/verify", cookieOf(sent), { challengeId, code });
-    assert.equal(verified.status, 200);
-    return { cookie: cookieOf(verified), ...(await verified.json()) };
-  }
-  return { edge, env, request, call, signIn, directory: env.DIRECTORY.get("directory") };
-}
+const homePage = origin + "/home";
 
 test("the connector composes verified account sessions with one private holder per account", async () => {
-  const { call, request, signIn, directory, env, edge } = fixture();
+  const { call, request, signIn, directory, env, edge } = homeServiceFixture();
   const alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
   const again = await signIn("ALICE@example.test");
@@ -74,6 +47,13 @@ test("the connector composes verified account sessions with one private holder p
   assert.deepEqual(await (await call("conversations/workspace_members", bob.cookie, {})).json(), { members: [{ nick: other }] });
   assert.deepEqual(await (await call("conversations/list_rooms", alice.cookie, {})).json(), { rooms: [] });
   assert.equal((await call("conversations/dm", alice.cookie, { names: [other] })).status, 404);
+  // Seed a stored room directly. Creating it through an agent grant is a later unit.
+  const room = "dm-home-" + (await sha256(alice.accountId)).slice(0, 32) + "-" + "a".repeat(24);
+  assert.equal(directory.openHomeGroup({ room, sides: [{ name: nick, holder: nick }, { name: other, holder: other }] }).room, room);
+  assert.deepEqual((await (await call("conversations/list_rooms", alice.cookie, {})).json()).rooms.map(({ name }) => name), [room]);
+  assert.deepEqual(await (await call("conversations/list_rooms", bob.cookie, {})).json(), { rooms: [] });
+  assert.equal((await call("conversations/read", bob.cookie, { room })).status, 404);
+
   for (const action of ["read", "search", "say"]) {
     assert.equal((await call("conversations/" + action, alice.cookie, {
       room: "dm-home-" + "a".repeat(32) + "-" + "b".repeat(24),
@@ -95,7 +75,7 @@ test("the connector composes verified account sessions with one private holder p
 });
 
 test("public service ingress stays closed and disabling either side preserves Home", async () => {
-  const { edge, env, request, call, signIn } = fixture();
+  const { edge, env, request, call, signIn } = homeServiceFixture();
   const { cookie, accountId } = await signIn("owner@example.test");
   const who = await (await call("conversations/hello", cookie, {})).json();
   for (const path of ["account/session", "conversations/hello"]) {
@@ -117,4 +97,363 @@ test("public service ingress stays closed and disabling either side preserves Ho
   env.DIRECTORY.wakesAs(Directory);
   assert.deepEqual(await (await call("account/session", cookie)).json(), { accountId });
   assert.deepEqual(await (await call("conversations/hello", cookie, {})).json(), who);
+});
+
+test("only the configured canonical Home route serves the shell", async () => {
+  const { edge } = homeServiceFixture();
+  const served = [];
+  edge.HOME_ASSETS = { fetch(request) {
+    served.push(new URL(request.url).pathname);
+    return Promise.resolve(new Response(request.method === "HEAD" ? null : "<main>Home shell</main>", {
+      headers: { "content-type": "text/html", "cache-control": "public, max-age=3600" },
+    }));
+  } };
+  const get = (url = homePage, method = "GET") => connector.fetch(new Request(url, { method }), edge);
+  const landing = await get(homePage + "?chat=private");
+  assert.equal(landing.status, 200);
+  assert.equal(landing.headers.get("cache-control"), "no-store");
+  assert.equal(landing.headers.get("referrer-policy"), "strict-origin");
+  assert.equal(await landing.text(), "<main>Home shell</main>");
+  assert.equal((await get(homePage, "HEAD")).status, 200);
+  assert.equal((await get(homePage, "POST")).status, 405);
+  for (const path of ["/home.html", "/home/", "/start", "/app/main.js"]) {
+    assert.equal((await get(origin + path)).status, 404);
+  }
+  assert.deepEqual(served, ["/home.html", "/home.html"]);
+  assert.equal((await get(origin + "/mcp", "POST")).status, 401);
+  assert.equal((await get("https://other.test/home")).status, 404);
+  delete edge.HOME_BROWSER;
+  assert.equal((await get()).status, 404);
+  edge.HOME_BROWSER = {};
+  delete edge.HOME_ENABLED;
+  assert.equal((await get()).status, 404);
+  assert.equal((await get(origin + "/app/home.js")).status, 404);
+});
+
+test("verified Home starts two independent OAuth installs without any team workspace", { timeout: 10_000 }, async (t) => {
+  const { edge, call, signIn, directory } = homeServiceFixture();
+  edge.CONNECTOR_WORKSPACES = {};
+  edge.DIRECTORY = namespace(ConnectorDirectory, edge);
+  const store = edge.DIRECTORY.get("directory");
+  const alice = await signIn("alice@example.test");
+  const bob = await signIn("bob@example.test");
+  const home = edge.HOME_BROWSER;
+  const activationEntered = Promise.withResolvers();
+  const activationReleased = Promise.withResolvers();
+  const activation = t.mock.method(home, "activateAgent", async () => {
+    activationEntered.resolve();
+    await activationReleased.promise;
+    throw new Error("fixture outage");
+  });
+
+  const send = (path, { cookie, body, headers } = {}) => connector.fetch(new Request(origin + path, {
+    method: body ? "POST" : "GET",
+    headers: { ...(cookie ? { cookie } : {}), ...headers },
+    body,
+  }), edge);
+  const launch = (owner, name, runtime) => call("agents/start", owner?.cookie, { name, runtime });
+  async function begin(browser, client, callback, state, overrides = {}, expected = 200) {
+    const keys = pkce();
+    const response = await send("/oauth/authorize?" + new URLSearchParams({
+      response_type: "code", client_id: client, redirect_uri: callback,
+      code_challenge_method: "S256", code_challenge: keys.challenge, state, resource: origin + "/mcp",
+      ...overrides,
+    }), { cookie: browser });
+    assert.equal(response.status, expected);
+    if (expected !== 200) return response;
+    const page = await response.text();
+    assert.match(page, /Approve Home/);
+    assert.doesNotMatch(page, /first workspace|invitation/i);
+    const request = page.match(/name="request" value="([a-f0-9]{64})"/)?.[1];
+    assert.ok(request);
+    return { request, keys, state, callback, client, page };
+  }
+  const consent = (attempt, browser, owner, choice = "home", more = {}, source = origin) =>
+    send("/workspaces/home/consent", {
+      cookie: [browser, owner?.cookie].filter(Boolean).join("; "),
+      headers: { origin: source },
+      body: new URLSearchParams({ request: attempt.request, consent: choice, ...more }),
+    });
+  const token = (attempt, back, more = {}) => send("/oauth/token", {
+    body: new URLSearchParams({
+      grant_type: "authorization_code", client_id: attempt.client, code: back.searchParams.get("code"),
+      code_verifier: attempt.keys.verifier, redirect_uri: attempt.callback, resource: origin + "/mcp", ...more,
+    }),
+  });
+  const rpc = async (token, method, params) => {
+    const response = await send("/mcp", {
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  };
+  const tool = (bearer, name, args) => rpc(bearer, "tools/call", { name, arguments: args });
+  const agents = async (person) => (await (await call("agents", person.cookie)).json()).agents;
+  const approvedAt = (attempt, response) => {
+    assert.equal(response.status, 303);
+    const back = new URL(response.headers.get("location"));
+    assert.equal(back.origin + back.pathname, attempt.callback);
+    assert.equal(back.searchParams.get("iss"), origin);
+    assert.equal(back.searchParams.get("state"), attempt.state);
+    assert.match(back.searchParams.get("code"), /^pony_ac_[a-f0-9]{64}$/);
+    return back;
+  };
+
+  assert.equal((await launch(null, "First", "other")).status, 401);
+  const started = await launch(alice, "First", "other");
+  assert.equal(started.status, 200);
+  const browser = cookieOf(started);
+  const launched = await started.json();
+  assert.match(launched.id, /^[a-f0-9]{64}$/);
+  assert.equal(launched.endpoint, origin + "/mcp");
+  const status = async (owner, cookie = browser) => (await (await call("agents/setup", owner.cookie + "; " + cookie)).json()).setup;
+  assert.equal((await status(alice)).id, launched.id);
+  assert.equal((await status(alice)).phase, "install");
+  assert.equal(await status(bob), null);
+  assert.equal(await status(alice, "unrelated=1"), null);
+  assert.equal((await call("agents/setup", browser)).status, 401);
+  await begin(browser, CLAUDE, CALLBACK, "bad-redirect", { redirect_uri: "https://wrong.test/callback" }, 400);
+  await begin(browser, CLAUDE, CALLBACK, "", {}, 400);
+  const abandoned = await begin(browser, CLAUDE, CALLBACK, "abandoned");
+  assert.doesNotMatch(abandoned.page, /Agent: First/);
+  const anotherAccount = await begin(browser + "; " + bob.cookie, CLAUDE, CALLBACK, "other-account");
+  assert.doesNotMatch(anotherAccount.page, /Agent: First/);
+  const denied = await begin(browser + "; " + alice.cookie, CLAUDE, CALLBACK, "denied");
+  assert.match(denied.page, /Agent: First/);
+  assert.equal((await status(alice)).phase, "approval");
+  assert.equal((await status(alice)).appName, "Claude (claude.ai)");
+  assert.equal((await consent(abandoned, browser, alice)).status, 400);
+  assert.equal((await consent(denied, browser, bob)).status, 400);
+  assert.equal((await consent(denied, "", alice)).status, 400);
+  assert.equal((await consent(denied, browser, alice, "home", {}, "https://wrong.test")).status, 403);
+  assert.equal((await consent(denied, browser, alice, "home", { state: "wrong" })).status, 400);
+  const cancelled = await consent(denied, browser, alice, "deny");
+  assert.equal(cancelled.status, 303);
+  const deniedBack = new URL(cancelled.headers.get("location"));
+  assert.deepEqual([deniedBack.searchParams.get("error"), deniedBack.searchParams.get("state"), deniedBack.searchParams.get("iss")],
+    ["access_denied", "denied", origin]);
+  assert.equal(deniedBack.searchParams.has("code"), false);
+  assert.equal((await status(alice)).phase, "denied");
+  assert.equal((await consent(denied, browser, alice)).status, 400);
+  assert.deepEqual(await agents(alice), []);
+
+  const stale = await begin(browser, CLAUDE, CALLBACK, "cancelled-start-is-gone", {}, 400);
+  assert.match(await stale.text(), /start Add agent again/);
+  assert.equal(cookieOf(await call("agents/start", alice.cookie + "; " + browser, { name: "First", runtime: "other" })), browser);
+  const expired = await begin(browser, CLAUDE, CALLBACK, "expired");
+  store.sql.exec("UPDATE connector_home_starts SET expires = 0");
+  assert.equal((await status(alice)).phase, "expired");
+  assert.equal((await consent(expired, browser, alice)).status, 400);
+  const restarted = await call("agents/start", alice.cookie + "; " + browser, { name: "First", runtime: "other" });
+  assert.equal(restarted.status, 200);
+  assert.equal(cookieOf(restarted), browser);
+  const beforeExpiry = await begin(browser, CLAUDE, CALLBACK, "code-expires");
+  const expiredBack = approvedAt(beforeExpiry, await consent(beforeExpiry, browser, alice));
+  store.sql.exec("UPDATE oauth_codes SET expires_at = 0");
+  assert.equal((await token(beforeExpiry, expiredBack)).status, 400);
+  assert.deepEqual(await agents(alice), []);
+
+  const first = await begin(browser, CLAUDE, CALLBACK, "first");
+  const confirmations = await Promise.all([consent(first, browser, alice), consent(first, browser, alice)]);
+  assert.deepEqual(confirmations.map(({ status }) => status).sort(), [303, 400]);
+  const back = approvedAt(first, confirmations.find(({ status }) => status === 303));
+  assert.equal((await status(alice)).phase, "approved");
+  assert.equal((await status(alice)).agentId, undefined);
+  assert.equal((await token(first, back, { redirect_uri: CALLBACK + "?extra=yes" })).status, 400);
+  assert.equal((await token(first, back, { code_verifier: pkce().verifier })).status, 400);
+  assert.equal((await token(first, back, { client_id: CLAUDE_CODE })).status, 400);
+  assert.equal((await token(first, back, { resource: origin + "/api/home/mcp" })).status, 400);
+  assert.deepEqual(await agents(alice), []);
+  assert.equal(store.sql.exec("SELECT * FROM connector_installations").toArray().length, 0);
+  assert.equal(activation.mock.callCount(), 0);
+  const exchange = token(first, back);
+  const exchanged = await Promise.race([exchange, activationEntered.promise]);
+  if (!exchanged) activationReleased.resolve();
+  assert.ok(exchanged, "the token exchange must finish without entering private activation");
+  assert.equal(exchanged.status, 200);
+  const access = (await exchanged.json()).access_token;
+  const pendingInstallation = store.sql.exec("SELECT installation FROM connector_installations").toArray()[0].installation;
+  assert.equal((await call("agents/prepare", bob.cookie + "; " + browser, {
+    installation: pendingInstallation, name: "Stolen", runtime: "other",
+  })).status, 404);
+
+  await rpc(access, "initialize", {});
+  await rpc(access, "tools/list", {});
+  assert.equal(activation.mock.callCount(), 0);
+  const slow = tool(access, "list_workspaces", {});
+  await activationEntered.promise;
+  assert.deepEqual(await agents(alice), []);
+  await rpc(access, "ping", {});
+  activationReleased.resolve();
+  assert.deepEqual(JSON.parse((await slow).content[0].text).workspaces, []);
+  assert.equal(activation.mock.callCount(), 1);
+  activation.mock.restore();
+  const listed = await tool(access, "list_workspaces", {});
+  const firstHome = JSON.parse(listed.content[0].text).workspaces;
+  assert.deepEqual(firstHome.map(({ id }) => id), ["home"]);
+  assert.equal((await agents(alice))[0].grants[0].status, "waiting-for-check-in");
+  assert.equal((await agents(alice))[0].firstCallAt, null);
+  assert.equal((await status(alice)).agentId, firstHome[0].nick);
+  assert.equal((await tool(access, "hello", { workspace: "home" }))._meta.nick, firstHome[0].nick);
+  assert.equal((await agents(alice))[0].grants[0].status, "connected");
+  assert.equal((await agents(alice))[0].firstReplyAt, null);
+  assert.deepEqual(await agents(bob), []);
+
+  const secondStart = await call("agents/start", alice.cookie + "; " + browser, { name: "Second", runtime: "claude-code" });
+  assert.equal(secondStart.status, 200);
+  assert.equal(cookieOf(secondStart), browser);
+  const second = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "second");
+  const secondBack = approvedAt(second, await consent(second, browser, alice));
+  const secondToken = await token(second, secondBack);
+  assert.equal(secondToken.status, 200);
+  const { access_token: secondAccess, refresh_token: secondRefresh } = await secondToken.json();
+  const secondHello = await tool(secondAccess, "hello", { workspace: "home" });
+  assert.notEqual(secondHello._meta.nick, firstHome[0].nick);
+  const owned = await agents(alice);
+  assert.deepEqual(owned.map(({ name, runtime }) => [name, runtime]).sort(), [["First", "other"], ["Second", "claude-code"]]);
+  assert.equal(store.sql.exec("SELECT installation FROM connector_installations").toArray().length, 2);
+  assert.equal(store.sql.exec("SELECT * FROM connector_links").toArray().length, 0);
+  const homeRows = directory.homeAgentsFor(alice.accountId);
+  assert.equal(new Set(homeRows.map(({ keyHash }) => keyHash)).size, 2);
+  assert.equal((await tool(access, "hello", { workspace: "home" }))._meta.nick, firstHome[0].nick);
+
+  const participants = [firstHome[0].nick, secondHello._meta.nick];
+  const roster = await call("conversations/workspace_members", alice.cookie, {});
+  assert.equal(roster.status, 200);
+  const { members } = await roster.json();
+  assert.ok(participants.every((nick) => members.some((member) => member.nick === nick)));
+  const open = async (names) => {
+    const response = await call("conversations/dm", alice.cookie, { names });
+    assert.equal(response.status, 200);
+    const chat = await response.json();
+    assert.equal(chat.may_say, true);
+    return chat.room;
+  };
+  const room = await open(participants);
+  assert.equal(await open([...participants].reverse()), room);
+  assert.equal((await call("conversations/dm", bob.cookie, { names: participants })).status, 404);
+  const browserPost = { room, body: "Fixture group prompt", once: "fixture-group-prompt" };
+  const sends = await Promise.all(Array.from({ length: 2 }, () => call("conversations/say", alice.cookie, browserPost)));
+  assert.ok(sends.every(({ status }) => status === 200));
+  const [{ seq: prompt }, { seq: retry }] = await Promise.all(sends.map((response) => response.json()));
+  assert.equal(prompt, retry);
+  assert.ok(Number.isSafeInteger(prompt));
+  const firstReply = JSON.parse((await tool(access, "say", {
+    workspace: "home", room, re: prompt, body: "Fixture first answer", once: "fixture-first-answer",
+  })).content[0].text);
+  const secondRead = await tool(secondAccess, "read", { workspace: "home", room });
+  assert.match(secondRead.content[0].text, /Fixture first answer/);
+  await tool(secondAccess, "say", {
+    workspace: "home", room, re: firstReply.seq, body: "Fixture reply to first answer", once: "fixture-second-answer",
+  });
+  const history = await call("conversations/read", alice.cookie, { room, peek: true });
+  assert.equal(history.status, 200);
+  const { messages } = await history.json();
+  assert.equal(messages.filter(({ body }) => body === browserPost.body).length, 1);
+  assert.ok(messages.some(({ nick, re, body }) =>
+    nick === participants[1] && re === firstReply.seq && body === "Fixture reply to first answer"));
+  assert.equal((await call("conversations/read", bob.cookie, { room })).status, 404);
+
+  const teamOrigin = "https://team.pony.test";
+  const team = await innThatSignsIn({ HOME_INVITE_ORIGIN: origin, ROOM_INVITES: "true" });
+  publish("https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client.json", {
+    redirect_uris: [origin + "/workspaces/callback"],
+  });
+  edge.CONNECTOR_WORKSPACES.team = {
+    name: "Team", origin: teamOrigin, binding: "INN_TEAM", home_invite_binding: "INN_TEAM_HOME",
+  };
+  edge.INN_TEAM = { fetch: (request) => legacy.fetch(request, team.env) };
+  edge.INN_TEAM_HOME = new WorkspaceHomeInvites({}, team.env);
+  const { data: { code: inviteCode } } = await team.call("POST", "/api/invites", OWNER, { uses: 1 });
+  const redemption = await edge.INN_TEAM.fetch(new Request(teamOrigin + "/api/invites/redeem", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9" },
+    body: JSON.stringify({ code: inviteCode, name: "alice-member", continue_home: true }),
+  }));
+  assert.equal(redemption.status, 201);
+  const joined = await redemption.json();
+  assert.equal((await call("invite", alice.cookie, {
+    origin: teamOrigin, receipt: joined.home.receipt, attempt: "a".repeat(64),
+  })).status, 200);
+  const bothCookies = browser + "; " + alice.cookie;
+  const installation = homeRows.find(({ nick }) => nick === firstHome[0].nick).installation;
+  const chooserPage = await send("/workspaces?workspace=team", { cookie: bothCookies });
+  assert.match(await chooserPage.text(), new RegExp("installation=" + installation + "&amp;workspace=team"));
+  const manageTeam = "/workspaces?installation=" + installation + "&workspace=team";
+  const selectedPage = await send(manageTeam, { cookie: bothCookies });
+  assert.match(await selectedPage.text(), /Selected workspace: Team[\s\S]+Continue to Team approval/);
+  const switched = await send(manageTeam, { cookie: browser + "; " + bob.cookie });
+  assert.doesNotMatch(await switched.text(), /Selected workspace:/);
+  await team.directory.setGrantAccessHash("alice-member", await sha256("replacement-key"));
+  const rotated = await send(manageTeam, { cookie: bothCookies });
+  assert.doesNotMatch(await rotated.text(), /Selected workspace:/);
+  const unknownSelection = await send("/workspaces?installation=" + installation + "&workspace=unknown", { cookie: browser });
+  assert.doesNotMatch(await unknownSelection.text(), /Selected workspace:/);
+  assert.equal(store.sql.exec("SELECT * FROM connector_links").toArray().length, 0);
+  const teamStart = await send("/workspaces/connect", {
+    cookie: browser, headers: { origin },
+    body: new URLSearchParams({ installation: homeRows.find(({ nick }) => nick === firstHome[0].nick).installation, workspace: "team" }),
+  });
+  assert.equal(teamStart.status, 303);
+  assert.equal((await tool(access, "hello", { workspace: "team" })).isError, true);
+  const teamPage = await edge.INN_TEAM.fetch(new Request(teamStart.headers.get("location")));
+  const teamRequest = whatThePageWasTold(await teamPage.text()).request;
+  const teamGrant = await approve(team.env, { request: teamRequest, invitation: (await team.invitation()).code, name: "team-agent" }, {
+    at: teamOrigin, origin: teamOrigin,
+  });
+  assert.equal(teamGrant.status, 200);
+  assert.equal((await send(teamGrant.back.pathname + teamGrant.back.search, { cookie: browser })).status, 303);
+  assert.equal((await tool(access, "hello", { workspace: "team" }))._meta.nick, "team-agent");
+  assert.equal((await tool(secondAccess, "hello", { workspace: "team" })).isError, true);
+
+  const secondInstallation = homeRows.find(({ nick }) => nick === secondHello._meta.nick).installation;
+  store.sql.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", secondInstallation);
+  assert.equal((await send("/oauth/token", { body: new URLSearchParams({
+    grant_type: "refresh_token", client_id: CLAUDE_CODE, refresh_token: secondRefresh, resource: origin + "/mcp",
+  }) })).status, 400);
+  const ownerBrowser = { cookie: alice.cookie + "; " + browser };
+  const expiredRow = (await agents(ownerBrowser)).find(({ id }) => id === secondHello._meta.nick);
+  assert.equal(expiredRow.grants[0].status, "disconnected");
+  assert.equal(expiredRow.canReconnect, false);
+  assert.equal((await call("agents/prepare", ownerBrowser.cookie, { id: expiredRow.id })).status, 404);
+
+  const choose = async (state) => {
+    const { challenge } = pkce();
+    return send("/oauth/authorize?" + new URLSearchParams({
+      response_type: "code", client_id: CLAUDE_CODE, redirect_uri: ON_THIS_COMPUTER,
+      code_challenge_method: "S256", code_challenge: challenge, ...(state ? { state } : {}), resource: origin + "/mcp",
+    }), { cookie: browser });
+  };
+  assert.equal((await launch(ownerBrowser, "Second", "claude-code")).status, 200);
+  const chooser = await (await choose("cancel-with-team")).text();
+  assert.match(chooser, /Approve Home/);
+  assert.match(chooser, /Choose a team workspace/);
+  const noState = await choose();
+  assert.equal(noState.status, 200);
+  const legacyTeamChooser = await noState.text();
+  assert.match(legacyTeamChooser, /Choose the first workspace/);
+  assert.doesNotMatch(legacyTeamChooser, /Approve Home/);
+  const cancelRequest = chooser.match(/name="request" value="([a-f0-9]{64})"/)[1];
+  assert.equal((await consent({ request: cancelRequest }, browser, alice, "deny")).status, 303);
+  const teamChooser = await (await choose("team-after-cancel")).text();
+  assert.match(teamChooser, /Choose the first workspace/);
+  assert.doesNotMatch(teamChooser, /Approve Home/);
+
+  delete edge.CONNECTOR_WORKSPACES.team;
+  assert.equal((await launch(ownerBrowser, "Second", "claude-code")).status, 200);
+  const recovery = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "fresh-after-expiry");
+  const recovered = await token(recovery, approvedAt(recovery, await consent(recovery, browser, alice)));
+  assert.equal(recovered.status, 200);
+  const newIdentity = await tool((await recovered.json()).access_token, "hello", { workspace: "home" });
+  assert.notEqual(newIdentity._meta.nick, expiredRow.id);
+  assert.equal((await agents(ownerBrowser)).find(({ id }) => id === expiredRow.id).grants[0].status, "disconnected");
+  assert.equal((await token(first, back)).status, 400);
+  assert.equal((await send("/mcp", {
+    headers: { authorization: "Bearer " + access, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  })).status, 401);
+  const revokedRow = (await agents(ownerBrowser)).find(({ id }) => id === firstHome[0].nick);
+  assert.equal(revokedRow.grants[0].status, "disconnected");
+  assert.equal(revokedRow.canReconnect, false);
 });

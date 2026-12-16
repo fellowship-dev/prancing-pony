@@ -1,0 +1,52 @@
+.home-chats-heading { margin: var(--space-2) 0 0; border-top: var(--line-hair) solid var(--border); }
+.home-welcome { margin: var(--space-4); padding: var(--space-4); max-width: 38rem; border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
+.home-welcome h2 { margin: 0; font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
+.home-welcome p { margin: var(--space-2) 0 var(--space-4); }
+.home-welcome .primary { width: fit-content; max-width: 100%; padding-inline: var(--space-4); }
+
+.home-account { height: 100dvh; overflow-y: auto; align-items: center; justify-content: safe center; padding: var(--space-4); background: var(--surface-sidebar); }
+.home-account .doorCard { flex: none; }
+.home-account h1 { margin: 0; font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
+.home-account p { margin: var(--space-2) 0 var(--space-4); color: var(--text-muted); }
+.home-account label { display: block; margin-bottom: var(--space-1); }
+.home-account .field { border-color: var(--border-control); }
+.home-account .quiet + .quiet { margin-left: var(--space-3); }
+.home-account [role="status"]:not(:empty),
+.home-account-error:not(:empty) { margin-top: var(--space-2); }
+.home-account-error { color: var(--negative); }
+
+#app.home-app { grid-template-columns: 64px 256px minmax(0, 1fr); }
+.home-app .home-sign-out { margin-inline-start: auto; flex-shrink: 0; }
+.home-app .home-content { margin: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
+.home-history { list-style: none; padding: 0; }
+.home-history li p { white-space: pre-wrap; }
+@media (max-width: 760px) {
+  #app.home-app { grid-template-columns: minmax(0, 1fr); }
+}
+
+.home-agents { min-height: 0; overflow: auto; padding: var(--space-4); overflow-wrap: anywhere; }
+.home-agents ul { padding: 0; margin: 0; list-style: none; }
+.home-agents h3, .home-agents h4 { margin: 0; }
+.home-agents p { margin: 0; }
+.home-agents button { min-height: 44px; max-width: 100%; width: fit-content; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-sm); }
+.home-agents button[aria-disabled="true"] { opacity: 0.65; cursor: default; }
+.home-agents button:not(.primary):not([aria-disabled="true"]):hover { background: var(--surface-hover); }
+.home-agents .home-agent-list { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.home-agent-inventory > p { margin-top: var(--space-3); }
+.home-agent-card { display: grid; gap: var(--space-2); max-width: 38rem; padding: var(--space-4); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
+.home-agent-card h3 { font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
+.home-agent-grant { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: var(--line-hair) solid var(--border); }
+.home-agent-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.home-agent-setup pre, .home-agent-setup blockquote { margin: 0; padding: var(--space-3); background: var(--surface-page); border-radius: var(--radius-sm); }
+.home-agent-setup pre { white-space: pre-wrap; }
+.home-agent-setup [role="status"]:empty { margin-top: calc(-1 * var(--space-2)); }
+
+.home-new-chat { width: min(38rem, calc(100% - 2 * var(--space-4))); }
+.home-new-chat h3 { margin-block-start: 0; }
+.home-new-chat fieldset { min-width: 0; margin: 0; border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); }
+.home-participant { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; cursor: pointer; }
+.home-participant small { color: var(--text-muted); }
+.home-composer textarea.field { display: block; height: auto; padding-block: var(--space-2); resize: vertical; border-color: var(--border-control); }
+.home-chat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.home-chat-actions .primary { width: auto; padding-inline: var(--space-4); }
+.home-composer { max-width: 38rem; }

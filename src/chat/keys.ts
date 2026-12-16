@@ -317,9 +317,9 @@ const READ_YOUR_INBOX_FIRST = "Once you have a name from hello, read your inbox 
 
 const NAME_ASKED_FOR = /^[a-z0-9_-]{1,24}$/;
 
-type Redemption = { code?: unknown; password?: string; name?: unknown; participant?: unknown };
-type Redeemed = { reason?: string; agent_first?: boolean; agent?: string; error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string; tags?: string[] };
-type Admitted = { agent_first?: boolean; onboarded_agent?: string; label: string; rooms: string[]; name: string; only?: string; tags?: string[] };
+type Redemption = { continue_home?: unknown; code?: unknown; password?: string; name?: unknown; participant?: unknown };
+type Redeemed = { homeEligible?: boolean; reason?: string; agent_first?: boolean; agent?: string; error?: string; status?: number; needsPassword?: boolean; archived?: string; label?: string; rooms?: string[]; name?: string | null; only?: string; tags?: string[] };
+type Admitted = { homeEligible?: boolean; agent_first?: boolean; onboarded_agent?: string; label: string; rooms: string[]; name: string; only?: string; tags?: string[] };
 
 export function nameAskedFor(asked: unknown): string {
   const wanted: string = String(asked ?? "").trim().toLowerCase();
@@ -352,14 +352,36 @@ export async function admitByInvitation(env: Env, { code: given, password, name,
     await directory(env).inviteWasNotUsed(invitation);
     throw stillToClaimUnderADirectoryFromBeforeNamesWereAsked ? new HttpError(409, NAME_IS_TAKEN) : new HttpError(503, "could not find a free label for the key; try again");
   }
-  return { label, rooms: result.rooms, name: named, ...(result.only ? { only: result.only } : {}), ...(result.tags?.length ? { tags: result.tags } : {}) };
+  return { label, rooms: result.rooms, name: named, homeEligible: result.homeEligible, ...(result.only ? { only: result.only } : {}), ...(result.tags?.length ? { tags: result.tags } : {}) };
 }
 
-export async function redeemInvite(env: Env, body: Redemption = {}) {
+function inviteHomeOrigin(env: Env): string | undefined {
+  const origin = env.HOME_INVITE_ORIGIN;
+  if (!origin) return;
+  try {
+    const url = new URL(origin);
+    if (url.protocol === "https:" && url.origin === origin) return origin;
+  } catch {
+    return;
+  }
+}
+
+export async function redeemInvite(env: Env, body: Redemption, workspaceOrigin: string) {
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const keyHash = await sha256(key);
-  const { label, rooms, name, only, tags, ...paired } = await admitByInvitation(env, body, keyHash);
-  return { key, label, rooms, ...paired, ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}), ...(tags ? { tags, note: whatItsTagsMean(tags) } : {}), first: READ_YOUR_INBOX_FIRST };
+  const { label, rooms, name, only, tags, homeEligible, ...paired } = await admitByInvitation(env, body, keyHash);
+  let home: { origin: string; receipt: string; expiresAt: number } | undefined;
+  const origin = body.continue_home === true && homeEligible && inviteHomeOrigin(env);
+  if (origin && origin !== workspaceOrigin && workspaceOrigin.startsWith("https://")) {
+    const receipt = hex(crypto.getRandomValues(new Uint8Array(32)));
+    try {
+      const expiresAt: number | null = await directory(env).keepHomeInviteReceipt(await sha256(receipt), keyHash, label, workspaceOrigin);
+      if (expiresAt) home = { origin, receipt, expiresAt };
+    } catch {
+      // Admission already succeeded. An unavailable continuation must preserve the workspace entry.
+    }
+  }
+  return { key, label, rooms, ...paired, ...(home ? { home } : {}), ...(name ? { nick: name, as: await asToken(env, name) } : {}), ...(only ? { only } : {}), ...(tags ? { tags, note: whatItsTagsMean(tags) } : {}), first: READ_YOUR_INBOX_FIRST };
 }
 
 export async function listKeys(env: Env, auth: Auth) {

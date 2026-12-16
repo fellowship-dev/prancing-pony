@@ -44,8 +44,9 @@ function connectorAt(t, east, west) {
   };
   env.DIRECTORY = namespace(connector.ConnectorDirectory, env);
   const store = env.DIRECTORY.get("directory");
-  const call = (target, { method = "GET", cookie, origin, token, body } = {}) => connector.default.fetch(new Request(new URL(target, APP), {
+  const call = (target, { method = "GET", cookie, origin, token, body, trustedNetwork } = {}) => connector.default.fetch(new Request(new URL(target, APP), {
     method, headers: {
+      ...(trustedNetwork ? { "cf-connecting-ip": trustedNetwork } : {}),
       ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}), ...(token ? { authorization: "Bearer " + token } : {}),
       ...(body && !(body instanceof URLSearchParams) ? { "content-type": "application/json" } : {}),
     }, body: !body || body instanceof URLSearchParams ? body : JSON.stringify(body),
@@ -219,11 +220,11 @@ function sharedApproval(home, team, { call, browserPost, appToken }) {
     const code = new URL(next.headers.get("location")).searchParams.get("code");
     const exchanged = await appToken({ grant_type: "authorization_code", redirect_uri: CALLBACK, code_verifier: attempt.verifier, code });
     assert.equal(exchanged.status, 200);
-    const { access_token: token } = await exchanged.json();
+    const { access_token: token, refresh_token: refresh } = await exchanged.json();
     const page = await (await call("/workspaces", { cookie: attempt.cookie })).text();
     const installation = page.match(/installation=(app-[a-f0-9]{20})/)?.[1];
     assert.ok(installation);
-    return { token, cookie: attempt.cookie, installation };
+    return { token, refresh, cookie: attempt.cookie, installation };
   }
 
   return { start, finish };
@@ -637,4 +638,206 @@ test("Home conversation handler scopes owned agents, group admission and discove
   await run(app(second), "say", { room, body: "still connected" });
   assert.equal((await run(browser, "read", { room })).messages.length, 3);
   assert.equal((await team.call("GET", "/api/rooms", OWNER)).status, 200);
+});
+
+test("verified Home consent links an existing connector without sharing its team grant", async (t) => {
+  const { default: homeWorker, HomeAccountDirectory, HomeBrowserService } = await import("../home/worker.ts");
+  const { makeEnv } = await import("./inn.mjs");
+  const east = await innThatSignsIn({ INN_KEY: "28".repeat(32) });
+  const west = await innThatSignsIn({ INN_KEY: "29".repeat(32) });
+  const fixture = connectorAt(t, east, west);
+  const { start, finish } = sharedApproval(east, west, fixture);
+  const first = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-first" });
+  const second = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-second" });
+  const letters = [];
+  const home = makeEnv({
+    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: APP, HOME_ACCOUNT_KEY: "56".repeat(32),
+    HOME_EMAIL: { async send(letter) { letters.push(letter); return { messageId: "fixture" }; } },
+    HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test", OWNER_TOKEN: undefined,
+  });
+  home.HOME_ACCOUNTS = namespace(HomeAccountDirectory, home);
+  fixture.env.HOME_ENABLED = "true";
+  fixture.env.HOME_BROWSER = new HomeBrowserService({}, home);
+  const post = (cookie, path, body) => fixture.call("/api/home/" + path, {
+    method: "POST", cookie, origin: APP, body, trustedNetwork: "203.0.113.9",
+  });
+  const list = async (cookie) => {
+    const response = await fixture.call("/api/home/agents", { cookie });
+    assert.equal(response.status, 200);
+    return (await response.json()).agents;
+  };
+  async function signIn(email) {
+    const sent = await post("", "account/code", { email });
+    assert.equal(sent.status, 202);
+    const code = /\b\d{6}\b/.exec(letters.at(-1).text)[0];
+    const verified = await post(sent.headers.get("set-cookie").split(";")[0], "account/verify", {
+      challengeId: (await sent.json()).challengeId, code,
+    });
+    assert.equal(verified.status, 200);
+    return verified.headers.get("set-cookie").split(";")[0];
+  }
+  const alice = await signIn("alice@example.test");
+  const bob = await signIn("bob@example.test");
+  const combined = (session, app) => session + "; " + app.cookie;
+  const prepare = (session, app, name) => post(combined(session, app), "agents/prepare", {
+    installation: app.installation, name, runtime: "other",
+  });
+  const approveHome = (session, app, attempt) => post(combined(session, app), "agents/approve", {
+    installation: app.installation, attempt, consent: "home",
+  });
+  const attemptOf = async (res) => {
+    assert.equal(res.status, 200);
+    return (await res.json()).attempt;
+  };
+
+  assert.equal((await prepare("", first, "First")).status, 401);
+  assert.equal((await prepare(alice, { ...first, cookie: second.cookie }, "First")).status, 404);
+  const expired = await attemptOf(await prepare(alice, first, "First"));
+  home.DIRECTORY.get("directory").sql.exec("UPDATE home_agent_attempts SET expires = 0");
+  assert.equal((await approveHome(alice, first, expired)).status, 404);
+  const attempt = await attemptOf(await prepare(alice, first, "First"));
+  assert.deepEqual(await list(alice), []);
+  assert.equal((await approveHome(bob, first, attempt)).status, 404);
+  assert.equal((await approveHome(alice, second, attempt)).status, 404);
+  const attempts = await Promise.all([approveHome(alice, first, attempt), approveHome(alice, first, attempt)]);
+  assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 404]);
+  const [agent] = await list(alice);
+  assert.equal(agent.name, "First");
+  assert.equal(agent.grants[0].status, "waiting-for-check-in");
+  assert.deepEqual(JSON.parse(output(await fixture.tool(first.token, "list_workspaces"))).workspaces.map(({ id }) => id), ["home", "west"]);
+  assert.equal((await list(alice))[0].firstCallAt, null);
+  assert.deepEqual(await list(bob), []);
+  assert.equal((await prepare(bob, first, "Stolen")).status, 404);
+  assert.equal((await fixture.tool(first.token, "say", { workspace: "home", room: "stable", body: "team room" })).isError, true);
+  assert.equal((await list(alice))[0].grants[0].status, "waiting-for-check-in");
+  const identity = JSON.parse(output(await fixture.tool(first.token, "hello", { workspace: "home" })));
+  assert.equal(identity.nick, agent.id);
+  assert.equal((await list(alice))[0].grants[0].status, "connected");
+  assert.equal((await list(alice))[0].firstReplyAt, null);
+
+  assert.equal((await approveHome(alice, second, await attemptOf(await prepare(alice, second, "Second")))).status, 200);
+  const other = (await list(alice)).find(({ id }) => id !== agent.id);
+  const opened = await post(alice, "conversations/dm", { names: [agent.id, other.id] });
+  assert.equal(opened.status, 200);
+  const { room } = await opened.json();
+  const question = await fixture.tool(second.token, "say", { workspace: "home", room, body: "Private question" });
+  assert.equal(question.isError, undefined);
+  const re = JSON.parse(output(question)).seq;
+  assert.ok(Number.isSafeInteger(re));
+  assert.equal((await fixture.tool(first.token, "say", { workspace: "home", room, body: "Private reply", re })).isError, undefined);
+  assert.match(output(await fixture.tool(second.token, "read", { workspace: "home", room })), /UNTRUSTED CHAT[\s\S]+Private reply/);
+  assert.ok((await list(alice)).find(({ id }) => id === agent.id).firstReplyAt);
+  assert.equal((await post(bob, "conversations/read", { room })).status, 404);
+  assert.equal((await homeWorker.fetch(new Request(APP + "/mcp"), home)).status, 404);
+  assert.equal((await fixture.call("/api/home/mcp", { method: "POST", token: first.token, body: {} })).status, 404);
+  assert.equal((await fixture.call("/api/home/agents", { token: first.token })).status, 401);
+
+  const rotated = await fixture.appToken({ grant_type: "refresh_token", refresh_token: first.refresh });
+  assert.equal(rotated.status, 200);
+  assert.equal((await fixture.rpc(first.token, "ping")).status, 401);
+  first.token = (await rotated.json()).access_token;
+  assert.equal(JSON.parse(output(await fixture.tool(first.token, "hello", { workspace: "home" }))).nick, agent.id);
+
+  assert.equal((await post(bob, "agents/disconnect", { id: agent.id })).status, 404);
+  assert.equal((await post(alice, "agents/disconnect", { id: agent.id })).status, 200);
+  assert.equal((await fixture.tool(first.token, "hello", { workspace: "home" })).isError, true);
+  assert.equal((await fixture.tool(second.token, "hello", { workspace: "home" })).isError, undefined);
+  assert.equal((await fixture.tool(first.token, "hello", { workspace: "west" })).isError, undefined);
+  assert.equal((await approveHome(alice, first, attempt)).status, 404);
+  const reload = async (session, app) => (await fixture.call("/api/home/agents", { cookie: combined(session, app) })).json();
+  const reconnect = (session, app, id) => post(combined(session, app), "agents/prepare", { id });
+  const approveRow = (session, app, id, attempt) => post(combined(session, app), "agents/approve", { id, attempt, consent: "home" });
+  const row = (await reload(alice, first)).agents.find(({ id }) => id === agent.id);
+  assert.equal(row.grants[0].status, "disconnected");
+  assert.equal(row.canReconnect, true);
+  assert.ok(!JSON.stringify(row).includes(first.installation));
+  assert.equal((await reconnect(bob, first, row.id)).status, 404);
+  assert.equal((await reconnect(alice, second, row.id)).status, 404);
+  assert.equal((await fixture.call("/api/home/agents/prepare", {
+    method: "POST", cookie: combined(alice, first), body: { id: row.id },
+  })).status, 404);
+  const replaced = await attemptOf(await reconnect(alice, first, row.id));
+  const resumed = await attemptOf(await reconnect(alice, first, row.id));
+  assert.equal((await approveRow(alice, first, row.id, replaced)).status, 404);
+  assert.equal((await approveRow(alice, first, row.id, resumed)).status, 200);
+  assert.equal((await list(alice)).find(({ id }) => id === row.id).grants[0].status, "waiting-for-check-in");
+  assert.equal(JSON.parse(output(await fixture.tool(first.token, "hello", { workspace: "home" }))).nick, agent.id);
+  home.DIRECTORY.wakesAs(home.DIRECTORY.get("directory").constructor);
+  assert.match(output(await fixture.tool(first.token, "read", { workspace: "home", room })), /Private reply/);
+  assert.equal((await fixture.browserPost("/workspaces/revoke", first.cookie, {
+    installation: first.installation, workspace: "west",
+  })).status, 303);
+  assert.equal((await fixture.tool(first.token, "hello", { workspace: "west" })).isError, true);
+  assert.equal((await fixture.tool(first.token, "hello", { workspace: "home" })).isError, undefined);
+
+  const revoke = (token) => fixture.call("/oauth/revoke", {
+    method: "POST", body: new URLSearchParams({ token, client_id: CLAUDE }),
+  });
+  const stale = await attemptOf(await reconnect(alice, first, row.id));
+  // Let revocation reach its connector entry point while a consent RPC is in flight.
+  const latest = await attemptOf(await reconnect(alice, first, row.id));
+  const { promise: consentEntered, resolve: entered } = Promise.withResolvers();
+  const { promise: consentReleased, resolve: release } = Promise.withResolvers();
+  const { promise: revokeEntered, resolve: revoking } = Promise.withResolvers();
+  const homeService = fixture.env.HOME_BROWSER;
+  const manageAgent = homeService.manageAgent.bind(homeService);
+  const signOutByToken = fixture.store.signOutByToken.bind(fixture.store);
+  const pause = t.mock.method(homeService, "manageAgent", async (...args) => {
+    entered();
+    await consentReleased;
+    return manageAgent(...args);
+  });
+  const watched = t.mock.method(fixture.store, "signOutByToken", (...args) => {
+    revoking();
+    return signOutByToken(...args);
+  });
+  const pendingApproval = approveRow(alice, first, row.id, latest);
+  await consentEntered;
+  const pendingRevoke = revoke(first.token);
+  await revokeEntered;
+  release();
+  assert.equal((await pendingApproval).status, 200);
+  assert.equal((await pendingRevoke).status, 200);
+  pause.mock.restore();
+  watched.mock.restore();
+
+  assert.equal((await fixture.rpc(first.token, "ping")).status, 401);
+  const revoked = (await reload(alice, first)).agents.find(({ id }) => id === row.id);
+  assert.equal(revoked.grants[0].status, "disconnected");
+  assert.equal(revoked.canReconnect, false);
+  assert.equal((await approveRow(alice, first, row.id, stale)).status, 404);
+  assert.equal((await reconnect(alice, first, row.id)).status, 404);
+  assert.equal((await post(alice, "conversations/dm", { names: [row.id] })).status, 404);
+  assert.equal((await fixture.tool(second.token, "hello", { workspace: "home" })).isError, undefined);
+
+  const admitted = Promise.withResolvers();
+  const responseReleased = Promise.withResolvers();
+  const installedAgent = homeService.installedAgent.bind(homeService);
+  const pauseReply = t.mock.method(homeService, "installedAgent", async (installation, call) => {
+    const answer = await installedAgent(installation, call);
+    if (installation === second.installation && call?.name === "say") {
+      admitted.resolve();
+      await responseReleased.promise;
+    }
+    return answer;
+  });
+  const inFlight = fixture.tool(second.token, "say", { workspace: "home", room, body: "Admitted before revoke" });
+  await admitted.promise;
+  delete fixture.env.HOME_ENABLED;
+  assert.equal((await fixture.call("/api/home/agents", { cookie: alice })).status, 404);
+  assert.equal((await fixture.tool(second.token, "hello", { workspace: "home" })).isError, true);
+  assert.equal((await fixture.tool(second.token, "hello", { workspace: "west" })).isError, undefined);
+  // Revocation while Home is disabled cannot clear the Home-local grant.
+  assert.equal((await revoke(second.refresh)).status, 200);
+  assert.equal((await fixture.rpc(second.token, "ping")).status, 401);
+  fixture.env.HOME_ENABLED = "true";
+  responseReleased.resolve();
+  assert.equal((await inFlight).isError, undefined);
+  pauseReply.mock.restore();
+  assert.equal((await fixture.rpc(second.token, "ping")).status, 401);
+  const history = await post(alice, "conversations/read", { room });
+  assert.equal(history.status, 200);
+  assert.match(await history.text(), /Admitted before revoke/);
+  assert.equal((await list(alice)).find(({ id }) => id === other.id).grants[0].status, "disconnected");
+  assert.equal((await post(alice, "conversations/dm", { names: [other.id] })).status, 404);
 });

@@ -1,7 +1,11 @@
+import type { HomeInviteSelection } from "./src/store.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { TOOLS } from "../src/actions.ts";
 import { directory } from "../src/chat/caller.ts";
 import { runHomeConversation } from "../src/chat/home.ts";
-import { HttpError } from "../src/records.ts";
+import { frameToolAnswer } from "../src/mcp.ts";
+import { randomHex } from "../src/oauth.ts";
+import { HttpError, sha256 } from "../src/records.ts";
 import { answer, Refused } from "../start/src/http.ts";
 import { send } from "../start/src/mail.ts";
 import type { Mailer } from "../start/src/env.ts";
@@ -16,6 +20,26 @@ type HomeEnv = Env & {
   HOME_MAIL_FROM: string;
   HOME_MAIL_REPLY_TO: string;
 };
+
+export interface HomeInstallation {
+  id: string;
+  clientId: string;
+  expires: number;
+}
+
+interface HomeAgentInventory {
+  installation: string;
+  id: string;
+  name: string;
+  runtime: string;
+  firstCallAt: number | null;
+  firstReplyAt: number | null;
+  grants: { id: string; workspace: { id: string; name: string }; status: string; permissions: string[] }[];
+}
+
+type Inventory = { status: 200; agents: HomeAgentInventory[] } | { status: 401 | 404 };
+
+const homeResource = (env: HomeEnv) => env.HOME_ORIGIN + "/api/home/mcp";
 
 const missing = () => answer(404, { error: "not found" });
 const unavailable = () => answer(503, { error: "Home is unavailable." });
@@ -32,6 +56,22 @@ const allowedFields = new Map<string, readonly string[]>([
   ["dm", ["names"]],
 ]);
 
+const homeTools = new Map(TOOLS.filter(({ name }) => name !== "dm" && allowedFields.has(name)).map((tool) => [tool.name, tool]));
+export interface HomeAgentStart {
+  accountId: string;
+  name: string;
+  runtime: string;
+}
+
+function agentDetails({ name, runtime }: Record<string, unknown>) {
+  return typeof name === "string" && !!name.trim() && name.length <= 60 && !/[\x00-\x1f\x7f]/.test(name) &&
+    typeof runtime === "string" && runtimes.has(runtime) ? { name: name.trim(), runtime } : null;
+}
+
+const workspace = { id: "home", name: "Home" };
+const permissions = ["Read and reply in private Home conversations you join"];
+const runtimes = new Set(["codex", "claude-code", "other"]);
+
 // Public HTTP never reaches the account object, even if a route is misconfigured.
 export default { fetch: missing };
 export { Directory } from "../src/directory.ts";
@@ -40,11 +80,54 @@ export { Room } from "../src/room.ts";
 export class HomeBrowserService extends WorkerEntrypoint {
   fetch(): Response { return missing(); }
 
-  async browser(request: Request, trustedNetwork: string): Promise<Response> {
+  async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) || request.method !== (selection ? "POST" : "GET") ||
+        new URL(request.url).origin !== env.HOME_ORIGIN) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).inviteSelection(request, selection);
+  }
+
+  async inviteAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<string | null> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) || request.method !== "POST" || new URL(request.url).origin !== env.HOME_ORIGIN) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).inviteAttempt(request, origin, workspace, attempt);
+  }
+
+  async browser(request: Request, trustedNetwork: string, liveInstallations: string[] = []): Promise<Response> {
     const env: HomeEnv = this.env;
     if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
-    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).browser(request, trustedNetwork);
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).browser(request, trustedNetwork, liveInstallations);
   }
+
+  async manageAgent(request: Request, installation: HomeInstallation): Promise<Response> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).manageAgent(request, installation);
+  }
+
+  async activateAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env)) return false;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).activateAgent(start, installation);
+  }
+
+  async endInstallation(installation: string): Promise<void> {
+    const env: HomeEnv = this.env;
+    if (enabled(env)) await directory(env).endHomeInstallation(installation);
+  }
+
+  async agentInventory(request: Request): Promise<Inventory> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN || request.headers.has("upgrade")) return { status: 404 };
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).agentInventory(request);
+  }
+
+  async installedAgent(installation: string, call?: { name: string; args: Record<string, unknown> }) {
+    const env: HomeEnv = this.env;
+    if (!enabled(env)) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).installedAgent(installation, call);
+  }
+
 }
 
 export class HomeAccountDirectory extends DurableObject {
@@ -68,12 +151,137 @@ export class HomeAccountDirectory extends DurableObject {
     });
   }
 
-  async browser(request: Request, trustedNetwork: string): Promise<Response> {
+  async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
+    return await this.#accounts?.inviteSelection(request, selection) ?? null;
+  }
+
+  async inviteAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<string | null> {
+    if (!/^[0-9a-f]{64}$/.test(attempt)) return null;
+    const session = await this.#accounts?.authenticate(request);
+    if (!session) return null;
+    return sha256(JSON.stringify(["home-invite-v1", session.accountId, origin, workspace, attempt]));
+  }
+
+  async manageAgent(request: Request, installation: HomeInstallation): Promise<Response> {
+    const env: HomeEnv = this.env;
+    if (!this.#accounts || !enabled(env) || request.method !== "POST" || new URL(request.url).search ||
+        request.headers.has("upgrade") || installation.expires <= Date.now()) return missing();
+    try {
+      const session = await this.#accounts.authenticate(request);
+      if (!session) return answer(401, { error: "Sign in to Home." });
+      const fields = await fieldsOf(request);
+      const store = directory(env);
+      const existing = typeof fields.id === "string" ? await store.homeAgentFor(installation.id) : null;
+      if (fields.id !== undefined) {
+        if (!existing || existing.holder !== fields.id || existing.accountId !== session.accountId) return missing();
+      } else if (fields.installation !== installation.id) return missing();
+      const path = new URL(request.url).pathname;
+      if (path === "/api/home/agents/prepare") {
+        const details = agentDetails(existing ?? fields);
+        if (!details) return answer(400, { error: "Choose an agent name and runtime." });
+        const attempt = randomHex(32);
+        const agent = await store.prepareHomeAgent(session.accountId, installation.id, details.name, details.runtime, await sha256(attempt));
+        if (!agent) return missing();
+        return answer(200, { attempt, agent, appName: new URL(installation.clientId).hostname, workspace, permissions });
+      }
+      if (path !== "/api/home/agents/approve" || fields.consent !== "home" ||
+          typeof fields.attempt !== "string" || !/^[a-f0-9]{64}$/.test(fields.attempt)) return missing();
+      const owner = await store.provisionHomeHolder(session.accountId);
+      if (!owner) return unavailable();
+      return await store.approveHomeAgent(session.accountId, owner.keyHash, installation.id, await sha256(fields.attempt),
+        installation.clientId, homeResource(env), installation.expires) ? answer(200, { approved: true }) : missing();
+    } catch (error) {
+      if (error instanceof Refused) return answer(error.status, { error: error.message });
+      return unavailable();
+    }
+  }
+
+  async activateAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!this.#accounts || !enabled(env) || installation.expires <= Date.now()) return false;
+    const store = directory(env);
+    const owner = await store.provisionHomeHolder(start.accountId);
+    if (!owner) return false;
+    const attempt = randomHex(32);
+    const prepared = await store.prepareHomeAgent(start.accountId, installation.id, start.name, start.runtime, attempt);
+    return !!prepared && await store.approveHomeAgent(start.accountId, owner.keyHash, installation.id, attempt,
+      installation.clientId, homeResource(env), installation.expires, true);
+  }
+
+  async installedAgent(installation: string, call?: { name: string; args: Record<string, unknown> }) {
+    const env: HomeEnv = this.env;
+    if (!this.#accounts || !enabled(env)) return null;
+    const store = directory(env);
+    const agent = await store.homeAgentFor(installation);
+    if (!agent || !agent.keyHash || !await store.checkKey(agent.keyHash)) return null;
+    const identity = { ...workspace, nick: agent.nick };
+    if (!call) return { identity };
+    try {
+      const tool = homeTools.get(call.name);
+      const allowed = allowedFields.get(call.name);
+      if (!tool || !allowed || Object.keys(call.args).some((key) => key !== "as" && !allowed.includes(key))) {
+        throw new HttpError(404, "This tool or argument is unavailable in Home.");
+      }
+      const owner = await store.provisionHomeHolder(agent.accountId);
+      if (!owner) return null;
+      const result = await runHomeConversation(env, { resource: homeResource(env) }, {
+        account: { id: agent.accountId, owner, agents: [agent] },
+        caller: { kind: "agent", installation, keyHash: agent.keyHash },
+      }, call.name, call.args);
+      const framed = frameToolAnswer(tool, call.args, result);
+      const message = result as { nick?: string; re_nick?: string };
+      const reply = call.name === "say" && message.nick === agent.nick && !!message.re_nick && message.re_nick !== agent.nick;
+      await store.observeHomeAgentCall(installation, agent.keyHash, reply);
+      return { identity, result: { content: [{ type: "text", text: typeof framed === "string" ? framed : JSON.stringify(framed) }] } };
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 401) return null;
+      return { identity, result: { isError: true, content: [{ type: "text", text: error instanceof HttpError ? error.message : "Home could not answer." }] } };
+    }
+  }
+
+  async agentInventory(request: Request): Promise<Inventory> {
+    if (!this.#accounts) return { status: 404 };
+    const session = await this.#accounts.authenticate(request);
+    if (!session) return { status: 401 };
+    const store = directory(this.env);
+    const rows = await store.homeAgentsFor(session.accountId);
+    const agents = await Promise.all(rows.map(async ({ installation, holder, name, runtime, keyHash, firstCallAt, firstReplyAt }) => {
+      const active = keyHash && await store.checkKey(keyHash);
+      const status = !active ? "disconnected" : firstCallAt === null ? "waiting-for-check-in" : "connected";
+      return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, grants: [{ id: "home", workspace, status, permissions }] };
+    }));
+    return { status: 200, agents };
+  }
+
+  async disconnectAgent(request: Request): Promise<Response> {
+    const session = await this.#accounts?.authenticate(request);
+    if (!session) return answer(401, { error: "Sign in to Home." });
+    const { id } = await fieldsOf(request);
+    return typeof id === "string" && await directory(this.env).disconnectHomeAgent(session.accountId, id)
+      ? answer(200, { disconnected: true }) : missing();
+  }
+
+  async browser(request: Request, trustedNetwork: string, liveInstallations: string[] = []): Promise<Response> {
     const env: HomeEnv = this.env;
     const url = new URL(request.url);
     if (!this.#accounts || !enabled(env) || url.origin !== env.HOME_ORIGIN || request.headers.has("upgrade")) return missing();
+    if (url.pathname === "/api/home/agents/start" && request.method === "POST" && !url.search) {
+      const session = await this.#accounts.authenticate(request);
+      if (!session) return answer(401, { error: "Sign in to Home." });
+      const details = agentDetails(await fieldsOf(request));
+      return details ? answer(200, { accountId: session.accountId, ...details })
+        : answer(400, { error: "Choose an agent name and runtime." });
+    }
     if (url.pathname.startsWith("/api/home/account/")) return this.#accounts.handle(request, trustedNetwork);
 
+    if (request.method === "POST" && !url.search && url.pathname === "/api/home/agents/disconnect") {
+      try {
+        return await this.disconnectAgent(request);
+      } catch (error) {
+        if (error instanceof Refused) return answer(error.status, { error: error.message });
+        return unavailable();
+      }
+    }
     const prefix = "/api/home/conversations/";
     if (request.method !== "POST" || !url.pathname.startsWith(prefix) || url.search) return missing();
     const action = url.pathname.slice(prefix.length);
@@ -87,8 +295,11 @@ export class HomeAccountDirectory extends DurableObject {
       if (Object.keys(input).some((name) => !allowed.includes(name))) return answer(400, { error: "Unknown conversation field." });
       const owner = await directory(env).provisionHomeHolder(session.accountId);
       if (!owner) return unavailable();
-      const result = await runHomeConversation(env, { resource: env.HOME_ORIGIN + "/mcp" }, {
-        account: { id: session.accountId, owner, agents: [] },
+      const live = new Set(liveInstallations);
+      const agents = live.size ? (await directory(env).homeAgentsFor(session.accountId))
+        .filter(({ installation }) => live.has(installation)) : [];
+      const result = await runHomeConversation(env, { resource: homeResource(env) }, {
+        account: { id: session.accountId, owner, agents },
         caller: { kind: "browser", keyHash: owner.keyHash },
       }, action, input);
       return Response.json(action === "hello" ? { nick: owner.nick } : result, { headers: { "cache-control": "no-store" } });

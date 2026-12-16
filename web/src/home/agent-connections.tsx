@@ -1,0 +1,261 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { HomeAgents, type AgentRuntime, type AgentSetup, type HomeAgentsProps, type OwnedAgent } from "./agents.tsx";
+import { homeRequest } from "./api.ts";
+
+const workspace = { id: "home", name: "Home" };
+const permissions = ["Read and reply in private Home conversations you join"];
+const names = { codex: "Codex", "claude-code": "Claude Code", other: "" };
+const minute = 60_000;
+const hello = "Hello! Please reply directly to this message.";
+const helloKey = "pony-home-first-hello";
+
+type Target = Parameters<HomeAgentsProps["onDisconnect"]>[0];
+type Agent = OwnedAgent & { firstReplyAt: number | null };
+type Setup = {
+  id: string;
+  name: string;
+  runtime: AgentRuntime;
+  phase: "install" | "approval" | "approved" | "denied" | "expired";
+  endpoint: string;
+  expiresAt: number;
+  appName: string;
+  agentId?: string;
+};
+
+type Room = { name: string; visibility: string; dm?: { names: string[] } };
+type Line = { seq: number; nick: string; body: string; re?: number; re_nick?: string; hidden?: unknown; deleted?: unknown };
+type Reconnect = { attempt: string; appName: string; permissions: string[] };
+type Exchange = { chatId: string; prompt?: Line; reply?: Line };
+
+function directRoom(rooms: Room[], agentId: string) {
+  return rooms.find(({ dm, visibility }) => visibility === "private" && dm?.names.length === 2 && dm.names.includes(agentId));
+}
+
+async function firstExchange(agent: Agent, chatId: string, signal: AbortSignal): Promise<Exchange> {
+  const { messages } = await homeRequest<{ messages: Line[] }>("conversations/search", signal, { room: chatId, q: hello });
+  const prompt = messages.find(({ nick, body, hidden, deleted }) => nick !== agent.id && body === hello && !hidden && !deleted);
+  if (!prompt) return { chatId };
+  if (!agent.firstReplyAt) return { chatId, prompt };
+  const thread = await homeRequest<{ messages: Line[] }>("conversations/read", signal, { room: chatId, re: prompt.seq, peek: true });
+  const reply = thread.messages.find(({ nick, body, re, re_nick, hidden, deleted }) =>
+    nick === agent.id && re === prompt.seq && re_nick === prompt.nick && body && !hidden && !deleted);
+  return { chatId, prompt, ...(reply ? { reply } : {}) };
+}
+
+function installInstructions(runtime: AgentRuntime, endpoint: string) {
+  const url = new URL(endpoint);
+  if (url.pathname !== "/mcp" || url.search || url.hash || !/^https:\/\/[a-z0-9.-]+(?::\d+)?\/mcp$/.test(url.href)) {
+    throw new Error("Invalid Home connector endpoint");
+  }
+  if (runtime === "codex") return `codex mcp add pony-home --url ${url.href}`;
+  if (runtime === "claude-code") return `claude mcp add --transport http pony-home ${url.href}`;
+  return url.href;
+}
+
+export function AgentConnections({ entry, invitedWorkspace, onChat }: {
+  entry: "list" | "picker" | "resume";
+  invitedWorkspace: { workspace: string; name: string } | null;
+  onChat(id: string): void;
+}) {
+  const [view, setView] = useState<"list" | "picker" | "name" | "resume">(entry);
+  const [runtime, setRuntime] = useState<AgentRuntime>("codex");
+  const [excludeRuntime, setExcludeRuntime] = useState<AgentRuntime>();
+  const [name, setName] = useState("");
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [history, setHistory] = useState<Exchange | null>(null);
+  const [reconnect, setReconnect] = useState<(Reconnect & { target: Target; name: string }) | null>(null);
+  const [error, setError] = useState(false);
+  const [reconnectError, setReconnectError] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [cycle, setCycle] = useState(0);
+  const active = useRef<AbortController | null>(null);
+  const expected = useRef<string | undefined>(undefined);
+  const reconnecting = useRef(false);
+  const starting = useRef(false);
+
+  useEffect(() => {
+    const run = new AbortController();
+    active.current = run;
+    return () => { active.current?.abort(); active.current = null; };
+  }, []);
+
+  useEffect(() => {
+    const run = new AbortController();
+    let next: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const [{ setup: current }, { agents: inventory }, { rooms }] = await Promise.all([
+          homeRequest<{ setup: Setup | null }>("agents/setup", run.signal),
+          homeRequest<{ agents: Agent[] }>("agents", run.signal),
+          homeRequest<{ rooms: Room[] }>("conversations/list_rooms", run.signal, {}),
+        ]);
+        if (run.signal.aborted) return;
+        const scoped = expected.current && current?.id !== expected.current ? null : current;
+        const owned = inventory.map((agent) => {
+          const room = directRoom(rooms, agent.id);
+          return room ? { ...agent, chatId: room.name } : agent;
+        });
+        setSetup(scoped);
+        setAgents(owned);
+        const agent = view === "resume" && scoped?.agentId ? owned.find(({ id }) => id === scoped.agentId) : undefined;
+        const chatId = agent?.chatId && agent.grants.some(({ status }) => status === "connected") ? agent.chatId : undefined;
+        const history = agent && chatId ? await firstExchange(agent, chatId, run.signal) : null;
+        if (!run.signal.aborted) {
+          setHistory(history);
+          setError(false);
+        }
+      } catch {
+        if (!run.signal.aborted) setError(true);
+      } finally {
+        if (!run.signal.aborted) {
+          setLoading(false);
+          next = setTimeout(refresh, view === "resume" ? 2000 : 5000);
+        }
+      }
+    }
+    if (view === "list" || view === "resume") void refresh();
+    return () => { run.abort(); clearTimeout(next); };
+  }, [view, cycle]);
+
+  const signal = () => {
+    if (!active.current || active.current.signal.aborted) throw new Error("Setup closed");
+    return active.current.signal;
+  };
+  const refresh = () => setCycle((previous) => previous + 1);
+
+  function leaveSetup() {
+    active.current?.abort();
+    active.current = new AbortController();
+    expected.current = undefined;
+    setHistory(null);
+  }
+
+  function picker(exclude?: AgentRuntime) {
+    leaveSetup();
+    setExcludeRuntime(exclude);
+    setView("picker");
+  }
+
+  async function start(chosen: AgentRuntime, agentName: string) {
+    if (starting.current) return;
+    if (!agentName.trim()) throw new Error("Enter an agent name");
+    const request = signal();
+    starting.current = true;
+    try {
+      const result = await homeRequest<Pick<Setup, "id" | "endpoint" | "expiresAt">>("agents/start", request, { runtime: chosen, name: agentName });
+      if (request.aborted) return;
+      installInstructions(chosen, result.endpoint);
+      expected.current = result.id;
+      setSetup({ ...result, phase: "install", runtime: chosen, name: agentName.trim(), appName: "" });
+      setHistory(null);
+      setView("resume");
+      refresh();
+    } finally {
+      starting.current = false;
+    }
+  }
+
+  function validateGrant({ workspaceId, grantId }: Target) {
+    if (workspaceId !== workspace.id || grantId !== workspace.id) throw new Error("This grant is outside Home");
+  }
+
+  async function prepare(target: Target) {
+    validateGrant(target);
+    const agent = agents.find(({ id }) => id === target.agentId);
+    if (!agent?.canReconnect) throw new Error("This app session is unavailable");
+    const request = signal();
+    const prepared = await homeRequest<Reconnect>("agents/prepare", request, { id: agent.id });
+    if (request.aborted) return;
+    setReconnect({ ...prepared, target, name: agent.name });
+    setReconnectError(false);
+  }
+
+  async function approveReconnect() {
+    if (!reconnect || reconnecting.current) return;
+    reconnecting.current = true;
+    const request = signal();
+    try {
+      await homeRequest("agents/approve", request, { id: reconnect.target.agentId, attempt: reconnect.attempt, consent: "home" });
+      if (request.aborted) return;
+      setReconnect(null);
+      refresh();
+    } catch {
+      if (!request.aborted) setReconnectError(true);
+    } finally {
+      reconnecting.current = false;
+    }
+  }
+
+  const linked = setup?.agentId ? agents.find(({ id }) => id === setup.agentId) : undefined;
+  const connected = linked?.grants.some(({ status }) => status === "connected");
+  const chatId = linked?.chatId;
+  const exchange = connected && history?.chatId === chatId ? history : null;
+  const prompt = exchange?.prompt;
+  const reply = exchange?.reply;
+  const attempt = setup && { id: setup.id, runtime: setup.runtime, agent: { id: linked?.id ?? setup.id, name: setup.name },
+    appName: setup.appName, workspaceId: workspace.id, permissions };
+
+  let displayed: AgentSetup = { view: "list" };
+  if (view === "picker") displayed = { view, workspace, ...(excludeRuntime ? { anotherRuntime: true, excludeRuntime } : {}) };
+  if (view === "name") displayed = { view: "setup", workspace, runtime, progress: { phase: "install" } };
+  if (view === "resume" && setup && attempt) {
+    const note = Date.now() >= setup.expiresAt - 9 * minute
+      ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
+      : "Waiting for the agent app to request approval in this browser.";
+    const instructions = setup.phase === "install" ? { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const } : undefined;
+    displayed = {
+      view: "setup", workspace, runtime: setup.runtime, ...(instructions ? { instructions } : {}),
+      progress: reply && chatId ? { phase: "replied", attempt, chatId, reply: reply.body }
+        : connected ? { phase: "checked-in", attempt }
+        : setup.phase === "install" ? { phase: "install", note }
+        : { phase: setup.phase, attempt },
+    };
+  }
+
+  async function sendHello() {
+    if (!connected || !linked) throw new Error("The agent hasn’t checked in");
+    const request = signal();
+    const { room } = await homeRequest<{ room: string }>("conversations/dm", request, { names: [linked.id] });
+    await homeRequest("conversations/say", request, { room, body: hello, once: helloKey });
+    if (!request.aborted) refresh();
+  }
+
+  const resume = async () => { if (setup) await start(setup.runtime, setup.name); };
+  return <>
+    {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}
+    {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}
+    {view === "resume" && !setup && !loading && !error && <p class="home-content">Start a new setup from Add agent to continue.</p>}
+    {view === "list" && setup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
+    {view === "list" && reconnect && <section class="home-content home-agent-card" aria-label="Reconnect to Home">
+      <h3>Reconnect to Home</h3>
+      <p>Agent: {reconnect.name}</p><p>App: {reconnect.appName}</p><p>Workspace: Home</p>
+      <p>Permissions: {reconnect.permissions.join(", ")}</p>
+      <button class="primary" type="button" onClick={approveReconnect}>Approve Home</button>
+      <button type="button" onClick={() => setReconnect(null)}>Cancel</button>
+      {reconnectError && <p role="alert">Approval couldn’t finish. Reopen Reconnect to Home to try again.</p>}
+    </section>}
+    {invitedWorkspace && <section class="home-content" aria-label="Invited workspace">
+      <p>Selected workspace <strong>{invitedWorkspace.name}</strong></p>
+      <p>Connect your agent to Home first, then choose the connection to review {invitedWorkspace.name} access.</p>
+      <p><a href={"/workspaces?" + new URLSearchParams({ workspace: invitedWorkspace.workspace })}>Review {invitedWorkspace.name} access</a></p>
+    </section>}
+    <HomeAgents agents={agents} setup={displayed} approvalInRuntime onAddAgent={() => picker()}
+      onChooseRuntime={(chosen) => { setRuntime(chosen); setName(names[chosen]); setView("name"); }}
+      onCloseSetup={() => { leaveSetup(); setView("list"); }}
+      onCopy={(value) => navigator.clipboard.writeText(value)}
+      onResume={resume} onOpenChat={onChat}
+      onReconnect={prepare} onDisconnect={async (target) => {
+        validateGrant(target);
+        const request = signal();
+        await homeRequest("agents/disconnect", request, { id: target.agentId });
+        if (!request.aborted) refresh();
+      }}
+      onAddSecondRuntime={() => picker(setup?.runtime)}
+      {...(view === "name" ? { nameEditor: { name, change: setName, start: () => start(runtime, name) } } : {})}
+      {...(view === "resume" && setup?.phase === "install" ? { retryStart: resume } : {})}
+      {...(connected && !prompt && (!chatId || history?.chatId === chatId) ? { sendHello } : {})}
+      chatReady={!!prompt}
+    />
+  </>;
+}

@@ -33,6 +33,13 @@ type Session = {
   idle_until: number;
 };
 
+export interface HomeInviteSelection {
+  workspace: string;
+  origin: string;
+  receiptHash: string;
+  attemptHash: string;
+}
+
 export interface HomePrincipal {
   accountId: string;
 }
@@ -53,6 +60,10 @@ export class HomeStore {
       browser_hash TEXT PRIMARY KEY, attempt_hash TEXT NOT NULL UNIQUE,
       account_id TEXT NOT NULL REFERENCES home_accounts(account_id),
       expires_at INTEGER NOT NULL, idle_until INTEGER NOT NULL
+    )`);
+    this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_invite_selections (
+      browser_hash TEXT PRIMARY KEY REFERENCES home_sessions(browser_hash) ON DELETE CASCADE,
+      selection TEXT NOT NULL
     )`);
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_code_sends (
       address_bucket TEXT NOT NULL, network_bucket TEXT NOT NULL, sent_at INTEGER NOT NULL
@@ -137,6 +148,22 @@ export class HomeStore {
       );
       return { accountId: session.account_id };
     });
+  }
+
+  inviteSelection(browser: string, now: number, selection?: HomeInviteSelection): HomeInviteSelection | null {
+    const sql = this.storage.sql;
+    const active = "SELECT browser_hash FROM home_sessions WHERE browser_hash = ? AND expires_at > ? AND idle_until > ?";
+    const [row] = selection
+      ? sql.exec<{ selection: string }>(
+        `INSERT INTO home_invite_selections (browser_hash, selection)
+         SELECT browser_hash, ? FROM home_sessions WHERE browser_hash IN (${active})
+         ON CONFLICT(browser_hash) DO UPDATE SET selection = excluded.selection RETURNING selection`,
+        JSON.stringify(selection), browser, now, now,
+      ).toArray()
+      : sql.exec<{ selection: string }>(
+        `SELECT selection FROM home_invite_selections WHERE browser_hash IN (${active})`, browser, now, now,
+      ).toArray();
+    return row ? JSON.parse(row.selection) : null;
   }
 
   logout(browser: string): void {

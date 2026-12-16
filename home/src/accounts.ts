@@ -4,7 +4,7 @@ import type { Fields } from "../../start/src/http.ts";
 import { keyed, sameText, sixDigits } from "../../start/src/secrets.ts";
 import { networkOf } from "../../start/src/visitor.ts";
 import { HomeStore, PROOF_MS, SESSION_MS } from "./store.ts";
-import type { HomePrincipal, HomeStorage } from "./store.ts";
+import type { HomeInviteSelection, HomePrincipal, HomeStorage } from "./store.ts";
 
 const COOKIE = "__Host-pony-home";
 const PREFIX = "/api/home/account/";
@@ -91,6 +91,12 @@ export class HomeAccounts {
     if (!browser) return null;
     const hash = await this.hash("browser", browser);
     return this.store.authenticate(hash, now());
+  }
+
+  async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
+    if (!this.atHome(request, !!selection)) return null;
+    const browser = browserOf(request);
+    return browser ? this.store.inviteSelection(await this.hash("browser", browser), Date.now(), selection) : null;
   }
 
   private async send(request: Request, trustedNetwork: string, now: () => number): Promise<Response> {

@@ -44,6 +44,9 @@
   <nav id="inns" aria-label="Your inns"></nav>
 
   <main>
+    <div id="homeInvite" hidden>
+      <button type="button" class="primary" id="openInviteHome">Continue to Pony Home</button>
+    </div>
     <div class="head">
       <button class="icon" id="roomsBtn" aria-label="Rooms"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <h2 id="roomTitle"></h2>
@@ -167,16 +170,59 @@ const notices = new Notices({
 });
 const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
-async function enterWith(value, keep, byKey = null, asKeeper = null) {
+let removeHomeInvite = () => {};
+
+function offerHomeAfterInvite({ origin, receipt, expiresAt }) {
+  let home;
+  try { home = new URL("/home", origin); } catch { return; }
+  if (home.protocol !== "https:" || home.origin !== origin || origin === location.origin ||
+      !/^[0-9a-f]{64}$/.test(receipt) || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
+  home.searchParams.set("workspace", location.origin);
+  const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const button = $("openInviteHome");
+  let opened;
+  function giveReceipt(event) {
+    if (!opened || event.source !== opened || event.origin !== home.origin || event.data?.type !== "pony-home-ready") return;
+    opened.postMessage({ type: "pony-home-invite", receipt, attempt }, home.origin);
+  }
+  button.onclick = () => {
+    if (opened && !opened.closed) { opened.focus(); return; }
+    opened = window.open(home.href, "_blank");
+    if (!opened) note("Allow the Home tab to open, or stay in this workspace.");
+  };
+  window.addEventListener("message", giveReceipt);
+  $("homeInvite").hidden = false;
+  const timeout = window.setTimeout(() => removeHomeInvite(), Math.min(expiresAt - Date.now(), 20 * 60_000));
+  removeHomeInvite = () => {
+    window.clearTimeout(timeout);
+    window.removeEventListener("message", giveReceipt);
+    button.onclick = null;
+    $("homeInvite").hidden = true;
+    removeHomeInvite = () => {};
+  };
+}
+
+function freshHomeInvite(value, base, asKeeper) {
+  if (base || asKeeper || location.search || location.hash) return false;
+  try {
+    const url = new URL(value, location.origin);
+    return !url.search && !url.hash && /^\/join\/[0-9a-f]{32}\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+async function enterWith(value, keep, byKey = null, asKeeper = null, legacyLink = false) {
   value = String(value || "").trim();
   busy(true);
-  let met = null, landIn = [], openedAs = false, keeperIn = false, turnedAway = null, onboarded = null;
+  removeHomeInvite();
+  let met = null, landIn = [], openedAs = false, keeperIn = false, turnedAway = null, onboarded = null, home = null;
   try {
     if (value.includes("/join/")) {
       const at = innAt(value);
       base = at.base; key = ""; wayBack = keep;
       let taken = null;
-      try { taken = await invitedIn(at.code, keep, keep ? (me ? me.nick.replace("@", "") : "") : null, asKeeper); }
+      try { taken = await invitedIn(at.code, keep, keep ? (me ? me.nick.replace("@", "") : "") : null, asKeeper, !legacyLink && freshHomeInvite(value, base, asKeeper)); }
       catch (error) {
         const refused = asKeeper ? keeperRefused(error) : error;
         if (!keep) throw refused;
@@ -187,6 +233,7 @@ async function enterWith(value, keep, byKey = null, asKeeper = null) {
       else if (taken) {
         met = taken.invited; onboarded = taken.redeemed.onboarded_agent; keeperIn = !!asKeeper && (taken.redeemed.tags || []).includes("moderator");
         keepRedeemed({ base, key });
+        if (!base) home = taken.redeemed.home;
         landIn = [taken.redeemed.only, ...(taken.redeemed.rooms || []), ...invitationRooms, met.main_room].filter(Boolean);
       }
     } else if (byKey) {
@@ -197,6 +244,7 @@ async function enterWith(value, keep, byKey = null, asKeeper = null) {
       throw new Error("That does not look like an invitation link. It contains /join/.");
     }
     await open(met, landIn);
+    if (home && !base) offerHomeAfterInvite(home);
     if (keeperIn) welcomeTheKeeper();
     if (typeof onboarded === "string" && onboarded) note("You onboarded " + onboarded + ".");
     if (turnedAway) note(turnedAway.message + " You are in " + inn.name + " as before.");
@@ -209,9 +257,9 @@ async function enterWith(value, keep, byKey = null, asKeeper = null) {
   busy(false);
 }
 
-async function redeem(code, name, password = "") {
+async function redeem(code, name, password = "", continueHome = false) {
   for (;;) {
-    const response = await fetch(base + "/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password, participant: "person", ...(name ? { name } : {}) }) });
+    const response = await fetch(base + "/api/invites/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password, participant: "person", ...(name ? { name } : {}), ...(continueHome ? { continue_home: true } : {}) }) });
     const data = await response.json().catch(() => ({}));
     if (response.ok) { key = data.key; return data; }
     if (response.status !== 401) throw Object.assign(new Error(response.status === 410 ? "This invitation was already used or has expired. Ask for a new one." : data.error || "This invitation did not work."), { status: response.status });
@@ -237,7 +285,7 @@ function heldFor(id, back) {
   return kept.find((one) => back && isHere(one, back)) || kept[0] || null;
 }
 
-async function invitedIn(code, back, stayAs, asKeeper) {
+async function invitedIn(code, back, stayAs, asKeeper, continueHome) {
   if (!INVITATION_CODE.test(code)) throw new Error("That invitation link is not complete. Ask for it again.");
   if (asKeeper) { const invited = await meetInn(); return { invited, redeemed: await keeperRedeems(code, asKeeper.name), look: null }; }
   const { met: invited, look } = await showInvitation(base, code, meetInn());
@@ -245,7 +293,7 @@ async function invitedIn(code, back, stayAs, asKeeper) {
   const held = heldFor(invited.inn, back);
   for (;;) {
     if (held && !(await recognise(held, invited.inn, back))) return { held, look };
-    const redeemed = await splashed(!!held, stayAs, (name, confirmation) => redeem(code, name, confirmation));
+    const redeemed = await splashed(!!held, stayAs, (name, confirmation) => redeem(code, name, confirmation, continueHome && !held));
     if (redeemed) return { invited, redeemed, look };
   }
 }
@@ -328,6 +376,7 @@ function forgetAsked(...names) {
 
 let sheetOverSettings = false;
 function leaveInnHere() {
+  removeHomeInvite();
   innTurn += 1; sheetOverSettings = false;
   holdRooms();
   if (current.value && me) stepOut();
@@ -1373,14 +1422,14 @@ window.addEventListener("hashchange", () => {
   const hash = readHash();
   if (!hash.includes("/join/")) return;
   history.replaceState(null, "", location.pathname);
-  takeInvitation(hash);
+  takeInvitation(hash, true);
 });
 
-function takeInvitation(link) {
+function takeInvitation(link, legacyLink = false) {
   const keep = key ? { base, key } : wayBack;
   leaveInnHere();
   $("app").hidden = true; showDoor();
-  return enterWith(link, keep);
+  return enterWith(link, keep, null, null, legacyLink);
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -1471,6 +1520,7 @@ window.ponyWalk = {
 };
 
 (async function start() {
+  const legacyLink = !!(location.search || location.hash);
   const keeperAsked = location.hash.startsWith("#keeper=") ? new URLSearchParams(location.hash.slice(1)) : null;
   if (keeperAsked) history.replaceState(null, "", location.pathname + location.search);
   upgradeToInns(); innFromPush(new URLSearchParams(location.search).get("from")); forgetAsked("from"); innToOpen();
@@ -1486,7 +1536,7 @@ window.ponyWalk = {
     const link = hash.includes("/join/") ? hash : location.href.split("#")[0];
     history.replaceState(null, "", hash.includes("/join/") ? location.pathname : "/");
     hideDoor(); $("boot").hidden = false;
-    await enterWith(link, keep);
+    await enterWith(link, keep, null, null, legacyLink);
     $("boot").hidden = true;
     return;
   }

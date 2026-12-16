@@ -1,0 +1,618 @@
+import assert from "node:assert/strict";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import connector, { ConnectorDirectory } from "../connector/src/index.ts";
+import { sha256 } from "../src/records.ts";
+import { assetsFrom, makeEnv, namespace, OWNER, serverOn } from "./inn.mjs";
+import { WorkspaceHomeInvites } from "../src/index.ts";
+import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
+import { openChrome, servePage } from "./browser.mjs";
+
+const networkFetch = globalThis.fetch;
+const { CLAUDE_CODE, ON_THIS_COMPUTER, pkce } = await import("./sign-in.mjs");
+const metadataFetch = globalThis.fetch;
+globalThis.fetch = (address, options) => String(address) === CLAUDE_CODE
+  ? metadataFetch(address, options)
+  : networkFetch(address, options);
+
+const accountPath = "/api/home/account/";
+const email = "rowan@example.test";
+const code = "012345";
+const account = "fixture-account";
+
+function accountFixture() {
+  let signedIn = false;
+  let issued = 0;
+  let active = 0;
+  let needsRestart = true;
+  let revokeOnVerify = false;
+  const requests = [];
+  async function route(request, response) {
+    if (!request.url.startsWith(accountPath)) return false;
+    const action = request.url.slice(accountPath.length);
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const body = raw && JSON.parse(raw);
+    requests.push({ action, method: request.method, body, origin: request.headers.origin });
+    active++;
+    try {
+      assert.equal(active, 1, "account mutations are serialized");
+      let status = 200;
+      let result = { accountId: account };
+      if (action === "session" && !signedIn) {
+        status = 401;
+        result = {};
+      } else if (action === "code" && issued === 2 && needsRestart) {
+        needsRestart = false;
+        status = 401;
+        result = { restart: true };
+      } else if (action === "code") {
+        issued++;
+        status = 202;
+        result = { challengeId: "fixture-challenge-" + issued, expiresAt: Date.now() + (issued === 1 ? 0 : 60_000) };
+      } else if (action === "verify" && (body.code !== code || body.challengeId !== "fixture-challenge-" + issued)) {
+        status = 401;
+        result = { error: "That code is invalid or has expired." };
+      } else if (action === "verify") {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        signedIn = !revokeOnVerify;
+      } else if (action === "logout") {
+        signedIn = false;
+        status = 204;
+      }
+      response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+      response.end(status === 204 ? undefined : JSON.stringify(result));
+    } finally {
+      active--;
+    }
+    return true;
+  }
+  return {
+    route, requests,
+    revokeNextVerification() { revokeOnVerify = true; },
+    reset() { signedIn = false; issued = 0; needsRestart = true; revokeOnVerify = false; requests.length = 0; },
+  };
+}
+
+const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
+const folder = mkdtempSync(join(tmpdir(), "pony-home-"));
+const out = resolve(process.argv[2] || "walk-home-out");
+try {
+  const imports = readFileSync(at("docs/index.html"), "utf8").match(/<script type="importmap">.*<\/script>/)[0];
+  cpSync(at("web/vendor"), join(folder, "app/vendor"), { recursive: true });
+  cpSync(at("docs/icon.svg"), join(folder, "icon.svg"));
+  await build({
+    entryPoints: { home: at("test/fixtures/home.tsx"), page: at("web/css/page.css") },
+    bundle: true,
+    format: "esm",
+    jsx: "automatic",
+    jsxImportSource: "preact",
+    external: ["preact*", "/app/vendor/*"],
+    outdir: join(folder, "app"),
+  });
+  const pagePath = join(folder, "index.html");
+  writeFileSync(pagePath, `<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pony Home fixture</title><link rel="stylesheet" href="/app/page.css">
+    ${imports}<body><script type="module" src="/app/home.js"></script></body></html>`);
+  const mock = accountFixture();
+  const page = await servePage(pagePath, mock.route);
+  const service = homeServiceFixture();
+  service.edge.CONNECTOR_WORKSPACES = {};
+  service.edge.DIRECTORY = namespace(ConnectorDirectory, service.edge);
+  let browserCookie = "";
+  const provider = (path, { body, token } = {}) => connector.fetch(new Request(origin + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      cookie: browserCookie,
+      ...(body ? { origin } : {}),
+      ...(token ? { authorization: "Bearer " + token } : {}),
+    },
+    body,
+  }), service.edge);
+  const built = at("connector/site");
+  service.edge.HOME_ASSETS = assetsFrom(built);
+  const canonical = await servePage(join(built, "home.html"), async (request, response) => {
+    // Loopback HTTP for Chrome. The Worker and account objects still see their configured HTTPS origin.
+    const headers = new Headers(request.headers);
+    if (headers.has("cookie")) browserCookie = headers.get("cookie");
+    if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
+    headers.set("cf-connecting-ip", "203.0.113.9");
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const result = await connector.fetch(new Request(origin + request.url, {
+      method: request.method,
+      headers,
+      body: chunks.length ? Buffer.concat(chunks) : undefined,
+    }), service.edge);
+    response.writeHead(result.status, Object.fromEntries(result.headers));
+    response.end(Buffer.from(await result.arrayBuffer()));
+    return true;
+  });
+  try {
+    const { cdp, close } = await openChrome();
+    try {
+      await cdp("Page.enable");
+      const run = async (expression) => {
+        const reply = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+        return reply.result.value;
+      };
+      const frame = () => run("new Promise(requestAnimationFrame)");
+      const key = async (name, code) => {
+        for (const type of ["keyDown", "keyUp"]) {
+          await cdp("Input.dispatchKeyEvent", {
+            type, key: name, code: name === " " ? "Space" : name, windowsVirtualKeyCode: code,
+            ...(name === "Enter" && type === "keyDown" ? { text: "\r", unmodifiedText: "\r" } : {}),
+          });
+        }
+        await frame();
+      };
+      const pick = (scope, label) => `[...document.querySelectorAll("${scope} button")].find(button => (button.getAttribute("aria-label") || button.textContent.trim()) === ${JSON.stringify(label)})`;
+      const click = async (scope, label) => {
+        const hitTest = `(() => {
+          const button = ${pick(scope, label)};
+          if (!button) return null;
+          button.scrollIntoView({ block: "nearest" });
+          const box = button.getBoundingClientRect();
+          const x = box.left + box.width / 2, y = box.top + box.height / 2;
+          return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+        })()`;
+        let point = await run(hitTest);
+        for (let attempts = 0; !point && attempts < 30; attempts++) {
+          await frame();
+          point = await run(hitTest);
+        }
+        assert.ok(point, label + " is visible and tappable");
+        for (const type of ["mousePressed", "mouseReleased"]) {
+          await cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+        }
+        await frame();
+      };
+      const until = async (expression) => {
+        for (let tries = 0; tries < 100; tries++) {
+          if (await run(expression)) return;
+          await new Promise((done) => setTimeout(done, 50));
+        }
+        const shown = await run('document.body?.innerText.slice(0, 160) || ""');
+        throw new Error("Home walk did not render: " + expression + ". Page: " + shown);
+      };
+      const load = async (query = "", ready = '!!document.querySelector("#inns button")') => {
+        const prior = await run("performance.timeOrigin");
+        await cdp("Page.navigate", { url: page.address + query });
+        await until(`performance.timeOrigin !== ${prior} && location.search === ${JSON.stringify(query)} && (${ready})`);
+      };
+      const shot = async (name) => {
+        await run("document.fonts.ready.then(() => true)");
+        const { data } = await cdp("Page.captureScreenshot", { format: "png" });
+        writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
+      };
+
+      mkdirSync(out, { recursive: true });
+      for (const { width, height, mobile } of [
+        { width: 1280, height: 800, mobile: false },
+        { width: 390, height: 844, mobile: true },
+      ]) {
+        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+        await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+        const showNavigation = async () => {
+          if (!mobile) return;
+          await click("main", "Menu");
+          await until('document.querySelector("#rooms.open")?.getBoundingClientRect().left >= 0');
+        };
+
+        await load();
+        assert.equal(await run('document.querySelector("main button.primary").textContent'), "Connect my agent");
+        assert.match(await run('document.querySelector("main").innerText'), /private welcome chat/i);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        assert.equal(await run('document.querySelector("#inns img").decode().then(() => true, () => false)'), true);
+        await shot(`home-welcome-${width}`);
+
+        await showNavigation();
+        assert.deepEqual(await run('[...document.querySelectorAll("#inns button")].map(button => button.getAttribute("aria-label"))'), ["Home", "Birch"]);
+        assert.deepEqual(await run('[...document.querySelectorAll("#rooms button, #rooms h2")].map(item => item.textContent.trim())'), [
+          "Friends", "My Agents", "Chats", "New chat", "Pony welcome", "Evening plans",
+        ]);
+        assert.equal(await run('document.querySelector("#rooms [aria-current]").textContent.trim()'), "Pony welcome");
+        assert.equal(await run('document.querySelector("#rooms").getBoundingClientRect().left >= 0'), true);
+        await shot(`home-navigation-${width}`);
+
+        await run(`${pick("#rooms", "Friends")}.focus()`);
+        await key("Tab", 9);
+        assert.equal(await run("document.activeElement.textContent.trim()"), "My Agents");
+        await key("Enter", 13);
+        assert.equal(await run("document.querySelector('main h2').textContent"), "My Agents");
+        await showNavigation();
+        await run(`${pick("#rooms", "Pony welcome")}.focus()`);
+        await key("Enter", 13);
+        await click("main", "Connect my agent");
+        assert.equal(await run("document.querySelector('main h2').textContent"), "My Agents");
+
+        await showNavigation();
+        await click("#rooms", "Evening plans, unread messages");
+        assert.match(await run('document.querySelector("main").innerText'), /Evening plans with Rowan/);
+        await showNavigation();
+        await click("#rooms", "Friends");
+        assert.equal(await run("document.querySelector('main h2').textContent"), "Friends");
+        await showNavigation();
+        await click("#inns", "Home");
+        assert.match(await run('document.querySelector("main").innerText'), /Evening plans with Rowan/);
+        await showNavigation();
+        assert.equal(await run('document.querySelector("#rooms [aria-current]").textContent.trim()'), "Evening plans");
+        await click("#inns", "Birch");
+        assert.equal(await run("document.querySelector('main h2').textContent"), "Birch");
+
+        await load("?empty");
+        await showNavigation();
+        assert.match(await run('document.querySelector("#rooms").innerText'), /No chats yet/);
+        await click("#rooms", "New chat");
+        assert.match(await run('document.querySelector("main").innerText'), /Choose participants/);
+        await click("main", "Cancel");
+
+        const fill = async (selector, value) => {
+          await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+          await cdp("Input.insertText", { text: value });
+        };
+        await load("?group");
+        await showNavigation();
+        await click("#rooms", "Evening plans, unread messages");
+        await showNavigation();
+        await click("#rooms", "New chat");
+        const checkboxes = 'document.querySelectorAll(".home-new-chat input[type=checkbox]")';
+        await until(`${checkboxes}.length === 3 && document.activeElement.textContent === "Choose participants"`);
+        assert.deepEqual(await run(`[...${checkboxes}].map(input => input.labels[0].textContent.trim())`),
+          ["Aster Agent", "Birch agent Agent", "Rowan Friend"]);
+        await key("Tab", 9);
+        assert.equal(await run(`document.activeElement === ${checkboxes}[0]`), true);
+        await key(" ", 32);
+        assert.equal(await run(`${checkboxes}[0].checked`), true);
+        await run(`${checkboxes}[1].labels[0].click(); true`);
+        await frame();
+        await run(`${checkboxes}[2].labels[0].click(); true`);
+        await until('document.querySelector("#home-chat-recipients")?.textContent.includes("Aster, Birch agent, Rowan")');
+        assert.equal(await run(`${pick(".home-new-chat", "Send message")}.disabled`), true);
+        const firstMessage = "Aster, suggest a name. Birch agent, choose one and explain.";
+        await fill("#home-first-message", firstMessage);
+        await shot(`home-new-chat-${width}`);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        await click(".home-new-chat", "Send message");
+        await until('document.querySelector(".home-new-chat [role=alert]")?.textContent.includes("couldn’t open")');
+        assert.equal(await run("window.homeGroupRequests.sends.length"), 0);
+        await click(".home-new-chat", "Send message");
+        await until('document.querySelector(".home-new-chat [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        assert.equal(await run('document.querySelector("#home-first-message").readOnly'), true);
+        await click(".home-new-chat", "Back to Chats");
+        assert.match(await run('document.querySelector("main").innerText'), /Evening plans with Rowan/);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until(`!!${pick(".home-new-chat", "Retry send")}`);
+        // A second activation before the render commits must share the first in-flight request.
+        await run(`(() => {
+          const form = document.querySelector(".home-new-chat form");
+          form.requestSubmit();
+          form.requestSubmit();
+        })()`);
+        await until('document.querySelector("#rooms [aria-current]")?.textContent.includes("Aster, Birch agent, Rowan")');
+        const groupRequests = await run("window.homeGroupRequests");
+        const ids = ["agent-one", "agent-two", "contact-rowan"];
+        assert.deepEqual(groupRequests.opens, [ids, ids]);
+        assert.deepEqual(groupRequests.sends, Array(2).fill({
+          room: "group-fixture", body: firstMessage, once: groupRequests.sends[0]?.once,
+        }));
+        assert.match(groupRequests.sends[0].once, /^[a-f0-9-]{36}$/);
+        assert.deepEqual(await run("[...window.homeGroupDelivered.values()]"), [firstMessage]);
+        const history = () => run('[...document.querySelectorAll(".home-history li p")].map(line => line.textContent)');
+        await until('document.querySelector(".home-history")?.textContent.includes("Aster, suggest a name.")');
+        assert.deepEqual(await history(), [firstMessage]);
+
+        const messageField = "#home-chat-message";
+        const followUp = "Tell me more about that choice.";
+        await fill(messageField, followUp);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-history")?.textContent.includes("Tell me more")');
+        assert.deepEqual(await history(), [firstMessage, followUp]);
+        const followUpRequest = (await run("window.homeGroupRequests")).sends[2];
+        assert.equal(followUpRequest.room, "group-fixture");
+        assert.notEqual(followUpRequest.once, groupRequests.sends[0].once);
+
+        const refused = "Fixture refusal";
+        await fill(messageField, refused);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        await click('main section[aria-label]', "Retry send");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("Check the conversation")');
+        assert.equal(await run('document.querySelector("#home-chat-message").readOnly'), true);
+        assert.equal(await run(`!!${pick("main section[aria-label]", "Send message")}`), false);
+        assert.deepEqual((await run("window.homeGroupRequests")).sends.slice(3, 5),
+          Array(2).fill({ room: "group-fixture", body: refused, once: (await run("window.homeGroupRequests")).sends[3].once }));
+        await click('main section[aria-label]', "Refresh messages");
+        await until('document.querySelector(".home-history")?.textContent.includes("Fixture refusal")');
+        assert.deepEqual(await history(), [firstMessage, followUp, refused]);
+        await click('main section[aria-label]', "Discard draft");
+        const correction = "Corrected follow-up.";
+        await fill(messageField, correction);
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-history")?.textContent.includes("Corrected follow-up.")');
+        assert.deepEqual(await history(), [firstMessage, followUp, refused, correction]);
+        const correctedRequests = (await run("window.homeGroupRequests")).sends;
+        assert.notEqual(correctedRequests[5].once, correctedRequests[3].once);
+        assert.equal(correctedRequests[5].body, correction);
+
+        await fill(messageField, "Immediate refusal");
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("Shorten it")');
+        assert.equal(await run('document.querySelector("#home-chat-message").readOnly'), false);
+        await run('document.querySelector("#home-chat-message").select()');
+        await fill(messageField, "Fixture lost on navigation");
+        await click('main section[aria-label]', "Send message");
+        await until('document.querySelector(".home-composer [role=alert]")?.textContent.includes("couldn’t be confirmed")');
+        await showNavigation();
+        await click("#rooms", "Pony welcome");
+        await showNavigation();
+        await click("#rooms", "Aster, Birch agent, Rowan");
+        await until('document.querySelector(".home-history")?.textContent.includes("Fixture lost on navigation")');
+        assert.equal(await run('document.querySelector("#home-chat-message").value'), "");
+        assert.equal(await run("window.homeGroupRequests.sends.length"), 8);
+        assert.deepEqual(await history(), [firstMessage, followUp, refused, correction, "Fixture lost on navigation"]);
+        assert.match(await run('document.querySelector("#rooms [aria-current]").textContent'), /Aster, Birch agent, Rowan/);
+
+        mock.reset();
+        const emailReady = '!!document.querySelector("input[type=email]")';
+        const codeReady = '!!document.querySelector("input[autocomplete=one-time-code]")';
+        const storage = () => run("Object.values(sessionStorage)");
+        await load("?account", emailReady);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        await shot(`home-sign-in-${width}`);
+        await fill("input[type=email]", email);
+        await click("main", "Send code");
+        await until('document.querySelector("main").innerText.includes("Your code has expired.")');
+        await click("main", "Resend code");
+        await until(`${codeReady} && sessionStorage.getItem("pony.home.challenge") === "fixture-challenge-2"`);
+        assert.deepEqual(await storage(), ["fixture-challenge-2"]);
+        await load("?account", codeReady);
+        assert.equal(await run('document.querySelector("main").innerText.includes("rowan@")'), false);
+        await shot(`home-enter-code-${width}`);
+        await fill("input[autocomplete=one-time-code]", "654321");
+        await click("main", "Sign in");
+        await until('document.querySelector("[role=alert]").textContent.includes("invalid")');
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "true");
+        await click("main", "Resend code");
+        await until(emailReady);
+        await fill("input[type=email]", email);
+        await click("main", "Send code");
+        await until(codeReady);
+        await fill("input[autocomplete=one-time-code]", code);
+        await run(`(() => {
+          const form = document.querySelector("main form");
+          form.requestSubmit();
+          ${pick("main", "Resend code")}.click();
+          form.requestSubmit();
+        })()`);
+        await until('document.querySelector("main").innerText.includes("private welcome chat")');
+        assert.deepEqual(await storage(), []);
+        assert.equal(await run("Object.values(localStorage).length"), 0);
+        assert.equal(await run("location.search"), "?account");
+        await load("?account", '!!document.querySelector("#inns button")');
+        await click("main", "Sign out");
+        await until(emailReady);
+        assert.deepEqual(mock.requests.map(({ action, method, body }) => [action, method, body]), [
+          ["session", "GET", ""],
+          ["code", "POST", { email }],
+          ["code", "POST", { email }],
+          ["session", "GET", ""],
+          ["verify", "POST", { challengeId: "fixture-challenge-2", code: "654321" }],
+          ["code", "POST", { email }],
+          ["logout", "POST", ""],
+          ["code", "POST", { email }],
+          ["verify", "POST", { challengeId: "fixture-challenge-3", code }],
+          ["session", "GET", ""],
+          ["session", "GET", ""],
+          ["logout", "POST", ""],
+        ]);
+        assert.ok(mock.requests.filter(({ method }) => method === "POST").every(({ origin }) => origin === new URL(page.address).origin));
+        mock.revokeNextVerification();
+        await fill("input[type=email]", email);
+        await click("main", "Send code");
+        await until(codeReady);
+        await fill("input[autocomplete=one-time-code]", code);
+        await click("main", "Sign in");
+        await until('document.querySelector("[role=alert]").textContent.includes("That session ended")');
+        assert.equal(await run(emailReady), true);
+        assert.equal(await run('!!document.querySelector("#inns button")'), false);
+        assert.deepEqual(await storage(), []);
+        console.log(`ok ${width}×${height} Home component fixture`);
+
+        const homeUrl = new URL("/home", canonical.address).href;
+        const visit = async (query, ready) => {
+          const prior = await run("performance.timeOrigin");
+          await cdp("Page.navigate", { url: homeUrl + query });
+          await until(`performance.timeOrigin !== ${prior} && location.pathname === "/home" && (${ready})`);
+        };
+        const address = `home-${width}@example.test`;
+        const ready = '!!document.querySelector("main .home-welcome")';
+        await visit("", emailReady);
+        await fill("input[type=email]", address);
+        await click("main", "Send code");
+        await until(codeReady);
+        const letter = service.letters.findLast(({ to }) => to === address);
+        await fill("input[autocomplete=one-time-code]", /\b\d{6}\b/.exec(letter.text)[0]);
+        await click("main", "Sign in");
+        await until(ready);
+        assert.equal(await run('document.querySelectorAll("#rooms button").length'), 4);
+        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        const teamOrigin = "https://pony.test";
+        const team = makeEnv({ HOME_INVITE_ORIGIN: origin, ROOM_INVITES: "true" });
+        const teamCall = serverOn(team);
+        const { data: { code: inviteCode } } = await teamCall("POST", "/api/invites", OWNER, { uses: 1 });
+        const { data: joined } = await teamCall("POST", "/api/invites/redeem", null, {
+          code: inviteCode, name: "walk-member", continue_home: true,
+        });
+        service.edge.CONNECTOR_WORKSPACES.team = {
+          name: "Fixture Team", origin: teamOrigin, binding: "INN_TEAM", home_invite_binding: "INN_TEAM_HOME",
+        };
+        service.edge.INN_TEAM = { fetch() { throw new Error("unexpected workspace HTTP request"); } };
+        service.edge.INN_TEAM_HOME = new WorkspaceHomeInvites({}, team);
+        assert.equal((await service.call("invite", browserCookie, {
+          origin: teamOrigin, receipt: joined.home.receipt, attempt: "a".repeat(64),
+        })).status, 200);
+        const invitedWelcome = 'document.querySelector(".home-welcome")?.textContent.includes("You joined Fixture Team")';
+        await visit("?workspace=" + encodeURIComponent("https://wrong.example"), '!!document.querySelector(".home-app [role=alert]")');
+        assert.equal(await run(invitedWelcome), false);
+        await visit("?workspace=" + encodeURIComponent(teamOrigin), invitedWelcome);
+        assert.equal(await run('new URLSearchParams(location.search).has("workspace")'), false);
+        assert.equal(await run(`document.querySelector('.home-welcome a').href`), teamOrigin + "/");
+        await click("main", "Connect my agent");
+        const prefill = `document.querySelector('[aria-label="Invited workspace"]')?.textContent.includes("Selected workspace Fixture Team")`;
+        await until(prefill);
+        await visit("?pane=agents", prefill);
+        await team.DIRECTORY.get("directory").setGrantAccessHash("walk-member", await sha256("replacement-key"));
+        await visit("", ready);
+        assert.equal(await run(invitedWelcome), false);
+        delete service.edge.CONNECTOR_WORKSPACES.team;
+        await click("main", "Connect my agent");
+        await click(".home-agents", "Claude Code");
+        await run('document.querySelector(".home-agent-setup input").value = ""; true');
+        await fill(".home-agent-setup input", "Walk agent " + width);
+        await click(".home-agents", "Continue to setup");
+        const waiting = 'document.querySelector("main").innerText.includes("Waiting for the agent app")';
+        await until(waiting);
+        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /^claude mcp add --transport http pony-home /);
+        await visit("?pane=agents", waiting);
+
+        // Use a reference OAuth client with fixture metadata and an in-process connector.
+        const keys = pkce();
+        const authorization = await provider("/oauth/authorize?" + new URLSearchParams({
+          client_id: CLAUDE_CODE, redirect_uri: ON_THIS_COMPUTER, state: "walk-" + width,
+          code_challenge_method: "S256", code_challenge: keys.challenge, response_type: "code", resource: origin + "/mcp",
+        }));
+        assert.equal(authorization.status, 200);
+        const approval = await authorization.text();
+        assert.match(approval, new RegExp("Agent: Walk agent " + width));
+        assert.match(approval, /Workspace: Home/);
+        await until('document.querySelector("main").innerText.includes("Review this request before approving access")');
+        assert.match(await run('document.querySelector("main").innerText'), /App: Claude Code \(claude.ai\)/);
+        const consent = await provider("/workspaces/home/consent", {
+          body: new URLSearchParams({ request: approval.match(/name="request" value="([a-f0-9]{64})"/)[1], consent: "home" }),
+        });
+        assert.equal(consent.status, 303);
+        const authCode = new URL(consent.headers.get("location")).searchParams.get("code");
+        const exchange = await provider("/oauth/token", { body: new URLSearchParams({
+          grant_type: "authorization_code", client_id: CLAUDE_CODE, code: authCode,
+          code_verifier: keys.verifier, redirect_uri: ON_THIS_COMPUTER, resource: origin + "/mcp",
+        }) });
+        assert.equal(exchange.status, 200);
+        const { access_token: token } = await exchange.json();
+        const tool = async (name, input = {}) => {
+          const response = await provider("/mcp", { token, body: JSON.stringify({
+            jsonrpc: "2.0", method: "tools/call", id: 1, params: { name, arguments: input },
+          }) });
+          const { result } = await response.json();
+          assert.equal(result.isError, undefined);
+          return result;
+        };
+        await tool("list_workspaces");
+        await until('document.querySelector("main").innerText.includes("Approved. In Claude Code")');
+        assert.equal(await run('document.querySelector("main").innerText.includes("Send a hello")'), false);
+        await tool("hello", { workspace: "home" });
+        await until(`!!${pick(".home-agents", "Send a hello")}`);
+        await click(".home-agents", "Send a hello");
+        await until('document.querySelector("main").innerText.includes("reply directly to your hello")');
+
+        const account = await service.signIn(address);
+        const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms;
+        const [question] = (await (await service.call("conversations/read", account.cookie, { room: agentRoom, peek: true })).json()).messages;
+        const reply = "Hello from the fixture agent";
+        await tool("say", { workspace: "home", room: agentRoom, re: question.seq, body: reply });
+        await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
+        assert.equal(await run(`!!${pick(".home-agents", "Connect a second runtime")}`), true);
+        await shot(`home-agent-reply-${width}`);
+        await click(".home-agents", "Connect a second runtime");
+        assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), true);
+        assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), false);
+        await click(".home-agents", "Back to My Agents");
+        await click("main", "Resume setup for Walk agent " + width);
+        await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
+        await click(".home-agent-setup", "Open chat");
+        await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
+        assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
+        await showNavigation();
+        await click("#rooms", "My Agents");
+        await until(`document.querySelector(".home-agent-list")?.textContent.includes("Walk agent ${width}")`);
+        await click(".home-agent-list", "Open chat");
+        await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
+        assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until('document.querySelectorAll(".home-new-chat input[type=checkbox]").length === 1');
+        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width + " Claude Code"));
+        await click(".home-new-chat", "Cancel");
+        await showNavigation();
+        await click("#rooms", "My Agents");
+        await click(".home-agent-list", "Disconnect from Home");
+        await click(".home-agent-list", "Reconnect to Home");
+        await click(".home-agent-card.home-content", "Approve Home");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');
+        await click("main", "Back to Chats");
+        await visit("", ready);
+        await until(ready);
+        await shot(`home-canonical-${width}`);
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until('document.querySelector(".home-new-chat")?.innerText.includes("Connect an agent to start a private chat.")');
+        assert.equal(await run('!!document.querySelector(".home-new-chat input[type=checkbox]")'), false);
+        await click(".home-new-chat", "Cancel");
+        await until(ready);
+
+        // Seed an authorized private room with the same signed-in account.
+        const who = await (await service.call("conversations/hello", account.cookie, {})).json();
+        const other = service.directory.provisionHomeHolder(crypto.randomUUID());
+        const room = "dm-home-" + (await sha256(account.accountId)).slice(0, 32) + "-" + "d".repeat(24);
+        assert.equal(service.directory.openHomeGroup({ room, sides: [
+          { name: who.nick, holder: who.nick }, { name: other.nick, holder: other.holder },
+        ] }).room, room);
+        const message = "Private Home walk message";
+        assert.equal((await service.call("conversations/say", account.cookie, { room, body: message })).status, 200);
+        await visit("", ready);
+        await showNavigation();
+        await click("#rooms", other.nick);
+        const historyReady = `!!document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(message)})`;
+        await until(historyReady);
+        assert.equal(await run('new URLSearchParams(location.search).get("chat")'), room);
+        await run("history.back(); true");
+        await until(ready);
+        await run("history.forward(); true");
+        await until(historyReady);
+        const browserReply = "Follow-up from Home";
+        await fill(messageField, browserReply);
+        await click("main section[aria-label]", "Send message");
+        const replyReady = 'document.querySelector(".home-history")?.textContent.includes("Follow-up from Home")';
+        await until(replyReady);
+        await visit("?chat=" + room, replyReady);
+        assert.deepEqual(await history(), [message, browserReply]);
+        assert.equal(await run('document.querySelector("#home-chat-message").value'), "");
+        assert.equal(await run(`!!${pick("main section[aria-label]", "Retry send")}`), false);
+        await showNavigation();
+        await click("#rooms", "My Agents");
+        await click("main", "Back to Chats");
+        await until(historyReady);
+        await visit("?chat=denied", '!!document.querySelector("[role=alert]")?.textContent.includes("This conversation is unavailable")');
+        assert.equal(await run(historyReady), false);
+        await click("main", "Sign out");
+        await until(emailReady);
+        await visit("?chat=" + room, emailReady);
+        assert.equal(await run(historyReady), false);
+        console.log(`ok ${width}×${height} canonical Home with browser cookies, local Workers and fixture mail`);
+      }
+    } finally {
+      await close();
+    }
+  } finally {
+    canonical.close();
+    page.close();
+  }
+} finally {
+  rmSync(folder, { recursive: true, force: true });
+}

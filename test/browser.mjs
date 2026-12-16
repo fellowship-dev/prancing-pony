@@ -7,9 +7,10 @@ import { basename, dirname, extname, join, resolve, sep } from "node:path";
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".map": "application/json", ".json": "application/json", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2" };
 
-export async function servePage(pagePath) {
+export async function servePage(pagePath, route) {
   const folder = dirname(resolve(pagePath));
-  const server = createServer((asked, answer) => {
+  const server = createServer(async (asked, answer) => {
+    if (route && await route(asked, answer)) return;
     let file = "";
     try { file = resolve(join(folder, decodeURIComponent(new URL(asked.url, "http://127.0.0.1").pathname).replace(/\/$/, "/index.html"))); } catch {}
     let body = null;

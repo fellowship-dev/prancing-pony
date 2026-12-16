@@ -1,3 +1,5 @@
+import { fieldsOf } from "../../home/src/accounts.ts";
+import { Refused } from "../../start/src/http.ts";
 import { TOOLS } from "../../src/actions.ts";
 import { directory } from "../../src/chat/caller.ts";
 import { INSTRUCTIONS } from "../../src/mcp.ts";
@@ -5,7 +7,7 @@ import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, s
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { form, heading, link, page, paragraph, PRIVATE } from "./page.ts";
-import { CALLBACK, workspaces } from "./workspaces.ts";
+import { CALLBACK, homeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -14,6 +16,9 @@ const COOKIE = "__Host-pony-connector";
 const OPAQUE = /^[a-f0-9]{64}$/;
 const APP_ID = /^app-[a-f0-9]{20}$/;
 const MANAGE = "/workspaces";
+const HOME_START = "/api/home/agents/start";
+const HOME_SETUP = "/api/home/agents/setup";
+const HOME_CONSENT = "/workspaces/home/consent";
 
 type ToolInput = { required?: string[]; properties?: Record<string, object> };
 
@@ -47,6 +52,8 @@ const redirect = (location: string): Response => new Response(null, { status: 30
 const json = (body: object, status = 200, headers: Record<string, string> = {}): Response =>
   Response.json(body, { status, headers: { ...PRIVATE, ...headers } });
 
+const homeAgentError = (status: 401 | 404): Response => json({ error: status === 401 ? "Sign in to Home." : "not found" }, status);
+
 const rpc = (id: unknown, result: object): Response => json({ jsonrpc: "2.0", id, result });
 
 const rpcFail = (id: unknown, code: number, message: string, status = 200, headers: Record<string, string> = {}): Response =>
@@ -63,40 +70,102 @@ const browserHash = async (request: Request): Promise<string> => {
   return cookie ? sha256(cookie) : "";
 };
 
+async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
+  const cookie = request.headers.get("cookie") ?? "";
+  if (!cookie.includes("__Host-pony-home=")) return;
+  const session = await home.browser(new Request(origin + "/api/home/account/session", {
+    headers: { cookie, origin },
+  }), "");
+  if (!session.ok) return;
+  const { accountId } = await session.json();
+  return typeof accountId === "string" ? accountId : undefined;
+}
+
 async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const scope = url.searchParams.getAll("scope");
   if (scope.length > 1 || (scope.length === 1 && scope[0] !== SCOPE)) return page("Connect The Prancing Pony", paragraph("This connector uses the inn scope."), 400);
   const routes = workspaces(env);
-  if (!routes.length) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
+  if (!routes.length && !homeBinding(env)) return page("Connect The Prancing Pony", paragraph("No workspaces are available to connect."), 503);
   const browser = cookieFrom(request) || randomHex(32);
   return askToSignIn(env, url, request.headers.get("cf-connecting-ip") || "unknown", async (approved) => {
     const requestId = String(approved.request);
-    await current(env).bindBrowser(await sha256(requestId), await sha256(browser));
+    const [requestHash, browserId] = await Promise.all([sha256(requestId), sha256(browser)]);
+    const store = current(env);
     const app = approved.app as { name: string; host: string };
     const back = approved.back as { host: string; on_this_computer: boolean };
     const appName = app.name ? app.name + " (" + app.host + ")" : app.host;
+    const returnToApp = paragraph("Approval returns you to " + back.host + (back.on_this_computer ? " on this computer." : "."));
+    const teamForms = routes.map(({ id, name }) => form("/workspaces/connect", { request: requestId, workspace: id }, name)).join("");
+    if (routes.length) await store.bindBrowser(requestHash, browserId);
+    const state = saidOnceIn(url.searchParams, "state");
+    if (!state && !routes.length) return page("Connect to Pony Home",
+      paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
+    const home = homeBinding(env);
+    const homeStart = state && home && await store.bindHomeSignIn(browserId, requestHash, appName);
+    if (home && homeStart) {
+      const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
+      const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
+      return page("Connect to Pony Home", agent
+        + paragraph("Workspace: Home")
+        + paragraph("Allow " + appName + " to read and reply in private Home conversations it joins.")
+        + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Approve Home")
+        + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")
+        + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
+    }
+    if (!routes.length) return homeRestart();
     return page("Connect The Prancing Pony", paragraph("Choose the first workspace to approve for " + appName + ".")
-      + paragraph("Approval returns you to " + back.host + (back.on_this_computer ? " on this computer." : "."))
-      + routes.map(({ id, name }) => form("/workspaces/connect", { request: requestId, workspace: id }, name)).join(""), 200, cookieHeader(browser));
+      + returnToApp
+      + teamForms, 200, cookieHeader(browser));
   });
+}
+
+const homeRestart = () => page("Connect to Pony Home",
+  paragraph("Open Home and start Add agent again, then retry sign-in from your agent app in this browser."), 400);
+
+async function homeConsent(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = homeBinding(env);
+  const browser = await browserHash(request);
+  if (!home || !browser || url.search || request.headers.get("origin") !== url.origin ||
+      ![null, "same-origin"].includes(request.headers.get("sec-fetch-site"))) return homeRestart();
+  const fields = await formOf(request);
+  const requested = fields && saidOnceIn(fields, "request");
+  const consent = fields && saidOnceIn(fields, "consent");
+  if (!fields || [...fields.keys()].some((field) => field !== "request" && field !== "consent") ||
+      !requested || !OPAQUE.test(requested) || (consent !== "home" && consent !== "deny")) return homeRestart();
+  // SameSite=Strict can withhold the Home cookie at the initial OAuth navigation.
+  // Approval is a same-origin POST and must prove the original Home account.
+  const accountId = await signedInHomeAccount(home, request, url.origin);
+  if (!accountId) return homeRestart();
+  const next = await current(env).finishHome(browser, await sha256(requested), accountId, consent === "home");
+  return next ? redirect(next) : homeRestart();
 }
 
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const browser = await browserHash(request);
   const installation = saidOnceIn(url.searchParams, "installation");
   const kept = await current(env).installations(browser);
+  const workspaceId = saidOnceIn(url.searchParams, "workspace");
+  const invited = workspaceId ? await resumeHomeInvite(request, env, url) : null;
+  const preferred = invited?.id === workspaceId ? invited : null;
   if (!installation) {
-    const content = kept.length ? kept.map(({ installation: id, app }) => link(MANAGE + "?installation=" + id, app + " · " + id.slice(-6))).join("")
+    const content = kept.length ? kept.map(({ installation: id, app }) => {
+      const query = new URLSearchParams({ installation: id, ...(preferred ? { workspace: preferred.id } : {}) });
+      return link(MANAGE + "?" + query, app + " · " + id.slice(-6));
+    }).join("")
       : paragraph("Open your agent app and sign in to the Pony connector from this browser.");
-    return page("Manage workspaces", content);
+    return page("Manage workspaces", (preferred ? paragraph("Selected workspace: " + preferred.name) : "") + content);
   }
   const selected = kept.find(({ installation: id }) => id === installation);
   const linked = selected && await current(env).manage(browser, installation);
   if (!linked) return page("Manage workspaces", paragraph("Open the connection in the browser used to approve it.") + link(MANAGE, "Your connections"), 404);
   const available = workspaces(env).filter(({ id }) => !linked.some((one) => one.id === id));
+  const selectedWorkspace = available.find(({ id }) => id === preferred?.id);
+  const others = available.filter(({ id }) => id !== selectedWorkspace?.id);
   return page("Manage workspaces", paragraph(selected.app) + heading("Approved")
     + (linked.length ? linked.map(({ id, name, nick }) => paragraph(name + " · " + nick) + form("/workspaces/revoke", { installation, workspace: id }, "Revoke " + name)).join("") : paragraph("No workspaces are approved."))
-    + (available.length ? heading("Add a workspace") + available.map(({ id, name }) => form("/workspaces/connect", { installation, workspace: id }, "Approve " + name)).join("") : "")
+    + (selectedWorkspace ? heading("Selected workspace: " + selectedWorkspace.name)
+      + form("/workspaces/connect", { installation, workspace: selectedWorkspace.id }, "Continue to " + selectedWorkspace.name + " approval") : "")
+    + (others.length ? heading("Add a workspace") + others.map(({ id, name }) => form("/workspaces/connect", { installation, workspace: id }, "Approve " + name)).join("") : "")
     + link(MANAGE, "Your connections"));
 }
 
@@ -153,7 +222,12 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
   if (message.method === "ping") return rpc(id, {});
   if (message.method === "tools/list") return rpc(id, { tools: [listTool, ...toolSchema] });
   if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");
-  if (params?.name === "list_workspaces") return rpc(id, listOf({ workspaces: await store.linked(auth.label), manage: origin + MANAGE }));
+  if (params?.name === "list_workspaces") {
+    const team = await store.linked(auth.label);
+    const home = await store.linkedHome(accessHash);
+    if (!await store.appFor(accessHash)) return challenge(origin, true);
+    return rpc(id, listOf({ workspaces: home ? [home, ...team] : team, manage: origin + MANAGE }));
+  }
   if (!permittedTools.has(params?.name)) return rpcFail(id, -32602, "Unknown tool.");
   const args = params.arguments;
   if (!args || typeof args !== "object" || Array.isArray(args) || typeof args.workspace !== "string") return rpcFail(id, -32602, "Choose an approved workspace using its ID.");
@@ -165,22 +239,176 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
   return rpc(id, { ...answer.result, _meta: { workspace: answer.workspace, nick: answer.nick } });
 }
 
+function isHomeAsset(path: string): boolean {
+  return path === "/app/home.js" || path === "/app/page.css" || path === "/icon.svg" ||
+    path === "/icon-180.png" || path.startsWith("/app/vendor/");
+}
+
+async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  if (env.HOME_ENABLED !== "true" || !env.HOME_BROWSER || !env.HOME_ASSETS) {
+    return new Response(null, { status: 404, headers: PRIVATE });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { ...PRIVATE, allow: "GET, HEAD" } });
+  }
+  const shell = url.pathname === "/home";
+  const asset = new URL(shell ? "/home.html" : url.pathname, url.origin);
+  try {
+    const response = await env.HOME_ASSETS.fetch(new Request(asset, { method: request.method }));
+    if (!shell) return response;
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(PRIVATE)) headers.set(name, value);
+    headers.set("referrer-policy", "strict-origin");
+    headers.set("content-security-policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'");
+    return new Response(response.body, { status: response.status, headers });
+  } catch {
+    return page("Pony Home", paragraph("Home is unavailable. Try again."), 503);
+  }
+}
+
+function inviteIdentityRequest(request: Request, url: URL): Request {
+  const headers = new Headers();
+  for (const field of ["cookie", "origin", "sec-fetch-site"]) {
+    const value = request.headers.get(field);
+    if (value !== null) headers.set(field, value);
+  }
+  return new Request(url.origin + "/api/home/invite", { method: request.method, headers });
+}
+
+async function resumeHomeInvite(request: Request, env: ConnectorEnv, url: URL) {
+  try {
+    const kept = await homeBinding(env)?.inviteSelection(inviteIdentityRequest(request, url));
+    if (!kept) return null;
+    const selected = workspaces(env).find(({ id, origin }) => id === kept.workspace && origin === kept.origin);
+    if (!selected?.invites) return null;
+    const valid = await selected.invites.resume(kept.receiptHash, kept.attemptHash, url.origin, selected.origin);
+    return valid ? selected : null;
+  } catch {
+    return null;
+  }
+}
+
+function invitedWorkspace({ id, name, origin }: { id: string; name: string; origin: string }) {
+  return { workspace: id, name, href: origin + "/" };
+}
+
+async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  if (url.search) return json({ error: "not found" }, 404);
+  if (request.method === "GET") {
+    const selected = await resumeHomeInvite(request, env, url);
+    return json({ selection: selected ? invitedWorkspace(selected) : null });
+  }
+  const home = homeBinding(env);
+  if (request.method !== "POST" || !home?.inviteAttempt) return json({ error: "not found" }, 404);
+  if (request.headers.get("origin") !== url.origin) return json({ error: "Open Pony Home to continue." }, 403);
+  try {
+    const { origin, receipt, attempt } = await fieldsOf(request, 1024);
+    if (typeof origin !== "string" || typeof receipt !== "string" || typeof attempt !== "string" ||
+        !/^[0-9a-f]{64}$/.test(receipt) || !/^[0-9a-f]{64}$/.test(attempt)) {
+      return json({ error: "The invitation continuation is invalid." }, 400);
+    }
+    const selected = workspaces(env).find((workspace) => workspace.origin === origin);
+    if (!selected?.invites) return json({ error: "This workspace is unavailable." }, 404);
+    const identityRequest = inviteIdentityRequest(request, url);
+    const boundAttempt = await home.inviteAttempt(identityRequest, selected.origin, selected.id, attempt);
+    if (!boundAttempt) return json({ error: "Sign in to Home." }, 401);
+    if (!await selected.invites.consume(receipt, boundAttempt, url.origin, selected.origin)) {
+      return json({ error: "This invitation continuation is no longer available." }, 409);
+    }
+    const kept = await home.inviteSelection(identityRequest, {
+      workspace: selected.id, origin: selected.origin, receiptHash: await sha256(receipt), attemptHash: boundAttempt,
+    });
+    if (!kept) return json({ error: "Sign in to Home." }, 401);
+    return json(invitedWorkspace(selected));
+  } catch (error) {
+    if (error instanceof Refused) return json({ error: error.message }, error.status);
+    return json({ error: "Home is unavailable." }, 503);
+  }
+}
+
 export default {
   async fetch(request: Request, env: ConnectorEnv): Promise<Response> {
     const url = new URL(request.url);
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
     if (url.pathname.startsWith("/api/home/")) {
-      if (env.HOME_ENABLED !== "true" || !env.HOME_BROWSER) return json({ error: "not found" }, 404);
+      const home = homeBinding(env);
+      if (!home) return json({ error: "not found" }, 404);
+      if (url.pathname === "/api/home/invite") return continueHomeInvite(request, env, url);
       const headers = new Headers();
       for (const name of ["cookie", "origin", "sec-fetch-site", "content-type", "upgrade"]) {
         const value = request.headers.get(name);
         if (value !== null) headers.set(name, value);
       }
       try {
-        return await env.HOME_BROWSER.browser(new Request(request, { headers }), request.headers.get("cf-connecting-ip") || "");
-      } catch {
+        const forwarded = new Request(request, { headers });
+        if (url.pathname === HOME_START) {
+          if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
+          const verified = await home.browser(forwarded, "");
+          if (!verified.ok) return verified;
+          const browser = cookieFrom(request) || randomHex(32);
+          const setup = await current(env).startHome(await sha256(browser), await verified.json());
+          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, { "set-cookie": cookieHeader(browser) });
+        }
+        if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
+          const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");
+          if (!session.ok) return session;
+          const store = current(env);
+          const { accountId } = await session.json();
+          const setup = await store.homeSetup(await browserHash(request), accountId);
+          if (!setup) return json({ setup: null });
+          const { installation, runtime, name, expires, appName, request: pending, phase } = setup;
+          const inventory = await home.agentInventory(forwarded);
+          if (inventory.status !== 200) return homeAgentError(inventory.status);
+          const agent = inventory.agents.find((row) => row.installation === installation);
+          const [state] = await store.homeInstallationStates([installation], "");
+          const now = Date.now();
+          const expired = phase !== "denied" && !state?.live &&
+            (expires <= now || (phase === "approval" && !await store.signInWaiting(pending, now)) ||
+             (phase === "approved" && !await store.homeCodePending(installation, now)));
+          return json({ setup: {
+            id: await sha256(installation), runtime, name, expiresAt: expires, appName,
+            phase: expired ? "expired" : phase, endpoint: url.origin + "/mcp",
+            agentId: state?.live ? agent?.id : undefined,
+          } });
+        }
+        if (url.pathname === "/api/home/agents" && request.method === "GET" && !url.search) {
+          const inventory = await home.agentInventory(forwarded);
+          if (inventory.status !== 200) return homeAgentError(inventory.status);
+          if (!inventory.agents.length) return json({ agents: [] });
+          const states = await current(env).homeInstallationStates(inventory.agents.map(({ installation }) => installation), await browserHash(request));
+          return json({ agents: inventory.agents.map(({ installation, grants, ...agent }, index) => {
+            const { live, inThisBrowser } = states[index];
+            const scoped = live ? grants : grants.map((grant) => ({ ...grant, status: "disconnected" }));
+            return { ...agent, grants: scoped, canReconnect: inThisBrowser && scoped.some(({ status }) => status === "disconnected") };
+          }) });
+        }
+        if (url.pathname === "/api/home/agents/prepare" || url.pathname === "/api/home/agents/approve") {
+          if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return homeAgentError(404);
+          const { id, installation } = await fieldsOf(forwarded.clone());
+          let selected = installation;
+          if (id !== undefined) {
+            if (typeof id !== "string" || installation !== undefined) return homeAgentError(404);
+            const inventory = await home.agentInventory(forwarded);
+            if (inventory.status !== 200) return homeAgentError(inventory.status);
+            selected = inventory.agents.find((agent) => agent.id === id)?.installation;
+          }
+          if (typeof selected !== "string" || !APP_ID.test(selected)) return homeAgentError(404);
+          return await current(env).manageHomeAgent(forwarded, await browserHash(request), selected) ?? homeAgentError(404);
+        }
+        if (request.method === "POST" && !url.search &&
+            (url.pathname === "/api/home/conversations/dm" || url.pathname === "/api/home/conversations/workspace_members")) {
+          const inventory = await home.agentInventory(forwarded);
+          if (inventory.status !== 200) return homeAgentError(inventory.status);
+          const installations = inventory.agents.map(({ installation }) => installation);
+          const states = installations.length ? await current(env).homeInstallationStates(installations, "") : [];
+          return await home.browser(forwarded, "", installations.filter((_, index) => states[index].live));
+        }
+        return await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
+      } catch (error) {
+        if (error instanceof Refused) return json({ error: error.message }, error.status);
         return json({ error: "Home is unavailable." }, 503);
       }
     }
@@ -194,6 +422,7 @@ export default {
         if (url.pathname === MANAGE) return await manage(request, env, url);
       }
       if (request.method === "POST") {
+        if (url.pathname === HOME_CONSENT) return await homeConsent(request, env, url);
         if (url.pathname === "/workspaces/connect" || url.pathname === "/workspaces/revoke") return await manageAction(request, env, url);
         if (url.pathname === "/oauth/token" || url.pathname === "/oauth/revoke") {
           return await signInDoor(request, env, url.pathname, request.headers.get("cf-connecting-ip") || "unknown");

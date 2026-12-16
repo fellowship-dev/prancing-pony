@@ -7,6 +7,12 @@
   "workers_dev": false,
   "preview_urls": false,
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "assets": {
+    "directory": "./site",
+    "binding": "HOME_ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
   "observability": { "enabled": false },
   "vars": {
     "CONNECTOR_ORIGIN": "https://app.prancingpony.chat",
