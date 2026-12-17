@@ -26,6 +26,10 @@ const viewFromHistory = (): AgentView => {
   return view === "picker" || view === "codex" || view === "custom" ? view : "list";
 };
 
+export function resetPersonalAgentView() {
+  if (viewFromHistory() !== "list") history.replaceState({ ...history.state, personalAgentView: "list" }, "");
+}
+
 type Profile = { handle: string; hasPicture: boolean };
 type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
 
@@ -40,6 +44,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
   const inviteUnavailable = new URLSearchParams(location.search).has("workspace");
   const [copyStatus, setCopyStatus] = useState("");
   const viewHeading = useRef<HTMLHeadingElement>(null);
+  const connectButton = useRef<HTMLButtonElement>(null);
   const cards = useRef<Partial<Record<Runtime, HTMLButtonElement>>>({});
   const copyTimer = useRef<number | undefined>(undefined);
   const previousView = useRef(view);
@@ -82,7 +87,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
     window.clearTimeout(copyTimer.current);
     if (view === prior) return;
     const card = view === "picker" && (prior === "codex" || prior === "custom") ? cards.current[prior] : null;
-    const target = card ?? viewHeading.current;
+    const target = view === "list" ? connectButton.current : card ?? viewHeading.current;
     target?.scrollIntoView({ block: "nearest" });
     target?.focus({ preventScroll: true });
   }, [view]);
@@ -130,7 +135,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
       <header class="head">
         <button type="button" class="icon" id="roomsBtn" aria-label="Menu" aria-expanded={menuOpen}
           aria-controls="rooms" onClick={() => setMenuOpen(!menuOpen)}>☰</button>
-        <h2>{section === "friends" ? "Friends" : "My Agents"}</h2>
+        <span class="personal-section-title">{section === "friends" ? "Friends" : "My Agents"}</span>
         {profile && <span class="personal-profile">
           {profile.hasPicture && <img src="/api/home/account/avatar" alt="" width="28" height="28" />}
           @{profile.handle}
@@ -138,7 +143,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
         <button type="button" class="quiet home-sign-out" disabled={busy} onClick={signOut}>Sign out</button>
       </header>
       {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
-      {inviteUnavailable && <p class="home-content" role="alert">This workspace invitation couldn’t open.</p>}
+      {inviteUnavailable && <p class="home-content" role="status">Invitations can’t be opened from this account. Open the link the workspace sent you.</p>}
       {section === "friends" ? <p class="home-content">Friends aren’t available yet.</p>
         : <div class="personal-main">
           {view === "list" && (unavailable
@@ -150,7 +155,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
                   <p>{connections.length ? "Manage the agents connected to your account."
                     : "Give your agent an identity it can use in a Pony workspace. You review its access before approving."}</p>
                 </div>
-                <button type="button" class="primary" onClick={() => show("picker")}>Connect an agent</button>
+                <button type="button" class="primary" ref={connectButton} onClick={() => show("picker")}>Connect an agent</button>
               </header>
               {connections.length > 0 && <ul class="personal-connections">{connections.map((connection) => <li key={connection.installation}>
                 <div><strong>{connection.name}</strong><p>{connection.app} · {connection.status}</p></div>

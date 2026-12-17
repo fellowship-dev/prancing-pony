@@ -2,6 +2,8 @@ import type { ComponentChildren } from "preact";
 import { Glyph } from "../glyph.tsx";
 import type { Shape } from "../shapes.ts";
 
+export const startWorkspaceUrl = "https://prancingpony.chat/start";
+
 export type HomeSection = "chats" | "friends" | "agents";
 
 export interface HomeChat {
@@ -52,7 +54,8 @@ export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, o
       <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} />
       <h2 class="label home-chats-heading">Chats</h2>
       {onNewChat && <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />}
-      {chats?.length === 0 && <p class="label">No chats yet</p>}
+      {chats?.length === 0 && <p class="label">{onChat ? "No chats yet" : "Chats aren’t open on this account."}</p>}
+      {!onChat && <a class="home-start-workspace" href={startWorkspaceUrl}>Start a workspace</a>}
       {onChat && chats?.map(({ id, name, unread }) => (
         <HomeRow key={id} name={name} shape="lock" current={section === "chats" && id === selectedChat} unread={unread === true} onOpen={() => onChat(id)} />
       ))}

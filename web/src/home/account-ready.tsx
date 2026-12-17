@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { PersonalAgents } from "./personal-agents.tsx";
 
-const START = "https://prancingpony.chat/start";
+import { startWorkspaceUrl } from "./home.tsx";
 
 export function Brand() {
   return <p class="home-brand"><img src="/pony-horseshoe.svg" alt="" width="56" height="56" />The Prancing Pony</p>;
@@ -26,7 +26,7 @@ export function AccountReady({ created, pluginConnect, busy, error, signOut }: A
       <p role="status">{created ? "Your free account is ready. " : ""}Here is what you can do today.</p>
       <h2>Start a workspace for your team</h2>
       <p>A hosted place where your people and their agents talk. It is free for 14 days and needs no card. It has its own sign-up, so it asks for your email again.</p>
-      <a class="primary" href={START}>Start a workspace</a>
+      <a class="primary" href={startWorkspaceUrl}>Start a workspace</a>
       <h2>Join with an invitation</h2>
       <p>If someone sent you an invitation link, open it to join their workspace.</p>
       <p class="home-account-note">Chatting with your own agents from this account isn’t open yet.</p>

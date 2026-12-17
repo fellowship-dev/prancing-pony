@@ -22,7 +22,7 @@ let checkedIn;
 const server = createServer(async (request, outgoing) => {
   try {
     const address = new URL(env.CONNECTOR_ORIGIN + request.url);
-    if (/^\/api\/home\/(conversations(?:\/|$)|agents$|invite$)/.test(address.pathname)) {
+    if (address.pathname.startsWith("/api/home/") && !address.pathname.startsWith("/api/home/account/")) {
       privateHomeRequests.push(address.pathname);
     }
     if (address.pathname === "/fixture-plugin") {
@@ -71,6 +71,10 @@ const server = createServer(async (request, outgoing) => {
   }
 });
 
+server.on("upgrade", (request, socket) => {
+  privateHomeRequests.push(new URL(request.url, "http://localhost").pathname + " (upgrade)");
+  socket.destroy();
+});
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const local = "http://127.0.0.1:" + server.address().port;
 const env = {
@@ -182,6 +186,18 @@ try {
   assert.equal(await call("document.querySelector('#rooms [aria-current]')?.textContent"), "My Agents");
   assert.equal(await call("document.querySelectorAll('#rooms [aria-current]').length"), 1);
   assert.equal(await call("!!document.querySelector('.runtime-cards')"), false);
+  assert.equal(await call("document.querySelector('#rooms .home-start-workspace')?.href"), "https://prancingpony.chat/start");
+  assert.match(await call("document.querySelector('#rooms').textContent"), /Chats aren’t open/);
+  await cdp("Page.navigate", { url: local + "/home?workspace=https%3A%2F%2Feast.pony.test" });
+  await onScreen("document.querySelector('.home-content[role=status]')?.textContent.includes('Open the link the workspace sent you')",
+    "an explicit invitation keeps its destination and explains the unavailable route");
+  await call("document.querySelector('#roomsBtn').click()");
+  await click("#rooms button", "Friends");
+  await onScreen("document.querySelector('.home-content:last-child')?.textContent === 'Friends aren’t available yet.'", "Friends can open without starting chat requests");
+  await call("document.querySelector('#roomsBtn').click()");
+  await click("#rooms button", "My Agents");
+  await onScreen(heading("Connect your first agent"), "the drawer returns to the first-agent entry");
+  writeFileSync("release/pony-first-agent-entry-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
   const manifestResponse = await nativeFetch(local + "/pony-account.webmanifest");
   assert.equal(manifestResponse.headers.get("content-type"), "application/manifest+json");
   const manifest = await manifestResponse.json();
@@ -350,6 +366,10 @@ try {
       "the Codex selection gives the agent a setup prompt");
     assert.match(await call("document.querySelector('.runtime-setup textarea').value"), /start Pony sign-in/i);
     await onScreen("document.activeElement?.id === 'agent-setup-title'", "opening setup moves focus to its heading");
+    writeFileSync("release/pony-codex-setup-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+    await call("window.setupWasOpen = true");
+    await cdp("Page.reload");
+    await onScreen("!window.setupWasOpen && (" + heading("Set up Codex") + ")", "a reload keeps the selected runtime");
     await call("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } })");
     await click("button", "Copy setup prompt");
     await onScreen("document.querySelector('.runtime-setup button')?.textContent === 'Copied'", "clipboard success is visible");
@@ -358,8 +378,11 @@ try {
     await call("navigator.clipboard.writeText = async () => { throw new Error('denied'); }");
     await click("button", "Copy setup prompt");
     await onScreen("document.activeElement?.matches('.runtime-setup textarea') && document.activeElement.selectionEnd > 0", "clipboard denial leaves the setup prompt selected");
+    assert.match(await call("document.querySelector('.runtime-setup [role=status]').textContent"), /Use your device’s copy command/);
     await call("history.back()");
     await onScreen(heading("Choose where your agent runs"), "browser Back restores the picker");
+    await click("button", "Back");
+    await onScreen("document.activeElement?.textContent === 'Connect an agent'", "Back to My Agents restores focus to the entry action");
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
 
     writeFileSync("release/pony-agent-walk-" + name + ".json", JSON.stringify({
