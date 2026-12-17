@@ -146,6 +146,10 @@ export class ConnectorDirectory extends Directory {
         const choice: AgentChoice = JSON.parse(attempt.choice);
         if (choice.accountId !== accountId || choice.session !== session ||
             (owner?.reserved && (choice.create || !owner.agents.some(({ id }) => id === choice.agent)))) return null;
+        if (choice.create && (owner?.agents.some(({ name }) => name.toLowerCase() === choice.name) ||
+            this.sql.exec(`SELECT 1 FROM connector_agent_signins WHERE account = ? AND approved = 1
+              AND firstCheckInAt IS NULL AND expires > ? AND json_extract(choice, '$.create') = 1
+              AND json_extract(choice, '$.name') = ?`, accountId, now, choice.name).toArray().length)) return null;
         this.sentBackWithACode(waiting, attempt.installation, codeHash, now);
         this.sql.exec("UPDATE connector_agent_signins SET approved = 1, decision = '' WHERE request = ?", requestHash);
         this.sql.exec("DELETE FROM connector_requests WHERE request = ?", requestHash);

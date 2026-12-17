@@ -363,7 +363,7 @@ export class HomeAccountDirectory extends DurableObject {
     if (await store.hasLinkedHomeSeat(binding.installation)) {
       return !binding.create && await store.checkInLinkedHomeSeat(binding.accountId, binding.installation, binding.agent);
     }
-    if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, binding.runtime);
+    if (binding.create) return store.registerHomeAgent(binding.accountId, binding.installation, binding.agent, binding.name, binding.runtime, true);
     return (await store.homeAgentsFor(binding.accountId)).some(({ holder }) => holder === binding.agent);
   }
 

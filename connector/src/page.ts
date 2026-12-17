@@ -53,6 +53,7 @@ ${profile || '<img class="home-account-mark" src="/pony-horseshoe.svg" alt="The 
 export const paragraph = (words: string): string => "<p>" + escapeHtml(words) + "</p>";
 export const heading = (words: string): string => "<h2>" + escapeHtml(words) + "</h2>";
 export const link = (address: string, words: string): string => `<p><a href="${escapeHtml(address)}">${escapeHtml(words)}</a></p>`;
+export const agentConnectionScope = paragraph("This lets Codex manage the agent connection. It grants no room or chat access.");
 
 export function newAgentForm(request: string, draft: string): string {
   return `<form method="post" action="/workspaces/agent" data-new-agent>
@@ -62,6 +63,7 @@ export function newAgentForm(request: string, draft: string): string {
 <input id="pony-agent-username" class="field" name="username" value="${escapeHtml(draft)}" maxlength="40"
   aria-describedby="pony-agent-hint" required>
 <p id="pony-agent-hint">Suggested for Codex. You can change it.</p>
+${agentConnectionScope}
 <button class="primary" type="submit">Create and connect</button></form>`;
 }
 

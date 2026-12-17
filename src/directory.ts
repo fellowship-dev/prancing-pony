@@ -1017,10 +1017,12 @@ export class Directory extends DurableObject {
     });
   }
 
-  registerHomeAgent(accountId: string, installation: string, holder: string, name: string, runtime: string): boolean {
+  registerHomeAgent(accountId: string, installation: string, holder: string, name: string, runtime: string, uniqueName = false): boolean {
     if (this.env.HOME_STORAGE !== "true") return false;
     return this.ctx.storage.transactionSync(() => {
       if (this.hasLinkedHomeSeat(installation)) return false;
+      if (uniqueName && this.sql.exec("SELECT 1 FROM home_agents WHERE account_id = ? AND lower(name) = lower(?) AND installation != ?",
+        accountId, name, installation).toArray().length) return false;
       this.sql.exec(`INSERT OR IGNORE INTO home_agents (installation, account_id, holder, name, runtime)
         VALUES (?, ?, ?, ?, ?)`, installation, accountId, holder, name, runtime);
       const kept = this.homeAgentFor(installation);

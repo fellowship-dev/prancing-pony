@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
@@ -6,7 +7,6 @@ import { openChrome } from "./browser.mjs";
 import { namespace } from "./inn.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
 import { homeServiceFixture, origin as homeOrigin } from "./fixtures/home-service.mjs";
-import { pkce } from "./sign-in.mjs";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 
 const CLIENT = "https://client.pony.test/metadata";
@@ -121,6 +121,7 @@ try {
   directory.registerHomeAgent(other.accountId, "other-fixture", "agent-other", "Other account’s agent", "other");
   directory.registerHomeAgent(returning.accountId, "returning-fixture", "agent-returning", "Returning agent", "other");
   let afterVerification;
+  let failSessionOnce = false;
   const toHome = (request) => {
     const url = new URL(request.url);
     const forwarded = new Request(homeOrigin + url.pathname + url.search, request);
@@ -131,6 +132,10 @@ try {
     async browser(request, network) {
       const action = new URL(request.url).pathname.split("/").at(-1);
       if (action === "session" && afterVerification) await afterVerification;
+      if (action === "session" && failSessionOnce) {
+        failSessionOnce = false;
+        return new Response(null, { status: 503 });
+      }
       return edge.HOME_BROWSER.browser(toHome(request), network);
     },
     connectOwner: (request, installation) => edge.HOME_BROWSER.connectOwner(toHome(request), installation),
@@ -166,7 +171,8 @@ try {
     await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: name === "phone" ? "dark" : "light" }] });
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
     const callback = codexCallback(hostname, server.address().port);
-    const { verifier, challenge } = pkce();
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
     clientProof = { verifier, callback };
     const params = new URLSearchParams({
       client_id: codexClient, redirect_uri: callback, response_type: "code", code_challenge_method: "S256",
@@ -195,13 +201,16 @@ try {
     afterVerification = new Promise((resume) => { releaseSession = resume; });
     try {
       await click("button", "Continue");
-      await onScreen("document.querySelector('#home-sign-in-code')?.readOnly === true", name + " stays in sign-in while session readback is delayed");
+      await onScreen("document.body.textContent.includes('Finishing sign-in')", name + " stays in sign-in while session readback is delayed");
       assert.equal(await call("!!document.querySelector('#home-sign-in-email')"), false);
     } finally {
+      failSessionOnce = name === "desktop";
       releaseSession();
       afterVerification = undefined;
     }
     if (name === "desktop") {
+      await onScreen("document.body.textContent.includes('Check sign-in again')", "session readback offers a retry instead of reusing the code");
+      await click("button", "Check sign-in again");
       await onScreen(heading("Your Pony profile"), "fresh account completes its profile");
       await call(`document.querySelector('#pony-profile-handle').value = 'first-visit';
         { const transfer = new DataTransfer();
@@ -213,6 +222,7 @@ try {
     await onScreen(heading("Create your Codex agent"), name + " opens agent creation after the identity handoff");
     const picker = await call("document.body.textContent");
     assert.doesNotMatch(picker, /Continue|East test inn|Other account’s agent|[0-9a-f]{8}-[0-9a-f]{4}-/);
+    assert.match(picker, /grants no room or chat access/);
     const handle = address.split("@")[0];
     assert.ok(picker.includes("@" + handle));
     await onScreen("document.querySelector('.home-brand img')?.naturalWidth > 0", name + " loads the Pony mark");
@@ -232,6 +242,7 @@ try {
       await call("document.querySelector('.home-connect-existing summary').click()");
       await click("button", "Returning agent");
       await onScreen(heading("Connect Returning agent to Codex?"), "existing agent has explicit consent");
+      assert.match(await call("document.body.textContent"), /grants no room or chat access/);
       await click("button", "Approve connection");
     }
     try {

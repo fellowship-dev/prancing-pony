@@ -82,6 +82,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   const [codeInvalid, setCodeInvalid] = useState(false);
   const [notice, setNotice] = useState("");
   const [created, setCreated] = useState(false);
+  const [verifiedCode, setVerifiedCode] = useState(false);
   const running = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const showCode = !!pending && !askEmail;
@@ -113,6 +114,14 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     if (verified) changePending(null);
     setSession(verified);
   });
+
+  const finishSignIn = async () => {
+    const verified = await readSession();
+    changePending(null);
+    setVerifiedCode(false);
+    setSession(verified);
+    if (!verified) throw new Error("That sign-in didn’t finish. Ask for a new code.");
+  };
 
   useEffect(() => { void checkSession(); }, []);
   useEffect(() => {
@@ -163,19 +172,15 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
       throw await requestError(response, "We couldn’t check that code. Try again.");
     }
     const answered = await response.json().catch(() => null);
-    const verified = await readSession();
-    setCreated(!!verified && answered?.created === true);
-    changePending(null);
-    if (!verified) {
-      setSession(null);
-      throw new Error("That sign-in didn’t finish. Ask for a new code.");
-    }
-    setSession(verified);
+    setCreated(answered?.created === true);
+    setVerifiedCode(true);
+    await finishSignIn();
   });
 
   const signOut = () => void perform(async () => {
     await logout();
     changePending(null);
+    setVerifiedCode(false);
     setAskEmail(false);
     setSession(null);
     setNotice("You’re signed out.");
@@ -201,6 +206,9 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
         {session === undefined ? (
           error ? <button type="button" class="primary" onClick={checkSession}>Try again</button>
             : <p role="status">One moment…</p>
+        ) : verifiedCode ? (
+          error ? <button type="button" class="primary" onClick={() => void perform(finishSignIn)}>Check sign-in again</button>
+            : <p role="status">Finishing sign-in…</p>
         ) : pending && !askEmail ? (
           <form key="code" method="post" onSubmit={(event) => {
             event.preventDefault();

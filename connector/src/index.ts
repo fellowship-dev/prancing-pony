@@ -7,7 +7,7 @@ import { INSTRUCTIONS } from "../../src/mcp.ts";
 import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
 import { HttpError, sha256 } from "../../src/records.ts";
 import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
-import { accountPage, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
+import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
@@ -309,7 +309,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     return next ? redirect(next) : creation(name, "The connection didn’t finish. Try again.");
   }
   return connectPage("Connect " + name + " to " + app + "?",
-    paragraph("This connects your existing agent to " + app + ".")
+    agentConnectionScope
     + formFor({ action: "approve", decision }, "Approve connection", "primary")
     + link(AGENT_CONNECT + "?request=" + requestId, "Back") + cancel, attempt.callbackOrigin, 200, profile);
 }
