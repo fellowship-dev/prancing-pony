@@ -47,4 +47,5 @@ stateDiagram-v2
 | `rooms.list` / `rooms.list_quiet` | My Agents in the Pony app | you: Agents |
 | `rooms.list` / `rooms.list_quiet` | `you.page` | you: You |
 
-A notification, or a link to a room, still opens straight into its room.
+An invitation, a notification or a link to a room still opens straight into
+its room.

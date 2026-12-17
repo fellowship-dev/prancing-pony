@@ -337,7 +337,7 @@ async function open(known, landIn = []) {
   if (!toOpen && asked) { await loadArchived(); if (stale()) return; toOpen = archived.value.find((room) => room.name === asked); }
   if (toOpen) await openRoom(toOpen.name); else await openFirstRoom();
   if (stale()) return;
-  if (!asked) landOnList();
+  if (!asked && !landIn.length) landOnList();
   if (toOpen && asked === toOpen.name && askedJob()) openWork(askedJob());
   forgetAsked("room", "job");
   timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS), setInterval(checkInns, INNS_CHECKED_EVERY_MS));
