@@ -145,7 +145,8 @@ try {
     const path = new URL(request.url).pathname;
     const type = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css"
       : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".png") ? "image/png"
-      : path.endsWith(".webmanifest") ? "application/manifest+json" : path.endsWith(".woff2") ? "font/woff2" : "text/javascript";
+      : path.endsWith(".webmanifest") ? "application/manifest+json" : path.endsWith(".webp") ? "image/webp"
+      : path.endsWith(".woff2") ? "font/woff2" : "text/javascript";
     try {
       return new Response(readFileSync("connector/site" + path), { headers: { "content-type": type } });
     } catch {
@@ -326,6 +327,10 @@ try {
     }
     await click("button", "Connect an agent");
     await onScreen("document.querySelector('.runtime-picker')?.open === true", "the runtime picker is a dialog");
+    await onScreen(
+      "[...document.querySelectorAll('.runtime-cards img')].filter(image => image.naturalWidth === 576).length === 4",
+      "all four runtime illustrations load",
+    );
     writeFileSync("release/pony-runtime-picker-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
     await call("document.querySelector('button.runtime-card').click()");
     await onScreen("!!document.querySelector('.runtime-setup textarea')", "the runtime selection gives the agent a setup prompt");

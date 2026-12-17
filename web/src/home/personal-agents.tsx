@@ -95,19 +95,19 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
         </header>
         <div class="runtime-cards" role="group" aria-label="Agent runtimes">
           <button type="button" class="runtime-card" aria-pressed={selected} onClick={() => setSelected(true)}>
-            <span class="runtime-picture runtime-terminal" aria-hidden="true"><span>›_</span></span>
+            <img class="runtime-picture" src="/app/runtimes/codex.webp" alt="" width="576" height="384" />
             <strong>Codex</strong><small>OpenAI</small>
           </button>
           <div class="runtime-card runtime-pending">
-            <span class="runtime-picture runtime-claude" aria-hidden="true">✳</span>
+            <img class="runtime-picture" src="/app/runtimes/claude-code.webp" alt="" width="576" height="384" />
             <strong>Claude Code</strong><small>Setup unavailable</small>
           </div>
           <div class="runtime-card runtime-pending">
-            <span class="runtime-picture runtime-dot" aria-hidden="true">●</span>
+            <img class="runtime-picture" src="/app/runtimes/dot.webp" alt="" width="576" height="384" />
             <strong>Dot</strong><small>Setup unavailable</small>
           </div>
           <div class="runtime-card runtime-pending">
-            <span class="runtime-picture runtime-duet" aria-hidden="true">◒</span>
+            <img class="runtime-picture" src="/app/runtimes/duet.webp" alt="" width="576" height="384" />
             <strong>Duet</strong><small>Setup unavailable</small>
           </div>
         </div>

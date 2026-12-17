@@ -22,11 +22,7 @@ button.runtime-card:hover, .runtime-card[aria-pressed=true] { border-color: var(
 .runtime-card strong { font-size: 1rem; }
 .runtime-card small { color: var(--text-muted); }
 .runtime-pending { border-color: var(--border); }
-.runtime-picture { min-height: 7rem; display: grid; place-items: center; border-radius: var(--radius-sm); background: #39281c; color: #ffcb86; font: 700 3rem/1 var(--font-display); }
-.runtime-terminal span { border: 2px solid currentColor; padding: .08em .18em; border-radius: var(--radius-sm); font: 600 .7em/1 var(--font-mono); }
-.runtime-claude { background: #5a3125; color: #ffc4a2; }
-.runtime-dot { background: #303645; color: #cbd6fb; }
-.runtime-duet { background: #41314d; color: #f4c9fa; }
+.runtime-picture { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--radius-sm); }
 .runtime-setup textarea.field { display: block; min-height: 5rem; height: auto; resize: vertical; }
 .runtime-setup [role=status]:empty { display: none; }
 @media (max-width: 650px) {

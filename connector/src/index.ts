@@ -481,7 +481,7 @@ function isHomeAsset(path: string): boolean {
   return path === "/app/home.js" || path === "/app/page.css" || path === "/icon.svg" || path === "/pony-horseshoe.svg" ||
     path === "/icon-180.png" || path === "/pony-account.webmanifest" ||
     ["/pony-install-192.png", "/pony-install-512.png", "/pony-install-maskable.png"].includes(path) ||
-    path.startsWith("/app/vendor/");
+    path.startsWith("/app/vendor/") || /^\/app\/runtimes\/[a-z-]+\.webp$/.test(path);
 }
 
 async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {

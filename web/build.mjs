@@ -31,6 +31,7 @@ await build({
 });
 
 if (home) {
+  cpSync(at("web/assets/runtimes"), at(output + "/app/runtimes"), { recursive: true });
   const page = readFileSync(at("docs/index.html"), "utf8");
   const end = page.indexOf("</head>");
   if (end < 0) throw new Error("The Home build needs the Pony page head.");
