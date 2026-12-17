@@ -236,6 +236,8 @@ try {
     await call(`document.querySelector('dialog button[aria-label="Close setup"]').click()`);
     await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "the X returns to the entry action");
   }
+  await cdp("Page.navigate", { url: "about:blank" });
+  await onScreen("location.href === 'about:blank'", "leave the chat fixture before checking signup-only requests");
   privateHomeRequests.length = 0;
   env.HOME_SIGNUP_ONLY = "true";
   delete env.HOME_ENABLED;
