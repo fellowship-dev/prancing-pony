@@ -161,6 +161,7 @@ try {
     },
     connectOwner: (request, installation) => edge.HOME_BROWSER.connectOwner(toHome(request), installation),
     retainConnectAgent: (binding) => edge.HOME_BROWSER.retainConnectAgent(binding),
+    workspaceAccountHashes: (request, origins) => edge.HOME_BROWSER.workspaceAccountHashes(toHome(request), origins),
     workspaceLinkAttempt: (request, ...rest) => edge.HOME_BROWSER.workspaceLinkAttempt(toHome(request), ...rest),
     keepWorkspaceLink: (request, link) => edge.HOME_BROWSER.keepWorkspaceLink(toHome(request), link),
     workspaceLinks: (request) => edge.HOME_BROWSER.workspaceLinks(toHome(request)),

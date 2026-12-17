@@ -323,6 +323,35 @@ test("a person can always remove a workspace, and the workspace is told at the n
   assert.deepEqual(world.innLinks().map(({ holder }) => holder), ["bobby"]);
 });
 
+test("an account that removed its only workspace still gets the workspace told, from its own empty list", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  const bob = await world.signIn("bob@example.test");
+  assert.equal((await world.add(alice.cookie, (await world.join("alice")).receipt, A)).status, 200);
+  world.edge.INN_TEAM_HOME = DOWN;
+  assert.equal((await world.remove(alice.cookie, "team", "alice", true)).status, 200);
+  await world.settle();
+  assert.deepEqual(world.waiting(), ["alice"]);
+
+  let answerAtLast;
+  world.edge.INN_TEAM_HOME = { consume() {}, unlinkAccount: () => new Promise((answer) => { answerAtLast = answer; }) };
+  assert.deepEqual(await world.listed(alice.cookie), [], "a workspace that hangs on the unlink does not hold up the empty list");
+  for (let turn = 0; turn < 20 && !answerAtLast; turn++) await new Promise((done) => setTimeout(done, 5));
+  assert.equal(typeof answerAtLast, "function", "the workspace was asked");
+  answerAtLast(null);
+  await world.settle();
+  assert.deepEqual(world.waiting(), ["alice"]);
+
+  world.edge.INN_TEAM_HOME = world.workspaceInvites;
+  assert.deepEqual(await world.listed(bob.cookie), []);
+  await world.settle();
+  assert.deepEqual(world.waiting(), ["alice"], "another account with no link there does not carry someone else's note");
+  assert.deepEqual(await world.listed(alice.cookie), [], "the same account loads its list with no links left");
+  await world.settle();
+  assert.deepEqual(world.waiting(), [], "and the note is delivered and cleared");
+  assert.deepEqual(world.innLinks(), []);
+});
+
 test("adding a workspace again before the workspace heard of its removal keeps the new link", async () => {
   const world = fixture();
   const alice = await world.signIn("alice@example.test");

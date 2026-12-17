@@ -56,8 +56,9 @@ async function unlinkAt(workspace: Workspace, { holder, accountHash }: Seat, hom
   }
 }
 
-function deliverPendingUnlinksLater(background: Background, env: ConnectorEnv, homeOrigin: string, origins: string[]): void {
+function deliverPendingUnlinksLater(background: Background, env: ConnectorEnv, homeOrigin: string, concerned: string[] | (() => Promise<string[]>)): void {
   const delivery = (async () => {
+    const origins = typeof concerned === "function" ? await concerned() : concerned;
     const routes = workspaces(env).filter(({ origin, invites }) => origins.includes(origin) && invites);
     if (!routes.length) return;
     const store = pendingStore(env);
@@ -122,7 +123,14 @@ async function list(request: Request, env: ConnectorEnv, url: URL, background: B
       return { ...row, as: name, status: "unavailable" };
     }
   }));
-  deliverPendingUnlinksLater(background, env, url.origin, links.map(({ origin }) => origin));
+  const identity = identityOf(request, url);
+  deliverPendingUnlinksLater(background, env, url.origin, async () => {
+    const listedOrigins = links.map(({ origin }) => origin);
+    const owed: PendingUnlink[] = await pendingStore(env).pendingUnlinks(routes.map(({ origin }) => origin));
+    if (!owed.length) return listedOrigins;
+    const mine = await workspaceLinkBinding(env)?.workspaceAccountHashes(identity, [...new Set(owed.map(({ origin }) => origin))]);
+    return [...listedOrigins, ...owed.filter(({ origin, accountHash }) => mine?.[origin] === accountHash).map(({ origin }) => origin)];
+  });
   return json({ workspaces: listed });
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeRequestError, homeRequest } from "./api.ts";
+import { WaitButton } from "./wait-button.tsx";
 import { askedWorkspace, forgetAskedWorkspace, receiveHandoff, workspaceTab, type WorkspaceHandoff } from "./workspace-handoff.ts";
 
 const path = "account/workspaces";
@@ -49,7 +50,8 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   const [asking, setAsking] = useState<Asking>(() => askedWorkspace() ? "waiting" : null);
   const [round, setRound] = useState(0);
   const [offer, setOffer] = useState<{ handoff: WorkspaceHandoff; workspace: OfferedWorkspace } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState<"" | "add" | "remove" | "anyway">("");
+  const busy = doing !== "";
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
@@ -114,9 +116,9 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
     setFocus("");
   }, [focus]);
 
-  const act = async (task: () => Promise<void>, failed: (error: unknown) => void) => {
+  const act = async (what: "add" | "remove" | "anyway", task: () => Promise<void>, failed: (error: unknown) => void) => {
     if (busy) return;
-    setBusy(true);
+    setDoing(what);
     setProblem("");
     setNotice("");
     try {
@@ -124,11 +126,11 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
     } catch (error) {
       failed(error);
     } finally {
-      setBusy(false);
+      setDoing("");
     }
   };
 
-  const add = () => act(async () => {
+  const add = () => act("add", async () => {
     if (!offer) return;
     const added = offered(await homeRequest<OfferedWorkspace>(path + "/add", undefined, offer.handoff), offer.handoff.origin);
     forgetAskedWorkspace();
@@ -145,7 +147,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
       : "We couldn’t add this workspace. Try again.");
   });
 
-  const remove = (row: KeptWorkspace, anyway = false) => act(async () => {
+  const remove = (row: KeptWorkspace, anyway = false) => act(anyway ? "anyway" : "remove", async () => {
     const answer = await homeRequest<{ removed: boolean; pending?: boolean; reason?: string }>(path + "/remove", undefined,
       { workspace: row.workspace, holder: row.holder, ...(anyway ? { anyway: true } : {}) });
     setRemoving(null);
@@ -186,7 +188,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
       <p>You are <strong>{offer.workspace.as}</strong> in {offer.workspace.name}. It will be listed on this account{handle ? <>, <strong>@{handle}</strong></> : null}.</p>
       <p class="account-workspace-note">Nothing else changes. No agent joins, and you stay a member either way.</p>
       <div class="account-workspace-actions">
-        <button type="button" class="primary" disabled={busy} onClick={() => void add()}>Add {offer.workspace.name} to my account</button>
+        <WaitButton says={"Add " + offer.workspace.name + " to my account"} look="primary" waiting={doing === "add"} blocked={busy} onPress={() => void add()} />
         <button type="button" class="quiet" disabled={busy} onClick={close}>Don’t add it</button>
       </div>
     </div>}
@@ -200,8 +202,8 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
           : <>{row.status === "unavailable" ? "We couldn’t check this workspace right now. " : ""}You joined <strong>{row.name}</strong> as <strong>{row.as}</strong>.</>}</p>
         {removing === rowKey(row) ? <div class="account-workspace-actions">
           <p ref={removal} tabIndex={-1}>Remove {row.name} from your account?{row.status === "left" ? "" : " You stay a member there. Adding it back needs a new invitation."}</p>
-          <button type="button" class="quiet" disabled={busy} onClick={() => void remove(row)}>{unreached ? "Try removing " + row.name + " again" : "Remove " + row.name}</button>
-          {unreached && <button type="button" class="quiet" disabled={busy} onClick={() => void remove(row, true)}>Remove from my account anyway</button>}
+          <WaitButton says={unreached ? "Try removing " + row.name + " again" : "Remove " + row.name} look="quiet" waiting={doing === "remove"} blocked={busy} onPress={() => void remove(row)} />
+          {unreached && <WaitButton says="Remove from my account anyway" look="quiet" waiting={doing === "anyway"} blocked={busy} onPress={() => void remove(row, true)} />}
           <button type="button" class="quiet" disabled={busy} onClick={() => { setRemoving(null); setUnreached(false); setProblem(""); setFocus("row"); }}>Keep it</button>
           {unreached && <p class="account-workspace-note">Removing it anyway takes it off your account now. The workspace is told as soon as it can be reached.</p>}
         </div> : <div class="account-workspace-actions">

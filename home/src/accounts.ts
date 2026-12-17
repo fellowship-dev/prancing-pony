@@ -217,6 +217,14 @@ export class HomeAccounts {
     return { accountId: principal.accountId, accountHash: await this.hash("workspace-link", origin + ":" + principal.accountId) };
   }
 
+  async workspaceAccountHashes(request: Request, origins: string[]): Promise<Record<string, string> | null> {
+    const principal = await this.authenticate(request);
+    if (!principal) return null;
+    const hashes: Record<string, string> = {};
+    for (const origin of origins.slice(0, 50)) hashes[origin] = await this.hash("workspace-link", origin + ":" + principal.accountId);
+    return hashes;
+  }
+
   async keepWorkspaceLink(request: Request, link: HomeWorkspaceLink): Promise<boolean> {
     const principal = await this.authenticate(request);
     if (!principal) return false;

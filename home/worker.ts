@@ -134,6 +134,12 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).workspaceLinkAttempt(request, origin, workspace, attempt);
   }
 
+  async workspaceAccountHashes(request: Request, origins: string[]): Promise<Record<string, string> | null> {
+    const env: HomeEnv = this.env;
+    if (!workspaceLinkOpen(env, request)) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).workspaceAccountHashes(request, origins);
+  }
+
   async keepWorkspaceLink(request: Request, link: HomeWorkspaceLink): Promise<boolean> {
     const env: HomeEnv = this.env;
     if (!workspaceLinkOpen(env, request) || request.method !== "POST") return false;
@@ -261,6 +267,10 @@ export class HomeAccountDirectory extends DurableObject {
       attemptHash: await sha256(JSON.stringify(["home-workspace-link-v1", owner.accountId, origin, workspace, attempt])),
       accountHash: owner.accountHash,
     };
+  }
+
+  async workspaceAccountHashes(request: Request, origins: string[]): Promise<Record<string, string> | null> {
+    return workspaceLinkOpen(this.env, request) && Array.isArray(origins) ? await this.#accounts?.workspaceAccountHashes(request, origins) ?? null : null;
   }
 
   async keepWorkspaceLink(request: Request, link: HomeWorkspaceLink): Promise<boolean> {
