@@ -138,12 +138,13 @@ mockup [flowchad](https://github.com/fellowship-dev/flowchad) builds; flowchad
 is pinned to one commit in `.github/workflows/flowchad.yml` and fetched into the
 git-ignored `.flowchad/flowchad/`.
 
-A pull request that touches `web/`, `docs/index.html` or `.flowchad/mock/` runs
-that workflow: it builds the page at the pull request's base and at its head,
-takes every state of the flow files on two phones, and keeps one HTML file with
-the run, the `flowchad-atlas` artifact, with a picker of the two to show side by
-side and a card for each open decision. Any refs can be put side by side the
-same way, branches, tags or commits:
+The workflow runs for pull requests that touch `web/`, `design/`,
+`docs/index.html`, `.flowchad/mock/` or the workflow itself. It builds the page
+at the base and head commits recorded in the pull request event, labelled
+`base-<branch>` and `head-<branch>`. The `flowchad-atlas` artifact shows the
+flow states on two phones, with a ref picker and a card for each open decision.
+The `flowchad-shots` artifact includes `built/refs.json` with the commit IDs.
+To compare branches, tags or commits on demand, run the workflow with their refs.
 
 ```bash
 gh workflow run flowchad.yml --ref my-branch -f refs="main staging my-branch"
