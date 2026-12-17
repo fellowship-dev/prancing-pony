@@ -85,7 +85,7 @@ export class HomeStore {
     ).toArray()[0];
   }
 
-  issue(browser: string, fresh: boolean, challenge: string, email: string, code: string, address: string, network: string, now: number): { expiresAt: number } | 401 | 409 | 429 {
+  issue(browser: string, fresh: boolean, challenge: string, email: string, code: string, address: string, network: string, now: number): { expiresAt: number } | 401 | 409 | 429 | "full" {
     return this.storage.transactionSync(() => {
       if (this.session(browser, now)) return 409;
       const attempt = this.proof(browser, now);
@@ -101,7 +101,8 @@ export class HomeStore {
          FROM home_code_sends`,
         address, now - HOUR, network, now - HOUR,
       ).toArray();
-      if (usage.total >= SENDS_PER_DAY || usage.addresses >= SENDS_PER_ADDRESS || usage.networks >= SENDS_PER_NETWORK) return 429;
+      if (usage.addresses >= SENDS_PER_ADDRESS || usage.networks >= SENDS_PER_NETWORK) return 429;
+      if (usage.total >= SENDS_PER_DAY) return "full";
 
       sql.exec("INSERT INTO home_code_sends VALUES (?, ?, ?)", address, network, now);
       const expiresAt = attempt?.expires_at ?? now + PROOF_MS;
@@ -117,7 +118,7 @@ export class HomeStore {
     ).toArray().length === 1;
   }
 
-  redeem(browser: string, challenge: string, newBrowser: string, newAccount: string, now: number, matches: (expected: string) => boolean): HomePrincipal | 401 | 429 {
+  redeem(browser: string, challenge: string, newBrowser: string, newAccount: string, now: number, matches: (expected: string) => boolean): HomePrincipal & { created: boolean } | 401 | 429 {
     return this.storage.transactionSync(() => {
       const proof = this.proof(browser, now);
       if (!proof || proof.challenge_id !== challenge || !proof.sent) return 401;
@@ -128,13 +129,15 @@ export class HomeStore {
         return 401;
       }
 
-      sql.exec("INSERT INTO home_accounts VALUES (?, ?) ON CONFLICT(email_hash) DO NOTHING", proof.email_hash, newAccount);
+      const created = sql.exec<{ account_id: string }>(
+        "INSERT INTO home_accounts VALUES (?, ?) ON CONFLICT(email_hash) DO NOTHING RETURNING account_id", proof.email_hash, newAccount,
+      ).toArray().length === 1;
       const [{ account_id: accountId }] = sql.exec<{ account_id: string }>(
         "SELECT account_id FROM home_accounts WHERE email_hash = ?", proof.email_hash,
       ).toArray();
       sql.exec("DELETE FROM home_attempts WHERE browser_hash = ?", browser);
       sql.exec("INSERT INTO home_sessions VALUES (?, ?, ?, ?, ?)", newBrowser, browser, accountId, now + SESSION_MS, now + IDLE_MS);
-      return { accountId };
+      return { accountId, created };
     });
   }
 

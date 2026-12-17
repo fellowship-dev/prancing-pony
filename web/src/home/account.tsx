@@ -85,6 +85,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   const [error, setError] = useState("");
   const [codeInvalid, setCodeInvalid] = useState(false);
   const [notice, setNotice] = useState("");
+  const [created, setCreated] = useState(false);
   const running = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const showCode = !!pending && !askEmail;
@@ -165,8 +166,10 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
       }
       throw await requestError(response, "We couldn’t check that code. Try again.");
     }
+    const answered = await response.json().catch(() => null);
     changePending(null);
     const verified = await readSession();
+    setCreated(!!verified && answered?.created === true);
     if (!verified) {
       setSession(null);
       throw new Error("That sign-in didn’t finish. Ask for a new code.");
@@ -191,7 +194,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   };
 
   if (session?.signupOnly && !accountOnly) {
-    return <AccountReady pluginConnect={session.pluginConnect} busy={busy} error={error} signOut={signOut} />;
+    return <AccountReady created={created} pluginConnect={session.pluginConnect} busy={busy} error={error} signOut={signOut} />;
   }
   if (session) return children({ accountId: session.accountId, signOut, signingOut: busy, signOutError: error });
 

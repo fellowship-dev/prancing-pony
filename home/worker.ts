@@ -11,7 +11,7 @@ import { HttpError, sha256 } from "../src/records.ts";
 import { answer, Refused } from "../start/src/http.ts";
 import { send } from "../start/src/mail.ts";
 import type { Mailer } from "../start/src/env.ts";
-import { browserOf, fieldsOf, HomeAccounts, isHomeAccountPath, signInLetter } from "./src/accounts.ts";
+import { browserOf, fieldsOf, HomeAccounts, isHomeAccountPath, signInLetter, UNAVAILABLE } from "./src/accounts.ts";
 
 type HomeEnv = Env & {
   HOME_ENABLED?: string;
@@ -68,7 +68,7 @@ type Inventory = { status: 200; agents: HomeAgentInventory[] } | { status: 401 |
 const homeResource = (env: HomeEnv) => env.HOME_ORIGIN + "/api/home/mcp";
 
 const missing = () => answer(404, { error: "not found" });
-const unavailable = () => answer(503, { error: "The Prancing Pony is unavailable right now. Try again." });
+const unavailable = () => answer(503, { error: UNAVAILABLE });
 const enabled = (env: HomeEnv) =>
   env.HOME_SIGNUP_ONLY !== "true" && env.HOME_ENABLED === "true" && env.HOME_STORAGE === "true";
 const signupOnly = (env: HomeEnv) => env.HOME_SIGNUP_ONLY === "true" && env.HOME_STORAGE === "true";

@@ -271,3 +271,26 @@ test("a refused code or request says what to do next and never names Home", asyn
   said.push((await (await world.call("session", null, undefined, { origin: "https://other.example" })).json()).error);
   for (const words of said) assert.doesNotMatch(words, /\bHome\b|invalid/);
 });
+
+test("the daily limit on codes does not promise an hour", async () => {
+  const world = fixture();
+  for (let n = 0; n < 200; n++) {
+    world.network("198.51." + Math.floor(n / 250) + "." + (n % 250 + 1));
+    await world.send("person" + n + "@example.com");
+  }
+  world.network("192.0.2.7");
+  const full = await world.call("code", null, { email });
+  assert.equal(full.status, 429);
+  assert.equal((await full.json()).error, "Too many codes requested. Try again later.");
+});
+
+test("the verify answer says whether the account is new, and only then", async () => {
+  const world = fixture();
+  const first = await world.session(await world.verify(await world.send()));
+  assert.equal(first.created, true);
+  await world.call("logout", first.cookie);
+  const again = await world.session(await world.verify(await world.send()));
+  assert.equal(again.created, false);
+  assert.equal(again.accountId, first.accountId);
+  assert.deepEqual(await (await world.call("session", again.cookie)).json(), { accountId: first.accountId });
+});

@@ -1,4 +1,5 @@
 import AUTHORIZATION_PAGE from "../../docs/authorize.html";
+import { SENDER_NAME } from "../../start/src/mail.ts";
 
 const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -20,14 +21,12 @@ export async function page(title: string, content: string, status = 200, cookie 
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${style}</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`, { status, headers });
 }
 
-export const BRAND = "The Prancing Pony";
-
 export function accountPage(title: string, content: string, status: number): Response {
   const headers = {
     ...PRIVATE, "referrer-policy": "strict-origin", "content-type": "text/html; charset=utf-8",
     "content-security-policy": "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
   };
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><link rel="icon" href="/icon.svg" type="image/svg+xml"><title>${escapeHtml(title)} · ${BRAND}</title><link rel="stylesheet" href="/app/page.css"></head><body><main class="home-account"><section class="doorCard"><p class="home-brand"><img src="/icon.svg" alt="" width="24" height="24">${BRAND}</p><h1>${escapeHtml(title)}</h1>${content}</section></main></body></html>`, { status, headers });
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><link rel="icon" href="/icon.svg" type="image/svg+xml"><title>${escapeHtml(title)} · ${SENDER_NAME}</title><link rel="stylesheet" href="/app/page.css"></head><body><main class="home-account"><section class="doorCard"><p class="home-brand"><img src="/icon.svg" alt="" width="24" height="24">${SENDER_NAME}</p><h1>${escapeHtml(title)}</h1>${content}</section></main></body></html>`, { status, headers });
 }
 
 export const paragraph = (words: string): string => "<p>" + escapeHtml(words) + "</p>";

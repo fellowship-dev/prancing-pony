@@ -28,7 +28,7 @@ IPv6 requests by /64. Apply edge request limits before forwarding to SQLite.
 | Method and path under `/api/home/account` | Request and result |
 | --- | --- |
 | `POST /code` | Send JSON `{email}`. A `202` returns `{challengeId, expiresAt}`, with expiry in epoch milliseconds, and sets a cookie for a fresh browser attempt. Keep the latest challenge ID with that browser's form. The same entry point serves enrollment and returning sign-in. |
-| `POST /verify` | Send JSON `{challengeId, code}` with the browser cookie. The code is six digits; keep it as text, since it can start with zero. A `200` returns `{accountId}` and a fresh session cookie. |
+| `POST /verify` | Send JSON `{challengeId, code}` with the browser cookie. The code is six digits; keep it as text, since it can start with zero. A `200` returns `{accountId, created}` and a fresh session cookie. `created` is true only when this code made the account; nothing says so before the code is accepted. |
 | `GET /session` | Returns `{accountId}` for an active browser session or `401`. |
 | `POST /logout` | Invalidates the presented session and outstanding attempt, clears the cookie and returns `204`. |
 
@@ -118,7 +118,9 @@ settings only; no screen, title, email or error says it.
   reload (a phone coming back from its mail app) shows the same screen. It
   removes them on sign-in, on sign-out and when the server ends the attempt.
 - **Signed in, in signup-only mode.** `web/src/home/account-ready.tsx` says
-  the account is ready and gives the two things a person can do today: a
+  "You’re signed in", adds "Your free account is ready." only right after
+  the code that made the account, and gives the two things a person can do
+  today: a
   link to start a hosted workspace at `https://prancingpony.chat/start`
   (its own sign-up, 14 days free), and a sentence about opening an
   invitation link. One line says chatting with your own agents from the
@@ -135,11 +137,13 @@ the assets bound) the connector also:
 - answers a browser's `GET` of any path it does not serve with a small page
   in the same look, "This page isn’t here", and a link to `/home`. The
   status stays 404. A request that does not ask for `text/html`, any other
-  method, and every `/api/` and `/mcp` answer are unchanged, so a script
-  learns nothing new about closed features;
-- answers `GET /workspaces/agents`, while `HOME_PLUGIN_CONNECT` is off, with
-  "Agents aren’t open yet" in the same look and a link back to `/home`,
-  signed in or not, with status 404.
+  method, and every path under `/api/`, `/oauth/`, `/.well-known/` and
+  `/mcp` are unchanged, so a script learns nothing new about closed
+  features;
+- answers a signed-in person's `GET /workspaces/agents`, while
+  `HOME_PLUGIN_CONNECT` is off, with "Agents aren’t open yet" in the same
+  look and a link back to `/home`. Signed out, that address answers as it
+  did before: 401 and a prompt to sign in.
 
 With the account closed, `/`, unknown paths and `/home` answer an empty 404
 as before. `connector/src/page.ts` draws these pages with `accountPage`,

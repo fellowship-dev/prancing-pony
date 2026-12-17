@@ -32,6 +32,11 @@ test("with sign-up on, the front door leads to it and a closed page offers the w
     assert.equal(quiet.status, 404);
     assert.equal(await quiet.text(), "");
   }
+  for (const path of ["/api/rooms", "/api", "/oauth/token", "/oauth/nope", "/.well-known/nope"]) {
+    const scripted = await visit(path);
+    assert.equal(scripted.status, 404, path);
+    assert.equal(await scripted.text(), "", path);
+  }
   const api = await visit("/api/home/agents");
   assert.equal(api.status, 404);
   assert.deepEqual(await api.json(), { error: "not found" });
@@ -39,15 +44,22 @@ test("with sign-up on, the front door leads to it and a closed page offers the w
 
   const agents = await visit("/workspaces/agents", { cookie });
   const signedIn = await agents.text();
-  assert.equal(agents.status, 404);
+  assert.equal(agents.status, 200);
   assert.match(signedIn, /<h1>Agents aren’t open yet<\/h1>/);
+  assert.match(signedIn, /Connecting your own agents to an account isn’t open yet\./);
   assert.match(signedIn, /<a href="\/home">Back to your account<\/a>/);
-  assert.doesNotMatch(signedIn, /Sign in to|Open Pony|\bHome\b/);
-  const signedOut = await (await visit("/workspaces/agents")).text();
-  assert.match(signedOut, /<h1>Agents aren’t open yet<\/h1>/);
-  assert.match(signedOut, /<a href="\/home">Create an account or sign in<\/a>/);
+  assert.doesNotMatch(signedIn, /[Ss]ign in|Open Pony|\bHome\b/);
+  const asBefore = async (headers) => {
+    const answered = await visit("/workspaces/agents", headers);
+    assert.equal(answered.status, 401);
+    assert.match(await answered.text(), /<h1>Agent connections<\/h1><p>Sign in to Pony to manage your agent connections\.<\/p><p><a href="\/home">Open Pony<\/a><\/p>/);
+  };
+  await asBefore({});
+  await asBefore({ cookie: "__Host-pony-home=" + "ab".repeat(32) });
 
   delete edge.HOME_SIGNUP_ONLY;
+  await asBefore({ cookie });
+  await asBefore({});
   for (const path of ["/", "/login"]) {
     const off = await visit(path);
     assert.equal(off.status, 404);

@@ -113,6 +113,7 @@ try {
     },
     body,
   }), service.edge);
+  let walkNetwork = "203.0.113.9";
   const built = at("connector/site");
   service.edge.HOME_ASSETS = assetsFrom(built);
   const canonical = await servePage(join(built, "home.html"), async (request, response) => {
@@ -120,7 +121,7 @@ try {
     const headers = new Headers(request.headers);
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
-    headers.set("cf-connecting-ip", "203.0.113.9");
+    headers.set("cf-connecting-ip", walkNetwork);
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const result = await connector.fetch(new Request(origin + request.url, {
@@ -450,6 +451,7 @@ try {
           await until(`performance.timeOrigin !== ${prior} && location.pathname === "/home" && (${ready})`);
         };
         const address = `home-${width}@example.test`;
+        walkNetwork = "203.0.113." + (mobile ? 10 : 9);
         const ready = '!!document.querySelector("main .home-welcome")';
         service.edge.HOME_SIGNUP_ONLY = "true";
         service.env.HOME_SIGNUP_ONLY = "true";
@@ -472,7 +474,6 @@ try {
         assert.equal(await cardLook(), look);
         await fits();
         await shot(`home-closed-path-${width}`);
-        await go("/workspaces/agents", title("Agents aren’t open yet"));
         await follow("Create an account or sign in");
         await until(`location.pathname === "/home" && ${emailReady}`);
         await fill("input[type=email]", address);
@@ -487,9 +488,22 @@ try {
         const signedUp = title("You’re signed in");
         await until(signedUp);
         assert.equal(await run('document.activeElement === document.querySelector("main h1")'), true);
+        assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
+        await fits();
+        await shot(`home-signup-new-${width}`);
+        await click("main", "Sign out");
+        await until(emailReady);
+        await fill("input[type=email]", address);
+        await click("main", "Email me a code");
+        await until(codeReady);
+        await fill("input[autocomplete=one-time-code]", /\b\d{6}\b/.exec(service.letters.findLast(({ to }) => to === address).text)[0]);
+        await click("main", "Continue");
+        await until(signedUp);
+        assert.match(await shown(), /You’re signed in\n+Here is what you can do today\./);
+        assert.doesNotMatch(await shown(), /account is ready|verified/);
         await visit("?chat=private", signedUp);
         assert.equal(await run('!!document.querySelector("#rooms")'), false);
-        assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
+        assert.match(await shown(), /You’re signed in\n+Here is what you can do today\./);
         assert.match(await shown(), /Start a workspace for your team\n.*free for 14 days and needs no card.*asks for your email again\./s);
         assert.match(await shown(), /If someone sent you an invitation link, open it to join their workspace\./);
         assert.match(await shown(), /Chatting with your own agents from this account isn’t open yet\./);

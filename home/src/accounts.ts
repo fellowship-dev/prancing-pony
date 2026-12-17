@@ -1,6 +1,7 @@
 import { emailIn } from "../../start/src/asked.ts";
 import { answer, Refused, textIn } from "../../start/src/http.ts";
 import type { Fields } from "../../start/src/http.ts";
+import { SENDER_NAME } from "../../start/src/mail.ts";
 import { keyed, sameText, sixDigits } from "../../start/src/secrets.ts";
 import { networkOf } from "../../start/src/visitor.ts";
 import { HomeStore, PROOF_MS, SESSION_MS } from "./store.ts";
@@ -18,11 +19,13 @@ export interface HomeAccountConfig {
   sendCode(letter: { to: string; code: string; challengeId: string; sentAt: number; expiresAt: number }): Promise<void>;
 }
 
+export const UNAVAILABLE = SENDER_NAME + " is unavailable right now. Try again.";
+
 const clock = (at: number): string => new Date(at).toISOString().slice(11, 16) + " UTC";
 
 export const signInLetter = (code: string, sentAt: number, expiresAt: number) => ({
   subject: `Your Prancing Pony code, sent ${clock(sentAt)}`,
-  text: `Your Prancing Pony code is ${code}.\n\nType it on the page where you asked for it. It works until ${clock(expiresAt)}.\n\nIf you asked more than once, only the newest code works. If you didn't ask for it, ignore this email.\n\nThe Prancing Pony`,
+  text: `Your Prancing Pony code is ${code}.\n\nType it on the page where you asked for it. It works until ${clock(expiresAt)}.\n\nIf you asked more than once, only the newest code works. If you didn't ask for it, ignore this email.\n\n${SENDER_NAME}`,
 });
 
 const randomToken = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -126,6 +129,7 @@ export class HomeAccounts {
     if (issued === 401) return answer(401, { error: "That request timed out. Enter your email again.", restart: true });
     if (issued === 409) return answer(409, { error: "You’re already signed in on this browser. Reload the page." });
     if (issued === 429) return answer(429, { error: "Too many codes requested. Wait an hour, then ask again." });
+    if (issued === "full") return answer(429, { error: "Too many codes requested. Try again later." });
     try {
       await this.config.sendCode({ to: email.typed, code, challengeId, sentAt, expiresAt: issued.expiresAt });
     } catch {
@@ -150,7 +154,7 @@ export class HomeAccounts {
     const result = this.store.redeem(hash, challenge, newHash, crypto.randomUUID(), now(), (expected) => sameText(expected, given));
     if (result === 429) return answer(429, { error: "Too many wrong codes. Ask for a new code." });
     if (result === 401) return denied();
-    return withBrowser(answer(200, { accountId: result.accountId }), newToken, SESSION_MS);
+    return withBrowser(answer(200, { accountId: result.accountId, created: result.created }), newToken, SESSION_MS);
   }
 
   async handle(request: Request, trustedNetwork: string, now: () => number = Date.now): Promise<Response> {

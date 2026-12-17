@@ -1,12 +1,13 @@
-import { fieldsOf, isHomeAccountPath } from "../../home/src/accounts.ts";
+import { fieldsOf, isHomeAccountPath, UNAVAILABLE } from "../../home/src/accounts.ts";
 import { Refused } from "../../start/src/http.ts";
+import { SENDER_NAME } from "../../start/src/mail.ts";
 import { TOOLS } from "../../src/actions.ts";
 import { directory } from "../../src/chat/caller.ts";
 import { INSTRUCTIONS } from "../../src/mcp.ts";
 import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
-import { accountPage, BRAND, form, heading, link, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
+import { accountPage, form, heading, link, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
@@ -144,13 +145,14 @@ async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"
 
 const ACCOUNT = "/home";
 const signUpOpen = (env: ConnectorEnv) => !!homeAccountBinding(env) && !!env.HOME_ASSETS;
-const toAccount = (signedIn: boolean) => link(ACCOUNT, signedIn ? "Back to your account" : "Create an account or sign in");
+const FOR_SCRIPTS = /^\/(?:api|oauth|\.well-known|mcp)(?:\/|$)/;
 
 function notHere(request: Request, env: ConnectorEnv): Response {
-  const browsing = request.method === "GET" && (request.headers.get("accept") ?? "").includes("text/html");
+  const browsing = request.method === "GET" && (request.headers.get("accept") ?? "").includes("text/html") &&
+    !FOR_SCRIPTS.test(new URL(request.url).pathname);
   if (!browsing || !signUpOpen(env)) return new Response(null, { status: 404, headers: PRIVATE });
-  return accountPage("This page isn’t here", paragraph("The address may be mistyped, or this part of " + BRAND + " isn’t open.")
-    + toAccount(false), 404);
+  return accountPage("This page isn’t here", paragraph("The address may be mistyped, or this part of " + SENDER_NAME + " isn’t open.")
+    + link(ACCOUNT, "Create an account or sign in"), 404);
 }
 
 async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -299,10 +301,10 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
 async function manageAgentConnections(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const home = pluginHomeBinding(env);
   const account = homeAccountBinding(env);
-  if (!home && account && signUpOpen(env) && request.method === "GET") {
-    const signedIn = !!await accountSession(account, request, url.origin).catch(() => undefined);
+  if (!home && account && signUpOpen(env) && request.method === "GET" &&
+      await accountSession(account, request, url.origin).catch(() => undefined)) {
     return accountPage("Agents aren’t open yet", paragraph("Connecting your own agents to an account isn’t open yet. There is nothing to set up here for now.")
-      + toAccount(signedIn), 404);
+      + link(ACCOUNT, "Back to your account"), 200);
   }
   const owner = home && !url.search && await home.connectOwner(request);
   if (!owner) return page("Agent connections", paragraph("Sign in to Pony to manage your agent connections.") + link("/home", "Open Pony"), 401);
@@ -466,7 +468,7 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
     headers.set("content-security-policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'");
     return new Response(response.body, { status: response.status, headers });
   } catch {
-    return page(BRAND, paragraph("This page couldn’t load. Try again in a minute."), 503);
+    return page(SENDER_NAME, paragraph("This page couldn’t load. Try again in a minute."), 503);
   }
 }
 
@@ -526,7 +528,7 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
     return json(invitedWorkspace(selected));
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.message }, error.status);
-    return json({ error: "The Prancing Pony is unavailable right now. Try again." }, 503);
+    return json({ error: UNAVAILABLE }, 503);
   }
 }
 
@@ -622,7 +624,7 @@ export default {
         return await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
       } catch (error) {
         if (error instanceof Refused) return json({ error: error.message }, error.status);
-        return json({ error: "The Prancing Pony is unavailable right now. Try again." }, 503);
+        return json({ error: UNAVAILABLE }, 503);
       }
     }
     try {
