@@ -41,12 +41,13 @@
 .home-account a.primary { display: flex; align-items: center; justify-content: center; color: var(--text-on-accent); text-decoration: none; }
 .home-account .home-account-note { margin: var(--space-4) 0 0; font-size: var(--text-sm); }
 .home-account .home-account-leave { display: block; margin-top: var(--space-4); }
-.home-account [role="status"]:not(:empty),
-.home-account-error:not(:empty) { margin-top: var(--space-2); }
-.home-account-error { color: var(--negative); }
-.home-account-said { min-height: 2lh; margin-bottom: var(--space-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.home-account-said:last-child { margin-bottom: 0; }
-.home-account .home-account-said > [role] { margin: 0; }
+.home-account [role="status"]:not(:empty) { margin-top: var(--space-2); }
+.home-account h1 + label { margin-top: var(--space-4); }
+.home-account-said { display: grid; grid-template-columns: minmax(0, 1fr); margin-bottom: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.home-account-said > span, .home-account-said::before, .home-account-said::after { grid-area: 1 / 1; }
+.home-account-said::before { content: attr(data-help); visibility: hidden; }
+.home-account-said::after { content: attr(data-longest); visibility: hidden; }
+.home-account-said.home-account-error { color: var(--negative); }
 .home-account .field[aria-invalid="true"] { border-color: var(--negative); box-shadow: 0 0 0 1px var(--negative); }
 .home-account-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .home-wait { display: inline-flex; flex-direction: column; justify-content: center; }

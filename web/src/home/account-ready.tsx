@@ -5,7 +5,7 @@ import { askedWorkspace } from "./workspace-handoff.ts";
 import { PersonalAgents } from "./personal-agents.tsx";
 
 import { startWorkspaceUrl } from "./home.tsx";
-import { WaitButton, WaitSaid } from "./wait-button.tsx";
+import { Said, WaitButton, WaitSaid } from "./wait-button.tsx";
 import { AccountWorkspaces } from "./workspaces.tsx";
 
 export function Brand() {
@@ -55,7 +55,8 @@ function SignedInCard({ created, workspaceLink, busy, error, signOut }: Omit<Acc
       <p>If someone sent you an invitation link, open it to join their workspace.</p>
       <p class="home-account-note">Chatting with your own agents from this account isn’t open yet.</p>
       <WaitButton says="Sign out" look="quiet home-account-leave" waiting={busy} onPress={signOut} />
-      <div class="home-account-said"><WaitSaid waiting={busy} />{error && <p role="alert">{error}</p>}</div>
+      <Said longest="We couldn’t sign you out. Try again." error={error} />
+      <WaitSaid waiting={busy} />
     </section>
   </main>;
 }

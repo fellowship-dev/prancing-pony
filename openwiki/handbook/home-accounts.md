@@ -120,8 +120,11 @@ settings only; no screen, title, email or error says it.
 - **Waiting.** While a request is on its way, the button that was pressed
   says "One moment…" in its own place and cannot be pressed again; it keeps
   its size and the keyboard's focus, and nothing on the card moves. Errors
-  and notices appear in two lines kept empty for them under the field, so
-  they push nothing; a refused email or code also outlines its field in red.
+  and notices take the place of the help text under the field ("We’ll email
+  you a six-digit code." or the spam-folder note), which keeps room for the
+  card's longest message at any text size, so they push nothing, and the
+  help text comes back when they clear; a refused email or code also
+  outlines its field in red.
   The buttons on My Agents wait the same way and say "Working…".
 - **Signed in, with personal plugin connections disabled.** Signup-only
   accounts see the account-ready page and can start a hosted workspace or

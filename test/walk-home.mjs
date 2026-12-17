@@ -389,13 +389,15 @@ try {
           }))`);
         const pressedIs = (state) => `document.activeElement === window.pressed && window.pressed.isConnected && (window.pressed.getAttribute("aria-disabled") === "true") === ${state}`;
         const saidInPlace = async (words) => {
-          await until(`document.querySelector("main [role=alert]").textContent === ${JSON.stringify(words)}`);
+          await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(words)}`);
           assert.equal(await run(`(() => {
-            const [said, card, field] = ["main [role=alert]", ".doorCard", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
+            const [said, card, field] = ["main .home-account-error span", ".doorCard", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
             return said.height > 0 && said.top >= field.bottom && said.top - field.bottom < 24 && said.bottom <= card.bottom
               && said.left >= card.left && said.right <= card.right && said.top >= 0 && said.bottom <= innerHeight && said.left >= 0 && said.right <= innerWidth;
           })()`), true, words + " shows under its field, inside the card and the screen, at " + width);
         };
+        const slotSays = (words) => until(`!document.querySelector("main .home-account-error") && document.querySelector("main .home-account-said").textContent === ${JSON.stringify(words)}`);
+        const spamNote = "Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.";
         const pressSteady = async (label, waits, picture) => {
           const answer = holdAnswers();
           await run(`(window.pressed = ${pick("main", label)}).scrollIntoView({ block: "nearest" })`);
@@ -420,6 +422,7 @@ try {
           ["About The Prancing Pony", "https://prancingpony.chat/"],
         ]);
         assert.doesNotMatch(await shown(), /\bHome\b/);
+        await slotSays("We’ll email you a six-digit code.");
         await fits();
         await shot(`home-sign-in-${width}`);
         await fill("input[type=email]", email);
@@ -428,11 +431,17 @@ try {
         const beforeEmail = await pressSteady("Email me a code", "One moment…", "home-sign-in-waiting");
         await saidInPlace(refusedEmail);
         assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "true");
-        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-error");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-said");
         assert.deepEqual(await places(), beforeEmail, "a refused email moves nothing at " + width);
         await fits();
         await shot(`home-email-refused-${width}`);
-        await pressSteady("Email me a code", "One moment…");
+        const answerEmail = holdAnswers();
+        await click("main", "Email me a code");
+        await slotSays("We’ll email you a six-digit code.");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "false");
+        const cleared = await places();
+        answerEmail();
+        assert.deepEqual(cleared, beforeEmail, "the help text comes back and nothing moves at " + width);
         await until('document.querySelector("main").innerText.includes("That code has run out. Ask for a new one.")');
         await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-2"`);
@@ -442,6 +451,8 @@ try {
         assert.match(await shown(), /We sent a six-digit code to rowan@example\.test\. It works for 10 minutes\./);
         assert.match(await shown(), /Look in your spam folder\. If you asked more than once, use the newest email\./);
         assert.doesNotMatch(await shown(), /\bHome\b/);
+        await slotSays(spamNote);
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-describedby")'), "home-account-hint home-account-said");
         await fits();
         await shot(`home-enter-code-${width}`);
         await fill("input[autocomplete=one-time-code]", "654321");
@@ -453,17 +464,32 @@ try {
         assert.equal(await run('document.activeElement === document.querySelector("#home-sign-in-code")'), true);
         await fits();
         await shot(`home-wrong-code-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
+        await run("window.pressed = null");
+        await frame();
+        const longestAtDouble = await places();
+        await click("main", "Use a different email");
+        await until(emailReady);
+        await slotSays("We’ll email you a new code.");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "false", "a refused code leaves the email field unmarked");
+        await click("main", "I already have a code");
+        await until(codeReady);
+        await slotSays(spamNote);
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "false");
+        assert.deepEqual(await places(), longestAtDouble, "the longest message and the help text take the same room at twice the size, at " + width);
+        await shot(`home-enter-code-double-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+        await frame();
         const tooMany = "Too many codes for now. Wait a few minutes, then ask for a new one.";
         mock.refuseNextCode(429, tooMany);
         const beforeRefusal = await pressSteady("Send a new code", "One moment…");
         await saidInPlace(tooMany);
         assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after a refusal");
-        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "false");
         assert.deepEqual(await places(), beforeRefusal, "a refused new code moves nothing at " + width);
         await shot(`home-new-code-refused-${width}`);
         const beforeNewCode = await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-3"`);
-        await until('document.querySelector("main div[role=status]").textContent === "New code sent. The older one no longer works."');
+        await slotSays("New code sent. The older one no longer works.");
         assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after its answer");
         assert.equal(await run("window.pressed.textContent"), "Send a new code");
         assert.deepEqual(await places(), beforeNewCode, "a new code moves nothing at " + width);
@@ -482,7 +508,7 @@ try {
         await load("?account", '!!document.querySelector("#inns button")');
         await click("main", "Sign out");
         await until(emailReady);
-        await until('document.querySelector("main div[role=status]").textContent === "You’re signed out."');
+        await slotSays("You’re signed out.");
         assert.deepEqual(mock.requests.map(({ action, method, body }) => [action, method, body]), [
           ["session", "GET", ""],
           ["code", "POST", { email }],
@@ -506,7 +532,7 @@ try {
         await until(codeReady);
         await fill("input[autocomplete=one-time-code]", code);
         await click("main", "Continue");
-        await until('document.querySelector("[role=alert]").textContent.includes("That sign-in didn’t finish. Ask for a new code.")');
+        await until('document.querySelector("main .home-account-error")?.textContent === "That sign-in didn’t finish. Ask for a new code."');
         assert.equal(await run(emailReady), true);
         assert.equal(await run('!!document.querySelector("#inns button")'), false);
         assert.deepEqual(await storage(), []);
