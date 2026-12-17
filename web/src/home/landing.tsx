@@ -5,6 +5,7 @@ import { AgentConnections } from "./agent-connections.tsx";
 import { runtimeNames, type OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate } from "./account.tsx";
 import { ResumeAgentConnect } from "./agent-profile.tsx";
+import { resetPersonalAgentView } from "./personal-agents.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeChat, type HomeSection } from "./home.tsx";
 import { NewChat, type HomeParticipant } from "./new-chat.tsx";
@@ -280,6 +281,6 @@ const entry = new URLSearchParams(location.search);
 const connect = entry.get("connect") ?? "";
 const connecting = /^[a-f0-9]{64}$/.test(connect);
 
-if (root) render(<HomeAccountGate accountOnly={connecting}>{({ accountId, ...session }) => connecting
+if (root) render(<HomeAccountGate accountOnly={connecting} onSignedOut={resetPersonalAgentView}>{({ accountId, ...session }) => connecting
   ? <ResumeAgentConnect key={accountId} request={connect} {...session} />
   : <SignedInHome key={accountId} {...session} />}</HomeAccountGate>, root);

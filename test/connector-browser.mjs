@@ -15,12 +15,16 @@ const nativeFetch = globalThis.fetch;
 const reached = [];
 const callbacks = [];
 const agentPosts = [];
+const privateHomeRequests = [];
 let launch;
 let clientProof;
 let checkedIn;
 const server = createServer(async (request, outgoing) => {
   try {
     const address = new URL(env.CONNECTOR_ORIGIN + request.url);
+    if (address.pathname.startsWith("/api/home/") && !address.pathname.startsWith("/api/home/account/")) {
+      privateHomeRequests.push(address.pathname);
+    }
     if (address.pathname === "/fixture-plugin") {
       outgoing.writeHead(200, { "content-type": "text/html" });
       outgoing.end(`<button>Authenticate</button><script>document.querySelector('button').onclick =
@@ -67,6 +71,10 @@ const server = createServer(async (request, outgoing) => {
   }
 });
 
+server.on("upgrade", (request, socket) => {
+  privateHomeRequests.push(new URL(request.url, "http://localhost").pathname + " (upgrade)");
+  socket.destroy();
+});
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const local = "http://127.0.0.1:" + server.address().port;
 const env = {
@@ -169,13 +177,27 @@ try {
   assert.equal((await cdp("Network.setCookie", { url: local, name: freshCookie, value: freshValue,
     path: "/", secure: true, httpOnly: true, sameSite: "Strict" })).success, true);
   await cdp("Page.navigate", { url: local + "/home" });
-  await onScreen(heading("You’re signed in"), "a verified account can begin from Pony");
-  await click("a", "Connect an agent");
-  await onScreen(heading("Your Pony profile"), "first-time My Agents entry collects the Pony profile");
+  await onScreen(heading("Your profile"), "first-time My Agents entry collects the Pony profile");
   await call("document.querySelector('#pony-profile-handle').value = 'runtime-picker'");
   await click("button", "Save profile");
   await onScreen("document.querySelector('.personal-heading button')?.disabled === false", "profile unlocks the runtime picker");
-  await onScreen("document.querySelector('.personal-main h2')?.textContent === 'No agents yet'", "a fresh account has no agents");
+  await onScreen(heading("Connect your first agent"), "a fresh account opens My Agents directly");
+  assert.equal(await call("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label')"), "Home");
+  assert.equal(await call("document.querySelector('#rooms [aria-current]')?.textContent"), "My Agents");
+  assert.equal(await call("document.querySelectorAll('#rooms [aria-current]').length"), 1);
+  assert.equal(await call("!!document.querySelector('.runtime-cards')"), false);
+  assert.equal(await call("document.querySelector('#rooms .home-start-workspace')?.href"), "https://prancingpony.chat/start");
+  assert.match(await call("document.querySelector('#rooms').textContent"), /Chats aren’t open/);
+  await cdp("Page.navigate", { url: local + "/home?workspace=https%3A%2F%2Feast.pony.test" });
+  await onScreen("document.querySelector('.home-content[role=status]')?.textContent.includes('Open the link the workspace sent you')",
+    "an explicit invitation keeps its destination and explains the unavailable route");
+  await call("document.querySelector('#roomsBtn').click()");
+  await click("#rooms button", "Friends");
+  await onScreen("document.querySelector('.home-content:last-child')?.textContent === 'Friends aren’t available yet.'", "Friends can open without starting chat requests");
+  await call("document.querySelector('#roomsBtn').click()");
+  await click("#rooms button", "My Agents");
+  await onScreen(heading("Connect your first agent"), "the drawer returns to the first-agent entry");
+  writeFileSync("release/pony-first-agent-entry-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
   const manifestResponse = await nativeFetch(local + "/pony-account.webmanifest");
   assert.equal(manifestResponse.headers.get("content-type"), "application/manifest+json");
   const manifest = await manifestResponse.json();
@@ -259,7 +281,7 @@ try {
       await click("button", "Check sign-in again");
     }
     if (name === "desktop") {
-      await onScreen(heading("Your Pony profile"), "fresh account completes its profile");
+      await onScreen(heading("Your profile"), "fresh account completes its profile");
       await record("New Pony profile", 'form button[type="submit"]', { clicks: 1, fields: 2 });
       await call(`document.querySelector('#pony-profile-handle').value = 'first-visit';
         { const transfer = new DataTransfer();
@@ -318,28 +340,49 @@ try {
       name === "desktop" ? "draft-name" : "Returning agent");
     await record("Runtime callback and verified check-in", "button", { firstValue: true });
     await cdp("Page.navigate", { url: local + "/home?view=agents" });
-    await onScreen(heading("My Agents"), "owner can open the signed-in app section after the runtime callback");
+    await onScreen(heading("Your agents"), "owner can open the signed-in app section after the runtime callback");
     await onScreen("!!document.querySelector('.personal-connections li')", "My Agents lists the checked-in agent");
     assert.match(await call("document.querySelector('.personal-connections').textContent"), /Connected/);
-    assert.equal(await call("document.querySelector('.personal-profile strong').textContent"), "@" + handle);
+    assert.equal(await call("document.querySelector('.personal-profile').textContent.trim()"), "@" + handle);
     if (name === "desktop") {
       await onScreen("document.querySelector('.personal-profile img')?.naturalWidth > 0", "My Agents shows the owner’s picture");
     }
     await click("button", "Connect an agent");
-    await onScreen("document.querySelector('.runtime-picker')?.open === true", "the runtime picker is a dialog");
+    await onScreen(heading("Choose where your agent runs"), "the runtime picker opens on its own screen");
     await onScreen("document.querySelector('img.runtime-custom')?.naturalWidth === 576", "the custom runtime artwork loads");
     await call("document.querySelector('button:has(.runtime-custom)').click()");
-    await onScreen("document.querySelector('#runtime-setup-title')?.textContent === 'Connect to a workspace with MCP'",
+    await onScreen("document.querySelector('#agent-setup-title')?.textContent === 'Connect to a workspace with MCP'",
       "custom runtime gives workspace setup instructions");
     assert.equal(await call("document.querySelector('.runtime-setup textarea').value"), local + "/mcp");
     assert.match(await call("document.querySelector('.runtime-setup p').textContent"), /choose a Pony workspace/i);
     await onScreen("document.querySelector('.runtime-setup button')?.getBoundingClientRect().bottom <= innerHeight",
       "the custom setup action is visible after selection");
     writeFileSync("release/pony-runtime-picker-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+    assert.equal(await call("!!document.querySelector('.runtime-cards')"), false);
+    await click("button", "Back");
+    await onScreen("document.activeElement?.querySelector('.runtime-custom') !== null && document.activeElement?.matches('.runtime-card')", "Back restores focus to the chosen card");
     await call("document.querySelector('button.runtime-card').click()");
-    await onScreen("document.querySelector('#runtime-setup-title')?.textContent === 'Set up Codex'",
+    await onScreen("document.querySelector('#agent-setup-title')?.textContent === 'Set up Codex'",
       "the Codex selection gives the agent a setup prompt");
     assert.match(await call("document.querySelector('.runtime-setup textarea').value"), /start Pony sign-in/i);
+    await onScreen("document.activeElement?.id === 'agent-setup-title'", "opening setup moves focus to its heading");
+    writeFileSync("release/pony-codex-setup-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+    await call("window.setupWasOpen = true");
+    await cdp("Page.reload");
+    await onScreen("!window.setupWasOpen && (" + heading("Set up Codex") + ")", "a reload keeps the selected runtime");
+    await call("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } })");
+    await click("button", "Copy setup prompt");
+    await onScreen("document.querySelector('.runtime-setup button')?.textContent === 'Copied'", "clipboard success is visible");
+    assert.equal(await call("window.copiedPrompt"), await call("document.querySelector('.runtime-setup textarea').value"));
+    await onScreen("document.querySelector('.runtime-setup button')?.textContent === 'Copy setup prompt'", "copy label recovers");
+    await call("navigator.clipboard.writeText = async () => { throw new Error('denied'); }");
+    await click("button", "Copy setup prompt");
+    await onScreen("document.activeElement?.matches('.runtime-setup textarea') && document.activeElement.selectionEnd > 0", "clipboard denial leaves the setup prompt selected");
+    assert.match(await call("document.querySelector('.runtime-setup [role=status]').textContent"), /Use your device’s copy command/);
+    await call("history.back()");
+    await onScreen(heading("Choose where your agent runs"), "browser Back restores the picker");
+    await click("button", "Back");
+    await onScreen("document.activeElement?.textContent === 'Connect an agent'", "Back to My Agents restores focus to the entry action");
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
 
     writeFileSync("release/pony-agent-walk-" + name + ".json", JSON.stringify({
@@ -350,6 +393,7 @@ try {
     }, null, 2) + "\n");
     console.log(name + " Pony Connect walked sign-in, agent choice, consent, and runtime check-in at " + width + " px");
   }
+  assert.deepEqual(privateHomeRequests, [], "signup-only onboarding does not boot private chat APIs");
 } finally {
   await close();
   server.closeAllConnections();

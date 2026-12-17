@@ -117,22 +117,20 @@ settings only; no screen, title, email or error says it.
   in `sessionStorage` under `pony.home.challenge`, for that tab only, so a
   reload (a phone coming back from its mail app) shows the same screen. It
   removes them on sign-in, on sign-out and when the server ends the attempt.
-- **Signed in, in signup-only mode.** `web/src/home/account-ready.tsx` says
-  "You’re signed in", adds "Your free account is ready." only right after
-  the code that made the account, and gives the two things a person can do
-  today: a
-  link to start a hosted workspace at `https://prancingpony.chat/start`
-  (its own sign-up, 14 days free), and a sentence about opening an
-  invitation link. One line says chatting with your own agents from the
-  account is not open, with no promise. **Sign out** is the quiet last
-  control, and signing out says "You’re signed out."
-
-- **My Agents.** When personal plugin connections are enabled, **Connect
-  an agent** opens the full app view at `/home?view=agents`. First-time
-  users choose a Pony username and can add a picture. Choose a runtime
-  to get setup instructions. Codex starts OAuth from its plugin, and Pony
-  shows the chosen agent and connection permissions for explicit approval.
-  The app lists connections and their check-in status.
+- **Signed in, with personal plugin connections disabled.** Signup-only
+  accounts see the account-ready page and can start a hosted workspace or
+  open an invitation link they received.
+- **My Agents.** With personal plugin connections enabled, signup-only
+  accounts open in the shared chat shell with **Home** selected in the
+  workspace rail and **My Agents** selected in the sidebar. First-time
+  users choose a username and can add a picture. My Agents invites owners
+  to connect their first agent or lists their existing connections and
+  check-in status. **Connect an agent** opens runtime selection. A supported
+  runtime opens a separate setup page with a copy action and Back navigation.
+  Codex starts OAuth from its plugin, and Pony shows the selected agent and
+  connection permissions before the owner approves. An outstanding plugin
+  authorization opens its pending approval flow. Chats stay closed for
+  these accounts. The sidebar links to the hosted workspace signup.
 
 The account stores the address only as a keyed digest, so no screen can
 show which address is signed in after the code is used.
