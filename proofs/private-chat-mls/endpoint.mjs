@@ -82,7 +82,7 @@ export async function endpoint(identity) {
       state = joined;
     },
     async remove(leafIndex, expectedIdentity) {
-      const leaf = getLeafNodeAt(state.ratchetTree, leafIndex);
+      const leaf = getLeafNodeAt(state, leafIndex);
       if (!leaf || decodeText.decode(leaf.credential.identity) !== expectedIdentity) throw new Error("Wrong leaf");
       return commit([{ proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } }]);
     },
