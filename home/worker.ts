@@ -208,9 +208,9 @@ export class HomeAccountDirectory extends DurableObject {
     this.#accounts = new HomeAccounts(ctx.storage, {
       origin: env.HOME_ORIGIN,
       key: env.HOME_ACCOUNT_KEY,
-      async sendCode({ to, code, sentAt, expiresAt }) {
-        await send({ EMAIL: env.HOME_EMAIL, MAIL_FROM: env.HOME_MAIL_FROM, MAIL_REPLY_TO: env.HOME_MAIL_REPLY_TO }, to,
-          signInLetter(code, sentAt, expiresAt));
+      async sendCode(letter) {
+        await send({ EMAIL: env.HOME_EMAIL, MAIL_FROM: env.HOME_MAIL_FROM, MAIL_REPLY_TO: env.HOME_MAIL_REPLY_TO }, letter.to,
+          signInLetter(letter));
       },
     });
   }

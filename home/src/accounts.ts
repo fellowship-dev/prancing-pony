@@ -19,20 +19,36 @@ const MAX_PICTURE_BASE64 = Math.ceil(MAX_PICTURE_BYTES / 3) * 4;
 const MAX_PROFILE_BODY = MAX_PICTURE_BASE64 + 256;
 const HANDLE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/;
 
+interface SignInCode {
+  to: string;
+  code: string;
+  challengeId: string;
+  sentAt: number;
+  expiresAt: number;
+  recipient: { handle: string } | null;
+}
+
 export interface HomeAccountConfig {
   origin: string;
   key: string;
-  sendCode(letter: { to: string; code: string; challengeId: string; sentAt: number; expiresAt: number }): Promise<void>;
+  sendCode(letter: SignInCode): Promise<void>;
 }
 
 export const UNAVAILABLE = SENDER_NAME + " is unavailable right now. Try again.";
 
-const clock = (at: number): string => new Date(at).toISOString().slice(11, 16) + " UTC";
-
-export const signInLetter = (code: string, sentAt: number, expiresAt: number) => ({
-  subject: "Your Prancing Pony sign-in code",
-  text: `Sent at ${clock(sentAt)}.\n\nYour Prancing Pony code is ${code}.\n\nType it on the page where you asked for it. It works until ${clock(expiresAt)}.\n\nIf you asked more than once, only the newest code works. If you didn't ask for it, ignore this email.\n\n${SENDER_NAME}`,
-});
+export function signInLetter({ code, sentAt, expiresAt, recipient }: SignInCode) {
+  const greeting = recipient
+    ? `Welcome back${recipient.handle ? ", @" + recipient.handle : ""}. Good to see you. Here’s your sign-in code.`
+    : "Welcome to The Prancing Pony! Here’s your code to get in.";
+  const expiry = expiresAt - sentAt === PROOF_MS
+    ? "It works for 10 minutes."
+    : "Use it within 10 minutes of your first request.";
+  return {
+    subject: "Your Prancing Pony sign-in code",
+    text: [greeting, code, expiry,
+      "If you asked more than once, only the newest code works. If you didn’t ask for it, ignore this email."].join("\n\n"),
+  };
+}
 
 const randomToken = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
@@ -216,7 +232,8 @@ export class HomeAccounts {
     if (issued === 429) return answer(429, { error: "Too many codes requested. Wait an hour, then ask again." });
     if (issued === "full") return answer(429, { error: "Too many codes requested. Try again later." });
     try {
-      await this.config.sendCode({ to: email.typed, code, challengeId, sentAt, expiresAt: issued.expiresAt });
+      const recipient = this.store.signInRecipient(address);
+      await this.config.sendCode({ to: email.typed, code, challengeId, sentAt, expiresAt: issued.expiresAt, recipient });
     } catch {
       return answer(503, { error: "We couldn’t send the email. Check the address and try again." });
     }

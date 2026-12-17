@@ -277,26 +277,35 @@ test("Home rejects oversized requests and refuses code delivery without a truste
   assert.deepEqual(world.letters, []);
 });
 
-test("the code email keeps one subject and says in its first line when it was sent", async () => {
+test("the code email welcomes its recipient, keeps one subject and explains the expiry in minutes", async () => {
   const world = fixture();
   const first = await world.send();
   world.advance(3 * minute);
   const second = await world.send(email, first.cookie);
-  const [early, late] = world.letters.map(({ code, sentAt, expiresAt }) => signInLetter(code, sentAt, expiresAt));
+  const [early, late] = world.letters.map(signInLetter);
   assert.equal(early.subject, "Your Prancing Pony sign-in code");
-  assert.equal(late.subject, early.subject);
-  assert.equal(early.text.split("\n\n")[0], "Sent at 08:00 UTC.");
-  assert.equal(late.text.split("\n\n")[0], "Sent at 08:03 UTC.");
-  assert.equal(early.text.split("\n\n")[1], "Your Prancing Pony code is " + first.code + ".");
-  assert.match(early.text, /It works until 08:10 UTC\./);
-  assert.match(late.text, /It works until 08:10 UTC\./, "a second code does not extend the ten minutes");
+  assert.match(early.text, /^Welcome to The Prancing Pony! Here’s your code to get in\./);
+  assert.equal(early.text.split("\n\n")[1], first.code);
+  assert.match(early.text, /It works for 10 minutes\./);
+  assert.equal(late.text.split("\n\n")[1], second.code);
+  assert.match(late.text, /Use it within 10 minutes of your first request\./);
+  assert.equal(world.letters[1].expiresAt, world.letters[0].expiresAt, "resending does not extend the challenge");
   assert.match(late.text, /only the newest code works/);
-  for (const letter of [early, late]) {
-    assert.doesNotMatch(letter.subject, /\d{6}/);
-    assert.doesNotMatch(letter.subject + letter.text, /\bHome\b/);
-  }
   assert.equal((await world.verify(first)).status, 401);
-  assert.equal((await world.verify(second)).status, 200);
+
+  const verified = await world.session(await world.verify(second));
+  assert.equal((await world.call("profile", verified.cookie, { handle: "alice-pony" })).status, 200);
+  const response = await world.call("code", undefined, { email });
+  assert.equal(response.status, 202);
+  assert.deepEqual(Object.keys(await response.json()).sort(), ["challengeId", "expiresAt"]);
+  const returning = signInLetter(world.letters[2]);
+  assert.match(returning.text, /^Welcome back, @alice-pony\. Good to see you\. Here’s your sign-in code\./);
+
+  for (const letter of [early, late, returning]) {
+    assert.equal(letter.subject, early.subject);
+    assert.doesNotMatch(letter.subject, /\d{6}/);
+    assert.doesNotMatch(letter.text, /\b(?:Home|UTC)\b|Sent at/);
+  }
 });
 
 test("a refused code or request says what to do next and never names Home", async () => {

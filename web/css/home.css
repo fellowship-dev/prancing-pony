@@ -19,7 +19,10 @@
 .home-connect-existing[open] summary { width: fit-content; }
 .home-connect-existing[open] .back-to-create { display: inline; }
 .home-connect-existing[open] > form { margin-top: var(--space-2); }
-.home-account #pony-profile-picture { display: block; max-width: 100%; margin-bottom: var(--space-3); }
+.home-profile-photo { display: flex; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
+.home-profile-photo-edit { position: relative; border: 0; padding: 0; border-radius: var(--radius-round); background: none; }
+.home-profile-edit-label { position: absolute; inset-inline: 0; bottom: var(--space-1); color: var(--text); background: var(--surface-page); border-radius: var(--radius-pill); opacity: 0; }
+.home-profile-photo-edit:is(:hover,:focus-visible) .home-profile-edit-label { opacity: 1; }
 @media (max-width: 620px) { .home-account .home-connect { grid-template-columns: minmax(0, 1fr); } }
 .home-account-mark { display: block; margin-bottom: var(--space-3); border-radius: var(--radius-md); }
 .home-account h1 { margin: 0; font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }

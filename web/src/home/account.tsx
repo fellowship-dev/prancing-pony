@@ -233,9 +233,8 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             event.preventDefault();
             if (field.current) void send(field.current.value.trim());
           }}>
-            <h1>Create an account or sign in</h1>
-            <p>{pending ? "Enter your email and we’ll send a new code."
-              : "An account is free. Enter your email and we’ll send you a six-digit code. There is no password. New or returning, it’s the same step."}</p>
+            <h1>Sign in or create a free account</h1>
+            <p>{pending ? "We’ll email you a new code." : "We’ll email you a six-digit code."}</p>
             <label for="home-sign-in-email">Email address</label>
             <input id="home-sign-in-email" class="field" ref={field} type="email" autocomplete="email"
               autocapitalize="off" spellcheck={false} required readOnly={busy} />

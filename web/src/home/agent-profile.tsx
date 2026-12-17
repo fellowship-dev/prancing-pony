@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 async function pictureForPony(photo: File): Promise<string> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(photo.type) || photo.size > 10 * 1024 * 1024) {
@@ -25,10 +25,25 @@ export function ResumeAgentConnect({ request, signOut, signingOut, signOutError 
 }) {
   const setupProfile = new URLSearchParams(location.search).get("profile") === "1";
   const next = "/workspaces/agent?request=" + request;
+  useEffect(() => { if (!setupProfile) window.location.replace(next); }, [next]);
+  if (setupProfile) return <PonyProfileSetup finish={() => window.location.replace(next)} signOut={() => {
+    history.replaceState(null, "", "/home?connect=" + request);
+    signOut();
+  }} signingOut={signingOut} signOutError={signOutError} />;
+  return <main class="home-account"><section class="doorCard">
+    <p role="status">Opening agent setup…</p>
+  </section></main>;
+}
+
+export function PonyProfileSetup({ finish, signOut, signingOut, signOutError }: {
+  finish(): void; signOut(): void; signingOut: boolean; signOutError: string;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { if (!setupProfile) window.location.replace(next); }, [next]);
-  if (setupProfile) return <main class="home-account"><section class="doorCard" aria-labelledby="pony-profile-heading">
+  const [photo, setPhoto] = useState("");
+  const pictureInput = useRef<HTMLInputElement>(null);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
+  return <main class="home-account"><section class="doorCard" aria-labelledby="pony-profile-heading">
     <img class="home-account-mark" src="/pony-horseshoe.svg" alt="" width="48" height="48" />
     <h1 id="pony-profile-heading">Your Pony profile</h1>
     <form onSubmit={async (event) => {
@@ -46,7 +61,7 @@ export function ResumeAgentConnect({ request, signOut, signingOut, signOutError 
           const result = await response.json().catch(() => null);
           throw new Error(result?.error ?? "We couldn’t save your profile. Try again.");
         }
-        window.location.replace(next);
+        finish();
       } catch (problem) {
         setError(problem instanceof Error ? problem.message : "We couldn’t save your profile. Try again.");
       } finally {
@@ -55,17 +70,22 @@ export function ResumeAgentConnect({ request, signOut, signingOut, signOutError 
     }}>
       <label for="pony-profile-handle">Pony username</label>
       <input class="field" id="pony-profile-handle" name="handle" maxlength={32} required autocomplete="username" />
-      <label for="pony-profile-picture">Profile picture (optional)</label>
-      <input id="pony-profile-picture" name="picture" type="file" accept="image/jpeg,image/png,image/webp" />
+      <div class="home-profile-photo">
+        <button type="button" class="home-profile-photo-edit" aria-label="Edit profile picture" onClick={() => pictureInput.current?.click()}>
+          {photo ? <img class="home-connect-avatar" src={photo} alt="" width="84" height="84" /> : <span class="home-connect-avatar" aria-hidden="true">+</span>}
+          <span class="home-profile-edit-label">Edit</span>
+        </button>
+        <button type="button" class="quiet" onClick={() => pictureInput.current?.click()}>{photo ? "Change picture" : "Add a picture (optional)"}</button>
+        <input id="pony-profile-picture" ref={pictureInput} name="picture" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => {
+          const selected = event.currentTarget.files?.[0];
+          setPhoto(selected ? URL.createObjectURL(selected) : "");
+        }} />
+      </div>
       <button class="primary" type="submit" disabled={busy || signingOut}>Save profile</button>
     </form>
     <button class="quiet" type="button" disabled={busy || signingOut} onClick={() => {
-      history.replaceState(null, "", "/home?connect=" + request);
       signOut();
     }}>Switch account</button>
     {(error || signOutError) && <p role="alert">{error || signOutError}</p>}
-  </section></main>;
-  return <main class="home-account"><section class="doorCard">
-    <p role="status">Opening agent setup…</p>
   </section></main>;
 }

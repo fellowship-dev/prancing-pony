@@ -192,6 +192,8 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
       await store.startAgentSignIn(browserId, requestHash, appName, back.host);
       return redirect("/home?connect=" + requestId, cookieHeader(browser));
     }
+    if (!routes.length && pluginHomeBinding(env)) return connectPage("This app can’t connect agents here yet",
+      paragraph("Open The Prancing Pony plugin in Codex and start sign-in there."), "", 400);
     if (!routes.length) return homeRestart();
     await store.bindBrowser(requestHash, browserId);
     return page("Connect The Prancing Pony", paragraph("Choose the first workspace to approve for " + appName + ".")
@@ -244,7 +246,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   const owner = await home.connectOwner(identity, attempt.installation);
   if (!owner) return posting ? agentRestart() : redirect(signIn);
   const action = field("action");
-  const allowed = ["request", ...(posting ? ["action", ...(action === "select" ? ["agent"] : action === "approve" ? ["decision"] : action === "create" ? ["username"] : [])] : [])];
+  const allowed = ["request", ...(posting ? ["action", ...(action === "select" ? ["agent"] : (action === "approve" || action === "back") ? ["decision"] : action === "create" ? ["username"] : [])] : [])];
   if (!fields || [...fields.keys()].some((name) => !allowed.includes(name)) ||
       allowed.some((name) => fields.getAll(name).length !== 1)) return agentRestart();
   const formFor = (values: Record<string, string>, label: string, appearance?: "primary" | "field") =>
@@ -282,16 +284,22 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   const agentLabel = (agent: { id: string; name: string }) => choices.filter(({ name }) => name === agent.name).length === 1
     ? agent.name : agent.name + " · " + agent.id.slice(-6);
   const owned = choices.map((agent) => formFor({ action: "select", agent: agent.id }, agentLabel(agent), "field")).join("");
-  const existing = '<details class="home-connect-existing"><summary><span class="open-list">Link an existing agent <span aria-hidden="true">›</span></span>'
+  const existing = (open: boolean) => '<details class="home-connect-existing"' + (open ? " open" : "") + '><summary><span class="open-list">Link an existing agent <span aria-hidden="true">›</span></span>'
     + '<span class="back-to-create">← New agent</span></summary>'
     + heading("Link an existing agent") + (owned || paragraph("You don’t have any other agents yet.")) + "</details>";
-  const creation = (draft: string, error = "") => connectPage("Create your " + app + " agent",
+  const creation = (draft: string, error = "", open = false) => connectPage("Create your " + app + " agent",
     (error ? '<p role="alert">' + escapeHtml(error) + "</p>" : "")
-    + newAgentForm(requestId, draft) + existing + cancel, attempt.callbackOrigin, error ? 400 : 200, profile);
-  if (!posting) return owner.reserved
-    ? connectPage("Connect an existing agent", (owned || paragraph("Switch to the account that owns this agent.")) + cancel,
-      attempt.callbackOrigin, 200, profile)
-    : creation(owner.profile.handle + "-codex");
+    + newAgentForm(requestId, draft) + existing(open) + cancel, attempt.callbackOrigin, error ? 400 : 200, profile);
+  const suggested = owner.profile.handle + "-codex";
+  const existingOnly = () => connectPage("Connect an existing agent",
+    (owned || paragraph("Switch to the account that owns this agent.")) + cancel, attempt.callbackOrigin, 200, profile);
+  if (!posting) return owner.reserved ? existingOnly() : creation(suggested);
+  if (action === "back") {
+    const draft = await store.reviseAgentChoice(browser, requestHash, field("decision"), owner.accountId, owner.session);
+    if (!draft) return agentRestart();
+    if (owner.reserved) return existingOnly();
+    return draft.create ? creation(draft.name) : creation(suggested, "", true);
+  }
 
   const create = action === "create" && !owner.reserved;
   const selected = action === "select" ? choices.find(({ id }) => id === field("agent")) : undefined;
@@ -304,18 +312,18 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   if (!await store.chooseAgent(browser, requestHash, decision, {
     accountId: owner.accountId, session: owner.session, agent, name, create,
   })) return agentRestart();
-  if (create) {
-    const next = await store.finishAgentSignIn(browser, requestHash, owner.accountId, owner.session, decision, true, identity);
-    return next ? redirect(next) : creation(name, "The connection didn’t finish. Try again.");
-  }
   return connectPage("Connect " + name + " to " + app + "?",
-    agentConnectionScope
+    (create ? paragraph("This creates a new Pony agent and connects it to " + app + ".") : "")
+    + agentConnectionScope
     + formFor({ action: "approve", decision }, "Approve connection", "primary")
-    + link(AGENT_CONNECT + "?request=" + requestId, "Back") + cancel, attempt.callbackOrigin, 200, profile);
+    + formFor({ action: "back", decision }, "Back") + cancel, attempt.callbackOrigin, 200, profile);
 }
 
 async function manageAgentConnections(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const home = pluginHomeBinding(env);
+  const structured = request.headers.get("accept") === "application/json";
+  const legacyPilot = env.HOME_SEAT_LINK_PILOT === "true";
+  const personalAgents = "/home?view=agents";
   const account = homeAccountBinding(env);
   if (!home && account && signUpOpen(env) && request.method === "GET" &&
       await accountSession(account, request, url.origin).catch(() => undefined)) {
@@ -335,21 +343,27 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     const linked = owner.seatLinks.some((seat) => seat.installation === installation);
     const ended = await store.disconnectAgent(owner.accountId, installation, linked);
     if (!ended) return page("My Agents", paragraph("This connection is unavailable."), 404);
-    return redirect(AGENT_CONNECTIONS);
+    return redirect(legacyPilot ? AGENT_CONNECTIONS : personalAgents);
   }
   const connections = await store.agentConnections(owner.accountId);
   const linkedInstalls = new Set(owner.seatLinks.map(({ installation }) => installation));
-  const regular = connections.filter(({ installation }) => !linkedInstalls.has(installation)).map(({ installation, app, name, status }) =>
-    paragraph(name + " · " + app) + paragraph(status === "connected" ? "Connected" : "Waiting for check-in")
-      + form(AGENT_CONNECTIONS, { installation }, "Disconnect"));
+  const regular = connections.filter(({ installation }) => !linkedInstalls.has(installation)).map(({ installation, app, name, status }) => ({
+    installation, app, name, status: status === "connected" ? "Connected" : "Waiting for check-in", canDisconnect: true,
+  }));
   const exact = owner.seatLinks.map(({ installation, id, name, disconnectedAt, retryable }) => {
     const active = connections.find((connection) => connection.installation === installation && connection.agent === id);
     const status = disconnectedAt !== null ? "Disconnected" : retryable ? "Start app sign-in again"
       : active?.status === "connected" ? "Connected" : active ? "Waiting for check-in" : "Waiting for app sign-in";
-    return heading(name) + paragraph(status + " · Agent management · No room access")
-      + (disconnectedAt === null ? form(AGENT_CONNECTIONS, { installation }, "Disconnect") : "");
+    return { installation, app: "Codex", name, status, canDisconnect: disconnectedAt === null };
   });
-  const entries = [...exact, ...regular];
+  if (structured) return json({ connections: [...exact, ...regular] });
+  if (!legacyPilot) return redirect(personalAgents);
+  const disconnect = (installation: string) => form(AGENT_CONNECTIONS, { installation }, "Disconnect");
+  const entries = [
+    ...exact.map(({ name, status, installation, canDisconnect }) => heading(name) + paragraph(status + " · Agent management · No room access")
+      + (canDisconnect ? disconnect(installation) : "")),
+    ...regular.map(({ name, app, status, installation }) => paragraph(name + " · " + app) + paragraph(status) + disconnect(installation)),
+  ];
   return page("My Agents", entries.length ? entries.join("") : paragraph("There are no active agent connections for this Pony account."));
 }
 
@@ -465,7 +479,9 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
 
 function isHomeAsset(path: string): boolean {
   return path === "/app/home.js" || path === "/app/page.css" || path === "/icon.svg" || path === "/pony-horseshoe.svg" ||
-    path === "/icon-180.png" || path.startsWith("/app/vendor/");
+    path === "/icon-180.png" || path === "/pony-account.webmanifest" ||
+    ["/pony-install-192.png", "/pony-install-512.png", "/pony-install-maskable.png"].includes(path) ||
+    path.startsWith("/app/vendor/");
 }
 
 async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {

@@ -34,10 +34,17 @@ if (home) {
   const page = readFileSync(at("docs/index.html"), "utf8");
   const end = page.indexOf("</head>");
   if (end < 0) throw new Error("The Home build needs the Pony page head.");
-  const head = page.slice(0, end).replace(/^<link rel="manifest"[^>]*>\n/m, "");
+  const head = page.slice(0, end)
+    .replace("/manifest.webmanifest", "/pony-account.webmanifest")
+    .replace('rel="icon" href="/icon.svg"', 'rel="icon" href="/pony-horseshoe.svg"')
+    .replace('rel="apple-touch-icon" href="/icon-180.png"', 'rel="apple-touch-icon" href="/pony-install-192.png"')
+    .replace("<title>The Prancing Pony</title>", "<title>Prancing Pony</title>");
   cpSync(at("docs/icon.svg"), at(output + "/icon.svg"));
   cpSync(at("docs/pony-horseshoe.svg"), at(output + "/pony-horseshoe.svg"));
   cpSync(at("docs/icon-180.png"), at(output + "/icon-180.png"));
+  for (const name of ["pony-account.webmanifest", "pony-install-192.png", "pony-install-512.png", "pony-install-maskable.png"]) {
+    cpSync(at("docs/" + name), at(output + "/" + name));
+  }
   writeFileSync(at(output + "/home.html"), head + `<meta name="robots" content="noindex">
 <script type="module" src="/app/home.js"></script>
 </head><body><div id="home-root">

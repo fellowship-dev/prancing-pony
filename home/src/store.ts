@@ -162,6 +162,14 @@ export class HomeStore {
     });
   }
 
+  signInRecipient(emailHash: string): { handle: string } | null {
+    return this.storage.sql.exec<{ handle: string }>(
+      `SELECT COALESCE(home_profiles.handle, '') AS handle
+       FROM home_accounts LEFT JOIN home_profiles USING (account_id)
+       WHERE home_accounts.email_hash = ?`, emailHash,
+    ).toArray()[0] ?? null;
+  }
+
   profile(accountId: string): HomeProfile | null {
     const [row] = this.storage.sql.exec<{ handle: string; has_picture: number }>(
       "SELECT handle, picture <> '' AS has_picture FROM home_profiles WHERE account_id = ?", accountId,

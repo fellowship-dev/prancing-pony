@@ -30,7 +30,7 @@ export function accountPage(title: string, content: string, status: number): Res
     ...PRIVATE, "referrer-policy": "strict-origin", "content-type": "text/html; charset=utf-8",
     "content-security-policy": "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
   };
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><link rel="icon" href="/icon.svg" type="image/svg+xml"><title>${escapeHtml(title)} · ${SENDER_NAME}</title><link rel="stylesheet" href="/app/page.css"></head><body><main class="home-account"><section class="doorCard"><p class="home-brand"><img src="/icon.svg" alt="" width="24" height="24">${SENDER_NAME}</p><h1>${escapeHtml(title)}</h1>${content}</section></main></body></html>`, { status, headers });
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><link rel="icon" href="/icon.svg" type="image/svg+xml"><title>${escapeHtml(title)} · ${SENDER_NAME}</title><link rel="stylesheet" href="/app/page.css"></head><body><main class="home-account"><section class="doorCard"><p class="home-brand"><img src="/pony-horseshoe.svg" alt="" width="56" height="56">${SENDER_NAME}</p><h1>${escapeHtml(title)}</h1>${content}</section></main></body></html>`, { status, headers });
 }
 
 export function connectPage(title: string, content: string, callbackOrigin = "", status = 200, profile = ""): Response {
@@ -63,8 +63,7 @@ export function newAgentForm(request: string, draft: string): string {
 <input id="pony-agent-username" class="field" name="username" value="${escapeHtml(draft)}" maxlength="40"
   aria-describedby="pony-agent-hint" required>
 <p id="pony-agent-hint">Suggested for Codex. You can change it.</p>
-${agentConnectionScope}
-<button class="primary" type="submit">Create and connect</button></form>`;
+<button class="primary" type="submit">Review connection</button></form>`;
 }
 
 export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent" | "/workspaces/agent" | "/workspaces/agents" | "/workspaces/home/seat-link", values: Record<string, string>, label: string, appearance: "primary" | "field" | "quiet" = "quiet"): string {

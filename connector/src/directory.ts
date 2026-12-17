@@ -118,6 +118,17 @@ export class ConnectorDirectory extends Directory {
       WHERE browser = ? AND request = ? AND approved = 0`, browser, requestHash);
   }
 
+  reviseAgentChoice(browser: string, request: string, decision: string, accountId: string, session: string) {
+    return this.ctx.storage.transactionSync(() => {
+      const attempt = this.agentSignIn(browser, request);
+      if (!attempt?.choice || !decision || attempt.decision !== decision) return null;
+      const choice: AgentChoice = JSON.parse(attempt.choice);
+      if (choice.accountId !== accountId || choice.session !== session) return null;
+      this.clearAgentChoice(browser, request);
+      return { create: choice.create, name: choice.name };
+    });
+  }
+
   async finishAgentSignIn(browser: string, requestHash: string, accountId: string, session: string, decision: string, approved: boolean, request: Request) {
     const code = "pony_ac_" + randomHex(32);
     const codeHash = await sha256(code);

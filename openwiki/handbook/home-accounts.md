@@ -64,15 +64,12 @@ membership, grant, participant and socket lifecycle checks belong to their
 own boundaries. An account ID alone conveys no access to an inn, room or
 agent.
 
-The mail adapter receives `{to, code, challengeId, sentAt, expiresAt}`.
-`signInLetter(code, sentAt, expiresAt)` in `home/src/accounts.ts` writes the
-one email a person gets: the subject is always "Your Prancing Pony sign-in
-code", so the emails sit together in an inbox, and never holds the code;
-the body's first line says when it was sent ("Sent at 08:03 UTC."), so a
-second email can be told from the first; then it gives the code, says to type it on the page where it was
-asked for, when it stops working, and that only the newest code works. A
-second code keeps the first one's deadline: the ten minutes are not
-extended. Keep the recipient, code and challenge ID out of logs and public
+The mail adapter receives the destination, code, challenge ID, timing, and
+returning profile (when available). `signInLetter` keeps the subject "Your
+Prancing Pony sign-in code". The email welcomes new people and greets returning
+people by their Pony username when available. It gives the code on its own line
+and states the ten-minute deadline. Resending keeps the first deadline and
+replaces the previous code. Keep the recipient, code and challenge ID out of logs and public
 responses, except the challenge ID returned to the requesting browser. A delivery failure counts against the budget and leaves the
 challenge unusable. Home allows three sends per address bucket per hour, five
 per network per hour, 200 per rolling day, and five guesses per proof. The
@@ -109,11 +106,9 @@ settings only; no screen, title, email or error says it.
 `/home` is one entry for new and returning people, drawn by
 `web/src/home/account.tsx`:
 
-- **Email.** "Create an account or sign in", then that an account is free,
-  that a six-digit code comes by email, that there is no password and that
-  new and returning people take the same step. The button is **Email me a
-  code**. Under it are links to the site's terms, privacy policy and front
-  page.
+- **Email.** "Sign in or create a free account", with "We’ll email you a
+  six-digit code." The button is **Email me a code**. Under it are links
+  to the site's terms, privacy policy and front page.
 - **Code.** "Check your email" names the address and says the code works
   for 10 minutes. The button is **Continue**. A refused code empties the field, keeps the
   cursor in it and says to use the newest email or ask for a new code.
@@ -131,6 +126,13 @@ settings only; no screen, title, email or error says it.
   invitation link. One line says chatting with your own agents from the
   account is not open, with no promise. **Sign out** is the quiet last
   control, and signing out says "You’re signed out."
+
+- **My Agents.** When personal plugin connections are enabled, **Connect
+  an agent** opens the full app view at `/home?view=agents`. First-time
+  users choose a Pony username and can add a picture. Choose a runtime
+  to get setup instructions. Codex starts OAuth from its plugin, and Pony
+  shows the chosen agent and connection permissions for explicit approval.
+  The app lists connections and their check-in status.
 
 The account stores the address only as a keyed digest, so no screen can
 show which address is signed in after the code is used.

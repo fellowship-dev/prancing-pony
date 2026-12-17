@@ -144,7 +144,8 @@ try {
   env.HOME_ASSETS = { fetch(request) {
     const path = new URL(request.url).pathname;
     const type = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css"
-      : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".woff2") ? "font/woff2" : "text/javascript";
+      : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".png") ? "image/png"
+      : path.endsWith(".webmanifest") ? "application/manifest+json" : path.endsWith(".woff2") ? "font/woff2" : "text/javascript";
     try {
       return new Response(readFileSync("connector/site" + path), { headers: { "content-type": type } });
     } catch {
@@ -161,6 +162,28 @@ try {
   const heading = (words) => "document.querySelector('h1')?.textContent === " + JSON.stringify(words);
   const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
     .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
+  const fresh = await signIn("runtime-picker@example.test");
+  const [freshCookie, freshValue] = fresh.cookie.split("=");
+  await cdp("Network.clearBrowserCookies");
+  assert.equal((await cdp("Network.setCookie", { url: local, name: freshCookie, value: freshValue,
+    path: "/", secure: true, httpOnly: true, sameSite: "Strict" })).success, true);
+  await cdp("Page.navigate", { url: local + "/home" });
+  await onScreen(heading("You’re signed in"), "a verified account can begin from Pony");
+  await click("a", "Connect an agent");
+  await onScreen(heading("Your Pony profile"), "first-time My Agents entry collects the Pony profile");
+  await call("document.querySelector('#pony-profile-handle').value = 'runtime-picker'");
+  await click("button", "Save profile");
+  await onScreen("document.querySelector('.personal-heading button')?.disabled === false", "profile unlocks the runtime picker");
+  await onScreen("document.querySelector('.personal-main h2')?.textContent === 'No agents yet'", "a fresh account has no agents");
+  const manifestResponse = await nativeFetch(local + "/pony-account.webmanifest");
+  assert.equal(manifestResponse.headers.get("content-type"), "application/manifest+json");
+  const manifest = await manifestResponse.json();
+  assert.equal(manifest.short_name, "Prancing Pony");
+  for (const { src } of manifest.icons) {
+    const response = await nativeFetch(local + src);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    assert.equal(Buffer.from(await response.arrayBuffer()).subarray(1, 4).toString(), "PNG");
+  }
   for (const [name, width, height, hostname] of [["desktop", 1440, 900, "127.0.0.1"], ["phone", 375, 812, "localhost"]]) {
     const steps = [];
     const start = performance.now();
@@ -247,7 +270,7 @@ try {
     await onScreen(heading("Create your Codex agent"), name + " opens agent creation after the identity handoff");
     const picker = await call("document.body.textContent");
     assert.doesNotMatch(picker, /Continue|East test inn|Other account’s agent|[0-9a-f]{8}-[0-9a-f]{4}-/);
-    assert.match(picker, /grants no room or chat access/);
+    assert.match(picker, /Review connection/);
     const handle = address.split("@")[0];
     assert.ok(picker.includes("@" + handle));
     await onScreen("document.querySelector('.home-brand img')?.naturalWidth > 0", name + " loads the Pony mark");
@@ -263,7 +286,16 @@ try {
     writeFileSync("release/pony-connect-picker-" + name + ".png", Buffer.from(pickerImage.data, "base64"));
     if (name === "desktop") {
       await record("Create your Codex agent", "form[data-new-agent] button.primary", { clicks: 1, fields: 1 });
-      await click("button", "Create and connect");
+      await click("button", "Review connection");
+      await onScreen(heading("Connect draft-name to Codex?"), "a new agent requires separate consent");
+      assert.match(await call("document.body.textContent"), /grants no room or chat access/);
+      await click("button", "Back");
+      await onScreen(heading("Create your Codex agent"), "back returns to the new name");
+      assert.equal(await call("document.querySelector('#pony-agent-username').value"), "draft-name");
+      await click("button", "Review connection");
+      await onScreen(heading("Connect draft-name to Codex?"), "the reviewed agent is unchanged");
+      await record("Approve a new agent", "button.primary", { clicks: 1 });
+      await click("button", "Approve connection");
     } else {
       await call("document.querySelector('.home-connect-existing summary').click()");
       await record("Choose an owned agent", ".home-connect-existing button.field", { clicks: 1 });
@@ -284,6 +316,18 @@ try {
     assert.equal(directory.homeAgentsFor(checkedIn.owner).find(({ holder }) => holder === checkedIn.agent).name,
       name === "desktop" ? "draft-name" : "Returning agent");
     await record("Runtime callback and verified check-in", "button", { firstValue: true });
+    await cdp("Page.navigate", { url: local + "/home?view=agents" });
+    await onScreen(heading("My Agents"), "owner can open the signed-in app section after the runtime callback");
+    await onScreen("!!document.querySelector('.personal-connections li')", "My Agents lists the checked-in agent");
+    assert.match(await call("document.querySelector('.personal-connections').textContent"), /Connected/);
+    await click("button", "Connect an agent");
+    await onScreen("document.querySelector('.runtime-picker')?.open === true", "the runtime picker is a dialog");
+    writeFileSync("release/pony-runtime-picker-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+    await call("document.querySelector('button.runtime-card').click()");
+    await onScreen("!!document.querySelector('.runtime-setup textarea')", "the runtime selection gives the agent a setup prompt");
+    assert.match(await call("document.querySelector('.runtime-setup textarea').value"), /start Pony sign-in/i);
+    assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
+
     writeFileSync("release/pony-agent-walk-" + name + ".json", JSON.stringify({
       flow: "pony-agent-onboarding-" + name, kind: "screens", target: local,
       timestamp: new Date().toISOString(), goal_reached: true,

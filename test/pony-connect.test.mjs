@@ -21,9 +21,9 @@ test("plugin-first consent binds the verified session and chosen agent before is
     assert.equal(String(url), client);
     return Response.json(codexMetadata);
   });
-  const send = (path, { cookie, form, token, json } = {}) => connector.fetch(new Request(origin + path, {
+  const send = (path, { cookie, form, token, json, accept } = {}) => connector.fetch(new Request(origin + path, {
     method: form || json ? "POST" : "GET",
-    headers: { origin, ...(cookie && { cookie }), ...(token && { authorization: "Bearer " + token }),
+    headers: { origin, ...(accept && { accept }), ...(cookie && { cookie }), ...(token && { authorization: "Bearer " + token }),
       ...(json && { "content-type": "application/json" }) },
     body: form ? new URLSearchParams(form) : json && JSON.stringify(json),
   }), edge);
@@ -121,10 +121,12 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const tokens = await tokenResponse.json();
   const status = async (token) => JSON.parse((await (await rpc(token, "tools/call", "connection_status")).json()).result.content[0].text);
   const connectionRow = () => connectorStore.agentConnections(right.accountId)[0];
-  const manage = () => send("/workspaces/agents", { cookie: right.cookie });
+  const manage = (cookie = right.cookie) => send("/workspaces/agents", { cookie, accept: "application/json" });
+  assert.equal((await send("/workspaces/agents", { cookie: right.cookie })).headers.get("location"), "/home?view=agents");
+  assert.deepEqual((await (await manage(wrong.cookie)).json()).connections, []);
   assert.equal(connectionRow().status, "waiting-for-check-in");
   assert.equal(connectionRow().firstCheckInAt, null);
-  assert.match(await (await manage()).text(), /Waiting for check-in/);
+  assert.equal((await (await manage()).json()).connections[0].status, "Waiting for check-in");
   assert.equal((await rpc(tokens.access_token, "ping")).status, 200);
   assert.equal(connectionRow().firstCheckInAt, null);
   const refusedCheckIn = t.mock.method(edge.HOME_BROWSER, "retainConnectAgent", async () => false);
@@ -137,7 +139,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const firstCheckInAt = connectionRow().firstCheckInAt;
   assert.ok(firstCheckInAt > 0);
   assert.equal(connectionRow().status, "connected");
-  assert.match(await (await manage()).text(), />Connected</);
+  assert.equal((await (await manage()).json()).connections[0].status, "Connected");
   assert.deepEqual(kept, { installation: kept.installation, owner: right.accountId, agent: "agent-right", runtime: "codex", rooms: [], actions: [], manage: origin + "/workspaces/agents" });
   assert.deepEqual(await status(tokens.access_token), kept);
   assert.equal(connectionRow().firstCheckInAt, firstCheckInAt);
@@ -160,7 +162,21 @@ test("plugin-first consent binds the verified session and chosen agent before is
 
   const second = await begin("create-state");
   assert.equal((await second.post(right, "create", { username: "not a username" })).status, 400);
-  const created = await second.post(right, "create", { username: "renamed" });
+  const beforeReview = connectorStore.sql.exec("SELECT * FROM oauth_grants").toArray().length;
+  const draft = await second.post(right, "create", { username: "renamed" });
+  assert.equal(draft.status, 200);
+  const review = await draft.text();
+  assert.match(review, /Connect renamed to Codex/);
+  assert.match(review, /This creates a new Pony agent/);
+  assert.equal(directory.homeAgentsFor(right.accountId).length, 1);
+  assert.equal(connectorStore.sql.exec("SELECT * FROM oauth_grants").toArray().length, beforeReview);
+  const draftDecision = field(review, "decision");
+  assert.ok(draftDecision);
+  const back = await second.post(right, "back", { decision: draftDecision });
+  assert.match(await back.text(), /name="username" value="renamed"/);
+  assert.equal((await second.post(right, "approve", { decision: draftDecision })).status, 400);
+  const reviewed = await second.post(right, "create", { username: "renamed" });
+  const created = await second.post(right, "approve", { decision: field(await reviewed.text(), "decision") });
   assert.equal(created.status, 303);
   const fresh = await (await second.exchange(new URL(created.headers.get("location")).searchParams.get("code"))).json();
   const other = await status(fresh.access_token);
@@ -182,6 +198,9 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal((await rpc(fresh.access_token, "ping")).status, 401);
 
   const denied = await begin("denied-state");
+  const cancelDraft = await denied.post(right, "create", { username: "abandoned" });
+  assert.equal(cancelDraft.status, 200);
   const rejection = await denied.post(right, "deny", {});
+  assert.equal(directory.homeAgentsFor(right.accountId).some(({ name }) => name === "abandoned"), false);
   assert.equal(new URL(rejection.headers.get("location")).searchParams.get("error"), "access_denied");
 });
