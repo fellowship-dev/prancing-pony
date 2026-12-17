@@ -118,11 +118,11 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                     const disconnected = grant.status === "disconnected";
                     return (
                       <li key={JSON.stringify([grant.workspace.id, grant.id])} class="home-agent-grant">
-                        <h4>{management ? "Home management" : grant.workspace.name}</h4>
+                        <h4>{management ? "Agent management" : grant.workspace.name}</h4>
                         <p>{grantStatus[grant.status]}</p>
                         {!disconnected && (management ? <p>No room access</p> : <Permissions entries={grant.permissions} />)}
                         {disconnected && management ? null : disconnected && agent.canReconnect === false ? <p>Reconnect from the original signed-in installation browser, while its app session is active.</p> : <AsyncAction
-                          label={management ? "Disconnect from Home management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
+                          label={management ? "Disconnect from Agent management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}
                           run={() => disconnected ? onReconnect(target) : onDisconnect(target)}
                         />}
@@ -220,7 +220,7 @@ function SetupProgress({ setup, actions }: {
       {progress.phase === "checked-in" && actions.sendHello && (
         <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />
       )}
-      {progress.phase === "checked-in" && actions.chatReady && <p>Ask the agent to read its private Home chat and reply directly to your hello.</p>}
+      {progress.phase === "checked-in" && actions.chatReady && <p>Ask the agent to read its private chat and reply directly to your hello.</p>}
       {progress.phase === "replied" && (
         <>
           <blockquote>{progress.reply}</blockquote>

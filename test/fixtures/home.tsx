@@ -60,7 +60,7 @@ function Fixture({ signOut, signingOut, signOutError }: {
   };
   return (
     <div id="app">
-      <nav id="rooms" aria-label="Home navigation" class={listOpen ? "open" : undefined}>
+      <nav id="rooms" aria-label="Pony navigation" class={listOpen ? "open" : undefined}>
         {home && <HomeSidebar
           section={section}
           chats={group ? [...chats, group] : chats}

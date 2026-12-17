@@ -213,7 +213,7 @@ try {
         await shot(`home-welcome-${width}`);
 
         await showNavigation();
-        assert.deepEqual(await run('[...document.querySelectorAll("#inns button")].map(button => button.getAttribute("aria-label"))'), ["Home", "Birch"]);
+        assert.deepEqual(await run('[...document.querySelectorAll("#inns button")].map(button => button.getAttribute("aria-label"))'), ["The Prancing Pony", "Birch"]);
         assert.deepEqual(await run('[...document.querySelectorAll("#rooms button, #rooms h2")].map(item => item.textContent.trim())'), [
           "Friends", "My Agents", "Chats", "New chat", "Pony welcome", "Evening plans",
         ]);
@@ -239,7 +239,7 @@ try {
         await click("#rooms", "Friends");
         assert.equal(await run("document.querySelector('main h2').textContent"), "Friends");
         await showNavigation();
-        await click("#inns", "Home");
+        await click("#inns", "The Prancing Pony");
         assert.match(await run('document.querySelector("main").innerText'), /Evening plans with Rowan/);
         await showNavigation();
         assert.equal(await run('document.querySelector("#rooms [aria-current]").textContent.trim()'), "Evening plans");
@@ -583,7 +583,7 @@ try {
         assert.equal(authorization.status, 200);
         const approval = await authorization.text();
         assert.match(approval, new RegExp("Agent: Walk agent " + width));
-        assert.match(approval, /Workspace: Home/);
+        assert.match(approval, /Workspace: Personal chats/);
         await until('document.querySelector("main").innerText.includes("Review this request before approving access")');
         assert.match(await run('document.querySelector("main").innerText'), /App: Claude Code \(claude.ai\)/);
         const consent = await provider("/workspaces/home/consent", {
@@ -643,9 +643,9 @@ try {
         await click(".home-new-chat", "Cancel");
         await showNavigation();
         await click("#rooms", "My Agents");
-        await click(".home-agent-list", "Disconnect from Home");
-        await click(".home-agent-list", "Reconnect to Home");
-        await click(".home-agent-card.home-content", "Approve Home");
+        await click(".home-agent-list", "Disconnect from Personal chats");
+        await click(".home-agent-list", "Reconnect to Personal chats");
+        await click(".home-agent-card.home-content", "Allow private chats");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');
         await click("main", "Back to Chats");
         await visit("", ready);

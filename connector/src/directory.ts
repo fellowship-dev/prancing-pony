@@ -332,7 +332,7 @@ export class ConnectorDirectory extends Directory {
         if (this.grantOf(installation)) return;
         const admitted = this.admitAnAgentWithItsOwnName({ name: installation, proposed: [], rooms: [] });
         if (!admitted.label || !this.openGrant({ label: installation, clientId: asked.clientId, resource: asked.resource, now })) {
-          throw new Error("Could not retain the Home connection.");
+          throw new Error("Could not save the agent connection.");
         }
         const expires = now + INSTALLATION_SECONDS * 1000;
         this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, pending?.browser ?? connection?.browser,
@@ -417,7 +417,7 @@ export class ConnectorDirectory extends Directory {
       const untraded = this.unexpiredCode(asked.codeHash, asked.now ?? Date.now())?.code_challenge;
       const pending = untraded && this.sql.exec("SELECT 1 FROM connector_home_activation WHERE installation = ?", installation).toArray()[0];
       if (pending && !await homeBinding(this.env)?.chatEnabled().catch(() => false)) {
-        return { oauthError: "invalid_grant", description: "Home agent setup is unavailable." };
+        return { oauthError: "invalid_grant", description: "Agent setup is unavailable." };
       }
       const wasLive = this.liveHomeInstallation(installation) ||
         (this.isAgentConnection(installation) && !!this.grantOf(installation)?.refresh_hash);

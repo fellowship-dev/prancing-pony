@@ -194,7 +194,7 @@ test("verified Home starts two independent OAuth installs without any team works
     assert.equal(response.status, expected);
     if (expected !== 200) return response;
     const page = await response.text();
-    assert.match(page, /Approve Home/);
+    assert.match(page, /Allow private chats/);
     assert.doesNotMatch(page, /first workspace|invitation/i);
     const request = page.match(/name="request" value="([a-f0-9]{64})"/)?.[1];
     assert.ok(request);
@@ -467,18 +467,18 @@ test("verified Home starts two independent OAuth installs without any team works
   };
   assert.equal((await launch(ownerBrowser, "Second", "claude-code")).status, 200);
   const chooser = await (await choose("cancel-with-team")).text();
-  assert.match(chooser, /Approve Home/);
+  assert.match(chooser, /Allow private chats/);
   assert.match(chooser, /Choose a team workspace/);
   const noState = await choose();
   assert.equal(noState.status, 200);
   const legacyTeamChooser = await noState.text();
   assert.match(legacyTeamChooser, /Choose the first workspace/);
-  assert.doesNotMatch(legacyTeamChooser, /Approve Home/);
+  assert.doesNotMatch(legacyTeamChooser, /Allow private chats/);
   const cancelRequest = chooser.match(/name="request" value="([a-f0-9]{64})"/)[1];
   assert.equal((await consent({ request: cancelRequest }, browser, alice, "deny")).status, 303);
   const teamChooser = await (await choose("team-after-cancel")).text();
   assert.match(teamChooser, /Choose the first workspace/);
-  assert.doesNotMatch(teamChooser, /Approve Home/);
+  assert.doesNotMatch(teamChooser, /Allow private chats/);
 
   delete edge.CONNECTOR_WORKSPACES.team;
   assert.equal((await launch(ownerBrowser, "Second", "claude-code")).status, 200);

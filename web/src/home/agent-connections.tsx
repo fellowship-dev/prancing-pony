@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentRuntime, type AgentSetup, type HomeAgentsProps, type OwnedAgent } from "./agents.tsx";
 import { homeRequest } from "./api.ts";
 
-const workspace = { id: "home", name: "Home" };
-const permissions = ["Read and reply in private Home conversations you join"];
+const workspace = { id: "home", name: "Personal chats" };
+const permissions = ["Read and reply in private conversations you join"];
 const names = { codex: "Codex", "claude-code": "Claude Code", other: "" };
 const minute = 60_000;
 const hello = "Hello! Please reply directly to this message.";
@@ -45,7 +45,7 @@ async function firstExchange(agent: Agent, chatId: string, signal: AbortSignal):
 function installInstructions(runtime: AgentRuntime, endpoint: string) {
   const url = new URL(endpoint);
   if (url.pathname !== "/mcp" || url.search || url.hash || !/^https:\/\/[a-z0-9.-]+(?::\d+)?\/mcp$/.test(url.href)) {
-    throw new Error("Invalid Home connector endpoint");
+    throw new Error("Invalid Pony connector endpoint");
   }
   if (runtime === "codex") return `codex mcp add pony-home --url ${url.href}`;
   if (runtime === "claude-code") return `claude mcp add --transport http pony-home ${url.href}`;
@@ -157,7 +157,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
   }
 
   function validateGrant({ workspaceId, grantId }: Target) {
-    if (workspaceId !== workspace.id || grantId !== workspace.id) throw new Error("This grant is outside Home");
+    if (workspaceId !== workspace.id || grantId !== workspace.id) throw new Error("This grant is outside personal chats");
   }
 
   async function prepare(target: Target) {
@@ -227,17 +227,17 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
     {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}
     {view === "resume" && !setup && !loading && !error && <p class="home-content">Start a new setup from Add agent to continue.</p>}
     {view === "list" && setup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
-    {view === "list" && reconnect && <section class="home-content home-agent-card" aria-label="Reconnect to Home">
-      <h3>Reconnect to Home</h3>
-      <p>Agent: {reconnect.name}</p><p>App: {reconnect.appName}</p><p>Workspace: Home</p>
+    {view === "list" && reconnect && <section class="home-content home-agent-card" aria-label="Reconnect to Personal chats">
+      <h3>Reconnect to Personal chats</h3>
+      <p>Agent: {reconnect.name}</p><p>App: {reconnect.appName}</p><p>Workspace: Personal chats</p>
       <p>Permissions: {reconnect.permissions.join(", ")}</p>
-      <button class="primary" type="button" onClick={approveReconnect}>Approve Home</button>
+      <button class="primary" type="button" onClick={approveReconnect}>Allow private chats</button>
       <button type="button" onClick={() => setReconnect(null)}>Cancel</button>
-      {reconnectError && <p role="alert">Approval couldn’t finish. Reopen Reconnect to Home to try again.</p>}
+      {reconnectError && <p role="alert">Approval couldn’t finish. Reopen Reconnect to Personal chats to try again.</p>}
     </section>}
     {invitedWorkspace && <section class="home-content" aria-label="Invited workspace">
       <p>Selected workspace <strong>{invitedWorkspace.name}</strong></p>
-      <p>Connect your agent to Home first, then choose the connection to review {invitedWorkspace.name} access.</p>
+      <p>Connect your agent to The Prancing Pony first, then choose the connection to review {invitedWorkspace.name} access.</p>
       <p><a href={"/workspaces?" + new URLSearchParams({ workspace: invitedWorkspace.workspace })}>Review {invitedWorkspace.name} access</a></p>
     </section>}
     <HomeAgents agents={agents} setup={displayed} approvalInRuntime onAddAgent={() => picker()}

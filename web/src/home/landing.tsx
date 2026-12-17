@@ -10,7 +10,7 @@ import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeChat, type HomeSecti
 import { NewChat, type HomeParticipant } from "./new-chat.tsx";
 
 const welcome = { id: "welcome", name: "Pony welcome" };
-const unavailable = "Home couldn’t load. Try again.";
+const unavailable = "The Prancing Pony couldn’t load. Try again.";
 
 interface Room {
   name: string;
@@ -49,14 +49,14 @@ async function sendMessage(room: string, body: string, once: string): Promise<st
       switch (error.status) {
         case 400:
         case 413:
-          return "Home didn’t accept this message. Shorten it and try again.";
+          return "This message couldn’t be sent. Shorten it and try again.";
         case 401:
-          return "Your Home session expired. Sign in again before sending.";
+          return "Your session expired. Sign in again to send your message.";
         case 403:
         case 404:
           return "You can’t send to this conversation right now.";
         case 429:
-          return "Home is receiving too many messages. Wait a moment before sending again.";
+          return "Too many messages. Wait a moment before sending again.";
       }
     }
     throw error;
@@ -223,7 +223,7 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
   const selected = chats?.find(({ id }) => id === requested);
   const title = section === "friends" ? "Friends" : section === "agents" ? "My Agents" : draft ? "New chat" : selected?.name ?? "Chats";
   return <div id="app" class="home-app">
-    <nav id="rooms" aria-label="Home navigation" class={listOpen ? "open" : undefined}>
+    <nav id="rooms" aria-label="Pony navigation" class={listOpen ? "open" : undefined}>
       <HomeSidebar section={section} chats={chats ? [welcome, ...chats] : null} selectedChat={draft ? null : selected?.id ?? requested}
         onSection={openSection} onChat={openChat} onNewChat={() => { openSection("chats"); draftOpen.current = true; setDraft(true); }} />
     </nav>
@@ -255,15 +255,15 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />
-        : section === "friends" ? <p class="home-content">Friends aren’t available in Home yet.</p>
+        : section === "friends" ? <p class="home-content">Friends aren’t available yet.</p>
         : !draft && <>
           {failed && <p class="home-content" role="alert">{unavailable} <button type="button" class="quiet" onClick={() => {
             setFailed(false);
             setAttempt(attempt + 1);
           }}>Try again</button></p>}
-          {inviteFailed && <p class="home-content" role="alert">The workspace invitation couldn’t open in Home. <button type="button" class="quiet" onClick={() => setInviteAttempt(inviteAttempt + 1)}>Try again</button></p>}
+          {inviteFailed && <p class="home-content" role="alert">The workspace invitation couldn’t open. <button type="button" class="quiet" onClick={() => setInviteAttempt(inviteAttempt + 1)}>Try again</button></p>}
           {failed || (chats && requested === welcome.id)
-            ? <PonyWelcome intro={workspace ? `You joined ${workspace.name}. Connect an agent when you’re ready.` : "Connect an agent to get started in your private Home."}
+            ? <PonyWelcome intro={workspace ? `You joined ${workspace.name}. Connect an agent when you’re ready.` : "Connect an agent to get started."}
                 onConnect={() => openSection("agents", "picker")}>
                 {workspace && <p><a href={workspace.href} target="_blank" rel="noopener noreferrer">Open {workspace.name}</a></p>}
               </PonyWelcome>

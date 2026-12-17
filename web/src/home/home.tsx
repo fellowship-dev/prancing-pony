@@ -21,7 +21,7 @@ interface HomeSidebarProps {
 
 export function HomeRailButton({ active, onOpen }: { active: boolean; onOpen(): void }) {
   return (
-    <button type="button" class={active ? "inn on" : "inn"} title="Home" aria-label="Home" aria-current={active ? "true" : undefined} onClick={onOpen}>
+    <button type="button" class={active ? "inn on" : "inn"} title="The Prancing Pony" aria-label="The Prancing Pony" aria-current={active ? "true" : undefined} onClick={onOpen}>
       <img class="face" src="/icon.svg" alt="" />
     </button>
   );

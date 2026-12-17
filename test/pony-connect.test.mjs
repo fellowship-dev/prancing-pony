@@ -66,7 +66,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal(started.status, 200);
   const homeFirst = await begin("home-first", requestFrom(started));
   assert.equal(homeFirst.status, 200);
-  assert.match(homeFirst.html, /Approve Home/);
+  assert.match(homeFirst.html, /Allow private chats/);
   const canceled = await send("/workspaces/home/consent", {
     cookie: homeFirst.browser + "; " + wrong.cookie,
     form: { consent: "deny", request: field(homeFirst.html, "request") },

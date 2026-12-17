@@ -116,7 +116,7 @@ async function seatLinkDoor(request: Request, env: ConnectorEnv, url: URL): Prom
       + paragraph("Inn: " + inn)
       + paragraph("Runtime: " + runtime)
       + paragraph("App: " + target.clientId + " · Installation: " + target.installation)
-      + paragraph("Home management only. Room access: none. Chat actions: none.")
+      + paragraph("Agent management only. Room access: none. Chat actions: none.")
       + form(SEAT_LINK, { request: oauthRequest, attempt, inn, holder, nick, runtime }, "Approve seat link")
       + link(back, "Cancel"));
   }
@@ -174,17 +174,17 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     const returnToApp = paragraph("Approval returns you to " + back.host + (back.on_this_computer ? " on this computer." : "."));
     const teamForms = routes.map(({ id, name }) => form("/workspaces/connect", { request: requestId, workspace: id }, name)).join("");
     const state = saidOnceIn(url.searchParams, "state");
-    if (!state && !routes.length) return page("Connect to Pony Home",
+    if (!state && !routes.length) return page("Connect to The Prancing Pony",
       paragraph("Your agent app must supply one OAuth state value. Restart sign-in from that app."), 400);
     const homeStart = state && home && await store.bindHomeSignIn(browserId, requestHash, appName);
     if (home && homeStart && await home.chatEnabled().catch(() => false)) {
       if (routes.length) await store.bindBrowser(requestHash, browserId);
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
       const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
-      return page("Connect to Pony Home", agent
-        + paragraph("Workspace: Home")
-        + paragraph("Allow " + appName + " to read and reply in private Home conversations it joins.")
-        + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Approve Home")
+      return page("Connect to The Prancing Pony", agent
+        + paragraph("Workspace: Personal chats")
+        + paragraph("Allow " + appName + " to read and reply in private conversations it joins.")
+        + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats")
         + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")
         + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
     }
@@ -200,8 +200,8 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
   });
 }
 
-const homeRestart = () => page("Connect to Pony Home",
-  paragraph("Open Home and start Add agent again, then retry sign-in from your agent app in this browser."), 400);
+const homeRestart = () => page("Connect to The Prancing Pony",
+  paragraph("Open The Prancing Pony and choose Add agent again, then retry sign-in from your agent app in this browser."), 400);
 
 async function homeConsent(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const home = homeBinding(env);
@@ -346,7 +346,7 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     const active = connections.find((connection) => connection.installation === installation && connection.agent === id);
     const status = disconnectedAt !== null ? "Disconnected" : retryable ? "Start app sign-in again"
       : active?.status === "connected" ? "Connected" : active ? "Waiting for check-in" : "Waiting for app sign-in";
-    return heading(name) + paragraph(status + " · Home management · No room access")
+    return heading(name) + paragraph(status + " · Agent management · No room access")
       + (disconnectedAt === null ? form(AGENT_CONNECTIONS, { installation }, "Disconnect") : "");
   });
   const entries = [...exact, ...regular];
@@ -522,7 +522,7 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
   }
   const home = homeBinding(env);
   if (request.method !== "POST" || !home?.inviteAttempt) return json({ error: "not found" }, 404);
-  if (request.headers.get("origin") !== url.origin) return json({ error: "Open Pony Home to continue." }, 403);
+  if (request.headers.get("origin") !== url.origin) return json({ error: "Open The Prancing Pony to continue." }, 403);
   try {
     const { origin, receipt, attempt } = await fieldsOf(request, 1024);
     if (typeof origin !== "string" || typeof receipt !== "string" || typeof attempt !== "string" ||

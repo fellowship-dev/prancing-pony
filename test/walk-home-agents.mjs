@@ -82,7 +82,7 @@ try {
         await see("Read rooms");
         await see("Preview only.");
         await click("Switch fixture workspace", "aside");
-        await see("Workspace: Home");
+        await see("Workspace: Personal chats");
         await see("Waiting for Codex to request approval.");
         assert.doesNotMatch(await run('document.querySelector(".home-agent-setup").innerText'), /Fixture Codex|Rowan|Open approval/);
         await click("Switch fixture workspace", "aside");
@@ -149,11 +149,11 @@ try {
         await until(`${grant("Birch")}.querySelector("button").getAttribute("aria-disabled") === "true"`);
         await click("Disconnect from Birch");
         assert.equal(await run('document.querySelector("output").dataset.disconnectCalls'), "1");
-        assert.equal(await run(`${grant("Home")}.querySelector("button").getAttribute("aria-disabled")`), null);
+        assert.equal(await run(`${grant("Personal chats")}.querySelector("button").getAttribute("aria-disabled")`), null);
         await click("Reject fixture disconnect", "aside");
         await until(`${grant("Birch")}.querySelector('[role="alert"]')?.textContent === "Couldn’t disconnect. Try again."`);
-        assert.equal(await run(`${grant("Home")}.querySelector('[role="alert"]')`), null);
-        assert.match(await run(`${grant("Home")}.innerText`), /Connected[\s\S]*Read private chats/);
+        assert.equal(await run(`${grant("Personal chats")}.querySelector('[role="alert"]')`), null);
+        assert.match(await run(`${grant("Personal chats")}.innerText`), /Connected[\s\S]*Read private chats/);
         await click("Disconnect from Birch");
         await see("Disconnected");
         await focused("Reconnect to Birch");

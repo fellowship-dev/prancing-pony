@@ -98,8 +98,8 @@ function agentDetails({ name, runtime }: Record<string, unknown>) {
     typeof runtime === "string" && runtimes.has(runtime) ? { name: name.trim(), runtime } : null;
 }
 
-const workspace = { id: "home", name: "Home" };
-const permissions = ["Read and reply in private Home conversations you join"];
+const workspace = { id: "home", name: "Personal chats" };
+const permissions = ["Read and reply in private conversations you join"];
 const runtimes = new Set(["codex", "claude-code", "other"]);
 
 // Public HTTP never reaches the account object, even if a route is misconfigured.
@@ -322,7 +322,7 @@ export class HomeAccountDirectory extends DurableObject {
       const tool = homeTools.get(call.name);
       const allowed = allowedFields.get(call.name);
       if (!tool || !allowed || Object.keys(call.args).some((key) => key !== "as" && !allowed.includes(key))) {
-        throw new HttpError(404, "This tool or argument is unavailable in Home.");
+        throw new HttpError(404, "This tool or argument is unavailable in personal chats.");
       }
       const owner = await store.provisionHomeHolder(agent.accountId);
       if (!owner) return null;
@@ -337,7 +337,7 @@ export class HomeAccountDirectory extends DurableObject {
       return { identity, result: { content: [{ type: "text", text: typeof framed === "string" ? framed : JSON.stringify(framed) }] } };
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) return null;
-      return { identity, result: { isError: true, content: [{ type: "text", text: error instanceof HttpError ? error.message : "Home could not answer." }] } };
+      return { identity, result: { isError: true, content: [{ type: "text", text: error instanceof HttpError ? error.message : "The Prancing Pony couldn’t answer." }] } };
     }
   }
 

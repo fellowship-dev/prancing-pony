@@ -129,7 +129,7 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   assert.equal((await first.preview(link, bob)).status, 404);
   const consent = await (await first.preview(link)).text();
   assert.match(consent, /Approve seat link/);
-  assert.match(consent, /Home management only. Room access: none. Chat actions: none./);
+  assert.match(consent, /Agent management only. Room access: none. Chat actions: none./);
   assert.match(consent, new RegExp(alice.accountId));
   assert.match(consent, new RegExp(first.target.installation));
   assert.match(consent, /fixture-agent/);
@@ -154,8 +154,8 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   const { access_token: token, refresh_token: refresh } = await traded.json();
   const rpc = (method, name) => send("/mcp", { token, json: { jsonrpc: "2.0", id: 1, method, params: { name, arguments: {} } } });
   const list = async (owner) => (await send("/workspaces/agents", { cookie: owner.cookie })).text();
-  assert.match(await list(alice), /Waiting for check-in · Home management/);
-  assert.doesNotMatch(await list(alice), /Connected · Home management/);
+  assert.match(await list(alice), /Waiting for check-in · Agent management/);
+  assert.doesNotMatch(await list(alice), /Connected · Agent management/);
   const status = await (await rpc("tools/call", "connection_status")).json();
   assert.deepEqual(JSON.parse(status.result.content[0].text), {
     installation: first.target.installation, owner: alice.accountId, agent: id, runtime: "codex", rooms: [], actions: [], manage: origin + "/workspaces/agents",
@@ -172,7 +172,7 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   assert.equal(homeDirectory.linkedHomeSeats(alice.accountId).length, 1);
   const inventory = await list(alice);
   assert.match(inventory, /My Agents/);
-  assert.match(inventory, /Connected · Home management · No room access/);
+  assert.match(inventory, /Connected · Agent management · No room access/);
   assert.equal((inventory.match(/fixture-agent/g) || []).length, 1);
   assert.doesNotMatch(await list(bob), /fixture-agent/);
   const disconnect = (owner) => send("/workspaces/agents", { cookie: owner.cookie, form: { installation: first.target.installation } });
@@ -181,7 +181,7 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   assert.equal((await disconnect(alice)).status, 303);
   assert.equal((await rpc("ping")).status, 401);
   assert.equal((await send("/oauth/token", { form: { grant_type: "refresh_token", refresh_token: refresh, client_id: client, resource } })).status, 400);
-  assert.match(await list(alice), /Disconnected · Home management/);
+  assert.match(await list(alice), /Disconnected · Agent management/);
   assert.equal((await first.confirm(link)).status, 404);
   await roomWrite("After disconnect");
 });

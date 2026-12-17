@@ -3,7 +3,7 @@ import { useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentAttempt, type AgentRuntime, type AgentSetup, type OwnedAgent } from "../../web/src/home/agents.tsx";
 import { PonyWelcome } from "../../web/src/home/home.tsx";
 
-const home = { id: "home", name: "Home" };
+const home = { id: "home", name: "Personal chats" };
 const birch = { id: "birch", name: "Birch" };
 const endpoint = "https://pony.example/mcp";
 const copyText = {

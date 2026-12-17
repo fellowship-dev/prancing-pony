@@ -1,5 +1,5 @@
 export class HomeRequestError extends Error {
-  constructor(readonly status: number) { super("Home couldn’t load. Try again."); }
+  constructor(readonly status: number) { super("The Prancing Pony couldn’t load. Try again."); }
 }
 
 export async function homeRequest<T>(path: string, signal: AbortSignal | undefined, input?: object): Promise<T> {
