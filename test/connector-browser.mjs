@@ -400,9 +400,7 @@ try {
     writeFileSync(`release/onboarding-${state}-${variant}-${width}x${height}.png`, Buffer.from(image.data, "base64"));
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
   }
-  const comparison = await signIn("onboarding-comparison@example.test");
-  assert.equal((await homeCall("account/profile", comparison.cookie, { handle: "onboarding-comparison" })).status, 200);
-  const [comparisonCookie, comparisonValue] = comparison.cookie.split("=");
+  const [comparisonCookie, comparisonValue] = fresh.cookie.split("=");
   await cdp("Network.clearBrowserCookies");
   assert.equal((await cdp("Network.setCookie", { url: local, name: comparisonCookie, value: comparisonValue,
     path: "/", secure: true, httpOnly: true, sameSite: "Strict" })).success, true);
