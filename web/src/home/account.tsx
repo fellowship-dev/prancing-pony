@@ -80,12 +80,13 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   const [askEmail, setAskEmail] = useState(false);
   const [doing, setDoing] = useState("");
   const [error, setError] = useState("");
-  const [codeInvalid, setCodeInvalid] = useState(false);
+  const [fieldInvalid, setFieldInvalid] = useState(false);
   const [notice, setNotice] = useState("");
   const [created, setCreated] = useState(false);
   const [stuck, setStuck] = useState(false);
   const running = useRef(false);
   const field = useRef<HTMLInputElement>(null);
+  const said = useRef<HTMLDivElement>(null);
   const showCode = !!pending && !askEmail;
   const busy = doing !== "";
 
@@ -99,7 +100,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     running.current = true;
     setDoing(what);
     setError("");
-    setCodeInvalid(false);
+    setFieldInvalid(false);
     setNotice("");
     try {
       await task();
@@ -144,6 +145,9 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   useEffect(() => {
     if (session === null) field.current?.focus();
   }, [session, showCode]);
+  useEffect(() => {
+    if (error || notice) said.current?.scrollIntoView({ block: "nearest" });
+  }, [error, notice]);
 
   const startOver = () => {
     changePending(null);
@@ -162,7 +166,10 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
       });
       if (response.status !== 202) startOver();
     }
-    if (response.status !== 202) throw await requestError(response, "We couldn’t send a code. Try again.");
+    if (response.status !== 202) {
+      setFieldInvalid(!showCode && response.status === 400);
+      throw await requestError(response, "We couldn’t send a code. Try again.");
+    }
     const result = await response.json().catch(() => null);
     if (typeof result?.challengeId !== "string" || !result.challengeId || !Number.isFinite(result.expiresAt) || result.expiresAt <= 0) {
       throw new Error(unavailable);
@@ -182,7 +189,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     const response = await accountRequest("verify", { challengeId: pending.id, code });
     if (response.status !== 200) {
       if (response.status === 401 || response.status === 429) {
-        setCodeInvalid(true);
+        setFieldInvalid(true);
         if (field.current) field.current.value = "";
         field.current?.focus();
       }
@@ -214,6 +221,14 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   }
   if (session) return children({ accountId: session.accountId, signOut, signingOut: busy, signOutError: error });
 
+  const messages = (
+    <div class="home-account-said" ref={said}>
+      <div role="status">{session === null && notice}</div>
+      <div class="home-account-error" id="home-account-error" role="alert">{error}</div>
+      <WaitSaid waiting={session === null && busy} />
+    </div>
+  );
+
   return (
     <main class="home-account">
       <section class="doorCard" aria-label="Account">
@@ -237,7 +252,8 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <label for="home-sign-in-code">Six-digit code</label>
             <input id="home-sign-in-code" class="field" ref={field} type="text" inputMode="numeric" autocomplete="one-time-code"
               pattern="[0-9]{6}" maxLength={6} required readOnly={busy} disabled={expired}
-              aria-invalid={codeInvalid} aria-describedby="home-account-hint home-account-error" />
+              aria-invalid={fieldInvalid} aria-describedby="home-account-hint home-account-error" />
+            {messages}
             <WaitButton says="Continue" look="primary" submits waiting={doing === "verify"} blocked={busy || expired} />
             <p class="home-account-note">Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.</p>
             <WaitButton says="Send a new code" look="quiet" waiting={doing === "code"} blocked={busy} onPress={() => void send(pending.email)} />
@@ -252,7 +268,9 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <p>{pending ? "We’ll email you a new code." : "We’ll email you a six-digit code."}</p>
             <label for="home-sign-in-email">Email address</label>
             <input id="home-sign-in-email" class="field" ref={field} type="email" autocomplete="email"
-              autocapitalize="off" spellcheck={false} required readOnly={busy} />
+              autocapitalize="off" spellcheck={false} required readOnly={busy}
+              aria-invalid={fieldInvalid} aria-describedby="home-account-error" />
+            {messages}
             <WaitButton says="Email me a code" look="primary" submits waiting={doing === "code"} blocked={busy} />
             {pending && !expired && <button type="button" class="quiet" disabled={busy} onClick={() => {
               if (running.current) return;
@@ -265,11 +283,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             </p>
           </form>
         )}
-        <div class="home-account-said">
-          <div role="status">{session === null && notice}</div>
-          <div class="home-account-error" id="home-account-error" role="alert">{error}</div>
-          <WaitSaid waiting={session === null && busy} />
-        </div>
+        {(session === undefined || stuck) && messages}
       </section>
     </main>
   );
