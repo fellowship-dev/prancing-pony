@@ -187,7 +187,7 @@ try {
   assert.equal(await call("document.querySelector('#rooms [aria-current]')?.textContent"), "My Agents");
   assert.equal(await call("document.querySelectorAll('#rooms [aria-current]').length"), 1);
   assert.equal(await call("!!document.querySelector('.runtime-cards')"), false);
-  assert.equal(await call("document.querySelector('#rooms .home-start-workspace')?.href"), "https://prancingpony.chat/start");
+  assert.equal(await call("document.querySelector('#inns a.inn')?.href"), "https://prancingpony.chat/start");
   assert.match(await call("document.querySelector('#rooms').textContent"), /Chats aren’t open/);
   await cdp("Page.navigate", { url: local + "/home?workspace=https%3A%2F%2Feast.pony.test" });
   await onScreen("document.querySelector('.home-content[role=status]')?.textContent.includes('Open the link the workspace sent you')",

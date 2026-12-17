@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentRuntime, type AgentSetup, type HomeAgentsProps, type OwnedAgent } from "./agents.tsx";
 import { homeRequest } from "./api.ts";
+import { stagingCodexLink } from "./codex-setup.ts";
 
 const workspace = { id: "home", name: "Personal chats" };
 const permissions = ["Read and reply in private conversations you join"];
@@ -205,8 +206,9 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
       ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
       : "Waiting for the agent app to request approval in this browser.";
     const nativeCodex = guidedSetup && setup.runtime === "codex";
+    const codexPrompt = `Connect to The Prancing Pony at ${setup.endpoint} using its Codex plugin. Pause for me to approve private chat access. After I approve, call hello in Personal chats and reply directly when I send you a hello.`;
     const instructions = setup.phase !== "install" ? undefined : nativeCodex
-      ? { text: `Connect to The Prancing Pony at ${setup.endpoint} using its Codex plugin. Start MCP sign-in and open the browser approval page. Pause for me to approve private chat access. When Codex returns, call hello in Personal chats and reply directly when I send you a hello.`, validation: "documented" as const, kind: "prompt" as const }
+      ? { text: codexPrompt, openCodex: stagingCodexLink(setup.endpoint, codexPrompt), validation: "documented" as const, kind: "prompt" as const }
       : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(instructions ? { instructions } : {}),

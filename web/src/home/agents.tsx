@@ -53,7 +53,7 @@ export type AgentSetup =
       view: "setup";
       workspace: AgentWorkspace;
       runtime: AgentRuntime;
-      instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt" };
+      instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt"; openCodex?: string };
       progress: AgentProgress;
     };
 
@@ -160,8 +160,21 @@ function CopySetup({ runtime, instructions, onCopy }: {
       setFeedback("Copy failed. Select the text to copy it manually.");
     }
   }
+  const copyControls = <>
+    <pre><code>{instructions.text}</code></pre>
+    <button type="button" onClick={copy}>{feedback === "Copied." && instructions.kind === "prompt" ? "Copied" : instructions.kind === "prompt" ? "Copy setup prompt" : copyLabels[runtime]}</button>
+    <p role="status">{feedback}</p>
+  </>;
   return (
     <>
+      {instructions.openCodex && <>
+        <a class="primary home-open-codex" href={instructions.openCodex}>Connect The Prancing Pony</a>
+        <p>Continue in Codex, then review access when your browser opens.</p>
+        <details><summary>Trouble signing in?</summary>{copyControls}
+          <p>For an installed plugin, open Codex Settings, then MCP servers, From plugins, and Authenticate for The Prancing Pony (Staging).</p>
+        </details>
+      </>}
+      {!instructions.openCodex && <>
       {instructions.validation === "preview" && <p>Preview only. Setup instructions haven’t been verified for this client.</p>}
       {runtime === "other" && <p>Requires MCP Streamable HTTP, OAuth and a Client ID Metadata Document.</p>}
       {instructions.kind === "prompt" && <p>Paste this prompt into Codex. Return here after you approve in the browser.</p>}
@@ -173,9 +186,8 @@ function CopySetup({ runtime, instructions, onCopy }: {
         "claude-code": "In Claude Code, open /mcp, choose pony-home, then authenticate.",
         other: "Start OAuth sign-in from your client.",
       }[runtime]} Use this same browser for approval.</p>}
-      <pre><code>{instructions.text}</code></pre>
-      <button type="button" onClick={copy}>{feedback === "Copied." && instructions.kind === "prompt" ? "Copied" : instructions.kind === "prompt" ? "Copy setup prompt" : copyLabels[runtime]}</button>
-      <p role="status">{feedback}</p>
+      {copyControls}
+      </>}
     </>
   );
 }

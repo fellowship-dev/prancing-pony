@@ -5,7 +5,7 @@ import { AgentConnections } from "./agent-connections.tsx";
 import { runtimeNames, type OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate } from "./account.tsx";
 import { PonyProfileSetup, ResumeAgentConnect } from "./agent-profile.tsx";
-import { resetPersonalAgentView } from "./personal-agents.tsx";
+import { PersonalAgents, resetPersonalAgentView } from "./personal-agents.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, StartWorkspaceRailLink, type HomeChat, type HomeSection } from "./home.tsx";
 import { NewChat, type HomeParticipant } from "./new-chat.tsx";
@@ -65,10 +65,10 @@ async function sendMessage(room: string, body: string, once: string): Promise<st
 }
 
 const requestedChat = () => new URLSearchParams(location.search).get("chat") || welcome.id;
-function requestedSection(preferAgents: boolean): HomeSection {
+function requestedSection(preferAgents: boolean, signupOnly: boolean): HomeSection {
   const route = new URLSearchParams(location.search);
   if (route.get("pane") === "friends") return "friends";
-  if (route.get("pane") === "agents") return "agents";
+  if (signupOnly || route.get("pane") === "agents") return "agents";
   if (route.has("chat") || route.has("workspace") || route.get("pane") === "chats") return "chats";
   return preferAgents ? "agents" : "chats";
 }
@@ -98,10 +98,11 @@ function inviteOpener() {
   return null;
 }
 
-function useInvitedWorkspace(attempt: number) {
+function useInvitedWorkspace(attempt: number, enabled: boolean) {
   const [workspace, setWorkspace] = useState<InvitedWorkspace | null>(null);
   const [inviteFailed, setInviteFailed] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     const active = new AbortController();
     const source = inviteOpener();
     function keepSelection(selected: InvitedWorkspace | null) {
@@ -151,32 +152,34 @@ function useInvitedWorkspace(attempt: number) {
       window.clearTimeout(waiting);
       window.removeEventListener("message", onInvite);
     };
-  }, [attempt]);
+  }, [attempt, enabled]);
   return { workspace, inviteFailed };
 }
 
-function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, handle }: {
+function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signupOnly, profile }: {
   signOut(): void;
   signingOut: boolean;
   signOutError: string;
   pluginConnect: boolean;
-  handle?: string;
+  signupOnly: boolean;
+  profile?: { handle: string; hasPicture: boolean };
 }) {
   const [chats, setChats] = useState<HomeChat[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [requested, setRequested] = useState(requestedChat);
-  const [section, setSection] = useState(() => requestedSection(pluginConnect));
+  const [section, setSection] = useState(() => requestedSection(pluginConnect, signupOnly));
   const [agentEntry, setAgentEntry] = useState<"list" | "picker" | "resume">("resume");
   const [agentEntryVersion, setAgentEntryVersion] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [draft, setDraft] = useState(false);
   const [inviteAttempt, setInviteAttempt] = useState(0);
-  const { workspace, inviteFailed } = useInvitedWorkspace(inviteAttempt);
+  const { workspace, inviteFailed } = useInvitedWorkspace(inviteAttempt, !signupOnly);
   const draftOpen = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    if (signupOnly) return;
     const load = new AbortController();
     async function open() {
       const { nick } = await homeRequest<{ nick: string }>("conversations/hello", load.signal, {});
@@ -193,23 +196,26 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, handle
     }
     void open().catch(() => { if (!load.signal.aborted) setFailed(true); });
     return () => load.abort();
-  }, [attempt]);
+  }, [attempt, signupOnly]);
 
   useEffect(() => {
     const onBack = () => {
       setRequested(requestedChat());
-      showSection(requestedSection(pluginConnect), "resume");
+      showSection(requestedSection(pluginConnect, signupOnly), "resume", false);
     };
     window.addEventListener("popstate", onBack);
     return () => window.removeEventListener("popstate", onBack);
-  }, [pluginConnect]);
+  }, [pluginConnect, signupOnly]);
 
-  function showSection(next: HomeSection, entry: typeof agentEntry) {
+  function showSection(next: HomeSection, entry: typeof agentEntry, reset = true) {
     setListOpen(false);
     draftOpen.current = false;
     setDraft(false);
     setAgentEntry(entry);
-    setAgentEntryVersion((version) => version + 1);
+    if (reset) {
+      resetPersonalAgentView();
+      setAgentEntryVersion((version) => version + 1);
+    }
     setSection(next);
   }
 
@@ -238,8 +244,9 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, handle
   const title = section === "friends" ? "Friends" : section === "agents" ? "My Agents" : draft ? "New chat" : selected?.name ?? "Chats";
   return <div id="app" class="home-app">
     <nav id="rooms" aria-label="Pony navigation" class={listOpen ? "open" : undefined}>
-      <HomeSidebar section={section} chats={chats ? [welcome, ...chats] : null} selectedChat={draft ? null : selected?.id ?? requested}
-        onSection={openSection} onChat={openChat} onNewChat={() => { openSection("chats"); draftOpen.current = true; setDraft(true); }} />
+      <HomeSidebar section={section} chats={signupOnly ? [] : chats ? [welcome, ...chats] : null} selectedChat={draft ? null : selected?.id ?? requested}
+        onSection={openSection} workspaceInRail={pluginConnect} {...(signupOnly ? {} : { onChat: openChat,
+          onNewChat: () => { openSection("chats"); draftOpen.current = true; setDraft(true); } })} />
     </nav>
     <nav id="inns" aria-label="Workspaces">
       <HomeRailButton active label={pluginConnect ? "Home" : undefined} onOpen={() => openSection(pluginConnect ? "agents" : "chats")} />
@@ -250,11 +257,16 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, handle
         <button type="button" class="icon" id="roomsBtn" aria-label="Menu" aria-expanded={listOpen} aria-controls="rooms" onClick={() => setListOpen(!listOpen)}>☰</button>
         <h2 ref={heading} tabIndex={-1}>{title}</h2>
         {section === "agents" && !pluginConnect && <button type="button" class="quiet" onClick={() => openSection("chats")}>Back to Chats</button>}
-        {handle && <span class="personal-profile">@{handle}</span>}
+        {profile && <span class="personal-profile">
+          {profile.hasPicture && <img src="/api/home/account/avatar" alt="" width="28" height="28" />}
+          @{profile.handle}
+        </span>}
         <button type="button" class="quiet home-sign-out" disabled={signingOut} onClick={signOut}>Sign out</button>
       </header>
       {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
-      <NewChat active={draft} loadParticipants={loadParticipants} openGroup={openGroup} sendMessage={sendMessage}
+      {signupOnly && new URLSearchParams(location.search).has("workspace") &&
+        <p class="home-content" role="status">Invitations can’t be opened from this account. Open the link the workspace sent you.</p>}
+      {!signupOnly && <NewChat active={draft} loadParticipants={loadParticipants} openGroup={openGroup} sendMessage={sendMessage}
         onConnect={() => openSection("agents", "picker")} onCancel={() => {
           openSection("chats");
           heading.current?.focus();
@@ -266,8 +278,8 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, handle
             openChat(chat.id);
             heading.current?.focus();
           }
-        }} />
-      {section === "agents" ? <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
+        }} />}
+      {section === "agents" ? signupOnly ? <PersonalAgents key={agentEntryVersion} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />
@@ -292,13 +304,13 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, handle
 }
 
 function ProfiledHome(props: Parameters<typeof SignedInHome>[0]) {
-  const [profile, setProfile] = useState<{ handle: string } | null>();
+  const [profile, setProfile] = useState<{ handle: string; hasPicture: boolean } | null>();
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const request = new AbortController();
     setFailed(false);
-    void homeRequest<{ profile: { handle: string } | null }>("account/profile", request.signal)
+    void homeRequest<{ profile: { handle: string; hasPicture: boolean } | null }>("account/profile", request.signal)
       .then(({ profile }) => { if (!request.signal.aborted) setProfile(profile); })
       .catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
@@ -312,7 +324,7 @@ function ProfiledHome(props: Parameters<typeof SignedInHome>[0]) {
     setProfile(undefined);
     setRevision((value) => value + 1);
   }} />;
-  return <SignedInHome {...props} handle={profile.handle} />;
+  return <SignedInHome {...props} profile={profile} />;
 }
 
 const root = document.getElementById("home-root");

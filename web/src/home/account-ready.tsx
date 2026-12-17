@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "preact/hooks";
-import { PersonalAgents } from "./personal-agents.tsx";
 
 import { startWorkspaceUrl } from "./home.tsx";
 
@@ -9,16 +8,14 @@ export function Brand() {
 
 interface AccountReadyProps {
   created: boolean;
-  pluginConnect: boolean;
   busy: boolean;
   error: string;
   signOut(): void;
 }
 
-export function AccountReady({ created, pluginConnect, busy, error, signOut }: AccountReadyProps) {
+export function AccountReady({ created, busy, error, signOut }: AccountReadyProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
-  if (pluginConnect) return <PersonalAgents signOut={signOut} busy={busy} signOutError={error} />;
   return <main class="home-account">
     <section class="doorCard" aria-labelledby="home-ready-heading">
       <Brand />

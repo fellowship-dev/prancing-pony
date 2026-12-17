@@ -92,3 +92,4 @@
 .home-agent-steps [aria-current] { color: var(--text); font-weight: 600; }
 @keyframes pony-setup-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .home-agent-dialog[open] { animation: none; } }
+.home-open-codex { display: inline-flex; align-items: center; width: fit-content; min-height: 44px; padding-inline: var(--space-3); text-decoration: none; }
