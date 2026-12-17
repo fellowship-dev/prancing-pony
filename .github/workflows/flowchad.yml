@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      FLOWCHAD: a33e47f04380ec9595c625f8c93be12b388ec98c
+      FLOWCHAD: 4f54259c1514956cf5e657ccd69835819517be15
       SKILLS: .flowchad/flowchad/.flowchad/skills
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
       ESBUILD_DIR: ${{ github.workspace }}/../tools
