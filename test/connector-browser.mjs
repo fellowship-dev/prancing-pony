@@ -132,7 +132,7 @@ try {
     await cdp("Page.navigate", { url: local + "/oauth/authorize?" + params });
     await onScreen(heading("Connect an agent"), name + " opens the plugin entry");
     await click("a", "Continue");
-    await onScreen("!!document.querySelector('.doorCard a')", name + " can resume sign-in");
+    await onScreen("!!document.querySelector('.doorCard a[href^=\"/workspaces/agent\"]')", name + " can resume sign-in");
     assert.match(await call("document.body.textContent"), /wrong-fixture-account/);
     await click("a", "Continue");
     await onScreen(heading("Choose an agent"), name + " opens the owner choice");
@@ -140,11 +140,11 @@ try {
     await click("button", "Switch account");
     await onScreen("!!document.querySelector('#home-sign-in-email')", name + " can switch accounts");
     await call("document.querySelector('#home-sign-in-email').value = 'owner@example.test'");
-    await click("button", "Send code");
+    await click("button", "Email me a code");
     await onScreen("!!document.querySelector('#home-sign-in-code')", name + " can verify a new account");
     await call("document.querySelector('#home-sign-in-code').value = '123456'");
-    await click("button", "Sign in");
-    await onScreen("!!document.querySelector('.doorCard a')", name + " can resume with a different account");
+    await click("button", "Continue");
+    await onScreen("!!document.querySelector('.doorCard a[href^=\"/workspaces/agent\"]')", name + " can resume with a different account");
     await click("a", "Continue");
     await onScreen(heading("Choose an agent"), name + " returns to the owner choice");
     assert.match(await call("document.body.textContent"), /fixture-owner/);

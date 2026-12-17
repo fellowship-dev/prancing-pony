@@ -11,6 +11,15 @@
 .home-account label { display: block; margin-bottom: var(--space-1); }
 .home-account .field { border-color: var(--border-control); }
 .home-account .quiet + .quiet { margin-left: var(--space-3); }
+.home-account .home-brand { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-4); color: var(--text); font: var(--weight-display) var(--text-md)/var(--leading-tight) var(--font-display); }
+.home-account h1:focus { outline: none; }
+.home-account h2 { margin: var(--space-4) 0 0; font-size: var(--text-md); font-weight: 600; }
+.home-account p { overflow-wrap: anywhere; }
+.home-account strong { color: var(--text); font-weight: 600; }
+.home-account a { color: var(--text-link); text-underline-offset: 3px; }
+.home-account a.primary { display: flex; align-items: center; justify-content: center; color: var(--text-on-accent); text-decoration: none; }
+.home-account .home-account-note { margin: var(--space-4) 0 0; font-size: var(--text-sm); }
+.home-account .home-account-leave { display: block; margin-top: var(--space-4); }
 .home-account [role="status"]:not(:empty),
 .home-account-error:not(:empty) { margin-top: var(--space-2); }
 .home-account-error { color: var(--negative); }

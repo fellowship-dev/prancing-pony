@@ -40,7 +40,7 @@ if (home) {
   writeFileSync(at(output + "/home.html"), head + `<meta name="robots" content="noindex">
 <script type="module" src="/app/home.js"></script>
 </head><body><div id="home-root">
-<main class="home-account"><div class="doorCard">Opening Home…<noscript> Enable JavaScript to sign in.</noscript></div></main>
+<main class="home-account"><div class="doorCard">Opening The Prancing Pony…<noscript> Turn on JavaScript to create an account or sign in.</noscript></div></main>
 </div></body></html>
 `);
   console.log(`built ${site}: Home and its page assets`);

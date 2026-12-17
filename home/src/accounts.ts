@@ -15,8 +15,15 @@ const MAX_BODY = 2048;
 export interface HomeAccountConfig {
   origin: string;
   key: string;
-  sendCode(letter: { to: string; code: string; challengeId: string }): Promise<void>;
+  sendCode(letter: { to: string; code: string; challengeId: string; sentAt: number; expiresAt: number }): Promise<void>;
 }
+
+const clock = (at: number): string => new Date(at).toISOString().slice(11, 16) + " UTC";
+
+export const signInLetter = (code: string, sentAt: number, expiresAt: number) => ({
+  subject: `Your Prancing Pony code, sent ${clock(sentAt)}`,
+  text: `Your Prancing Pony code is ${code}.\n\nType it on the page where you asked for it. It works until ${clock(expiresAt)}.\n\nIf you asked more than once, only the newest code works. If you didn't ask for it, ignore this email.\n\nThe Prancing Pony`,
+});
 
 const randomToken = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
@@ -101,7 +108,7 @@ export class HomeAccounts {
   }
 
   private async send(request: Request, trustedNetwork: string, now: () => number): Promise<Response> {
-    if (!trustedNetwork) return answer(503, { error: "Code delivery is unavailable." });
+    if (!trustedNetwork) return answer(503, { error: "We couldn’t send the code. Try again in a minute." });
     const email = emailIn(await fieldsOf(request));
     const existing = browserOf(request);
     const token = existing || randomToken();
@@ -114,16 +121,17 @@ export class HomeAccounts {
       this.hash("network-limit", networkOf(trustedNetwork)),
     ]);
     const proof = await this.hash("proof", challengeId + ":" + browser + ":" + code);
-    const issued = this.store.issue(browser, !existing, challengeId, address, proof, bucket, network, now());
-    if (issued === 401) return answer(401, { error: "This browser attempt has ended. Start again.", restart: true });
-    if (issued === 409) return answer(409, { error: "Sign out before requesting another code." });
-    if (issued === 429) return answer(429, { error: "Too many codes requested. Try again later." });
+    const sentAt = now();
+    const issued = this.store.issue(browser, !existing, challengeId, address, proof, bucket, network, sentAt);
+    if (issued === 401) return answer(401, { error: "That request timed out. Enter your email again.", restart: true });
+    if (issued === 409) return answer(409, { error: "You’re already signed in on this browser. Reload the page." });
+    if (issued === 429) return answer(429, { error: "Too many codes requested. Wait an hour, then ask again." });
     try {
-      await this.config.sendCode({ to: email.typed, code, challengeId });
+      await this.config.sendCode({ to: email.typed, code, challengeId, sentAt, expiresAt: issued.expiresAt });
     } catch {
-      return answer(503, { error: "Code delivery is unavailable. Try again later." });
+      return answer(503, { error: "We couldn’t send the email. Check the address and try again." });
     }
-    if (!this.store.markSent(browser, challengeId, now())) return answer(409, { error: "This request has ended. Ask for a new code." });
+    if (!this.store.markSent(browser, challengeId, now())) return answer(409, { error: "That request timed out. Ask for a new code." });
     const response = answer(202, { challengeId, expiresAt: issued.expiresAt });
     return existing ? response : withBrowser(response, token, PROOF_MS);
   }
@@ -133,14 +141,14 @@ export class HomeAccounts {
     const code = textIn(body, "code");
     const challenge = textIn(body, "challengeId");
     const browser = browserOf(request);
-    const denied = () => answer(401, { error: "That code is invalid or has expired." });
+    const denied = () => answer(401, { error: "That code didn’t work. Type the code from the newest email, or ask for a new one." });
     if (!browser || !TOKEN.test(challenge) || !/^\d{6}$/.test(code)) return denied();
 
     const newToken = randomToken();
     const [hash, newHash] = await Promise.all([this.hash("browser", browser), this.hash("browser", newToken)]);
     const given = await this.hash("proof", challenge + ":" + hash + ":" + code);
     const result = this.store.redeem(hash, challenge, newHash, crypto.randomUUID(), now(), (expected) => sameText(expected, given));
-    if (result === 429) return answer(429, { error: "Too many guesses. Ask for a new code." });
+    if (result === 429) return answer(429, { error: "Too many wrong codes. Ask for a new code." });
     if (result === 401) return denied();
     return withBrowser(answer(200, { accountId: result.accountId }), newToken, SESSION_MS);
   }
@@ -148,7 +156,7 @@ export class HomeAccounts {
   async handle(request: Request, trustedNetwork: string, now: () => number = Date.now): Promise<Response> {
     const path = new URL(request.url).pathname;
     const method = request.method;
-    if (!this.atHome(request, method !== "GET")) return answer(403, { error: "Home origin required." });
+    if (!this.atHome(request, method !== "GET")) return answer(403, { error: "Open this page at its own address and try again." });
     try {
       if (method === "POST" && path === PREFIX + "code") return await this.send(request, trustedNetwork, now);
       if (method === "POST" && path === PREFIX + "verify") return await this.verify(request, now);
@@ -159,12 +167,12 @@ export class HomeAccounts {
       }
       if (method === "GET" && path === PREFIX + "session") {
         const principal = await this.authenticate(request, now);
-        return principal ? answer(200, { accountId: principal.accountId }) : answer(401, { error: "Sign in to Home." });
+        return principal ? answer(200, { accountId: principal.accountId }) : answer(401, { error: "Sign in to your account." });
       }
       return answer(404, { error: "not found" });
     } catch (error) {
       if (error instanceof Refused) return answer(error.status, { error: error.message });
-      return answer(503, { error: "Home accounts are unavailable." });
+      return answer(503, { error: "Accounts are unavailable right now. Try again." });
     }
   }
 }

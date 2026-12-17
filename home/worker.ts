@@ -11,7 +11,7 @@ import { HttpError, sha256 } from "../src/records.ts";
 import { answer, Refused } from "../start/src/http.ts";
 import { send } from "../start/src/mail.ts";
 import type { Mailer } from "../start/src/env.ts";
-import { browserOf, fieldsOf, HomeAccounts, isHomeAccountPath } from "./src/accounts.ts";
+import { browserOf, fieldsOf, HomeAccounts, isHomeAccountPath, signInLetter } from "./src/accounts.ts";
 
 type HomeEnv = Env & {
   HOME_ENABLED?: string;
@@ -68,7 +68,7 @@ type Inventory = { status: 200; agents: HomeAgentInventory[] } | { status: 401 |
 const homeResource = (env: HomeEnv) => env.HOME_ORIGIN + "/api/home/mcp";
 
 const missing = () => answer(404, { error: "not found" });
-const unavailable = () => answer(503, { error: "Home is unavailable." });
+const unavailable = () => answer(503, { error: "The Prancing Pony is unavailable right now. Try again." });
 const enabled = (env: HomeEnv) =>
   env.HOME_SIGNUP_ONLY !== "true" && env.HOME_ENABLED === "true" && env.HOME_STORAGE === "true";
 const signupOnly = (env: HomeEnv) => env.HOME_SIGNUP_ONLY === "true" && env.HOME_STORAGE === "true";
@@ -208,11 +208,9 @@ export class HomeAccountDirectory extends DurableObject {
     this.#accounts = new HomeAccounts(ctx.storage, {
       origin: env.HOME_ORIGIN,
       key: env.HOME_ACCOUNT_KEY,
-      async sendCode({ to, code }) {
-        await send({ EMAIL: env.HOME_EMAIL, MAIL_FROM: env.HOME_MAIL_FROM, MAIL_REPLY_TO: env.HOME_MAIL_REPLY_TO }, to, {
-          subject: "Your Pony Home sign-in code",
-          text: `Your Home code is ${code}. It works for 10 minutes. If you didn't ask for it, ignore this email.`,
-        });
+      async sendCode({ to, code, sentAt, expiresAt }) {
+        await send({ EMAIL: env.HOME_EMAIL, MAIL_FROM: env.HOME_MAIL_FROM, MAIL_REPLY_TO: env.HOME_MAIL_REPLY_TO }, to,
+          signInLetter(code, sentAt, expiresAt));
       },
     });
   }
@@ -234,7 +232,7 @@ export class HomeAccountDirectory extends DurableObject {
         request.headers.has("upgrade") || installation.expires <= Date.now()) return missing();
     try {
       const session = await this.#accounts.authenticate(request);
-      if (!session) return answer(401, { error: "Sign in to Home." });
+      if (!session) return answer(401, { error: "Sign in to your account." });
       const fields = await fieldsOf(request);
       const store = directory(env);
       const existing = typeof fields.id === "string" ? await store.homeAgentFor(installation.id) : null;
@@ -286,7 +284,7 @@ export class HomeAccountDirectory extends DurableObject {
         request.headers.has("upgrade") || installation.expires <= Date.now()) return missing();
     try {
       const session = await this.#accounts.authenticate(request);
-      if (!session) return answer(401, { error: "Sign in to Home." });
+      if (!session) return answer(401, { error: "Sign in to your account." });
       const fields = await fieldsOf(request);
       if (fields.consent !== "management") return missing();
       const verified = await this.verifiedSeatLink(session.accountId, installation, fields);
@@ -391,7 +389,7 @@ export class HomeAccountDirectory extends DurableObject {
   async disconnectAgent(request: Request): Promise<Response> {
     if (!enabled(this.env)) return missing();
     const session = await this.#accounts?.authenticate(request);
-    if (!session) return answer(401, { error: "Sign in to Home." });
+    if (!session) return answer(401, { error: "Sign in to your account." });
     const { id } = await fieldsOf(request);
     return typeof id === "string" && await directory(this.env).disconnectHomeAgent(session.accountId, id)
       ? answer(200, { disconnected: true }) : missing();
@@ -403,7 +401,7 @@ export class HomeAccountDirectory extends DurableObject {
     if (!this.#accounts || !browserEnabled(env, url) || request.headers.has("upgrade")) return missing();
     if (url.pathname === "/api/home/agents/start" && request.method === "POST" && !url.search) {
       const session = await this.#accounts.authenticate(request);
-      if (!session) return answer(401, { error: "Sign in to Home." });
+      if (!session) return answer(401, { error: "Sign in to your account." });
       const details = agentDetails(await fieldsOf(request));
       return details ? answer(200, { accountId: session.accountId, ...details })
         : answer(400, { error: "Choose an agent name and runtime." });
@@ -433,7 +431,7 @@ export class HomeAccountDirectory extends DurableObject {
     try {
       const input = await fieldsOf(request, 16 * 1024);
       const session = await this.#accounts.authenticate(request);
-      if (!session) return answer(401, { error: "Sign in to Home." });
+      if (!session) return answer(401, { error: "Sign in to your account." });
       if (Object.keys(input).some((name) => !allowed.includes(name))) return answer(400, { error: "Unknown conversation field." });
       const owner = await directory(env).provisionHomeHolder(session.accountId);
       if (!owner) return unavailable();

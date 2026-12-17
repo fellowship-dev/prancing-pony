@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HomeAccounts } from "../home/src/accounts.ts";
+import { HomeAccounts, signInLetter } from "../home/src/accounts.ts";
 import { namespace } from "./inn.mjs";
 import { startWorld } from "./start-world.mjs";
 
@@ -233,4 +233,41 @@ test("Home rejects oversized requests and refuses code delivery without a truste
   world.network("");
   assert.equal((await world.call("code", null, { email })).status, 503);
   assert.deepEqual(world.letters, []);
+});
+
+test("the code email says when it was sent and when it stops working, without the code in its subject", async () => {
+  const world = fixture();
+  const first = await world.send();
+  world.advance(3 * minute);
+  const second = await world.send(email, first.cookie);
+  const [early, late] = world.letters.map(({ code, sentAt, expiresAt }) => signInLetter(code, sentAt, expiresAt));
+  assert.equal(early.subject, "Your Prancing Pony code, sent 08:00 UTC");
+  assert.equal(late.subject, "Your Prancing Pony code, sent 08:03 UTC");
+  assert.match(early.text, new RegExp("^Your Prancing Pony code is " + first.code + "\\."));
+  assert.match(early.text, /It works until 08:10 UTC\./);
+  assert.match(late.text, /It works until 08:10 UTC\./, "a second code does not extend the ten minutes");
+  assert.match(late.text, /only the newest code works/);
+  for (const letter of [early, late]) {
+    assert.doesNotMatch(letter.subject, /\d{6}/);
+    assert.doesNotMatch(letter.subject + letter.text, /\bHome\b/);
+  }
+  assert.equal((await world.verify(first)).status, 401);
+  assert.equal((await world.verify(second)).status, 200);
+});
+
+test("a refused code or request says what to do next and never names Home", async () => {
+  const world = fixture();
+  const proof = await world.send();
+  const wrong = await world.verify({ ...proof, code: proof.code === "000000" ? "000001" : "000000" });
+  assert.equal(wrong.status, 401);
+  const said = [(await wrong.json()).error, (await (await world.call("session")).json()).error];
+  assert.match(said[0], /Type the code from the newest email, or ask for a new one\./);
+  assert.equal(said[1], "Sign in to your account.");
+  for (let n = 0; n < 2; n++) await world.send(email, proof.cookie);
+  const limited = await world.call("code", proof.cookie, { email });
+  assert.equal(limited.status, 429);
+  said.push((await limited.json()).error);
+  assert.match(said[2], /Wait an hour, then ask again\./);
+  said.push((await (await world.call("session", null, undefined, { origin: "https://other.example" })).json()).error);
+  for (const words of said) assert.doesNotMatch(words, /\bHome\b|invalid/);
 });

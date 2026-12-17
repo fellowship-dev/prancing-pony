@@ -107,9 +107,9 @@ try {
     assert.ok(body?.error === error, `${path}: unexpected response body`);
   }
 
-  await expect("CONNECTOR", 401, "Sign in to Home.");
+  await expect("CONNECTOR", 401, "Sign in to your account.");
   // A well-formed unknown cookie reaches the real SQLite session lookup.
-  await expect("CONNECTOR", 401, "Sign in to Home.", { cookie: "__Host-pony-home=" + "ab".repeat(32) });
+  await expect("CONNECTOR", 401, "Sign in to your account.", { cookie: "__Host-pony-home=" + "ab".repeat(32) });
   await expect("HOME_DEFAULT", 404, "not found");
   await expect("HOME_NAMED", 404, "not found");
   console.log("Home RPC and SQLite session lookup answered 401. Both Home HTTP handlers answered 404.");

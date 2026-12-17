@@ -55,7 +55,7 @@ function accountFixture() {
         result = { challengeId: "fixture-challenge-" + issued, expiresAt: Date.now() + (issued === 1 ? 0 : 60_000) };
       } else if (action === "verify" && (body.code !== code || body.challengeId !== "fixture-challenge-" + issued)) {
         status = 401;
-        result = { error: "That code is invalid or has expired." };
+        result = { error: "That code didn’t work. Type the code from the newest email, or ask for a new one." };
       } else if (action === "verify") {
         await new Promise((resolve) => setTimeout(resolve, 200));
         signedIn = !revokeOnVerify;
@@ -363,32 +363,49 @@ try {
         const emailReady = '!!document.querySelector("input[type=email]")';
         const codeReady = '!!document.querySelector("input[autocomplete=one-time-code]")';
         const storage = () => run("Object.values(sessionStorage)");
+        const shown = () => run('document.querySelector("main").innerText');
+        const pendingId = 'JSON.parse(sessionStorage.getItem("pony.home.challenge") || "{}").id';
+        const fits = async () => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
         await load("?account", emailReady);
-        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        assert.equal(await run('document.querySelector("main h1").textContent'), "Create an account or sign in");
+        assert.match(await shown(), /^The Prancing Pony\n/);
+        assert.match(await shown(), /An account is free\. Enter your email and we’ll send you a six-digit code\. There is no password\. New or returning, it’s the same step\./);
+        assert.deepEqual(await run('[...document.querySelectorAll("main a")].map(link => [link.textContent, link.href])'), [
+          ["terms", "https://prancingpony.chat/terms"], ["privacy policy", "https://prancingpony.chat/privacy"],
+          ["About The Prancing Pony", "https://prancingpony.chat/"],
+        ]);
+        assert.doesNotMatch(await shown(), /\bHome\b/);
+        await fits();
         await shot(`home-sign-in-${width}`);
         await fill("input[type=email]", email);
-        await click("main", "Send code");
-        await until('document.querySelector("main").innerText.includes("Your code has expired.")');
-        await click("main", "Resend code");
-        await until(`${codeReady} && sessionStorage.getItem("pony.home.challenge") === "fixture-challenge-2"`);
-        assert.deepEqual(await storage(), ["fixture-challenge-2"]);
+        await click("main", "Email me a code");
+        await until('document.querySelector("main").innerText.includes("That code has run out. Ask for a new one.")');
+        await click("main", "Send a new code");
+        await until(`${codeReady} && ${pendingId} === "fixture-challenge-2"`);
+        assert.deepEqual((await storage()).map(kept => Object.keys(JSON.parse(kept)).sort()), [["email", "expiresAt", "id", "sentAt"]]);
         await load("?account", codeReady);
-        assert.equal(await run('document.querySelector("main").innerText.includes("rowan@")'), false);
+        assert.equal(await run('document.querySelector("main h1").textContent'), "Check your email");
+        assert.match(await shown(), /We sent a six-digit code to rowan@example\.test at \d{1,2}:\d\d[^.]*\. It works until \d{1,2}:\d\d[^.]*\./);
+        assert.match(await shown(), /Look in your spam folder\. If you asked more than once, use the newest email\./);
+        assert.doesNotMatch(await shown(), /\bHome\b/);
+        await fits();
         await shot(`home-enter-code-${width}`);
         await fill("input[autocomplete=one-time-code]", "654321");
-        await click("main", "Sign in");
-        await until('document.querySelector("[role=alert]").textContent.includes("invalid")');
+        await click("main", "Continue");
+        await until('document.querySelector("[role=alert]").textContent.includes("That code didn’t work. Type the code from the newest email")');
         assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "true");
-        await click("main", "Resend code");
-        await until(emailReady);
-        await fill("input[type=email]", email);
-        await click("main", "Send code");
-        await until(codeReady);
+        assert.equal(await run('document.querySelector("#home-sign-in-code").value'), "");
+        assert.equal(await run('document.activeElement === document.querySelector("#home-sign-in-code")'), true);
+        await fits();
+        await shot(`home-wrong-code-${width}`);
+        await click("main", "Send a new code");
+        await until(`${codeReady} && ${pendingId} === "fixture-challenge-3"`);
+        await until('document.querySelector("main div[role=status]").textContent === "New code sent. The older one no longer works."');
         await fill("input[autocomplete=one-time-code]", code);
         await run(`(() => {
           const form = document.querySelector("main form");
           form.requestSubmit();
-          ${pick("main", "Resend code")}.click();
+          ${pick("main", "Send a new code")}.click();
           form.requestSubmit();
         })()`);
         await until('document.querySelector("main").innerText.includes("private welcome chat")');
@@ -398,6 +415,7 @@ try {
         await load("?account", '!!document.querySelector("#inns button")');
         await click("main", "Sign out");
         await until(emailReady);
+        await until('document.querySelector("main div[role=status]").textContent === "You’re signed out."');
         assert.deepEqual(mock.requests.map(({ action, method, body }) => [action, method, body]), [
           ["session", "GET", ""],
           ["code", "POST", { email }],
@@ -415,11 +433,11 @@ try {
         assert.ok(mock.requests.filter(({ method }) => method === "POST").every(({ origin }) => origin === new URL(page.address).origin));
         mock.revokeNextVerification();
         await fill("input[type=email]", email);
-        await click("main", "Send code");
+        await click("main", "Email me a code");
         await until(codeReady);
         await fill("input[autocomplete=one-time-code]", code);
-        await click("main", "Sign in");
-        await until('document.querySelector("[role=alert]").textContent.includes("That session ended")');
+        await click("main", "Continue");
+        await until('document.querySelector("[role=alert]").textContent.includes("That sign-in didn’t finish. Ask for a new code.")');
         assert.equal(await run(emailReady), true);
         assert.equal(await run('!!document.querySelector("#inns button")'), false);
         assert.deepEqual(await storage(), []);
@@ -435,19 +453,68 @@ try {
         const ready = '!!document.querySelector("main .home-welcome")';
         service.edge.HOME_SIGNUP_ONLY = "true";
         service.env.HOME_SIGNUP_ONLY = "true";
-        await visit("", emailReady);
+        const go = async (path, ready) => {
+          const prior = await run("performance.timeOrigin");
+          await cdp("Page.navigate", { url: new URL(path, canonical.address).href });
+          await until(`performance.timeOrigin !== ${prior} && (${ready})`);
+        };
+        const title = (words) => `document.querySelector("main h1")?.textContent === ${JSON.stringify(words)}`;
+        const cardLook = () => run(`(() => {
+          const card = getComputedStyle(document.querySelector(".doorCard")), page = getComputedStyle(document.querySelector("main"));
+          return [card.backgroundColor, card.borderRadius, page.backgroundColor, getComputedStyle(document.querySelector("main h1")).fontFamily].join(" | ");
+        })()`);
+        const follow = (words) => run(`[...document.querySelectorAll("main a")].find(link => link.textContent === ${JSON.stringify(words)}).click()`);
+        await go("/", `location.pathname === "/home" && ${emailReady}`);
+        const look = await cardLook();
+        await go("/login", title("This page isn’t here"));
+        assert.match(await shown(), /^The Prancing Pony\n/);
+        assert.match(await shown(), /The address may be mistyped, or this part of The Prancing Pony isn’t open\./);
+        assert.equal(await cardLook(), look);
+        await fits();
+        await shot(`home-closed-path-${width}`);
+        await go("/workspaces/agents", title("Agents aren’t open yet"));
+        await follow("Create an account or sign in");
+        await until(`location.pathname === "/home" && ${emailReady}`);
         await fill("input[type=email]", address);
-        await click("main", "Send code");
+        await click("main", "Email me a code");
         await until(codeReady);
+        assert.match(await shown(), new RegExp("We sent a six-digit code to " + address.replace(".", "\\.") + " at "));
         const letter = service.letters.findLast(({ to }) => to === address);
+        assert.match(letter.subject, /^Your Prancing Pony code, sent \d\d:\d\d UTC$/);
+        assert.doesNotMatch(letter.subject + letter.text, /\bHome\b/);
         await fill("input[autocomplete=one-time-code]", /\b\d{6}\b/.exec(letter.text)[0]);
-        await click("main", "Sign in");
-        const signedUp = 'document.querySelector("main h1")?.textContent === "Your email is verified"';
+        await click("main", "Continue");
+        const signedUp = title("You’re signed in");
         await until(signedUp);
+        assert.equal(await run('document.activeElement === document.querySelector("main h1")'), true);
         await visit("?chat=private", signedUp);
         assert.equal(await run('!!document.querySelector("#rooms")'), false);
-        assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
+        assert.match(await shown(), /Start a workspace for your team\n.*free for 14 days and needs no card.*asks for your email again\./s);
+        assert.match(await shown(), /If someone sent you an invitation link, open it to join their workspace\./);
+        assert.match(await shown(), /Chatting with your own agents from this account isn’t open yet\./);
+        assert.doesNotMatch(await shown(), /\bHome\b|soon|we’ll email/i);
+        assert.deepEqual(await run('[...document.querySelectorAll("main a, main button")].map(control => [control.textContent, control.href || ""])'), [
+          ["Start a workspace", "https://prancingpony.chat/start"], ["Sign out", ""],
+        ]);
+        assert.equal(await run('document.querySelector("main button").classList.contains("quiet")'), true);
+        await run('document.querySelector("main h1").focus()');
+        for (const words of ["Start a workspace", "Sign out"]) {
+          await key("Tab", 9);
+          assert.equal(await run("document.activeElement.textContent"), words);
+          assert.equal(await run("getComputedStyle(document.activeElement).outlineWidth"), "2px");
+        }
+        assert.equal(await cardLook(), look);
+        await fits();
         await shot(`home-signup-verified-${width}`);
+        await go("/workspaces/agents", title("Agents aren’t open yet"));
+        assert.match(await shown(), /Connecting your own agents to an account isn’t open yet\. There is nothing to set up here for now\./);
+        assert.doesNotMatch(await shown(), /Sign in|\bHome\b/);
+        assert.equal(await cardLook(), look);
+        await fits();
+        await shot(`home-agents-closed-${width}`);
+        await follow("Back to your account");
+        await until(`location.pathname === "/home" && ${signedUp}`);
         delete service.edge.HOME_SIGNUP_ONLY;
         delete service.env.HOME_SIGNUP_ONLY;
         await visit("", ready);

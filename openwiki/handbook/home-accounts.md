@@ -28,7 +28,7 @@ IPv6 requests by /64. Apply edge request limits before forwarding to SQLite.
 | Method and path under `/api/home/account` | Request and result |
 | --- | --- |
 | `POST /code` | Send JSON `{email}`. A `202` returns `{challengeId, expiresAt}`, with expiry in epoch milliseconds, and sets a cookie for a fresh browser attempt. Keep the latest challenge ID with that browser's form. The same entry point serves enrollment and returning sign-in. |
-| `POST /verify` | Send JSON `{challengeId, code}` with the browser cookie. Treat the code as a six-character string. A `200` returns `{accountId}` and a fresh session cookie. |
+| `POST /verify` | Send JSON `{challengeId, code}` with the browser cookie. The code is six digits; keep it as text, since it can start with zero. A `200` returns `{accountId}` and a fresh session cookie. |
 | `GET /session` | Returns `{accountId}` for an active browser session or `401`. |
 | `POST /logout` | Invalidates the presented session and outstanding attempt, clears the cookie and returns `204`. |
 
@@ -64,10 +64,15 @@ membership, grant, participant and socket lifecycle checks belong to their
 own boundaries. An account ID alone conveys no access to an inn, room or
 agent.
 
-The mail adapter receives `{to, code, challengeId}`. Use the recipient and
-code to deliver a Home sign-in message and keep all three values out of logs
-and public responses, except the challenge ID returned to the requesting
-browser. A delivery failure counts against the budget and leaves the
+The mail adapter receives `{to, code, challengeId, sentAt, expiresAt}`.
+`signInLetter(code, sentAt, expiresAt)` in `home/src/accounts.ts` writes the
+one email a person gets: the subject is "Your Prancing Pony code, sent 08:03
+UTC", so a second email can be told from the first, and never holds the
+code; the body gives the code, says to type it on the page where it was
+asked for, when it stops working, and that only the newest code works. A
+second code keeps the first one's deadline: the ten minutes are not
+extended. Keep the recipient, code and challenge ID out of logs and public
+responses, except the challenge ID returned to the requesting browser. A delivery failure counts against the budget and leaves the
 challenge unusable. Home allows three sends per address bucket per hour, five
 per network per hour, 200 per rolling day, and five guesses per proof. The
 address bucket groups plus aliases for rate limiting. Identity retains the
@@ -88,6 +93,57 @@ hosted ingress, actual email delivery and browser cookie handling need their
 own acceptance. The session and request checks follow [OWASP Session
 Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 and [OWASP CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+## What a person sees
+
+The page, the email and every error call this "your account", "Pony" or
+"The Prancing Pony". "Home" is a name in the code, the routes and the
+settings only; no screen, title, email or error says it.
+
+`/home` is one entry for new and returning people, drawn by
+`web/src/home/account.tsx`:
+
+- **Email.** "Create an account or sign in", then that an account is free,
+  that a six-digit code comes by email, that there is no password and that
+  new and returning people take the same step. The button is **Email me a
+  code**. Under it are links to the site's terms, privacy policy and front
+  page.
+- **Code.** "Check your email" names the address, the time the code was
+  sent and the time it stops working, both in the reader's own clock. The
+  button is **Continue**. A refused code empties the field, keeps the
+  cursor in it and says to use the newest email or ask for a new code.
+  **Send a new code** sends to the same address; **Use a different email**
+  goes back. The page keeps the challenge ID, the address and the two times
+  in `sessionStorage` under `pony.home.challenge`, for that tab only, so a
+  reload (a phone coming back from its mail app) shows the same screen. It
+  removes them on sign-in, on sign-out and when the server ends the attempt.
+- **Signed in, in signup-only mode.** `web/src/home/account-ready.tsx` says
+  the account is ready and gives the two things a person can do today: a
+  link to start a hosted workspace at `https://prancingpony.chat/start`
+  (its own sign-up, 14 days free), and a sentence about opening an
+  invitation link. One line says chatting with your own agents from the
+  account is not open, with no promise. **Sign out** is the quiet last
+  control, and signing out says "You’re signed out."
+
+The account stores the address only as a keyed digest, so no screen can
+show which address is signed in after the code is used.
+
+With the account open (`HOME_SIGNUP_ONLY=true`, or `HOME_ENABLED=true`, and
+the assets bound) the connector also:
+
+- sends `GET /` to `/home`;
+- answers a browser's `GET` of any path it does not serve with a small page
+  in the same look, "This page isn’t here", and a link to `/home`. The
+  status stays 404. A request that does not ask for `text/html`, any other
+  method, and every `/api/` and `/mcp` answer are unchanged, so a script
+  learns nothing new about closed features;
+- answers `GET /workspaces/agents`, while `HOME_PLUGIN_CONNECT` is off, with
+  "Agents aren’t open yet" in the same look and a link back to `/home`,
+  signed in or not, with status 404.
+
+With the account closed, `/`, unknown paths and `/home` answer an empty 404
+as before. `connector/src/page.ts` draws these pages with `accountPage`,
+from the stylesheet `/app/page.css` that `/home` uses.
 
 ## Connector and conversation routes
 

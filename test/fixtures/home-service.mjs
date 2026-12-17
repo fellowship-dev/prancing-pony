@@ -33,7 +33,7 @@ export function homeServiceFixture() {
     assert.equal(sent.status, 202);
     const { challengeId } = await sent.json();
     const letter = letters.findLast(({ to }) => to === email.toLowerCase());
-    assert.match(letter.text, /10 minutes/);
+    assert.match(letter.text, /It works until \d\d:\d\d UTC\./);
     const code = /\b\d{6}\b/.exec(letter.text)[0];
     const verified = await call("account/verify", cookieOf(sent), { challengeId, code });
     assert.equal(verified.status, 200);

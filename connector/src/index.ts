@@ -6,7 +6,7 @@ import { INSTRUCTIONS } from "../../src/mcp.ts";
 import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
 import { HttpError, sha256 } from "../../src/records.ts";
 import { ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
-import { form, heading, link, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
+import { accountPage, BRAND, form, heading, link, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
@@ -55,7 +55,7 @@ const redirect = (location: string): Response => new Response(null, { status: 30
 const json = (body: object, status = 200, headers: Record<string, string> = {}): Response =>
   Response.json(body, { status, headers: { ...PRIVATE, ...headers } });
 
-const homeAgentError = (status: 401 | 404): Response => json({ error: status === 401 ? "Sign in to Home." : "not found" }, status);
+const homeAgentError = (status: 401 | 404): Response => json({ error: status === 401 ? "Sign in to your account." : "not found" }, status);
 
 const rpc = (id: unknown, result: object): Response => json({ jsonrpc: "2.0", id, result });
 
@@ -128,15 +128,29 @@ async function seatLinkDoor(request: Request, env: ConnectorEnv, url: URL): Prom
   return response?.ok ? redirect(back) : response ?? homeAgentError(404);
 }
 
-async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
+async function accountSession(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
   const cookie = request.headers.get("cookie") ?? "";
   if (!cookie.includes("__Host-pony-home=")) return;
   const session = await home.browser(new Request(origin + "/api/home/account/session", {
     headers: { cookie, origin },
   }), "");
-  if (!session.ok) return;
-  const { accountId, signupOnly } = await session.json();
-  return !signupOnly && typeof accountId === "string" ? accountId : undefined;
+  return session.ok ? session.json() : undefined;
+}
+
+async function signedInHomeAccount(home: NonNullable<ConnectorEnv["HOME_BROWSER"]>, request: Request, origin: string) {
+  const session = await accountSession(home, request, origin);
+  return session && !session.signupOnly && typeof session.accountId === "string" ? session.accountId : undefined;
+}
+
+const ACCOUNT = "/home";
+const signUpOpen = (env: ConnectorEnv) => !!homeAccountBinding(env) && !!env.HOME_ASSETS;
+const toAccount = (signedIn: boolean) => link(ACCOUNT, signedIn ? "Back to your account" : "Create an account or sign in");
+
+function notHere(request: Request, env: ConnectorEnv): Response {
+  const browsing = request.method === "GET" && (request.headers.get("accept") ?? "").includes("text/html");
+  if (!browsing || !signUpOpen(env)) return new Response(null, { status: 404, headers: PRIVATE });
+  return accountPage("This page isn’t here", paragraph("The address may be mistyped, or this part of " + BRAND + " isn’t open.")
+    + toAccount(false), 404);
 }
 
 async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -284,6 +298,12 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
 
 async function manageAgentConnections(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const home = pluginHomeBinding(env);
+  const account = homeAccountBinding(env);
+  if (!home && account && signUpOpen(env) && request.method === "GET") {
+    const signedIn = !!await accountSession(account, request, url.origin).catch(() => undefined);
+    return accountPage("Agents aren’t open yet", paragraph("Connecting your own agents to an account isn’t open yet. There is nothing to set up here for now.")
+      + toAccount(signedIn), 404);
+  }
   const owner = home && !url.search && await home.connectOwner(request);
   if (!owner) return page("Agent connections", paragraph("Sign in to Pony to manage your agent connections.") + link("/home", "Open Pony"), 401);
   const store = current(env);
@@ -431,9 +451,7 @@ function isHomeAsset(path: string): boolean {
 }
 
 async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
-  if (!homeAccountBinding(env) || !env.HOME_ASSETS) {
-    return new Response(null, { status: 404, headers: PRIVATE });
-  }
+  if (!signUpOpen(env)) return notHere(request, env);
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(null, { status: 405, headers: { ...PRIVATE, allow: "GET, HEAD" } });
   }
@@ -448,7 +466,7 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
     headers.set("content-security-policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'");
     return new Response(response.body, { status: response.status, headers });
   } catch {
-    return page("Pony Home", paragraph("Home is unavailable. Try again."), 503);
+    return page(BRAND, paragraph("This page couldn’t load. Try again in a minute."), 503);
   }
 }
 
@@ -497,18 +515,18 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
     if (!selected?.invites) return json({ error: "This workspace is unavailable." }, 404);
     const identityRequest = inviteIdentityRequest(request, url);
     const boundAttempt = await home.inviteAttempt(identityRequest, selected.origin, selected.id, attempt);
-    if (!boundAttempt) return json({ error: "Sign in to Home." }, 401);
+    if (!boundAttempt) return json({ error: "Sign in to your account." }, 401);
     if (!await selected.invites.consume(receipt, boundAttempt, url.origin, selected.origin)) {
       return json({ error: "This invitation continuation is no longer available." }, 409);
     }
     const kept = await home.inviteSelection(identityRequest, {
       workspace: selected.id, origin: selected.origin, receiptHash: await sha256(receipt), attemptHash: boundAttempt,
     });
-    if (!kept) return json({ error: "Sign in to Home." }, 401);
+    if (!kept) return json({ error: "Sign in to your account." }, 401);
     return json(invitedWorkspace(selected));
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.message }, error.status);
-    return json({ error: "Home is unavailable." }, 503);
+    return json({ error: "The Prancing Pony is unavailable right now. Try again." }, 503);
   }
 }
 
@@ -519,6 +537,7 @@ export default {
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
     if (url.pathname === SEAT_LINK && ["GET", "POST"].includes(request.method)) return seatLinkDoor(request, env, url);
+    if (url.pathname === "/" && !url.search && signUpOpen(env) && ["GET", "HEAD"].includes(request.method)) return redirect(ACCOUNT);
     if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
     if (url.pathname.startsWith("/api/home/")) {
       const account = isHomeAccountPath(url.pathname);
@@ -603,7 +622,7 @@ export default {
         return await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
       } catch (error) {
         if (error instanceof Refused) return json({ error: error.message }, error.status);
-        return json({ error: "Home is unavailable." }, 503);
+        return json({ error: "The Prancing Pony is unavailable right now. Try again." }, 503);
       }
     }
     try {
@@ -626,7 +645,7 @@ export default {
           return await signInDoor(request, env, url.pathname, request.headers.get("cf-connecting-ip") || "unknown");
         }
       }
-      return new Response(null, { status: 404, headers: PRIVATE });
+      return notHere(request, env);
     } catch (error) {
       if (error instanceof HttpError) return page("Pony connector", paragraph(error.message), error.status);
       return url.pathname === "/mcp" ? rpcFail(null, -32603, "The connector is unavailable.", 503)
