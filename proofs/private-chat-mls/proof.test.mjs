@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { chromium } from "playwright-core";
+import { relay } from "./relay.mjs";
+
+async function listen(server, t) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(() => resolve())));
+  return "http://127.0.0.1:" + server.address().port;
+}
+
+async function browserDevice(browser, origin, id) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(origin + "/?id=" + encodeURIComponent(id));
+  await page.waitForFunction(() => !!globalThis.device, undefined, { timeout: 5000 });
+  return (method, ...args) =>
+    page.evaluate(({ method, args }) => globalThis.device[method](...args), { method, args });
+}
+
+function agentDevice(t) {
+  const child = fork(new URL("./agent.mjs", import.meta.url));
+  t.after(() => child.kill());
+  return async (method, ...args) => {
+    // Commands run serially in this fixture, so each response belongs to the only pending call.
+    const response = new Promise((resolve, reject) => {
+      const onMessage = (result) => {
+        child.off("exit", onExit);
+        if (result.error) reject(new Error(result.error));
+        else resolve(result.value);
+      };
+      const onExit = (code) => {
+        child.off("message", onMessage);
+        reject(new Error("Agent exited with code " + code));
+      };
+      child.once("message", onMessage);
+      child.once("exit", onExit);
+    });
+    child.send({ method, args });
+    return response;
+  };
+}
+
+test("MLS browser and agent exchange across a ciphertext-only relay and rotate on removal", { timeout: 45_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pony-mls-proof-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const relayUrl = await listen(relay(directory), t);
+  const bundle = await build({
+    entryPoints: ["browser.mjs"], bundle: true, write: false, format: "esm", platform: "browser",
+  });
+  const origin = await listen(createServer((request, response) => {
+    if (request.url === "/browser.js") {
+      response.writeHead(200, { "content-type": "text/javascript" }).end(bundle.outputFiles[0].text);
+    } else {
+      response.writeHead(200, { "content-type": "text/html" }).end('<script type="module" src="/browser.js"></script>');
+    }
+  }), t);
+  const browser = await chromium.launch({ channel: "chrome" });
+  t.after(() => browser.close());
+
+  const owner = await browserDevice(browser, origin, "owner-browser");
+  const second = await browserDevice(browser, origin, "second-browser");
+  const outsider = await browserDevice(browser, origin, "agent-runtime");
+  const agent = agentDevice(t);
+
+  // Only public signature keys cross this fixture's out-of-band enrollment channel.
+  const pins = await Promise.all([owner("publicIdentity"), second("publicIdentity"), agent("publicIdentity")]);
+  for (const device of [owner, second, agent]) await device("pin", pins);
+  await outsider("pin", [await outsider("publicIdentity")]);
+  await outsider("create", "unrelated-group");
+  const group = "synthetic-private-chat";
+  await owner("create", group);
+
+  let frameId = 0;
+  async function viaRelay(wire) {
+    const address = relayUrl + "/frames/" + ++frameId;
+    const body = Buffer.from(wire, "base64");
+    const write = await fetch(address, { method: "POST", body });
+    assert.equal(write.status, 201);
+    const read = await fetch(address);
+    assert.equal(read.status, 200);
+    const stored = Buffer.from(await read.arrayBuffer());
+    assert.deepEqual(stored, body);
+    return stored.toString("base64");
+  }
+
+  await t.test("signed KeyPackage with a substituted device key is refused", async () => {
+    const substituted = await viaRelay(await outsider("keyPackage"));
+    await assert.rejects(owner("add", substituted), /Unpinned device key/);
+  });
+
+  const first = await owner("add", await viaRelay(await agent("keyPackage")));
+  await viaRelay(first.commit);
+  const agentWelcome = await viaRelay(first.welcome);
+  await assert.rejects(outsider("join", agentWelcome, group));
+  await agent("join", agentWelcome, group);
+
+  const oldText = "pony-fixture-before-device-add-4991";
+  const ownerText = "pony-fixture-browser-to-agent-9317";
+  const agentText = "pony-fixture-agent-to-browser-2844";
+  const afterText = "pony-fixture-after-device-removal-7542";
+  const oldFrame = await viaRelay(await owner("send", oldText));
+  assert.deepEqual(await agent("receive", oldFrame), { text: oldText, sender: 0 });
+
+  const added = await owner("add", await viaRelay(await second("keyPackage")));
+  assert.equal(await agent("receive", await viaRelay(added.commit)), null);
+  await second("join", await viaRelay(added.welcome), group);
+  await t.test("a newly admitted device cannot decrypt an earlier epoch", async () => {
+    await assert.rejects(second("receive", oldFrame));
+  });
+
+  await t.test("browser and agent decrypt across the relay and reject tampering and replay", async () => {
+    const ownerFrame = await viaRelay(await owner("send", ownerText));
+    const tampered = Buffer.from(ownerFrame, "base64");
+    tampered[tampered.length - 1] ^= 1;
+    await assert.rejects(agent("receive", await viaRelay(tampered.toString("base64"))));
+    assert.deepEqual(await agent("receive", ownerFrame), { text: ownerText, sender: 0 });
+    assert.deepEqual(await second("receive", ownerFrame), { text: ownerText, sender: 0 });
+    await assert.rejects(agent("receive", ownerFrame));
+    await assert.rejects(outsider("receive", ownerFrame));
+
+    const reply = await viaRelay(await agent("send", agentText));
+    assert.deepEqual(await owner("receive", reply), { text: agentText, sender: 1 });
+    assert.deepEqual(await second("receive", reply), { text: agentText, sender: 1 });
+  });
+
+  await t.test("the removed device retains old state and cannot decrypt the next epoch", async () => {
+    const removed = await owner("remove", 2, "second-browser");
+    const removal = await viaRelay(removed.commit);
+    assert.equal(removed.welcome, null);
+    assert.equal(await agent("receive", removal), null);
+    // The removed device refuses to erase anything and can inspect the removal commit.
+    // Leave its state intact for the first attempt, then also try processing the commit.
+    const after = await viaRelay(await owner("send", afterText));
+    assert.deepEqual(await agent("receive", after), { text: afterText, sender: 0 });
+    await assert.rejects(second("receive", after));
+    try {
+      await second("receive", removal);
+    } catch {
+      // A failed removal commit is allowed for the excluded receiver.
+    }
+    await assert.rejects(second("receive", after));
+    await assert.rejects(outsider("receive", after));
+  });
+
+  await t.test("relay disk records contain MLS frames without fixture body text", async () => {
+    const files = await readdir(directory);
+    assert.equal(files.length, frameId);
+    for (const name of files) {
+      const record = await readFile(join(directory, name));
+      assert.ok(record.length > 0);
+      for (const plaintext of [oldText, ownerText, agentText, afterText]) {
+        assert.equal(record.includes(Buffer.from(plaintext)), false);
+      }
+    }
+  });
+});

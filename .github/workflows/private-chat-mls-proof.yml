@@ -1,0 +1,28 @@
+name: Private chat MLS proof (synthetic only)
+on:
+  push:
+    branches: [codex/private-chat-mls-proof]
+    paths:
+      - "proofs/private-chat-mls/**"
+      - ".github/workflows/private-chat-mls-proof.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    defaults:
+      run:
+        working-directory: proofs/private-chat-mls
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: google-chrome --version
+      - run: npm test
