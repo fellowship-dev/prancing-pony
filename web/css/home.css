@@ -11,13 +11,11 @@
 .home-connect-avatar { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; object-fit: cover; background: var(--surface-page); font: var(--weight-display) var(--text-lg)/1 var(--font-display); }
 .home-connect-profile strong { font: var(--weight-display) var(--text-lg)/1 var(--font-display); overflow-wrap: anywhere; }
 .home-connect .home-connect-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
-.home-connect-existing { order: 1; }
 .home-connect-existing summary { min-height: 44px; list-style: none; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border-control); border-radius: var(--radius-md); cursor: pointer; }
 .home-connect-existing summary::-webkit-details-marker { display: none; }
 .home-connect-existing .open-list { display: flex; justify-content: space-between; }
-.home-connect-existing .back-to-create, .home-connect-existing[open] .open-list, .home-connect-existing[open] ~ [data-new-agent],
-.home-connect-body:has(.home-connect-existing[open]) > h1 { display: none; }
-.home-connect-existing[open] { order: 0; }
+.home-connect-existing .back-to-create, .home-connect-existing[open] .open-list,
+.home-connect-body:has(.home-connect-existing[open]) > :is(h1, [data-new-agent]) { display: none; }
 .home-connect-existing[open] summary { width: fit-content; }
 .home-connect-existing[open] .back-to-create { display: inline; }
 .home-connect-existing[open] > form { margin-top: var(--space-2); }

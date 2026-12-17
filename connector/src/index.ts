@@ -287,7 +287,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     + heading("Link an existing agent") + (owned || paragraph("You don’t have any other agents yet.")) + "</details>";
   const creation = (draft: string, error = "") => connectPage("Create your " + app + " agent",
     (error ? '<p role="alert">' + escapeHtml(error) + "</p>" : "")
-    + existing + newAgentForm(requestId, draft) + cancel, attempt.callbackOrigin, error ? 400 : 200, profile);
+    + newAgentForm(requestId, draft) + existing + cancel, attempt.callbackOrigin, error ? 400 : 200, profile);
   if (!posting) return owner.reserved
     ? connectPage("Connect an existing agent", (owned || paragraph("Switch to the account that owns this agent.")) + cancel,
       attempt.callbackOrigin, 200, profile)
