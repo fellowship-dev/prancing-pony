@@ -10,6 +10,7 @@ interface OfferedWorkspace {
   href: string;
   holder: string;
   as: string;
+  linked?: boolean;
 }
 
 interface KeptWorkspace {
@@ -21,7 +22,19 @@ interface KeptWorkspace {
   status: "member" | "left" | "unavailable";
 }
 
+type Refusal = "silent" | "used" | "gone" | "unreached";
+type Asking = "waiting" | Refusal | null;
+
+const refusals: Record<Refusal, string> = {
+  silent: "The workspace’s tab didn’t answer. If it is still open, go back to it and press Continue to The Prancing Pony again.",
+  used: "That tab already added the workspace to another account, so it can’t be added to this one. Sign in to that account to see it.",
+  gone: "This workspace can no longer be added from that tab. Adding it needs a new invitation. Your place in the workspace is not affected.",
+  unreached: "We couldn’t reach the workspace. Check again in a minute.",
+};
+
 const rowKey = ({ workspace, holder }: KeptWorkspace) => workspace + "\n" + holder;
+const refusalOf = (error: unknown): Refusal =>
+  error instanceof HomeRequestError && error.status === 409 ? (error.reason === "used" ? "used" : "gone") : "unreached";
 
 function offered(answer: OfferedWorkspace, origin: string): OfferedWorkspace {
   if (answer.href !== origin + "/" || typeof answer.name !== "string" || !answer.name ||
@@ -33,14 +46,19 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   const [kept, setKept] = useState<KeptWorkspace[]>([]);
   const [listFailed, setListFailed] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [asking, setAsking] = useState<"waiting" | "failed" | null>(() => askedWorkspace() ? "waiting" : null);
+  const [asking, setAsking] = useState<Asking>(() => askedWorkspace() ? "waiting" : null);
   const [round, setRound] = useState(0);
   const [offer, setOffer] = useState<{ handoff: WorkspaceHandoff; workspace: OfferedWorkspace } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
+  const [focus, setFocus] = useState<"" | "said" | "page" | "removal" | "row">("");
   const question = useRef<HTMLHeadingElement>(null);
+  const said = useRef<HTMLParagraphElement>(null);
+  const removal = useRef<HTMLParagraphElement>(null);
+  const lastRow = useRef("");
+  const section = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const load = new AbortController();
@@ -57,7 +75,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
     if (!askedWorkspace()) return;
     const tab = workspaceTab();
     if (!tab) {
-      setAsking("failed");
+      setAsking("silent");
       return;
     }
     const active = new AbortController();
@@ -65,12 +83,16 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
       try {
         const workspace = offered(await homeRequest<OfferedWorkspace>(path + "/review", active.signal, handoff), handoff.origin);
         if (active.signal.aborted) return;
-        setOffer({ handoff, workspace });
         setAsking(null);
-      } catch {
-        if (!active.signal.aborted) setAsking("failed");
+        if (workspace.linked === true) {
+          forgetAskedWorkspace();
+          setNotice(workspace.name + " is already on your account.");
+          setFocus("said");
+        } else setOffer({ handoff, workspace });
+      } catch (error) {
+        if (!active.signal.aborted) setAsking(refusalOf(error));
       }
-    }, () => setAsking("failed"));
+    }, () => setAsking("silent"));
     return () => {
       active.abort();
       stop();
@@ -82,8 +104,16 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
     setNotice("");
     setProblem("");
   }, [listed]);
+  useEffect(() => {
+    if (!focus) return;
+    const row = [...(section.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].find((one) => one.dataset.row === lastRow.current);
+    const target = focus === "said" ? said.current : focus === "removal" ? removal.current
+      : focus === "row" ? row?.querySelector<HTMLElement>("button") : document.querySelector<HTMLElement>("main h1");
+    target?.focus();
+    setFocus("");
+  }, [focus]);
 
-  const act = async (task: () => Promise<void>, failed: string) => {
+  const act = async (task: () => Promise<void>, failed: (error: unknown) => void) => {
     if (busy) return;
     setBusy(true);
     setProblem("");
@@ -91,10 +121,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
     try {
       await task();
     } catch (error) {
-      if (offer && error instanceof HomeRequestError && error.status === 409) {
-        setOffer(null);
-        setAsking("failed");
-      } else setProblem(failed);
+      failed(error);
     } finally {
       setBusy(false);
     }
@@ -106,31 +133,44 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
     forgetAskedWorkspace();
     setOffer(null);
     setNotice(added.name + " is on your account.");
+    setFocus("said");
     setRevision((previous) => previous + 1);
-  }, "We couldn’t add this workspace. Try again.");
+  }, (error) => {
+    if (error instanceof HomeRequestError && error.status === 409) {
+      setOffer(null);
+      setAsking(refusalOf(error));
+    } else setProblem(error instanceof HomeRequestError && error.status === 401
+      ? "You were signed out before this was kept. Sign in again, then press the button once more."
+      : "We couldn’t add this workspace. Try again.");
+  });
 
   const remove = (row: KeptWorkspace) => act(async () => {
     await homeRequest<{ removed: boolean }>(path + "/remove", undefined, { workspace: row.workspace, holder: row.holder });
     setRemoving(null);
     setNotice(row.name + " is off your account.");
+    setFocus("said");
     setRevision((previous) => previous + 1);
-  }, "We couldn’t remove this workspace. Try again.");
+  }, (error) => setProblem(error instanceof HomeRequestError && error.status === 503
+    ? `We couldn’t reach ${row.name}, so it is still on your account. Try again.`
+    : "We couldn’t remove this workspace. Try again."));
 
   const close = () => {
     forgetAskedWorkspace();
     setOffer(null);
     setAsking(null);
     setProblem("");
+    setFocus("page");
   };
 
   const list = listed ? kept : [];
   if (!asking && !offer && !notice && !problem && !list.length && !(listed && listFailed)) return null;
-  return <section class="account-workspaces" aria-label="Your workspaces">
+  return <section class="account-workspaces" aria-label="Your workspaces" ref={section}>
     {asking === "waiting" && <p role="status">Checking with the workspace…</p>}
-    {asking === "failed" && <div class="account-workspace-ask" role="alert">
-      <p>This workspace couldn’t be added from here. If its tab is still open, go back to it and press Continue to The Prancing Pony again. Your place in the workspace is not affected.</p>
+    {asking && asking !== "waiting" && <div class="account-workspace-ask" role="alert">
+      <p>{refusals[asking]}</p>
       <div class="account-workspace-actions">
-        <button type="button" class="quiet" onClick={() => { setAsking("waiting"); setRound(round + 1); }}>Check again</button>
+        {(asking === "silent" || asking === "unreached") &&
+          <button type="button" class="quiet" onClick={() => { setAsking("waiting"); setRound(round + 1); }}>Check again</button>}
         <button type="button" class="quiet" onClick={close}>Close this message</button>
       </div>
     </div>}
@@ -144,20 +184,20 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
       </div>
     </div>}
     {problem && <p role="alert">{problem}</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p role="status" ref={said} tabIndex={-1}>{notice}</p>}
     {listed && listFailed && <p role="alert">Your workspaces couldn’t load. <button type="button" class="quiet" onClick={() => setRevision(revision + 1)}>Load them again</button></p>}
     {list.length > 0 && <>
       <h2>Your workspaces</h2>
-      <ul>{list.map((row) => <li key={rowKey(row)}>
+      <ul>{list.map((row) => <li key={rowKey(row)} data-row={rowKey(row)}>
         <p>{row.status === "left" ? <>You are no longer a member of <strong>{row.name}</strong>.</>
           : <>{row.status === "unavailable" ? "We couldn’t check this workspace right now. " : ""}You joined <strong>{row.name}</strong> as <strong>{row.as}</strong>.</>}</p>
         {removing === rowKey(row) ? <div class="account-workspace-actions">
-          <p>Remove {row.name} from your account?{row.status === "left" ? "" : " You stay a member there. Adding it back needs a new invitation."}</p>
+          <p ref={removal} tabIndex={-1}>Remove {row.name} from your account?{row.status === "left" ? "" : " You stay a member there. Adding it back needs a new invitation."}</p>
           <button type="button" class="quiet" disabled={busy} onClick={() => void remove(row)}>Remove {row.name}</button>
-          <button type="button" class="quiet" disabled={busy} onClick={() => setRemoving(null)}>Keep it</button>
+          <button type="button" class="quiet" disabled={busy} onClick={() => { setRemoving(null); setFocus("row"); }}>Keep it</button>
         </div> : <div class="account-workspace-actions">
           {row.href && row.status !== "left" && <a href={row.href} target="_blank" rel="noopener noreferrer">Open {row.name}</a>}
-          <button type="button" class="quiet" onClick={() => setRemoving(rowKey(row))}>Remove from my account</button>
+          <button type="button" class="quiet" onClick={() => { lastRow.current = rowKey(row); setRemoving(rowKey(row)); setFocus("removal"); }}>Remove from my account</button>
         </div>}
       </li>)}</ul>
     </>}

@@ -8,13 +8,17 @@ export const WORKSPACE_LINKS = "/api/home/account/workspaces";
 
 const OPAQUE = /^[0-9a-f]{64}$/;
 const SIGN_IN = "Sign in to your account.";
-const GONE = "This workspace can’t be added from this tab any more.";
+const REFUSED = {
+  used: "This workspace was already added to another account from that tab.",
+  gone: "This workspace can’t be added from that tab any more.",
+};
+const UNREACHED = "The workspace couldn’t be reached, so nothing was removed. Try again.";
 
 const json = (body: object, status = 200): Response => Response.json(body, { status, headers: PRIVATE });
 const missing = () => json({ error: "not found" }, 404);
 
 const shown = (value: unknown): value is string =>
-  typeof value === "string" && value.length > 0 && value.length <= 80 && !/[\x00-\x1f\x7f]/.test(value);
+  typeof value === "string" && value.length > 0 && value.length <= 80 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 
 function identityOf(request: Request, url: URL): Request {
   const headers = new Headers();
@@ -40,15 +44,29 @@ async function review(request: Request, env: ConnectorEnv, url: URL, keep: boole
   if (!bound) return json({ error: SIGN_IN }, 401);
   if (!selected?.invites) return json({ error: "This workspace is unavailable." }, 404);
   const { invites, id, name, origin: workspaceOrigin } = selected;
-  const member = keep
+  const answer = keep
     ? await invites.linkAccount(receipt, bound.attemptHash, bound.accountHash, url.origin, workspaceOrigin)
-    : await invites.reviewAccountLink(receipt, bound.attemptHash, url.origin, workspaceOrigin);
-  if (!member) return json({ error: GONE }, 409);
-  if (!shown(member.holder) || !shown(member.name)) return json({ error: UNAVAILABLE }, 503);
-  if (keep && !await home.keepWorkspaceLink(identity, {
-    workspace: id, title: name, origin: workspaceOrigin, holder: member.holder, name: member.name,
-  })) return json({ error: SIGN_IN }, 401);
-  return json({ workspace: id, name, href: workspaceOrigin + "/", holder: member.holder, as: member.name });
+    : await invites.reviewAccountLink(receipt, bound.attemptHash, bound.accountHash, url.origin, workspaceOrigin);
+  if (!answer) return json({ error: UNAVAILABLE }, 503);
+  if ("refused" in answer) return json({ error: REFUSED[answer.refused] ?? REFUSED.gone, reason: answer.refused === "used" ? "used" : "gone" }, 409);
+  const { member } = answer;
+  if (!shown(member?.holder) || !shown(member.name) || !shown(name)) return json({ error: UNAVAILABLE }, 503);
+  const link = { workspace: id, title: name, origin: workspaceOrigin, holder: member.holder, name: member.name };
+  if (keep && !await home.keepWorkspaceLink(identity, link)) {
+    await forgetAtTheWorkspace(invites, member.holder, bound.accountHash, url.origin, true);
+    return json({ error: SIGN_IN }, 401);
+  }
+  const onTheAccount = keep || (answer.linked === true &&
+    !!(await home.workspaceLinks(identity))?.some((one) => one.origin === workspaceOrigin && one.holder === member.holder));
+  return json({ workspace: id, name, href: workspaceOrigin + "/", holder: member.holder, as: member.name, linked: onTheAccount });
+}
+
+async function forgetAtTheWorkspace(invites: Workspace["invites"], holder: string, accountHash: string, homeOrigin: string, keepHandoff: boolean): Promise<boolean> {
+  try {
+    return !!invites && !!await invites.unlinkAccount(holder, accountHash, homeOrigin, keepHandoff);
+  } catch {
+    return false;
+  }
 }
 
 async function list(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -60,8 +78,9 @@ async function list(request: Request, env: ConnectorEnv, url: URL): Promise<Resp
     const row = { workspace, name: selected?.name ?? title, href: selected ? origin + "/" : null, holder };
     if (!selected?.invites) return { ...row, as: name, status: "unavailable" };
     try {
-      const member = await selected.invites.accountLink(holder, accountHash, url.origin);
-      return member && shown(member.name) ? { ...row, as: member.name, status: "member" } : { ...row, as: name, status: "left" };
+      const answer = await selected.invites.accountLink(holder, accountHash, url.origin);
+      if (!answer) return { ...row, as: name, status: "unavailable" };
+      return answer.member && shown(answer.member.name) ? { ...row, as: answer.member.name, status: "member" } : { ...row, as: name, status: "left" };
     } catch {
       return { ...row, as: name, status: "unavailable" };
     }
@@ -78,16 +97,10 @@ async function remove(request: Request, env: ConnectorEnv, url: URL): Promise<Re
   if (!links) return json({ error: SIGN_IN }, 401);
   const link = links.find((one) => one.workspace === workspace && one.holder === holder);
   if (!link) return missing();
-  await forgetAtTheWorkspaceIfItAnswers(env, link, url.origin);
-  return await home.removeWorkspaceLink(identity, link.origin, link.holder) ? json({ removed: true }) : missing();
-}
-
-async function forgetAtTheWorkspaceIfItAnswers(env: ConnectorEnv, link: { origin: string; holder: string; accountHash: string }, homeOrigin: string): Promise<void> {
-  try {
-    await configured(env, link.origin)?.invites?.unlinkAccount(link.holder, link.accountHash, homeOrigin);
-  } catch {
-    return;
+  if (!await forgetAtTheWorkspace(configured(env, link.origin)?.invites, link.holder, link.accountHash, url.origin, false)) {
+    return json({ error: UNREACHED }, 503);
   }
+  return await home.removeWorkspaceLink(identity, link.origin, link.holder) ? json({ removed: true }) : missing();
 }
 
 export async function accountWorkspaces(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {

@@ -9,7 +9,7 @@ import { innKey, logFault, sha256 } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
 import { ANSWERS, HOLDER, KEY_HASH, NICK, toldToTheRoom } from "./room-socket.ts";
 import { watchOf } from "./watch.ts";
-import type { HomeMember, HomeSeatLinkTarget, HomeSeatProof } from "./directory.ts";
+import type { HomeLinkAnswer, HomeMember, HomeSeatLinkTarget, HomeSeatProof } from "./directory.ts";
 import { randomHex, formOf, saidOnceIn, discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 
 export { Directory } from "./directory.ts";
@@ -30,24 +30,24 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
     return this.#check(receiptHash, attemptHash, homeOrigin, workspaceOrigin, true);
   }
 
-  async reviewAccountLink(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeMember | null> {
-    if (!this.#servesAccountsAt(homeOrigin) || !OPAQUE.test(receipt) || !OPAQUE.test(attemptHash)) return null;
-    return this.#directory().reviewHomeAccountLink(await sha256(receipt), attemptHash, workspaceOrigin);
+  async reviewAccountLink(receipt: string, attemptHash: string, accountHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || ![receipt, attemptHash, accountHash].every((value) => OPAQUE.test(value))) return null;
+    return this.#directory().reviewHomeAccountLink(await sha256(receipt), attemptHash, accountHash, workspaceOrigin);
   }
 
-  async linkAccount(receipt: string, attemptHash: string, accountHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeMember | null> {
+  async linkAccount(receipt: string, attemptHash: string, accountHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
     if (!this.#servesAccountsAt(homeOrigin) || ![receipt, attemptHash, accountHash].every((value) => OPAQUE.test(value))) return null;
     return this.#directory().linkHomeAccount(await sha256(receipt), attemptHash, accountHash, workspaceOrigin);
   }
 
-  async accountLink(holder: string, accountHash: string, homeOrigin: string): Promise<HomeMember | null> {
+  async accountLink(holder: string, accountHash: string, homeOrigin: string): Promise<{ member: HomeMember | null } | null> {
     if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash)) return null;
-    return this.#directory().homeAccountLink(holder, accountHash);
+    return { member: await this.#directory().homeAccountLink(holder, accountHash) };
   }
 
-  async unlinkAccount(holder: string, accountHash: string, homeOrigin: string): Promise<boolean> {
-    if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash)) return false;
-    return this.#directory().unlinkHomeAccount(holder, accountHash);
+  async unlinkAccount(holder: string, accountHash: string, homeOrigin: string, keepHandoff = false): Promise<{ removed: boolean } | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash)) return null;
+    return { removed: await this.#directory().unlinkHomeAccount(holder, accountHash, keepHandoff === true) };
   }
 
   #directory() {

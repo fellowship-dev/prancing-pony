@@ -147,7 +147,6 @@ export function PersonalAgents({ signOut, busy, signOutError, workspaceLink }: {
       {inviteUnavailable && <p class="home-content" role="status">Invitations can’t be opened from this account. Open the link the workspace sent you.</p>}
       {section === "friends" ? <p class="home-content">Friends aren’t available yet.</p>
         : <div class="personal-main">
-          {workspaceLink && profile && <AccountWorkspaces handle={profile.handle} listed={view === "list"} />}
           {view === "list" && (unavailable
             ? <p role="alert">Agent connections couldn’t load. <button type="button" onClick={() => setRevision(revision + 1)}>Try again</button></p>
             : !connections ? <p role="status">Loading agent connections…</p> : <>
@@ -201,6 +200,7 @@ export function PersonalAgents({ signOut, busy, signOutError, workspaceLink }: {
               <p role="status">{copyStatus}</p>
             </div>}
           </section>}
+          {workspaceLink && profile && <AccountWorkspaces handle={profile.handle} listed={view === "list"} />}
         </div>}
     </main>
   </div>;

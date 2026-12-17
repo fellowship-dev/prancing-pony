@@ -16,6 +16,7 @@ const reached = [];
 const callbacks = [];
 const agentPosts = [];
 const privateHomeRequests = [];
+const workspaceReviews = [];
 let launch;
 let clientProof;
 let checkedIn;
@@ -25,6 +26,7 @@ const server = createServer(async (request, outgoing) => {
     if (address.pathname.startsWith("/api/home/") && !address.pathname.startsWith("/api/home/account/")) {
       privateHomeRequests.push(address.pathname);
     }
+    if (address.pathname === "/api/home/account/workspaces/review") workspaceReviews.push(request.headers.origin);
     if (address.pathname === "/fixture-plugin") {
       outgoing.writeHead(200, { "content-type": "text/html" });
       outgoing.end(`<button>Authenticate</button><script>document.querySelector('button').onclick =
@@ -91,13 +93,13 @@ const HANDOFF = { type: "pony-home-invite", receipt: "c".repeat(64), attempt: "d
 const workspaceTabFixture = () => `<!doctype html><title>East test inn</title><button>Continue to The Prancing Pony</button><script>
   let opened;
   addEventListener("message", (event) => {
-    if (event.source === opened && event.origin === ${JSON.stringify(local)} && event.data?.type === "pony-home-ready") opened.postMessage(${JSON.stringify(HANDOFF)}, event.origin);
+    if (location.pathname === "/join/fixture" && event.source === opened && event.origin === ${JSON.stringify(local)} && event.data?.type === "pony-home-ready") opened.postMessage(${JSON.stringify(HANDOFF)}, event.origin);
   });
   document.querySelector("button").onclick = () => { opened = window.open(${JSON.stringify(local + "/home?workspace=")} + encodeURIComponent(location.origin), "_blank"); };
 </script>`;
 const { cdp, close, port } = await openChrome((message, tell) => {
   if (message.method !== "Fetch.requestPaused") return;
-  const fixture = message.params.request.url === INN + "/join/fixture";
+  const fixture = [INN + "/join/fixture", INN + "/join/silent"].includes(message.params.request.url);
   tell("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200,
     ...(fixture ? { responseHeaders: [{ name: "content-type", value: "text/html; charset=utf-8" }] } : {}),
     body: Buffer.from(fixture ? workspaceTabFixture() : "Inn reached").toString("base64") });
@@ -416,20 +418,50 @@ try {
   env.CONNECTOR_WORKSPACES.east.home_invite_binding = "INN_EAST_HOME";
   env.INN_EAST_HOME = {
     consume() {},
-    reviewAccountLink: async () => seat,
-    linkAccount: async () => seat,
-    accountLink: async () => stillAMember ? seat : null,
-    unlinkAccount: async () => true,
+    reviewAccountLink: async () => ({ member: seat, linked: false }),
+    linkAccount: async () => ({ member: seat, linked: true }),
+    accountLink: async () => ({ member: stillAMember ? seat : null }),
+    unlinkAccount: async () => ({ removed: true }),
+  };
+  const openFromTheWorkspace = async (path) => {
+    await cdp("Page.navigate", { url: INN + path });
+    await onScreen("document.querySelector('button')?.textContent === 'Continue to The Prancing Pony'", "the workspace’s tab opens at " + path);
+    await cdp("Runtime.evaluate", { expression: "document.querySelector('button').click()", userGesture: true });
+    return tabOpenedAt(port, (url) => url.startsWith(local + "/home"));
   };
   const [freshName, freshSession] = fresh.cookie.split("=");
   for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
     await cdp("Network.clearBrowserCookies");
     assert.equal((await cdp("Network.setCookie", { url: local, name: freshName, value: freshSession,
       path: "/", secure: true, httpOnly: true, sameSite: "Strict" })).success, true);
-    await cdp("Page.navigate", { url: INN + "/join/fixture" });
-    await onScreen("document.querySelector('button')?.textContent === 'Continue to The Prancing Pony'", name + " opens the workspace’s tab");
-    await cdp("Runtime.evaluate", { expression: "document.querySelector('button').click()", userGesture: true });
-    const opened = await tabOpenedAt(port, (url) => url.startsWith(local + "/home"));
+    if (name === "desktop") {
+      const quiet = await openFromTheWorkspace("/join/silent");
+      try {
+        const inQuiet = async (expression) => (await quiet.cdp("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+        for (let attempt = 0; attempt < 100 && !await inQuiet("document.querySelector('.account-workspaces')?.textContent.includes('Checking with the workspace')"); attempt++) await wait(50);
+        await inQuiet(`(() => {
+          const data = ${JSON.stringify(HANDOFF)};
+          window.postMessage(data, "*");
+          window.dispatchEvent(new MessageEvent("message", { data, origin: ${JSON.stringify(INN)}, source: window }));
+          window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin, source: window.opener }));
+          window.dispatchEvent(new MessageEvent("message", { data, origin: "https://elsewhere.pony.test", source: window.opener }));
+          return true;
+        })()`);
+        let silent = false;
+        for (let attempt = 0; attempt < 160 && !silent; attempt++) {
+          silent = await inQuiet("!!document.querySelector('.account-workspaces')?.textContent.includes('The workspace’s tab didn’t answer.')");
+          if (!silent) await wait(50);
+        }
+        assert.ok(silent, "a handoff from the wrong window or the wrong origin is not taken");
+        assert.equal(await inQuiet("!!document.querySelector('.account-workspace-ask h2')"), false);
+        assert.deepEqual(workspaceReviews, [], "and nothing is asked of the account for it");
+      } finally {
+        await quiet.cdp("Page.close").catch(() => {});
+        quiet.leave();
+        await wait(300);
+      }
+    }
+    const opened = await openFromTheWorkspace("/join/fixture");
     try {
       const inTab = async (expression) => (await opened.cdp("Runtime.evaluate", { expression, returnByValue: true })).result.value;
       const tabShows = async (expression, message) => {
@@ -454,10 +486,13 @@ try {
         "Nothing else changes. No agent joins, and you stay a member either way.");
       assert.equal(await inTab("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label')"), "Home");
       assert.equal(await inTab("document.querySelector('#rooms [aria-current]')?.textContent"), "My Agents");
+      assert.deepEqual(await inTab("Array.from(document.querySelectorAll('main h1, main h2')).map(node => node.tagName)"), ["H1", "H2"]);
+      await tabShows("document.activeElement === document.querySelector('.account-workspace-ask h2')", name + " puts the cursor on the question");
       assert.equal(await inTab("document.documentElement.scrollWidth <= innerWidth"), true);
       await picture("pony-workspace-question");
       await tabClick("Add East test inn to my account");
       await tabShows(mainSays("You joined East test inn as rowan."), name + " lists the workspace on the account");
+      await tabShows("document.activeElement?.textContent === 'East test inn is on your account.'", name + " moves the cursor to what happened");
       assert.equal(await inTab("document.querySelector('.account-workspaces a').href"), INN + "/");
       assert.equal(await inTab("document.querySelector('.account-workspaces a').rel"), "noopener noreferrer");
       assert.equal(await inTab("location.search"), "");
@@ -472,6 +507,16 @@ try {
       stillAMember = true;
       await tabClick("Remove from my account");
       await tabShows(mainSays("Remove East test inn from your account?"), name + " says what removing does");
+      await tabShows("document.activeElement?.textContent === 'Remove East test inn from your account?'", name + " moves the cursor to the removal question");
+      await tabClick("Keep it");
+      await tabShows("document.activeElement?.textContent === 'Remove from my account'", name + " returns the cursor to the row");
+      await tabClick("Remove from my account");
+      await tabShows(mainSays("Remove East test inn from your account?"), name + " asks again");
+      env.INN_EAST_HOME.unlinkAccount = async () => null;
+      await tabClick("Remove East test inn");
+      await tabShows(mainSays("We couldn’t reach East test inn, so it is still on your account. Try again."), name + " says the workspace could not be reached");
+      await picture("pony-workspace-unreached");
+      env.INN_EAST_HOME.unlinkAccount = async () => ({ removed: true });
       await tabClick("Remove East test inn");
       await tabShows(mainSays("East test inn is off your account."), name + " removes the workspace from the account");
       await tabClick("Connect an agent");

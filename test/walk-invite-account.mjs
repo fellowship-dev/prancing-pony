@@ -132,6 +132,7 @@ try {
     await inn.press("Come in");
     await inn.until('document.querySelector("#homeInvite")?.hidden === false', "the workspace, with the way on to an account");
     assert.equal(await inn.run('document.querySelector("#openInviteHome").textContent'), "Continue to The Prancing Pony");
+    assert.equal(await inn.run('document.querySelector("#homeInviteWhat").textContent'), "Adds this workspace to your Prancing Pony account. Opens in a new tab.");
     await inn.fits("the workspace after joining");
     await inn.shot(`invite-2-joined-${width}`);
 
@@ -198,8 +199,9 @@ try {
       await tab.until(shows("Connect your first agent"), "the second account");
       assert.equal(await tab.run('!!document.querySelector(".account-workspaces")'), false, "another account sees nothing of the first");
       await tab.go(accountOrigin + "/home?workspace=" + encodeURIComponent(innOrigin));
-      const refused = shows("This workspace couldn’t be added from here.");
+      const refused = shows("That tab already added the workspace to another account, so it can’t be added to this one. Sign in to that account to see it.");
       await tab.until(refused, "the refusal of a second account");
+      assert.equal(await tab.run(`!!${'[...document.querySelectorAll("button")].find((one) => one.textContent === "Check again")'}`), false);
       assert.equal(await tab.run('!!document.querySelector(".account-workspace-ask h2")'), false);
       await tab.fits("the refusal");
       await tab.shot(`invite-6-second-account-refused-${width}`);
@@ -212,6 +214,7 @@ try {
       await tab.shot(`invite-7-after-signing-in-again-${width}`);
       await tab.press("Remove from my account");
       await tab.until(shows("Remove The Taproom from your account? You stay a member there. Adding it back needs a new invitation."), "what removing does");
+      await tab.until('document.activeElement?.textContent.startsWith("Remove The Taproom from your account?")', "the cursor on the removal question");
       await tab.fits("the removal question");
       await tab.shot(`invite-8-remove-question-${width}`);
       await tab.press("Keep it");
@@ -225,9 +228,10 @@ try {
 
       await tab.run("window.opener = null; true");
       await tab.go(accountOrigin + "/home?workspace=" + encodeURIComponent(innOrigin));
-      await tab.until(refused, "the words when the workspace's tab is gone");
+      const silent = shows("The workspace’s tab didn’t answer. If it is still open, go back to it and press Continue to The Prancing Pony again.");
+      await tab.until(silent, "the words when the workspace's tab is gone");
       await tab.press("Check again");
-      await tab.until(refused, "the same words after checking again");
+      await tab.until(silent, "the same words after checking again");
       await tab.shot(`invite-9-workspace-tab-gone-${width}`);
     } finally {
       await opened.cdp("Page.close").catch(() => {});
