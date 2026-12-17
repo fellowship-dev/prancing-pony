@@ -182,13 +182,15 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
       const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
       const guided = !!pluginHomeBinding(env);
-      return page("Connect to The Prancing Pony",
-        (guided ? paragraph((app.name || app.host) + " opened this page so you can choose whether your agent may join your private Pony chats.") : "")
+      const title = "Connect to The Prancing Pony";
+      const content = (guided ? paragraph((app.name || app.host) + " opened this page so you can choose whether your agent may join your private Pony chats.") : "")
         + agent + paragraph("Workspace: Personal chats")
         + paragraph("Allow " + appName + " to read and reply in private conversations it joins.")
-        + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats")
+        + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats", guided ? "primary" : "quiet")
         + (guided ? "" : form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel"))
-        + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
+        + (teamForms ? heading("Choose a team workspace") + teamForms : "");
+      const cookie = cookieHeader(browser);
+      return guided ? connectPage(title, content, "", 200, "", cookie) : page(title, content, 200, cookie);
     }
     if (state && pluginHomeBinding(env) && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT) {
       await store.startAgentSignIn(browserId, requestHash, appName, back.host);

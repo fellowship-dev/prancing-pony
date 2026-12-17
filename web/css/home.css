@@ -5,7 +5,8 @@
 .home-welcome .primary { width: fit-content; max-width: 100%; padding-inline: var(--space-4); }
 
 .home-account { height: 100dvh; overflow-y: auto; align-items: center; justify-content: safe center; padding: var(--space-4); background: var(--surface-sidebar); }
-.home-account .doorCard { flex: none; }
+.home-account :is(.doorCard, .pony-card) { flex: none; }
+.home-account > .pony-card { width: min(100%, 46rem); }
 .home-account .home-connect { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); max-width: 46rem; padding: 0; overflow: hidden; }
 .home-connect-profile { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-4); background: var(--surface-raised); text-align: center; }
 .home-connect-avatar { display: grid; place-items: center; width: 84px; height: 84px; border-radius: var(--radius-round); object-fit: cover; background: var(--surface-page); font: var(--weight-display) var(--text-lg)/1 var(--font-display); }
@@ -58,9 +59,9 @@
 .home-agents ul { padding: 0; margin: 0; list-style: none; }
 .home-agents h3, .home-agents h4 { margin: 0; }
 .home-agents p { margin: 0; }
-.home-agents button { min-height: 44px; max-width: 100%; width: fit-content; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-sm); }
+.home-agents button:not(.pony-button, .pony-card) { min-height: 44px; max-width: 100%; width: fit-content; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-sm); }
 .home-agents button[aria-disabled="true"] { opacity: 0.65; cursor: default; }
-.home-agents button:not(.primary):not([aria-disabled="true"]):hover { background: var(--surface-hover); }
+.home-agents button:not(.primary, .pony-button, .pony-card, [aria-disabled="true"]):hover { background: var(--surface-hover); }
 .home-agents .home-agent-list { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
 .home-agent-inventory > p { margin-top: var(--space-3); }
 .home-agent-card { display: grid; gap: var(--space-2); max-width: 38rem; padding: var(--space-4); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
@@ -83,22 +84,15 @@
 
 #inns a.inn { color: var(--text); text-decoration: none; }
 #inns a.inn .glyph { display: grid; place-items: center; }
-.home-agent-dialog {
-  position: fixed; inset: 0; width: min(38rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem);
-  margin: auto; padding: 0; overflow: auto; color: var(--text); background: var(--surface-raised);
-  border: var(--line-hair) solid var(--border-control); border-radius: var(--radius-lg);
-}
-.home-agent-dialog::backdrop { background: rgb(0 0 0 / 65%); }
-.home-agent-dialog[open] { animation: pony-setup-enter 160ms ease-out both; }
+.home-agent-setup { overflow: auto; }
 .home-agent-dialog-top { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
-.home-agent-dialog .home-agent-dialog-close { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; padding: 0; }
-.home-agent-dialog .home-agent-dialog-close svg, .home-agent-steps svg, .agent-setup-status svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.home-agent-setup .home-agent-dialog-close { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; padding: 0; }
+.home-agent-setup .home-agent-dialog-close svg, .home-agent-steps svg, .agent-setup-status svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .home-agents .home-agent-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0; margin: 0; list-style: none; font-size: var(--text-sm); color: var(--text-muted); }
 .home-agent-steps li { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) 6px; border-radius: var(--radius-pill); }
 .home-agent-steps svg { width: 12px; height: 12px; }
 .home-agent-steps [aria-current] { color: var(--text); background: var(--surface-selected); font-weight: 600; }
 .home-agent-dialog-content { display: grid; gap: var(--space-3); padding: var(--space-4); }
-.home-agent-dialog-content h3 { font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
 .home-agent-dialog-content h3:focus { outline: none; }
 .home-agent-dialog-content .runtime-cards { margin: 0; }
 .home-agent-dialog-content .runtime-card { width: 100%; min-height: 5rem; padding: var(--space-3); }
@@ -106,6 +100,5 @@
 .agent-setup-form .field { width: 100%; }
 .agent-setup-status { display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); }
 .home-agent-dialog-content blockquote { margin: 0; }
-@keyframes pony-setup-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .home-agent-dialog[open] { animation: none; } }
+.home-agent-setup .pony-button { white-space: normal; }
 .home-open-codex { display: inline-flex; align-items: center; width: fit-content; min-height: 44px; padding-inline: var(--space-3); text-decoration: none; }

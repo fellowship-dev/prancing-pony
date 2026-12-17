@@ -39,6 +39,14 @@ a.pony-card:hover {
   border-color: var(--border-strong);
 }
 
+button.pony-card {
+  transition: border-color var(--dur-hover) var(--ease-default);
+}
+
+button.pony-card:hover {
+  border-color: var(--text-link);
+}
+
 .pony-card[aria-selected="true"] {
   border-color: var(--accent);
   box-shadow: inset 3px 0 0 var(--accent), var(--elevation-2) var(--shadow-tint);
@@ -165,6 +173,13 @@ a.pony-card:hover {
   background: var(--surface-raised);
   color: var(--text);
   box-shadow: var(--elevation-3) var(--shadow-tint);
+}
+
+@keyframes pony-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
 }
 
 .pony-dialog[open] {

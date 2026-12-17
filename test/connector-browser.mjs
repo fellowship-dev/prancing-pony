@@ -231,7 +231,12 @@ try {
     await captureOnboarding("agents", "chat", width, height);
     await click("button", "Connect an agent");
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "the runtime choices open in the guided modal");
-    assert.equal(await call("document.querySelectorAll('dialog[open] .runtime-card').length"), 3);
+    assert.equal(await call("document.querySelectorAll('dialog.pony-dialog[open] button.pony-card.runtime-card').length"), 3);
+    assert.deepEqual(await call(`[...document.querySelectorAll("dialog[open] .pony-card.runtime-card strong")].map((label) => label.textContent)`),
+      ["Codex", "Claude Code", "Dots", "Duet", "Custom runtime"]);
+    assert.deepEqual(await call(`[...document.querySelectorAll("dialog[open] .pony-card.runtime-pending strong")].map((label) => label.textContent)`),
+      ["Dots", "Duet"]);
+    await onScreen("document.querySelector('dialog[open] img.runtime-custom')?.naturalWidth === 576", "the shared picker loads the Custom runtime artwork");
     assert.equal(await call("document.querySelector('dialog[open] #agent-guided-title').textContent"), "Where does your agent run?");
     await captureOnboarding("choose", "chat", width, height);
     await click("dialog button", "Codex");
@@ -350,6 +355,7 @@ try {
       await click("button", "Save profile");
     }
     await onScreen(heading("Create your Codex agent"), name + " opens agent creation after the identity handoff");
+    assert.equal(await call("!!document.querySelector('.pony-card[aria-labelledby=connect-title]')"), true);
     const picker = await call("document.body.textContent");
     assert.doesNotMatch(picker, /Continue|East test inn|Other account’s agent|[0-9a-f]{8}-[0-9a-f]{4}-/);
     assert.match(picker, /Review connection/);
@@ -367,7 +373,7 @@ try {
     const pickerImage = await cdp("Page.captureScreenshot");
     writeFileSync("release/pony-connect-picker-" + name + ".png", Buffer.from(pickerImage.data, "base64"));
     if (name === "desktop") {
-      await record("Create your Codex agent", "form[data-new-agent] button.primary", { clicks: 1, fields: 1 });
+      await record("Create your Codex agent", 'form[data-new-agent] button.pony-button[data-kind="primary"]', { clicks: 1, fields: 1 });
       await click("button", "Review connection");
       await onScreen(heading("Connect draft-name to Codex?"), "a new agent requires separate consent");
       assert.match(await call("document.body.textContent"), /grants no room or chat access/);
@@ -376,7 +382,7 @@ try {
       assert.equal(await call("document.querySelector('#pony-agent-username').value"), "draft-name");
       await click("button", "Review connection");
       await onScreen(heading("Connect draft-name to Codex?"), "the reviewed agent is unchanged");
-      await record("Approve a new agent", "button.primary", { clicks: 1 });
+      await record("Approve a new agent", 'button.pony-button[data-kind="primary"]', { clicks: 1 });
       await click("button", "Approve connection");
     } else {
       await call("document.querySelector('.home-connect-existing summary').click()");
@@ -384,7 +390,7 @@ try {
       await click("button", "Returning agent");
       await onScreen(heading("Connect Returning agent to Codex?"), "existing agent has explicit consent");
       assert.match(await call("document.body.textContent"), /grants no room or chat access/);
-      await record("Approve an owned agent", "button.primary", { clicks: 1 });
+      await record("Approve an owned agent", 'button.pony-button[data-kind="primary"]', { clicks: 1 });
       await click("button", "Approve connection");
     }
     try {

@@ -9,7 +9,13 @@ tags: [pony, handbook]
 Each block below is one class in `components/` and appears with all its
 states in [`index.html`](../../../design/index.html). The site and the chat room use the same
 blocks. The "Site" and "Room" lines name where each one is used. The
-markup shown is the contract. A Preact component renders exactly this.
+markup shown is the contract. Preact and server-rendered views use the same classes.
+
+Agent onboarding uses one runtime catalogue across My Agents and the setup
+dialog. Runtime choices use `button.pony-card` when selectable and a static `.pony-card`
+when unavailable. Setup uses `.pony-dialog`, and browser
+approval uses a `.pony-card` with `.pony-button` actions. Reuse these surfaces for
+new steps. Keep layout selectors local and put any reusable variant here.
 
 ## Button · `.pony-button` · `actions.css`
 

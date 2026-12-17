@@ -1,0 +1,153 @@
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Glyph } from "../glyph.tsx";
+import { AsyncAction } from "./async-action.tsx";
+import { RuntimePicker, runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
+import type { AgentSetup, HomeAgentsProps } from "./agents.tsx";
+
+const copyLabels = {
+  codex: "Copy Codex command",
+  "claude-code": "Copy Claude Code command",
+  other: "Copy MCP URL",
+} as const;
+
+export function Permissions({ entries }: { entries: readonly string[] }) {
+  return <p>Permissions: {entries.length ? entries.join(", ") : "None"}</p>;
+}
+
+type SetupView = Extract<AgentSetup, { view: "setup" }>;
+
+function CopySetup({ runtime, instructions, onCopy }: {
+  runtime: AgentRuntime;
+  instructions: NonNullable<SetupView["instructions"]>;
+  onCopy: HomeAgentsProps["onCopy"];
+}) {
+  const [feedback, setFeedback] = useState("");
+  async function copy() {
+    try {
+      await onCopy(instructions.text);
+      setFeedback("Copied.");
+    } catch {
+      setFeedback("Copy failed. Select the text to copy it manually.");
+    }
+  }
+  const copyControls = <>
+    <pre><code>{instructions.text}</code></pre>
+    <button type="button" class="pony-button" onClick={copy}>{feedback === "Copied." && instructions.kind === "prompt" ? "Copied" : instructions.kind === "prompt" ? "Copy setup prompt" : copyLabels[runtime]}</button>
+    <p role="status">{feedback}</p>
+  </>;
+  return (
+    <>
+      {instructions.openCodex && <>
+        <a class="pony-button home-open-codex" data-kind="primary" href={instructions.openCodex}>Connect The Prancing Pony</a>
+        <p>Continue in Codex, then review access when your browser opens.</p>
+        <details><summary>Trouble signing in?</summary>{copyControls}
+          <p>For an installed plugin, open Codex Settings, then MCP servers, From plugins, and Authenticate for The Prancing Pony (Staging).</p>
+        </details>
+      </>}
+      {!instructions.openCodex && <>
+      {instructions.validation === "preview" && <p>Preview only. Setup instructions haven’t been verified for this client.</p>}
+      {runtime === "other" && <p>Requires MCP Streamable HTTP, OAuth and a Client ID Metadata Document.</p>}
+      {instructions.kind === "prompt" && <p>Paste this prompt into Codex. Return here after you approve in the browser.</p>}
+      {instructions.kind !== "prompt" && instructions.validation !== "preview" && (
+        <p>{runtime === "other" ? "Add this URL to your MCP client." : `Run this command in a terminal to add Pony to ${runtimeNames[runtime]}.`}</p>
+      )}
+      {instructions.kind !== "prompt" && instructions.validation === "documented" && <p>{{
+        codex: "If sign-in doesn’t open, run codex mcp login pony-home.",
+        "claude-code": "In Claude Code, open /mcp, choose pony-home, then authenticate.",
+        other: "Start OAuth sign-in from your client.",
+      }[runtime]} Use this same browser for approval.</p>}
+      {copyControls}
+      </>}
+    </>
+  );
+}
+
+function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsProps }) {
+  const { progress } = setup;
+  if (progress.phase === "install") return null;
+  const { attempt } = progress;
+  if (attempt.runtime !== setup.runtime || attempt.workspaceId !== setup.workspace.id) return null;
+  const target = { attemptId: attempt.id, agentId: attempt.agent.id, workspaceId: attempt.workspaceId };
+  const runtime = runtimeNames[setup.runtime];
+  if (progress.phase === "replied") return <>
+    <p class="agent-setup-status" role="status"><Glyph shape="check" />First reply received.</p>
+    <blockquote>{progress.reply}</blockquote>
+    <div class="home-agent-actions">
+      <button type="button" class="pony-button" data-kind="primary" onClick={() => actions.onOpenChat(progress.chatId)}>Open chat</button>
+      <button type="button" class="pony-button" data-kind="ghost" onClick={() => actions.onAddSecondRuntime(target)}>Connect a second runtime</button>
+    </div>
+  </>;
+  if (progress.phase === "checked-in") return <>
+    <p class="agent-setup-status" role="status"><Glyph shape="check" />
+      {actions.chatReady ? "Waiting for your agent to reply…" : "Your agent is ready to chat."}
+    </p>
+    {actions.sendHello && <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />}
+    {actions.chatReady && <p>Ask your agent to read its private chat and reply to your hello.</p>}
+  </>;
+  if (progress.phase === "approved") return <p role="status">Approval saved. Return to {runtime} to finish connecting.</p>;
+  const readyToApprove = progress.phase === "approval";
+  if (readyToApprove && actions.approvalInRuntime) return <p role="status">Review access in the browser tab opened by {runtime}.</p>;
+  return <>
+    <div key="approval-context">
+      {readyToApprove ? <>
+        <p>App: {attempt.appName}</p>
+        <Permissions entries={attempt.permissions} />
+      </> : <p role="status">{progress.phase === "denied" ? "Approval declined." : "Approval link expired."}</p>}
+    </div>
+    <AsyncAction key="approval-action" attemptId={attempt.id} primary label={readyToApprove ? "Open approval" : "Try again"}
+      failure={readyToApprove ? "Couldn’t open approval. Try again." : "Couldn’t restart setup. Try again."}
+      run={() => readyToApprove ? actions.onOpenApproval?.(target) : actions.onResume(target)} />
+  </>;
+}
+
+export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup, { view: "list" }>; actions: HomeAgentsProps }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const attempt = setup.view === "setup" && setup.progress.phase !== "install" &&
+    setup.progress.attempt.runtime === setup.runtime && setup.progress.attempt.workspaceId === setup.workspace.id
+    ? setup.progress.attempt : undefined;
+  const step = setup.view === "picker" ? 0 : attempt ? 2 : 1;
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, [step]);
+  const title = setup.view === "picker" ? (setup.anotherRuntime ? "Connect another agent" : "Where does your agent run?")
+    : attempt?.agent.name ?? `Connect ${runtimeNames[setup.runtime]}`;
+
+  return <dialog class="pony-dialog home-agent-setup" ref={dialog} aria-labelledby="agent-guided-title"
+    onCancel={(event) => { event.preventDefault(); actions.onCloseSetup(); }}>
+    <header class="pony-dialog__head home-agent-dialog-top">
+      <ol class="home-agent-steps" aria-label="Connection steps">
+        {["Choose", "Configure", "Activate"].map((label, index) =>
+          <li key={label} aria-current={step === index ? "step" : undefined}>
+            {index < step && <Glyph shape="check" />}{label}
+          </li>)}
+      </ol>
+      <button type="button" class="pony-button home-agent-dialog-close" data-kind="icon" aria-label="Close setup" onClick={actions.onCloseSetup}><Glyph shape="cross" /></button>
+    </header>
+    <div class="pony-dialog__body home-agent-dialog-content">
+      <h3 class="pony-dialog__title" id="agent-guided-title" ref={heading} tabIndex={-1}>{title}</h3>
+      {setup.view === "picker" ? <>
+        <p>Choose the app you use to run your agent.</p>
+        <RuntimePicker excluded={setup.excludeRuntime} onChoose={(id) => actions.onChooseRuntime(id, setup.workspace.id)}
+          available={["codex", "claude-code", "other"]} />
+      </> : step === 1 ? <>
+        {actions.nameEditor && <div class="agent-setup-form">
+          <label for="agent-setup-name">Agent name</label>
+          <input id="agent-setup-name" class="field" maxLength={60} value={actions.nameEditor.name}
+            onInput={(event) => actions.nameEditor?.change(event.currentTarget.value)} />
+          <AsyncAction primary label="Continue to setup" failure="Couldn’t start setup. Enter an agent name and try again."
+            run={actions.nameEditor.start} />
+        </div>}
+        {setup.instructions && <>
+          <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={actions.onCopy} />
+          <p class="agent-setup-status" role="status">{setup.progress.phase === "install" && setup.progress.note
+            ? setup.progress.note : "Waiting for your agent to start sign-in…"}</p>
+          {actions.retryStart && <AsyncAction label="Restart setup" failure="Couldn’t restart setup. Try again." run={actions.retryStart} />}
+        </>}
+      </> : <>
+        {setup.instructions && <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={actions.onCopy} />}
+        <Activation setup={setup} actions={actions} />
+      </>}
+    </div>
+  </dialog>;
+}
+

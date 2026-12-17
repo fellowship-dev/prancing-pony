@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { stagingCodexLink } from "./codex-setup.ts";
-import { RuntimeCard } from "./runtime-card.tsx";
+import { RuntimePicker } from "./runtime-card.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
 const setup = {
@@ -129,24 +129,9 @@ export function PersonalAgents() {
     {view !== "list" && <section aria-labelledby="agent-setup-title">
       <button type="button" class="quiet" onClick={() => history.back()}>Back</button>
       <h1 id="agent-setup-title" ref={viewHeading} tabIndex={-1}>{instructions?.title ?? "Choose where your agent runs"}</h1>
-      {view === "picker" && <div class="runtime-cards" role="group" aria-label="Agent runtimes">
-        <RuntimeCard name="Codex" detail="OpenAI" buttonRef={(el) => { if (el) cards.current.codex = el; }} onChoose={() => show("codex")}
-          picture={<span class="runtime-picture runtime-terminal" aria-hidden="true"><span>›_</span></span>} />
-        <div class="runtime-card runtime-pending">
-          <span class="runtime-picture runtime-claude" aria-hidden="true">✳</span>
-          <strong>Claude Code</strong><small>Setup unavailable</small>
-        </div>
-        <div class="runtime-card runtime-pending">
-          <span class="runtime-picture runtime-dot" aria-hidden="true">●</span>
-          <strong>Dot</strong><small>Setup unavailable</small>
-        </div>
-        <div class="runtime-card runtime-pending">
-          <span class="runtime-picture runtime-duet" aria-hidden="true">◒</span>
-          <strong>Duet</strong><small>Setup unavailable</small>
-        </div>
-        <RuntimeCard name="Custom runtime" detail="Workspace MCP" buttonRef={(el) => { if (el) cards.current.custom = el; }} onChoose={() => show("custom")}
-          picture={<img class="runtime-picture runtime-custom" src="/app/custom-runtime.webp" alt="" width="576" height="384" />} />
-      </div>}
+      {view === "picker" && <RuntimePicker available={["codex", "other"]}
+        onChoose={(id) => show(id === "other" ? "custom" : "codex")}
+        buttonRef={(id) => (el) => { if (el) cards.current[id === "other" ? "custom" : "codex"] = el; }} />}
       {instructions && <div class="runtime-setup">
         {openCodex && <a class="primary home-open-codex" href={openCodex}>Connect The Prancing Pony</a>}
         <p>{instructions.details}</p>

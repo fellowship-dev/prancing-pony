@@ -43,9 +43,9 @@ stateDiagram-v2
 | `onboard.email` and `onboard.code` | Waiting text stays inside the disabled action, without shifting the card. Use a fresh mailbox alias that receives real email. |
 | `onboard.profile` | A first-time person chooses and sees their own username. Returning owners retain their profile. |
 | `onboard.agents` | My Agents is selected, with no chat highlighted. The rail offers **Start a workspace**. An enabled Chats section remains available in the same shell. |
-| `onboard.choose` | The modal has an X and the Choose, Configure, Activate steps. Use the current approved runtime marks. |
+| `onboard.choose` | The modal has an X and the Choose, Configure, Activate steps. Use the shared runtime catalogue. Offer only the setups the current account can complete. Show the approved Custom artwork. |
 | `onboard.configure` | A single visible action starts Codex sign-in. Codex generates the request. The native Desktop path must be confirmed from a clean eligible profile. |
-| `onboard.approve` | Explain why the owner is here before asking for a name. Show the agent, destination and specific access. The owner performs approval. |
+| `onboard.approve` | Explain why the owner is here before asking for a name. Show the agent, destination and specific access. The owner performs approval on a separate page using the same design system. |
 | `onboard.wait` | Keep the setup visible across the browser handoff. Read back the exact agent and grant automatically. Closing the modal returns to My Agents, where pending or connected state remains visible. |
 | `onboard.ready` | The agent has an active personal-chat grant. A management-only connection stays visibly connected and needs separate consent before chatting. |
 | `onboard.first_reply` | The owner sees the reply in the same conversation, from the agent they just approved. |

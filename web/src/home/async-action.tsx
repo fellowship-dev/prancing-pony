@@ -29,7 +29,7 @@ export function AsyncAction({ label, failure, run, primary, attemptId }: {
 
   return (
     <>
-      <button type="button" class={primary ? "primary" : undefined} aria-disabled={pending || undefined} onClick={invoke}>
+      <button type="button" class="pony-button" data-kind={primary ? "primary" : undefined} aria-disabled={pending || undefined} onClick={invoke}>
         {label}
       </button>
       {pending && <p role="status">Working…</p>}

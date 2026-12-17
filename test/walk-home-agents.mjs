@@ -120,7 +120,7 @@ try {
         await focused("Add agent");
         await enter();
         await focused("Where does your agent run?");
-        await click("Other");
+        await click("Custom runtime");
         await see("MCP Streamable HTTP, OAuth and a Client ID Metadata Document.");
         await see("Waiting for your agent to start sign-in…");
         await click("Copy MCP URL");
