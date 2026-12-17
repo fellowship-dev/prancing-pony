@@ -564,8 +564,15 @@ try {
         await visit("", ready);
         assert.equal(await run(invitedWelcome), false);
         delete service.edge.CONNECTOR_WORKSPACES.team;
-        await click("main", "Connect my agent");
+        service.edge.HOME_PLUGIN_CONNECT = "true";
+        await visit("", title("Your profile"));
+        await fill("#pony-profile-handle", "walk-" + width);
+        await click("main", "Save profile");
+        await until('document.querySelector("#rooms [aria-current]")?.textContent === "My Agents"');
+        await click(".home-agents", "Connect an agent");
+        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Choose"');
         await click(".home-agents", "Claude Code");
+        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Configure"');
         await run('document.querySelector(".home-agent-setup input").value = ""; true');
         await fill(".home-agent-setup input", "Walk agent " + width);
         await click(".home-agents", "Continue to setup");
@@ -584,6 +591,8 @@ try {
         const approval = await authorization.text();
         assert.match(approval, new RegExp("Agent: Walk agent " + width));
         assert.match(approval, /Workspace: Personal chats/);
+        assert.doesNotMatch(approval, />Cancel</);
+        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Activate"');
         await until('document.querySelector("main").innerText.includes("Review this request before approving access")');
         assert.match(await run('document.querySelector("main").innerText'), /App: Claude Code \(claude.ai\)/);
         const consent = await provider("/workspaces/home/consent", {
@@ -624,7 +633,8 @@ try {
         await click(".home-agents", "Connect a second runtime");
         assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), true);
         assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), false);
-        await click(".home-agents", "Back to My Agents");
+        await run('document.querySelector("dialog button[aria-label=\"Close setup\"]").click(); true');
+        await until('!document.querySelector("dialog[open]")');
         await click("main", "Resume setup for Walk agent " + width);
         await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
         await click(".home-agent-setup", "Open chat");
@@ -647,7 +657,7 @@ try {
         await click(".home-agent-list", "Reconnect to Personal chats");
         await click(".home-agent-card.home-content", "Allow private chats");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');
-        await click("main", "Back to Chats");
+        delete service.edge.HOME_PLUGIN_CONNECT;
         await visit("", ready);
         await until(ready);
         await shot(`home-canonical-${width}`);
