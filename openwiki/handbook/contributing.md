@@ -129,6 +129,33 @@ Worker's static assets, in a container too.
 The README tells one story and stays short. Reference material goes in
 `docs/`.
 
+## A screen or a flow, side by side
+
+A change to a screen or a flow starts in `.flowchad/mock/`: its flow file in
+`flows/` first (the chart of the flow, each state's id, and any open decision as
+A or B), then the change. `.flowchad/mock/` is the page around a made-up inn, the
+mockup [flowchad](https://github.com/fellowship-dev/flowchad) builds; flowchad
+is pinned to one commit in `.github/workflows/flowchad.yml` and fetched into the
+git-ignored `.flowchad/flowchad/`.
+
+A pull request that touches `web/`, `docs/index.html` or `.flowchad/mock/` runs
+that workflow: it builds the page at the pull request's base and at its head,
+takes every state of the flow files on two phones, and keeps one HTML file with
+the run, the `flowchad-atlas` artifact, with a picker of the two to show side by
+side and a card for each open decision. Any refs can be put side by side the
+same way, branches, tags or commits:
+
+```bash
+gh workflow run flowchad.yml -f refs="main staging my-branch"
+gh run download <run id> -n flowchad-atlas
+```
+
+Where builds may run, with flowchad fetched at the pinned commit, the same
+script makes the file: `bash .flowchad/flowchad/.flowchad/skills/flow-atlas/scripts/compare-refs.sh --app . --mock .flowchad/mock --out out main HEAD`.
+A state that a ref does not have is shown as not there, not as a failure.
+`.flowchad/mock/atlas/screens.json` says how each state is reached in the made-up
+inn, and `atlas/plan.mjs` holds the page's words and the decision cards.
+
 ## What the inn will not take
 
 - Anything that makes the inn run, wake or direct agents. It is a room; what
