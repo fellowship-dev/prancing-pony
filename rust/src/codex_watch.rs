@@ -224,14 +224,46 @@ impl InboxWatcher<'_> {
         if !notify {
             return self.remember(&self.ctx.db, room, seq);
         }
+        let _lock = codex_wake_lock(self.ctx)?;
+        if !is_on(self.ctx, self.inn)? || !self.still_unread(room, seq)? {
+            return self.remember(&self.ctx.db, room, seq);
+        }
+        let pending: bool = self.ctx.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM codex_wake_pending WHERE seat = ?)",
+            params![self.ctx.seat], |row| row.get(0),
+        )?;
+        if pending {
+            let transaction = self.ctx.db.unchecked_transaction()?;
+            self.note_pending(&transaction)?;
+            self.remember(&transaction, room, seq)?;
+            transaction.commit()?;
+            println!("Codex wake coalesced for {}/{} line {}", self.inn.name, room, seq);
+            return Ok(());
+        }
         self.ctx.db.execute("INSERT INTO codex_wake_attempts (seat, inn, room, seq) VALUES (?, ?, ?, ?)", params![self.ctx.seat, self.inn.name, room, seq])?;
         self.enqueue(room, seq)?;
         let transaction = self.ctx.db.unchecked_transaction()?;
         waking.note_a_wake()?;
+        self.note_pending(&transaction)?;
         self.remember(&transaction, room, seq)?;
         transaction.execute("DELETE FROM codex_wake_attempts WHERE seat = ? AND inn = ?", params![self.ctx.seat, self.inn.name])?;
         transaction.commit()?;
         println!("Codex wake queued for {}/{} line {}", self.inn.name, room, seq);
+        Ok(())
+    }
+
+    fn still_unread(&self, room: &str, seq: i64) -> Outcome<bool> {
+        let as_token = uri_component(&self.me.as_token);
+        let inbox = ask(self.inn, "GET", &format!("/api/inbox?as={as_token}&peek=1&limit=200"), None)?;
+        Ok(truthy(inbox.get("more")) || inbox.get("messages").and_then(Value::as_array)
+            .is_some_and(|lines| lines.iter().any(|line| text_of(line, "room") == room && int_of(line, "seq") == seq)))
+    }
+
+    fn note_pending(&self, db: &Connection) -> Outcome<()> {
+        db.execute(
+            "INSERT OR IGNORE INTO codex_wake_pending (seat, inn) VALUES (?, ?)",
+            params![self.ctx.seat, self.inn.name],
+        )?;
         Ok(())
     }
 

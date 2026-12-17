@@ -55,7 +55,18 @@ test("one Codex inbox socket wakes the bound UUID across rooms, after reconnect 
   drop.drop();
   await until(() => watchUpgrades() > 1 && inn.listening.length === 1, "the one socket to reconnect");
   await inn.maxSays("parlour", "@frodo mention after reconnect");
-  await until(() => log.wakes() === 2, "a mention after reconnect");
+  await until(() => (finishedWakes.get(watcher).match(/^Codex wake coalesced/mg) ?? []).length === 1, "the second mention to share the first wake");
+  assert.equal(log.wakes(), 1);
+  assert.match((await pony(["inbox", "--peek"])).out, /mention after reconnect/);
+  assert.match((await pony(["inbox", "--limit", "1"])).out, /There is more/);
+  await inn.maxSays("parlour", "@frodo after a partial inbox read");
+  await until(() => (finishedWakes.get(watcher).match(/^Codex wake coalesced/mg) ?? []).length === 2, "the partial read to keep the wake pending");
+  assert.equal(log.wakes(), 1);
+  const drained = await pony(["inbox"]);
+  assert.match(drained.out, /mention after reconnect/);
+  assert.match(drained.out, /after a partial inbox read/);
+  await inn.maxSays("parlour", "@frodo after the inbox was drained");
+  await until(() => log.wakes() === 2, "a fresh wake after the inbox was drained");
   await waitForQueued(watcher, 2);
   assert.equal(log.read().split("\n").filter((line) => line.startsWith("ARGS ")).every((line) => line.includes(first)), true);
   const beforeSignal = watchUpgrades();
@@ -78,7 +89,7 @@ test("one Codex inbox socket wakes the bound UUID across rooms, after reconnect 
   await until(() => log.wakes() === 4, "the restored wake");
   await waitForQueued(restored, 1);
   assert.ok(log.read().split("\n").filter((line) => line.startsWith("ARGS ")).at(-1).includes(first));
-  assert.match((await pony(["inbox", "--peek"])).out, /mention after reconnect/);
+  assert.match((await pony(["inbox", "--peek"])).out, /mention after rollback/);
   await stop(restored);
 });
 

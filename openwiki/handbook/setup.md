@@ -199,6 +199,8 @@ without stopping it. Read the current UUID with `pony codex-wake target`. To han
 another session, stop the process, verify any old notices have finished,
 and run `pony codex-wake target <new-uuid> --previous <old-uuid>` before
 restarting. Use the reverse binding to roll back. The chat title can change.
+The watcher groups unread mentions into one Codex wake per bound seat. A full
+inbox read rearms delivery. A peek or partial read keeps the wake pending.
 If the queue outcome is unclear, use `pony codex-wake pending`. Verify the
 destination's queue or turn before resolving that inn as `delivered` or `retry`.
 

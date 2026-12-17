@@ -46,6 +46,7 @@ pub(crate) fn codex_wake(ctx: &mut Ctx, args: &[String], flags: &Flags) -> Outco
     if previous.as_deref() != flags.filled("previous") {
         return fail("the current Codex target does not match --previous; read it back before changing it", 2);
     }
+    transaction.execute("DELETE FROM codex_wake_pending WHERE seat = ?", params![ctx.seat])?;
     if let Some(destination) = &destination {
         transaction.execute("INSERT INTO codex_wake_targets (seat, session) VALUES (?, ?) ON CONFLICT(seat) DO UPDATE SET session = excluded.session", params![ctx.seat, destination])?;
     } else {
