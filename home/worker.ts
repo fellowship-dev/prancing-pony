@@ -1,4 +1,4 @@
-import type { HomeInviteSelection } from "./src/store.ts";
+import type { HomeInviteSelection, HomeWorkspaceLink } from "./src/store.ts";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { LinkedHomeSeat } from "../src/directory.ts";
 import type { WorkspaceHomeSeatLinks } from "../src/index.ts";
@@ -16,6 +16,7 @@ import { browserOf, fieldsOf, HomeAccounts, isHomeAccountPath, signInLetter, UNA
 type HomeEnv = Env & {
   HOME_ENABLED?: string;
   HOME_SIGNUP_ONLY?: string;
+  HOME_WORKSPACE_LINK?: string;
   HOME_ORIGIN: string;
   HOME_ACCOUNT_KEY: string;
   HOME_ACCOUNTS: Namespace;
@@ -72,6 +73,8 @@ const unavailable = () => answer(503, { error: UNAVAILABLE });
 const enabled = (env: HomeEnv) =>
   env.HOME_SIGNUP_ONLY !== "true" && env.HOME_ENABLED === "true" && env.HOME_STORAGE === "true";
 const signupOnly = (env: HomeEnv) => env.HOME_SIGNUP_ONLY === "true" && env.HOME_STORAGE === "true";
+const workspaceLinkOpen = (env: HomeEnv, request: Request) => env.HOME_WORKSPACE_LINK === "true" &&
+  (enabled(env) || signupOnly(env)) && new URL(request.url).origin === env.HOME_ORIGIN && !request.headers.has("upgrade");
 const browserEnabled = (env: HomeEnv, url: URL) => url.origin === env.HOME_ORIGIN &&
   (enabled(env) || (signupOnly(env) && isHomeAccountPath(url.pathname)));
 
@@ -123,6 +126,30 @@ export class HomeBrowserService extends WorkerEntrypoint {
     const env: HomeEnv = this.env;
     if (!enabled(env) || request.method !== "POST" || new URL(request.url).origin !== env.HOME_ORIGIN) return null;
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).inviteAttempt(request, origin, workspace, attempt);
+  }
+
+  async workspaceLinkAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<{ attemptHash: string; accountHash: string } | null> {
+    const env: HomeEnv = this.env;
+    if (!workspaceLinkOpen(env, request) || request.method !== "POST") return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).workspaceLinkAttempt(request, origin, workspace, attempt);
+  }
+
+  async keepWorkspaceLink(request: Request, link: HomeWorkspaceLink): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!workspaceLinkOpen(env, request) || request.method !== "POST") return false;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).keepWorkspaceLink(request, link);
+  }
+
+  async workspaceLinks(request: Request): Promise<(HomeWorkspaceLink & { accountHash: string })[] | null> {
+    const env: HomeEnv = this.env;
+    if (!workspaceLinkOpen(env, request)) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).workspaceLinks(request);
+  }
+
+  async removeWorkspaceLink(request: Request, origin: string, holder: string): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!workspaceLinkOpen(env, request) || request.method !== "POST") return false;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).removeWorkspaceLink(request, origin, holder);
   }
 
   async browser(request: Request, trustedNetwork: string, liveInstallations: string[] = []): Promise<Response> {
@@ -224,6 +251,28 @@ export class HomeAccountDirectory extends DurableObject {
     const session = await this.#accounts?.authenticate(request);
     if (!session) return null;
     return sha256(JSON.stringify(["home-invite-v1", session.accountId, origin, workspace, attempt]));
+  }
+
+  async workspaceLinkAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<{ attemptHash: string; accountHash: string } | null> {
+    if (!workspaceLinkOpen(this.env, request) || !/^[0-9a-f]{64}$/.test(attempt)) return null;
+    const owner = await this.#accounts?.workspaceLinkOwner(request, origin);
+    if (!owner) return null;
+    return {
+      attemptHash: await sha256(JSON.stringify(["home-workspace-link-v1", owner.accountId, origin, workspace, attempt])),
+      accountHash: owner.accountHash,
+    };
+  }
+
+  async keepWorkspaceLink(request: Request, link: HomeWorkspaceLink): Promise<boolean> {
+    return workspaceLinkOpen(this.env, request) ? await this.#accounts?.keepWorkspaceLink(request, link) ?? false : false;
+  }
+
+  async workspaceLinks(request: Request): Promise<(HomeWorkspaceLink & { accountHash: string })[] | null> {
+    return workspaceLinkOpen(this.env, request) ? await this.#accounts?.workspaceLinks(request) ?? null : null;
+  }
+
+  async removeWorkspaceLink(request: Request, origin: string, holder: string): Promise<boolean> {
+    return workspaceLinkOpen(this.env, request) ? await this.#accounts?.removeWorkspaceLink(request, origin, holder) ?? false : false;
   }
 
   async manageAgent(request: Request, installation: HomeInstallation): Promise<Response> {

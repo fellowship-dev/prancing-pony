@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import connector, { ConnectorDirectory } from "../connector/src/index.ts";
+import { HomeAccountDirectory, HomeBrowserService } from "../home/worker.ts";
+import { WorkspaceHomeInvites } from "../src/index.ts";
+import { openChrome, tabOpenedAt } from "./browser.mjs";
+import { assetsFrom, makeEnv, namespace, OWNER, serverOn, worker } from "./inn.mjs";
+
+const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
+const out = resolve(process.argv[2] || "walk-invite-out");
+const folder = mkdtempSync(join(tmpdir(), "pony-invite-"));
+const keyFile = join(folder, "key.pem");
+const certFile = join(folder, "cert.pem");
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1",
+  "-subj", "/CN=pony.test", "-addext", "subjectAltName=DNS:*.pony.test"], { stdio: "ignore" });
+const tls = { key: readFileSync(keyFile), cert: readFileSync(certFile) };
+
+const asked = [];
+const letters = [];
+let network = "203.0.113.30";
+
+async function listenWith(answer, onUpgrade) {
+  const server = createServer(tls, async (request, response) => {
+    try {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const headers = new Headers(request.headers);
+      headers.set("cf-connecting-ip", network);
+      const result = await answer(request.url, { method: request.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined });
+      response.writeHead(result.status, Object.fromEntries(result.headers));
+      response.end(Buffer.from(await result.arrayBuffer()));
+    } catch {
+      response.writeHead(500);
+      response.end();
+    }
+  });
+  server.on("upgrade", (request, socket) => {
+    onUpgrade(request.url);
+    socket.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return server;
+}
+
+let answerAccount = () => new Response(null, { status: 503 });
+let answerInn = () => new Response(null, { status: 503 });
+const accountServer = await listenWith((path, how) => {
+  asked.push(path);
+  return answerAccount(path, how);
+}, (path) => asked.push(path + " (upgrade)"));
+const innServer = await listenWith((path, how) => answerInn(path, how), () => {});
+const accountOrigin = "https://app.pony.test:" + accountServer.address().port;
+const innOrigin = "https://taproom.pony.test:" + innServer.address().port;
+
+const team = makeEnv({ ROOM_INVITES: "true", SOCKETS: "false", INN_NAME: "The Taproom", HOME_INVITE_ORIGIN: accountOrigin, ASSETS: assetsFrom(at("site")) });
+const keeper = serverOn(team);
+answerInn = (path, how) => worker.fetch(new Request(innOrigin + path, how), team);
+
+const home = makeEnv({
+  HOME_ENABLED: "false", HOME_SIGNUP_ONLY: "true", HOME_WORKSPACE_LINK: "true", HOME_STORAGE: "true", HOME_ORIGIN: accountOrigin,
+  HOME_ACCOUNT_KEY: "41".repeat(32), OWNER_TOKEN: undefined,
+  HOME_EMAIL: { async send(letter) { letters.push(letter); return { messageId: "fixture" }; } },
+  HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test",
+});
+home.HOME_ACCOUNTS = namespace(HomeAccountDirectory, home);
+const edge = {
+  CONNECTOR_ORIGIN: accountOrigin, HOME_ENABLED: "false", HOME_SIGNUP_ONLY: "true", HOME_PLUGIN_CONNECT: "true", HOME_WORKSPACE_LINK: "true",
+  HOME_BROWSER: new HomeBrowserService({}, home), HOME_ASSETS: assetsFrom(at("connector/site")),
+  CONNECTOR_WORKSPACES: { taproom: { name: "The Taproom", origin: innOrigin, binding: "INN_TAPROOM", home_invite_binding: "INN_TAPROOM_HOME" } },
+  INN_TAPROOM: { fetch() { throw new Error("The account never calls the workspace over HTTP here."); } },
+  INN_TAPROOM_HOME: new WorkspaceHomeInvites({}, team),
+};
+edge.DIRECTORY = namespace(ConnectorDirectory, edge);
+answerAccount = (path, how) => connector.fetch(new Request(accountOrigin + path, how), edge);
+
+const { cdp, close, port } = await openChrome(() => {}, ["--ignore-certificate-errors", "--host-resolver-rules=MAP *.pony.test 127.0.0.1"]);
+let failed = null;
+try {
+  mkdirSync(out, { recursive: true });
+  const driver = (talk) => {
+    const run = async (expression, userGesture = false) => {
+      const reply = await talk("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture });
+      if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+      return reply.result.value;
+    };
+    const until = async (expression, what) => {
+      for (let tries = 0; tries < 200; tries++) {
+        if (await run(expression).catch(() => false)) return;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      throw new Error("The walk did not reach: " + what + ". The page shows: " + await run('document.body?.innerText.slice(0, 400) || ""').catch(() => "nothing"));
+    };
+    const press = (words) => run(`[...document.querySelectorAll("button, a")].find((one) => one.textContent.trim() === ${JSON.stringify(words)}).click()`);
+    const type = async (selector, text) => {
+      await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+      await talk("Input.insertText", { text });
+    };
+    const shot = async (name) => {
+      await talk("Page.bringToFront");
+      await run("document.fonts.ready.then(() => true)");
+      const { data } = await talk("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
+    };
+    const size = (width, height, mobile) => talk("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+    const fits = async (what) => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true, what + " fits the width");
+    return { run, until, press, type, shot, size, fits, go: (url) => talk("Page.navigate", { url }) };
+  };
+  const inn = driver(cdp);
+  const mainText = 'document.querySelector("main").innerText';
+  const shows = (words) => `${mainText}.includes(${JSON.stringify(words)})`;
+
+  for (const [width, height, mobile] of [[1280, 800, false], [390, 844, true]]) {
+    network = "203.0.113." + (mobile ? 31 : 30);
+    const name = "walker-" + width;
+    const handle = "walker" + width;
+    const address = name + "@example.test";
+    for (const origin of [innOrigin, accountOrigin]) await cdp("Storage.clearDataForOrigin", { origin, storageTypes: "all" });
+    await cdp("Network.clearBrowserCookies");
+    await inn.size(width, height, mobile);
+    const made = await keeper("POST", "/api/invites", OWNER, { uses: 1 });
+    assert.equal(made.status, 201);
+
+    await inn.go(innOrigin + "/join/" + made.data.code);
+    await inn.until('document.querySelector("#comeIn")?.offsetParent != null && !document.querySelector("#comeIn").disabled', "the invitation");
+    await inn.type("#splashName", name);
+    await inn.shot(`invite-1-invitation-${width}`);
+    await inn.press("Come in");
+    await inn.until('document.querySelector("#homeInvite")?.hidden === false', "the workspace, with the way on to an account");
+    assert.equal(await inn.run('document.querySelector("#openInviteHome").textContent'), "Continue to The Prancing Pony");
+    await inn.fits("the workspace after joining");
+    await inn.shot(`invite-2-joined-${width}`);
+
+    await inn.run("window.realOpen = window.open; window.open = () => null; true");
+    await inn.run('document.querySelector("#openInviteHome").click()', true);
+    await inn.until('document.body.innerText.includes("Allow the new tab to open, or stay in this workspace.")', "the words for a blocked tab");
+    await inn.shot(`invite-3-tab-blocked-${width}`);
+    await inn.run("window.open = window.realOpen; true");
+
+    await inn.run('document.querySelector("#openInviteHome").click()', true);
+    const opened = await tabOpenedAt(port, (url) => url.startsWith(accountOrigin + "/home"));
+    const tab = driver(opened.cdp);
+    try {
+      await tab.size(width, height, mobile);
+      await tab.until('!!document.querySelector("#home-sign-in-email")', "sign-up in the new tab");
+      assert.equal(await tab.run("location.href"), accountOrigin + "/home?workspace=" + encodeURIComponent(innOrigin));
+
+      const signIn = async (email) => {
+        await tab.type("#home-sign-in-email", email);
+        await tab.press("Email me a code");
+        await tab.until('!!document.querySelector("#home-sign-in-code")', "the code screen");
+        await tab.type("#home-sign-in-code", /\b\d{6}\b/.exec(letters.findLast(({ to }) => to === email).text)[0]);
+        await tab.press("Continue");
+      };
+      const profile = async (username) => {
+        await tab.until('document.querySelector("h1")?.textContent === "Your profile"', "the profile step");
+        await tab.type("#pony-profile-handle", username);
+        await tab.press("Save profile");
+      };
+      const signOut = async () => {
+        await tab.press("Sign out");
+        await tab.until('!!document.querySelector("#home-sign-in-email")', "the signed-out page");
+      };
+
+      await signIn(address);
+      await profile(handle);
+      const question = 'document.querySelector(".account-workspace-ask h2")?.textContent === "Add The Taproom to your account?"';
+      await tab.until(question, "the question that names the workspace");
+      await tab.until('document.activeElement === document.querySelector(".account-workspace-ask h2")', "the cursor on the question");
+      assert.equal(await tab.run('document.querySelector(".account-workspace-ask p").textContent'),
+        `You are ${name} in The Taproom. It will be listed on this account, @${handle}.`);
+      assert.deepEqual(await tab.run('[...document.querySelectorAll(".account-workspace-ask button")].map((button) => button.textContent)'),
+        ["Add The Taproom to my account", "Don’t add it"]);
+      assert.deepEqual(await tab.run('fetch("/api/home/account/workspaces").then((answer) => answer.json())'), { workspaces: [] });
+      assert.equal(await tab.run('document.querySelector("#inns [aria-current]")?.getAttribute("aria-label")'), "Home");
+      await tab.fits("the question");
+      await tab.shot(`invite-4-question-${width}`);
+
+      await tab.press("Add The Taproom to my account");
+      const kept = shows(`You joined The Taproom as ${name}.`);
+      await tab.until(kept, "the workspace listed on the account");
+      assert.equal(await tab.run('document.querySelector(".account-workspaces a").textContent'), "Open The Taproom");
+      assert.equal(await tab.run('document.querySelector(".account-workspaces a").href'), innOrigin + "/");
+      assert.equal(await tab.run(shows("The Taproom is on your account.")), true);
+      assert.equal(await tab.run("location.search"), "");
+      assert.equal(await tab.run('!!document.querySelector(".account-workspace-ask")'), false);
+      assert.doesNotMatch(await tab.run(mainText), /\bHome\b|soon|we’ll email/i);
+      await tab.fits("the kept workspace");
+      await tab.shot(`invite-5-kept-${width}`);
+
+      await signOut();
+      await signIn("second-" + width + "@example.test");
+      await profile("second" + width);
+      await tab.until(shows("Connect your first agent"), "the second account");
+      assert.equal(await tab.run('!!document.querySelector(".account-workspaces")'), false, "another account sees nothing of the first");
+      await tab.go(accountOrigin + "/home?workspace=" + encodeURIComponent(innOrigin));
+      const refused = shows("This workspace couldn’t be added from here.");
+      await tab.until(refused, "the refusal of a second account");
+      assert.equal(await tab.run('!!document.querySelector(".account-workspace-ask h2")'), false);
+      await tab.fits("the refusal");
+      await tab.shot(`invite-6-second-account-refused-${width}`);
+      await tab.press("Close this message");
+      await tab.until(`!(${refused}) && location.search === ""`, "the page without the refusal");
+
+      await signOut();
+      await signIn(address);
+      await tab.until(kept, "the workspace still listed after signing out and in");
+      await tab.shot(`invite-7-after-signing-in-again-${width}`);
+      await tab.press("Remove from my account");
+      await tab.until(shows("Remove The Taproom from your account? You stay a member there. Adding it back needs a new invitation."), "what removing does");
+      await tab.fits("the removal question");
+      await tab.shot(`invite-8-remove-question-${width}`);
+      await tab.press("Keep it");
+      await tab.until(`${kept} && !(${shows("Remove The Taproom from your account?")})`, "the workspace kept");
+      await tab.press("Remove from my account");
+      await tab.until(shows("Remove The Taproom from your account?"), "the removal question again");
+      await tab.press("Remove The Taproom");
+      await tab.until(shows("The Taproom is off your account."), "the workspace removed");
+      assert.equal(await tab.run(kept), false);
+      assert.equal(team.DIRECTORY.get("directory").keyIsAlive(name), true, "the person is still a member of the workspace");
+
+      await tab.run("window.opener = null; true");
+      await tab.go(accountOrigin + "/home?workspace=" + encodeURIComponent(innOrigin));
+      await tab.until(refused, "the words when the workspace's tab is gone");
+      await tab.press("Check again");
+      await tab.until(refused, "the same words after checking again");
+      await tab.shot(`invite-9-workspace-tab-gone-${width}`);
+    } finally {
+      await opened.cdp("Page.close").catch(() => {});
+      opened.leave();
+    }
+    console.log(`ok ${width}×${height} an invitation continued into an account, in sign-up-only mode`);
+  }
+
+  assert.deepEqual(asked.filter((path) => path.includes("(upgrade)") || (path.startsWith("/api/home/") && !path.startsWith("/api/home/account/"))), [],
+    "nothing on these screens asks for private chat, agents or the closed invitation route");
+  assert.deepEqual(asked.filter((path) => /[0-9a-f]{32}/.test(path)), [], "no handoff value, key or invitation code is ever in an account address");
+} catch (error) {
+  failed = error;
+} finally {
+  await close();
+  for (const server of [accountServer, innServer]) {
+    server.closeAllConnections();
+    server.close();
+  }
+  rmSync(folder, { recursive: true, force: true });
+}
+if (failed) {
+  console.error(failed);
+  process.exit(1);
+}
+process.exit(0);

@@ -40,6 +40,14 @@ export interface HomeInviteSelection {
   attemptHash: string;
 }
 
+export interface HomeWorkspaceLink {
+  workspace: string;
+  title: string;
+  origin: string;
+  holder: string;
+  name: string;
+}
+
 export interface HomePrincipal {
   accountId: string;
 }
@@ -69,6 +77,11 @@ export class HomeStore {
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_invite_selections (
       browser_hash TEXT PRIMARY KEY REFERENCES home_sessions(browser_hash) ON DELETE CASCADE,
       selection TEXT NOT NULL
+    )`);
+    this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_workspace_links (
+      account_id TEXT NOT NULL REFERENCES home_accounts(account_id), origin TEXT NOT NULL, holder TEXT NOT NULL,
+      workspace TEXT NOT NULL, title TEXT NOT NULL, name TEXT NOT NULL, linked_at INTEGER NOT NULL,
+      PRIMARY KEY (account_id, origin, holder)
     )`);
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_code_sends (
       address_bucket TEXT NOT NULL, network_bucket TEXT NOT NULL, sent_at INTEGER NOT NULL
@@ -212,6 +225,26 @@ export class HomeStore {
         `SELECT selection FROM home_invite_selections WHERE browser_hash IN (${active})`, browser, now, now,
       ).toArray();
     return row ? JSON.parse(row.selection) : null;
+  }
+
+  keepWorkspaceLink(accountId: string, { workspace, title, origin, holder, name }: HomeWorkspaceLink, now: number): void {
+    this.storage.sql.exec(
+      `INSERT INTO home_workspace_links (account_id, origin, holder, workspace, title, name, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(account_id, origin, holder) DO UPDATE SET workspace = excluded.workspace, title = excluded.title, name = excluded.name`,
+      accountId, origin, holder, workspace, title, name, now,
+    );
+  }
+
+  workspaceLinks(accountId: string): HomeWorkspaceLink[] {
+    return this.storage.sql.exec<{ workspace: string; title: string; origin: string; holder: string; name: string }>(
+      "SELECT workspace, title, origin, holder, name FROM home_workspace_links WHERE account_id = ? ORDER BY linked_at, origin, holder", accountId,
+    ).toArray();
+  }
+
+  removeWorkspaceLink(accountId: string, origin: string, holder: string): boolean {
+    return this.storage.sql.exec<{ holder: string }>(
+      "DELETE FROM home_workspace_links WHERE account_id = ? AND origin = ? AND holder = ? RETURNING holder", accountId, origin, holder,
+    ).toArray().length === 1;
   }
 
   logout(browser: string): void {

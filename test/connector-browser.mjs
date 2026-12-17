@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
-import { openChrome } from "./browser.mjs";
+import { openChrome, tabOpenedAt } from "./browser.mjs";
 import { namespace } from "./inn.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
 import { homeServiceFixture, origin as homeOrigin } from "./fixtures/home-service.mjs";
@@ -87,9 +87,20 @@ globalThis.fetch = (address, options) => String(address) === CLIENT
   ? Promise.resolve(Response.json({ client_id: CLIENT, client_name: "Fixture app", redirect_uris: [local + "/return"] }))
   : String(address) === codexClient ? Promise.resolve(Response.json(codexMetadata)) : nativeFetch(address, options);
 
-const { cdp, close } = await openChrome((message, tell) => {
+const HANDOFF = { type: "pony-home-invite", receipt: "c".repeat(64), attempt: "d".repeat(64) };
+const workspaceTabFixture = () => `<!doctype html><title>East test inn</title><button>Continue to The Prancing Pony</button><script>
+  let opened;
+  addEventListener("message", (event) => {
+    if (event.source === opened && event.origin === ${JSON.stringify(local)} && event.data?.type === "pony-home-ready") opened.postMessage(${JSON.stringify(HANDOFF)}, event.origin);
+  });
+  document.querySelector("button").onclick = () => { opened = window.open(${JSON.stringify(local + "/home?workspace=")} + encodeURIComponent(location.origin), "_blank"); };
+</script>`;
+const { cdp, close, port } = await openChrome((message, tell) => {
   if (message.method !== "Fetch.requestPaused") return;
-  tell("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, body: Buffer.from("Inn reached").toString("base64") });
+  const fixture = message.params.request.url === INN + "/join/fixture";
+  tell("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200,
+    ...(fixture ? { responseHeaders: [{ name: "content-type", value: "text/html; charset=utf-8" }] } : {}),
+    body: Buffer.from(fixture ? workspaceTabFixture() : "Inn reached").toString("base64") });
 });
 try {
   await cdp("Fetch.enable", { patterns: [{ urlPattern: INN + "/*" }] });
@@ -121,7 +132,7 @@ try {
     console.log(name + " approval form reached the selected inn with the correct browser Origin");
   }
   env.HOME_PLUGIN_CONNECT = env.HOME_SIGNUP_ONLY = "true";
-  const { edge, signIn, call: homeCall, letters, directory } = homeServiceFixture();
+  const { edge, env: homeEnv, signIn, call: homeCall, letters, directory } = homeServiceFixture();
   const other = await signIn("other@example.test");
   const returning = await signIn("returning@example.test");
   assert.equal((await homeCall("account/profile", other.cookie, { handle: "other" })).status, 200);
@@ -148,6 +159,10 @@ try {
     },
     connectOwner: (request, installation) => edge.HOME_BROWSER.connectOwner(toHome(request), installation),
     retainConnectAgent: (binding) => edge.HOME_BROWSER.retainConnectAgent(binding),
+    workspaceLinkAttempt: (request, ...rest) => edge.HOME_BROWSER.workspaceLinkAttempt(toHome(request), ...rest),
+    keepWorkspaceLink: (request, link) => edge.HOME_BROWSER.keepWorkspaceLink(toHome(request), link),
+    workspaceLinks: (request) => edge.HOME_BROWSER.workspaceLinks(toHome(request)),
+    removeWorkspaceLink: (request, ...rest) => edge.HOME_BROWSER.removeWorkspaceLink(toHome(request), ...rest),
   };
   env.HOME_ASSETS = { fetch(request) {
     const path = new URL(request.url).pathname;
@@ -394,6 +409,79 @@ try {
       counts: { time_to_first_value_ms: steps.at(-1).elapsed_ms }, steps,
     }, null, 2) + "\n");
     console.log(name + " Pony Connect walked sign-in, agent choice, consent, and runtime check-in at " + width + " px");
+  }
+  env.HOME_WORKSPACE_LINK = homeEnv.HOME_WORKSPACE_LINK = "true";
+  const seat = { holder: "rowan", name: "rowan" };
+  let stillAMember = true;
+  env.CONNECTOR_WORKSPACES.east.home_invite_binding = "INN_EAST_HOME";
+  env.INN_EAST_HOME = {
+    consume() {},
+    reviewAccountLink: async () => seat,
+    linkAccount: async () => seat,
+    accountLink: async () => stillAMember ? seat : null,
+    unlinkAccount: async () => true,
+  };
+  const [freshName, freshSession] = fresh.cookie.split("=");
+  for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
+    await cdp("Network.clearBrowserCookies");
+    assert.equal((await cdp("Network.setCookie", { url: local, name: freshName, value: freshSession,
+      path: "/", secure: true, httpOnly: true, sameSite: "Strict" })).success, true);
+    await cdp("Page.navigate", { url: INN + "/join/fixture" });
+    await onScreen("document.querySelector('button')?.textContent === 'Continue to The Prancing Pony'", name + " opens the workspace’s tab");
+    await cdp("Runtime.evaluate", { expression: "document.querySelector('button').click()", userGesture: true });
+    const opened = await tabOpenedAt(port, (url) => url.startsWith(local + "/home"));
+    try {
+      const inTab = async (expression) => (await opened.cdp("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+      const tabShows = async (expression, message) => {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (await inTab(expression)) return;
+          await wait(50);
+        }
+        assert.fail(message + ". The tab shows: " + await inTab("document.body?.innerText.slice(0, 300)"));
+      };
+      const tabClick = (words) => inTab(`Array.from(document.querySelectorAll("button")).find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
+      const picture = async (file) => {
+        await opened.cdp("Page.bringToFront");
+        writeFileSync("release/" + file + "-" + name + ".png", Buffer.from((await opened.cdp("Page.captureScreenshot")).data, "base64"));
+      };
+      const mainSays = (words) => "document.querySelector('main')?.innerText.includes(" + JSON.stringify(words) + ")";
+      await opened.cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
+      await tabShows("document.querySelector('.account-workspace-ask h2')?.textContent === 'Add East test inn to your account?'",
+        name + " asks before adding the workspace");
+      assert.equal(await inTab("document.querySelector('.account-workspace-ask p').textContent"),
+        "You are rowan in East test inn. It will be listed on this account, @runtime-picker.");
+      assert.equal(await inTab("document.querySelector('.account-workspace-note').textContent"),
+        "Nothing else changes. No agent joins, and you stay a member either way.");
+      assert.equal(await inTab("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label')"), "Home");
+      assert.equal(await inTab("document.querySelector('#rooms [aria-current]')?.textContent"), "My Agents");
+      assert.equal(await inTab("document.documentElement.scrollWidth <= innerWidth"), true);
+      await picture("pony-workspace-question");
+      await tabClick("Add East test inn to my account");
+      await tabShows(mainSays("You joined East test inn as rowan."), name + " lists the workspace on the account");
+      assert.equal(await inTab("document.querySelector('.account-workspaces a').href"), INN + "/");
+      assert.equal(await inTab("document.querySelector('.account-workspaces a').rel"), "noopener noreferrer");
+      assert.equal(await inTab("location.search"), "");
+      assert.doesNotMatch(await inTab("document.querySelector('main').innerText"), /\bHome\b|soon|we’ll email/i);
+      assert.equal(await inTab("document.documentElement.scrollWidth <= innerWidth"), true);
+      await picture("pony-workspace-kept");
+      stillAMember = false;
+      await opened.cdp("Page.reload");
+      await tabShows(mainSays("You are no longer a member of East test inn."), name + " says when the membership has ended");
+      assert.equal(await inTab("!!document.querySelector('.account-workspaces a')"), false);
+      await picture("pony-workspace-ended");
+      stillAMember = true;
+      await tabClick("Remove from my account");
+      await tabShows(mainSays("Remove East test inn from your account?"), name + " says what removing does");
+      await tabClick("Remove East test inn");
+      await tabShows(mainSays("East test inn is off your account."), name + " removes the workspace from the account");
+      await tabClick("Connect an agent");
+      await tabShows("document.querySelector('h1')?.textContent === 'Choose where your agent runs'", name + " still reaches the runtime picker");
+      assert.equal(await inTab("!!document.querySelector('.account-workspaces')"), false);
+    } finally {
+      await opened.cdp("Page.close").catch(() => {});
+      opened.leave();
+    }
+    console.log(name + " added, checked and removed a workspace on the account at " + width + " px");
   }
   assert.deepEqual(privateHomeRequests, [], "signup-only onboarding does not boot private chat APIs");
 } finally {

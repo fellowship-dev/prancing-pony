@@ -59,7 +59,8 @@ async function readSession() {
   const result = await response.json().catch(() => null);
   const accountId = result?.accountId;
   if (typeof accountId !== "string" || !accountId) throw new Error(unavailable);
-  return { accountId: accountId as string, signupOnly: result?.signupOnly === true, pluginConnect: result?.pluginConnect === true };
+  return { accountId: accountId as string, signupOnly: result?.signupOnly === true, pluginConnect: result?.pluginConnect === true,
+    workspaceLink: result?.workspaceLink === true };
 }
 
 async function logout() {
@@ -217,7 +218,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   };
 
   if (session?.signupOnly && !accountOnly) {
-    return <AccountReady created={created} pluginConnect={session.pluginConnect} busy={busy} error={error} signOut={signOut} />;
+    return <AccountReady created={created} pluginConnect={session.pluginConnect} workspaceLink={session.workspaceLink} busy={busy} error={error} signOut={signOut} />;
   }
   if (session) return children({ accountId: session.accountId, signOut, signingOut: busy, signOutError: error });
 
