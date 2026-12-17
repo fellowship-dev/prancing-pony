@@ -40,8 +40,10 @@ function Me({ from }: { from: HTMLElement }) {
   return <div class="me" ref={useCopyOf(from)} />;
 }
 
+const wordsOf = (from: HTMLElement) => [".name", ".hint"].map((part) => from.querySelector(part)?.textContent?.trim()).filter(Boolean).join(", ");
+
 function Row({ from }: { from: HTMLElement }) {
-  return <button type="button" class="row" data-for={from.id} ref={useCopyOf(from)} onClick={() => from.click()} />;
+  return <button type="button" class="row" data-for={from.id} aria-label={wordsOf(from)} ref={useCopyOf(from)} onClick={() => from.click()} />;
 }
 
 function Group({ label, rows }: { label: string; rows: string[] }) {
