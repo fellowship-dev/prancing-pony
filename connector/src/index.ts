@@ -478,7 +478,7 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
 }
 
 function isHomeAsset(path: string): boolean {
-  return path === "/app/home.js" || path === "/app/page.css" || path === "/icon.svg" || path === "/pony-horseshoe.svg" ||
+  return path === "/app/home.js" || path === "/app/custom-runtime.webp" || path === "/app/page.css" || path === "/icon.svg" || path === "/pony-horseshoe.svg" ||
     path === "/icon-180.png" || path === "/pony-account.webmanifest" ||
     ["/pony-install-192.png", "/pony-install-512.png", "/pony-install-maskable.png"].includes(path) ||
     path.startsWith("/app/vendor/");

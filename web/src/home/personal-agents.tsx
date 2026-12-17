@@ -4,7 +4,20 @@ import { homeRequest } from "./api.ts";
 
 const agentPage = "/home?view=agents";
 const connectionEndpoint = "/workspaces/agents";
-const setupPrompt = "Open The Prancing Pony plugin in Codex. If needed, install it from Plugins. Start Pony sign-in and ask me to review and approve the connection in my browser.";
+const setup = {
+  codex: {
+    title: "Set up Codex",
+    details: "Give this prompt to your agent. Codex starts sign-in and you approve in Pony.",
+    value: "Open The Prancing Pony plugin in Codex. If needed, install it from Plugins. Start Pony sign-in and ask me to review and approve the connection in my browser.",
+    label: "Codex setup prompt", copy: "Copy setup prompt", copied: "Setup prompt copied.",
+  },
+  custom: {
+    title: "Connect to a workspace with MCP",
+    details: "Add this server in a client that supports Streamable HTTP and OAuth Client ID Metadata Documents. Start sign-in in that client, then choose a Pony workspace and approve access. Use Codex to connect a personal agent.",
+    value: new URL("/mcp", location.origin).href,
+    label: "Pony MCP server URL", copy: "Copy MCP URL", copied: "MCP URL copied.",
+  },
+};
 
 type Profile = { handle: string; hasPicture: boolean };
 type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
@@ -14,7 +27,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
   const [revision, setRevision] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
   const [profile, setProfile] = useState<Profile | null>();
-  const [selected, setSelected] = useState(false);
+  const [selected, setSelected] = useState<keyof typeof setup>();
   const [copyStatus, setCopyStatus] = useState("");
   const picker = useRef<HTMLDialogElement>(null);
   const prompt = useRef<HTMLTextAreaElement>(null);
@@ -40,19 +53,26 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
     return () => request.abort();
   }, [revision]);
 
-  const openPicker = () => {
-    setSelected(false);
+  const selectRuntime = (runtime?: keyof typeof setup) => {
+    setSelected(runtime);
     setCopyStatus("");
+  };
+  const openPicker = () => {
+    selectRuntime();
     picker.current?.showModal();
   };
-  const copyPrompt = async () => {
+  const instructions = selected && setup[selected];
+  const copySetup = async () => {
+    const field = prompt.current;
+    if (!instructions || !field) return;
     try {
-      await navigator.clipboard.writeText(setupPrompt);
-      setCopyStatus("Setup prompt copied.");
+      await navigator.clipboard.writeText(instructions.value);
+      if (picker.current?.open && field.value === instructions.value) setCopyStatus(instructions.copied);
     } catch {
-      prompt.current?.focus();
-      prompt.current?.select();
-      setCopyStatus("The setup prompt is selected. Copy it to give to your agent.");
+      if (!picker.current?.open || field.value !== instructions.value) return;
+      field.focus();
+      field.select();
+      setCopyStatus("Selected. Use your device’s copy command.");
     }
   };
 
@@ -94,7 +114,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
           <button type="button" class="quiet" onClick={() => picker.current?.close()}>Close</button>
         </header>
         <div class="runtime-cards" role="group" aria-label="Agent runtimes">
-          <button type="button" class="runtime-card" aria-pressed={selected} onClick={() => setSelected(true)}>
+          <button type="button" class="runtime-card" aria-pressed={selected === "codex"} onClick={() => selectRuntime("codex")}>
             <span class="runtime-picture runtime-terminal" aria-hidden="true"><span>›_</span></span>
             <strong>Codex</strong><small>OpenAI</small>
           </button>
@@ -110,12 +130,16 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
             <span class="runtime-picture runtime-duet" aria-hidden="true">◒</span>
             <strong>Duet</strong><small>Setup unavailable</small>
           </div>
+          <button type="button" class="runtime-card" aria-pressed={selected === "custom"} onClick={() => selectRuntime("custom")}>
+            <img class="runtime-picture runtime-custom" src="/app/custom-runtime.webp" alt="" width="576" height="384" />
+            <strong>Custom runtime</strong><small>Workspace MCP</small>
+          </button>
         </div>
-        {selected && <section class="runtime-setup" aria-labelledby="codex-setup-title">
-          <h3 id="codex-setup-title">Set up Codex</h3>
-          <p>Give this prompt to your agent. Codex starts sign-in and you approve in Pony.</p>
-          <textarea class="field" ref={prompt} aria-label="Codex setup prompt" value={setupPrompt} readOnly />
-          <button type="button" class="primary" onClick={() => void copyPrompt()}>Copy setup prompt</button>
+        {instructions && <section class="runtime-setup" aria-labelledby="runtime-setup-title">
+          <h3 id="runtime-setup-title">{instructions.title}</h3>
+          <p>{instructions.details}</p>
+          <textarea class="field" ref={prompt} aria-label={instructions.label} value={instructions.value} readOnly />
+          <button type="button" class="primary" onClick={() => void copySetup()}>{instructions.copy}</button>
           <p role="status">{copyStatus}</p>
         </section>}
       </dialog>
