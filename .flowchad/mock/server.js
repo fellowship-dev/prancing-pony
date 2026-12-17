@@ -145,6 +145,7 @@ export const server = {
     contracts: () => ({ contracts: [] }),
     taking: ({ room }) => ({ room, one_taker: false, claim_minutes: 0, may_change: store.moderator }),
     tags: () => ({ tags: tagsNow() }),
+    members: () => ({ members: [...new Set(Object.values(store.lines).flat().map((l) => l.nick).concat(store.who))].sort().map((nick) => ({ nick, tags: tagsNow()[nick] || [] })) }),
     // One code a time, as the real inn makes them; the link is the inn's own.
     invite: ({ label }) => ({ link: `https://brightwater.example/join/${label || 'guest'}-7k2p9qxm`, code: `${label || 'guest'}-7k2p9qxm` }),
     leave: () => ({ left: true }),
