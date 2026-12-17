@@ -15,13 +15,13 @@ interface HomeSidebarProps {
   chats: readonly HomeChat[] | null;
   selectedChat: string | null;
   onSection(section: "friends" | "agents"): void;
-  onChat(id: string): void;
-  onNewChat(): void;
+  onChat?(id: string): void;
+  onNewChat?(): void;
 }
 
-export function HomeRailButton({ active, onOpen }: { active: boolean; onOpen(): void }) {
+export function HomeRailButton({ active, onOpen, label = "The Prancing Pony" }: { active: boolean; onOpen(): void; label?: string }) {
   return (
-    <button type="button" class={active ? "inn on" : "inn"} title="The Prancing Pony" aria-label="The Prancing Pony" aria-current={active ? "true" : undefined} onClick={onOpen}>
+    <button type="button" class={active ? "inn on" : "inn"} title={label} aria-label={label} aria-current={active ? "true" : undefined} onClick={onOpen}>
       <img class="face" src="/icon.svg" alt="" />
     </button>
   );
@@ -51,9 +51,9 @@ export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, o
       <HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
       <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} />
       <h2 class="label home-chats-heading">Chats</h2>
-      <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />
+      {onNewChat && <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />}
       {chats?.length === 0 && <p class="label">No chats yet</p>}
-      {chats?.map(({ id, name, unread }) => (
+      {onChat && chats?.map(({ id, name, unread }) => (
         <HomeRow key={id} name={name} shape="lock" current={section === "chats" && id === selectedChat} unread={unread === true} onOpen={() => onChat(id)} />
       ))}
     </div>

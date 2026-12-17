@@ -45,7 +45,7 @@ export function PonyProfileSetup({ finish, signOut, signingOut, signOutError }: 
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
   return <main class="home-account"><section class="doorCard" aria-labelledby="pony-profile-heading">
     <img class="home-account-mark" src="/pony-horseshoe.svg" alt="" width="48" height="48" />
-    <h1 id="pony-profile-heading">Your Pony profile</h1>
+    <h1 id="pony-profile-heading">Your profile</h1>
     <form onSubmit={async (event) => {
       event.preventDefault();
       if (busy || signingOut) return;
@@ -56,7 +56,7 @@ export function PonyProfileSetup({ finish, signOut, signingOut, signOutError }: 
       try {
         const picture = photo instanceof File && photo.size ? await pictureForPony(photo) : undefined;
         const response = await fetch("/api/home/account/profile", { method: "POST", credentials: "same-origin",
-          headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: values.get("handle"), picture }) });
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ handle: String(values.get("handle")).trim().toLowerCase(), picture }) });
         if (!response.ok) {
           const result = await response.json().catch(() => null);
           throw new Error(result?.error ?? "We couldn’t save your profile. Try again.");
@@ -68,16 +68,16 @@ export function PonyProfileSetup({ finish, signOut, signingOut, signOutError }: 
         setBusy(false);
       }
     }}>
-      <label for="pony-profile-handle">Pony username</label>
-      <input class="field" id="pony-profile-handle" name="handle" maxlength={32} required autocomplete="username"
+      <label for="pony-profile-handle">Username</label>
+      <input class="field" id="pony-profile-handle" name="handle" maxlength={32} required autocomplete="username" autoCapitalize="none" autoCorrect="off" spellcheck={false}
         aria-describedby="pony-profile-handle-help" />
       <p id="pony-profile-handle-help">This is your @name. Use 1–32 letters, numbers, dashes or underscores. Start with a letter or number.</p>
       <div class="home-profile-photo">
         <button type="button" class="home-profile-photo-edit" aria-label="Edit profile picture" onClick={() => pictureInput.current?.click()}>
-          {photo ? <img class="home-connect-avatar" src={photo} alt="" width="84" height="84" /> : <span class="home-connect-avatar" aria-hidden="true">+</span>}
+          {photo ? <img class="home-connect-avatar" src={photo} alt="" width="84" height="84" /> : <span class="home-connect-avatar" aria-hidden="true">◯</span>}
           <span class="home-profile-edit-label">Edit</span>
         </button>
-        <button type="button" class="quiet" onClick={() => pictureInput.current?.click()}>{photo ? "Change picture" : "Add a picture (optional)"}</button>
+        <span>Profile picture (optional)</span>
         <input id="pony-profile-picture" ref={pictureInput} name="picture" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => {
           const selected = event.currentTarget.files?.[0];
           setPhoto(selected ? URL.createObjectURL(selected) : "");
