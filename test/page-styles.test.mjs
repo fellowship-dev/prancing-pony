@@ -15,15 +15,20 @@ test("the page carries no style of its own and links the built stylesheet", () =
 test("web/css/page.css imports every other stylesheet under web/css, once each", () => {
   const sheets = pageSourceFiles().filter((path) => path.startsWith("web/css/") && path.endsWith(".css") && path !== "web/css/page.css").map((path) => path.slice("web/css/".length)).sort();
   const imported = [...read("web/css/page.css").matchAll(/^@import "([^"]+)";$/gm)].map((found) => found[1]);
-  assert.ok(sheets.includes("tokens.css"));
-  assert.equal(imported[0], "tokens.css", "the tokens come first");
-  assert.deepEqual([...imported].sort(), sheets);
+  assert.deepEqual(imported.slice(0, 2), ["../../design/tokens.css", "tokens.css"], "the design tokens come before app overrides");
+  const designSheets = imported.filter((path) => path.startsWith("../../design/"));
+  assert.equal(new Set(designSheets).size, designSheets.length, "each design stylesheet is imported once");
+  for (const component of ["actions.css", "surfaces.css"]) {
+    assert.ok(designSheets.includes("../../design/components/" + component));
+  }
+  assert.deepEqual(imported.filter((path) => !path.startsWith("../../design/")).sort(), sheets);
   assert.equal(read("web/css/page.css").trim().split("\n").length, imported.length, "page.css only imports");
 });
 
-test("only tokens.css defines custom properties, the other stylesheets read only those, and every radius it names is read by name", () => {
+test("app styles consume shared and app tokens, with no local custom properties or literal radii", () => {
   const sheets = pageSourceFiles().filter((path) => path.startsWith("web/css/") && path !== "web/css/tokens.css" && path !== "web/css/page.css");
-  const defined = new Set([...read("web/css/tokens.css").matchAll(/(--[a-z0-9-]+):/g)].map((found) => found[1]));
+  const tokens = ["design/tokens.css", "web/css/tokens.css"].map(read).join("\n");
+  const defined = new Set([...tokens.matchAll(/(--[a-z0-9-]+):/g)].map((found) => found[1]));
   for (const path of sheets) {
     const css = read(path);
     assert.equal(/--[a-z0-9-]+:/.test(css), false, `${path} defines a custom property; tokens.css holds them all`);
