@@ -383,10 +383,10 @@ try {
         await until('document.querySelector("main").innerText.includes("That code has run out. Ask for a new one.")');
         await click("main", "Send a new code");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-2"`);
-        assert.deepEqual((await storage()).map(kept => Object.keys(JSON.parse(kept)).sort()), [["email", "expiresAt", "id", "sentAt"]]);
+        assert.deepEqual((await storage()).map(kept => Object.keys(JSON.parse(kept)).sort()), [["email", "expiresAt", "id"]]);
         await load("?account", codeReady);
         assert.equal(await run('document.querySelector("main h1").textContent'), "Check your email");
-        assert.match(await shown(), /We sent a six-digit code to rowan@example\.test at \d{1,2}:\d\d[^.]*\. It works until \d{1,2}:\d\d[^.]*\./);
+        assert.match(await shown(), /We sent a six-digit code to rowan@example\.test\. It works for 10 minutes\./);
         assert.match(await shown(), /Look in your spam folder\. If you asked more than once, use the newest email\./);
         assert.doesNotMatch(await shown(), /\bHome\b/);
         await fits();
@@ -479,7 +479,7 @@ try {
         await fill("input[type=email]", address);
         await click("main", "Email me a code");
         await until(codeReady);
-        assert.match(await shown(), new RegExp("We sent a six-digit code to " + address.replace(".", "\\.") + " at "));
+        assert.match(await shown(), new RegExp("We sent a six-digit code to " + address.replace(".", "\\.") + "\\. It works for 10 minutes\\."));
         const letter = service.letters.findLast(({ to }) => to === address);
         assert.equal(letter.subject, "Your Prancing Pony sign-in code");
         assert.match(letter.text, /^Sent at \d\d:\d\d UTC\.\n\nYour Prancing Pony code is \d{6}\./);

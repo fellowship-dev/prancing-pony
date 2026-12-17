@@ -109,12 +109,11 @@ settings only; no screen, title, email or error says it.
   new and returning people take the same step. The button is **Email me a
   code**. Under it are links to the site's terms, privacy policy and front
   page.
-- **Code.** "Check your email" names the address, the time the code was
-  sent and the time it stops working, both in the reader's own clock. The
-  button is **Continue**. A refused code empties the field, keeps the
+- **Code.** "Check your email" names the address and says the code works
+  for 10 minutes. The button is **Continue**. A refused code empties the field, keeps the
   cursor in it and says to use the newest email or ask for a new code.
   **Send a new code** sends to the same address; **Use a different email**
-  goes back. The page keeps the challenge ID, the address and the two times
+  goes back. The page keeps the challenge ID, the address and the expiry
   in `sessionStorage` under `pony.home.challenge`, for that tab only, so a
   reload (a phone coming back from its mail app) shows the same screen. It
   removes them on sign-in, on sign-out and when the server ends the attempt.

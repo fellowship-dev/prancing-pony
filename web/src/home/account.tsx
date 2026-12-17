@@ -9,7 +9,6 @@ const SITE = "https://prancingpony.chat";
 interface Pending {
   id: string;
   email: string;
-  sentAt: number;
   expiresAt: number;
 }
 
@@ -32,17 +31,14 @@ function savedPending(next?: Pending | null): Pending | null {
     else if (next === null) sessionStorage.removeItem(pendingKey);
     else {
       const kept = JSON.parse(sessionStorage.getItem(pendingKey) || "null");
-      const whole = kept && typeof kept.id === "string" && typeof kept.email === "string" &&
-        Number.isFinite(kept.sentAt) && Number.isFinite(kept.expiresAt);
-      return whole ? { id: kept.id, email: kept.email, sentAt: kept.sentAt, expiresAt: kept.expiresAt } : null;
+      const whole = kept && typeof kept.id === "string" && typeof kept.email === "string" && Number.isFinite(kept.expiresAt);
+      return whole ? { id: kept.id, email: kept.email, expiresAt: kept.expiresAt } : null;
     }
   } catch {
     return null;
   }
   return null;
 }
-
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 function accountRequest(action: "session" | "code" | "verify" | "logout", body?: object) {
   return fetch("/api/home/account/" + action, {
@@ -146,7 +142,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
       throw new Error(unavailable);
     }
     if (showCode && field.current) field.current.value = "";
-    changePending({ id: result.challengeId, email: address, sentAt: Date.now(), expiresAt: result.expiresAt });
+    changePending({ id: result.challengeId, email: address, expiresAt: result.expiresAt });
     setAskEmail(false);
     if (showCode) setNotice("New code sent. The older one no longer works.");
   });
@@ -213,7 +209,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <h1>Check your email</h1>
             <p id="home-account-hint" aria-live="polite">
               {expired ? "That code has run out. Ask for a new one."
-                : <>We sent a six-digit code to <strong>{pending.email}</strong> at {clock(pending.sentAt)}. It works until {clock(pending.expiresAt)}.</>}
+                : <>We sent a six-digit code to <strong>{pending.email}</strong>. It works for 10 minutes.</>}
             </p>
             <label for="home-sign-in-code">Six-digit code</label>
             <input id="home-sign-in-code" class="field" ref={field} type="text" inputMode="numeric" autocomplete="one-time-code"
