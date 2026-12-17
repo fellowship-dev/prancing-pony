@@ -15,6 +15,7 @@ export interface Workspace {
 type Configured = { name: string; origin: string; binding: string; home_invite_binding?: string };
 export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
+  OPENAI_APPS_CHALLENGE?: string;
   HOME_ENABLED?: string;
   HOME_PLUGIN_CONNECT?: string;
   HOME_SEAT_LINK_PILOT?: string;
