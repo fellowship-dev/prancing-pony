@@ -34,5 +34,5 @@ interface SaidProps {
 
 export function Said({ help = "", longest, error, notice = "", mark }: SaidProps) {
   return <div class={error ? "home-account-said home-account-error" : "home-account-said"} id="home-account-said" aria-live="polite"
-    data-help={help} data-longest={longest} ref={mark}><span>{error || notice || help}</span></div>;
+    data-help={help} data-longest={longest} {...(mark ? { ref: mark } : {})}><span>{error || notice || help}</span></div>;
 }

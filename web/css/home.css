@@ -49,6 +49,7 @@
 .home-account-said::after { content: attr(data-longest); visibility: hidden; }
 .home-account-said.home-account-error { color: var(--negative); }
 .home-account .field[aria-invalid="true"] { border-color: var(--negative); box-shadow: 0 0 0 1px var(--negative); }
+.home-account div.home-account-unseen[role] { margin: 0; }
 .home-account-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .home-wait { display: inline-flex; flex-direction: column; justify-content: center; }
 .home-wait.primary { display: flex; align-items: center; }
