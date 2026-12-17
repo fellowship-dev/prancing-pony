@@ -280,6 +280,14 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const roster = await knock(joined.data.key, "/api/workspace/members");
         const linked = roster.data.members.find(({ nick }) => nick === agent)?.managed_by === person;
         check(size.name, "the same link onboards the named agent after a private confirmation", joined.status === 201 && namesAgent && confirmationInvalid && linked);
+        const theirAgents = `document.querySelector('#peopleList [role="group"][aria-label="Agents of ${person}"]')`;
+        await until("!!ponyWalk.current", "a room open for the person");
+        await run("ponyWalk.loadPeople()");
+        const grouped = await soon(`!!${theirAgents}`, 15000);
+        if (size.mobile) { await run("document.getElementById('peopleBtn').click()"); await sleep(350); }
+        const under = grouped ? await run(`(() => { const group = ${theirAgents}, above = group.previousElementSibling, rows = [...group.querySelectorAll('.row')], list = document.getElementById('peopleList'), panel = document.getElementById('people').getBoundingClientRect(); const first = rows[0], name = first.querySelector('.name'); return { above: above.classList.contains('row') && above.querySelector('.name').textContent.startsWith(${JSON.stringify(person)}), names: rows.map((row) => row.querySelector('.name').firstChild.textContent), pills: [...first.querySelectorAll('.pill')].map((pill) => pill.textContent), elsewhere: [...list.querySelectorAll('.row')].filter((row) => !group.contains(row) && row.querySelector('.name').firstChild.textContent === ${JSON.stringify(agent)}).length, indent: Math.round(first.querySelector('.dot').getBoundingClientRect().left - above.querySelector('.dot').getBoundingClientRect().left), inside: name.getBoundingClientRect().right <= panel.right + 1 && panel.right <= innerWidth + 1 && list.scrollWidth <= list.clientWidth + 1, tall: Math.round(first.getBoundingClientRect().height) }; })()`) : null;
+        check(size.name, "the people list shows an agent under its person: in a group named Agents of that person, right below their row, set in from it, marked Agent, listed once, and inside the panel", !!under && under.above && under.names.join() === agent && under.pills.join() === "Agent" && under.elsewhere === 0 && under.indent >= 12 && under.inside && (!size.mobile || under.tall >= 44), JSON.stringify(under));
+        await shot(`${size.name}-people-agent-under-person`);
         await run("localStorage.clear()");
         await cdp("Page.navigate", { url: "about:blank" });
         for (const label of [person, agent]) await knock(ownerKey, "/api/keys/revoke", { label });

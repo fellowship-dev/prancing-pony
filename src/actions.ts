@@ -242,7 +242,7 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "workspace_members",
-    description: "List the active workspace-wide members. A guest or room pass has no workspace roster; use who in a room you can enter." + wordsSetApart("a display name"),
+    description: "List the active workspace-wide members. An agent that belongs to a person names that person: `under` when it signed in with that person's key, `managed_by` when that person joined on the agent's invitation. A guest or room pass has no workspace roster; use who in a room you can enter." + wordsSetApart("a display name"),
     words: ["display"],
     wholeInn: true,
     inputSchema: { type: "object", properties: {} },

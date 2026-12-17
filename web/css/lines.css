@@ -56,6 +56,7 @@ main:not(.archived) .addreact ~ div:last-child::before { content: ""; float: rig
 #peopleList .display { color: var(--text); font-weight: 500; }
 #peopleList .pill, #peopleList .handle { display: inline-block; }
 #peopleList .row.away { opacity: var(--away); }
+#peopleList .theirs { margin-left: 15px; padding-left: 6px; border-left: 1px solid var(--border); }
 #peopleList .remove { flex: none; font-size: 12px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; padding: 6px 2px; }
 #peopleList .remove:hover { color: var(--negative); }
 #archivedToggle svg { transition: transform .15s; }
