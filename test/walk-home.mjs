@@ -633,7 +633,7 @@ try {
         await click(".home-agents", "Connect a second runtime");
         assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), true);
         assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), false);
-        await run('document.querySelector("dialog button[aria-label=\"Close setup\"]").click(); true');
+        await run(`document.querySelector('dialog button[aria-label="Close setup"]').click(); true`);
         await until('!document.querySelector("dialog[open]")');
         await click("main", "Resume setup for Walk agent " + width);
         await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
