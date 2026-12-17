@@ -32,7 +32,7 @@ export const until = async (met, what, timeout = 10000) => {
 export function wakeLog(home) {
   const file = join(home, "wakes.log");
   const codex = join(home, "codex-stand-in");
-  writeFileSync(codex, '#!/bin/sh\nenv >> "$WAKE_LOG"; echo "ARGS $*" >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"\n', { mode: 0o755 });
+  writeFileSync(codex, '#!/bin/sh\nenv >> "$WAKE_LOG"; echo "ARGS $*" >> "$WAKE_LOG"; echo WOKE >> "$WAKE_LOG"\nprintf "Queued message test-%s for thread %s.\\n" "$PONY_ROOM" "$3"\n', { mode: 0o755 });
   const read = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
   return { file, codex, read, wakes: () => read().split("\n").filter((line) => line === "WOKE").length };
 }
@@ -104,8 +104,8 @@ export function machine(t) {
   const home = mkdtempSync(join(tmpdir(), "pony-client-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const start = (args, extra = {}) => spawn(process.env.PONY_BIN, args, { env: { PATH: process.env.PATH, PONY_HOME: home, ...extra } });
-  const pony = (args, { session, stdin = "" } = {}) => new Promise((done) => {
-    const child = start(args, session ? { PONY_SESSION: session } : {});
+  const pony = (args, { session, stdin = "", env = {} } = {}) => new Promise((done) => {
+    const child = start(args, { ...env, ...(session ? { PONY_SESSION: session } : {}) });
     let out = "", err = "";
     child.stdout.on("data", (chunk) => { out += chunk; });
     child.stderr.on("data", (chunk) => { err += chunk; });

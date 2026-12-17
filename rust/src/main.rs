@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use tungstenite::client::IntoClientRequest;
 
 mod claude;
+mod codex_queue;
 mod codex_watch;
 mod commands;
 mod doorbell;
@@ -25,6 +26,7 @@ mod wake;
 mod work;
 
 use claude::*;
+use codex_queue::*;
 use codex_watch::*;
 use commands::*;
 use doorbell::*;

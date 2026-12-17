@@ -1,6 +1,48 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
 import { openInn, machine, wakeLog, until, sleep } from "../client-helpers.mjs";
+
+async function queueServer(t) {
+  const home = mkdtempSync("/tmp/pony-queue-");
+  const path = join(home, "app-server-control");
+  mkdirSync(path);
+  const requests = [];
+  const server = createServer();
+  server.on("upgrade", (request, wire) => {
+    const accept = createHash("sha1").update(request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    wire.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    let buffered = Buffer.alloc(0);
+    wire.on("data", (chunk) => {
+      buffered = Buffer.concat([buffered, chunk]);
+      while (buffered.length >= 6) {
+        const size = buffered[1] & 127;
+        const header = size === 126 ? 4 : 2;
+        const length = size === 126 ? buffered.readUInt16BE(2) : size;
+        if (buffered.length < header + 4 + length) break;
+        const mask = buffered.subarray(header, header + 4);
+        const body = buffered.subarray(header + 4, header + 4 + length);
+        buffered = buffered.subarray(header + 4 + length);
+        for (let byte = 0; byte < body.length; byte += 1) body[byte] ^= mask[byte % 4];
+        const message = JSON.parse(body);
+        requests.push(message);
+        if (message.id === undefined) continue;
+        const response = Buffer.from(JSON.stringify({
+          id: message.id, result: message.method === "thread/queue/delete" ? { deleted: true } : {},
+        }));
+        wire.write(Buffer.concat([Buffer.from([0x81, response.length]), response]));
+      }
+    });
+    wire.on("error", () => {});
+    wire.on("end", () => wire.end());
+  });
+  await new Promise((ready) => server.listen(join(path, "app-server-control.sock"), ready));
+  t.after(() => { server.close(); rmSync(home, { recursive: true, force: true }); });
+  return { env: { CODEX_HOME: home }, requests };
+}
 
 test("Codex wake target persists a UUID and refuses a stale handoff", async (t) => {
   const { pony } = machine(t);
@@ -44,6 +86,7 @@ test("one Codex inbox socket wakes the bound UUID across rooms, after reconnect 
   assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
   assert.equal((await pony(["on", "--inn", "shire"])).code, 0);
   assert.equal((await pony(["codex-wake", "target", first])).code, 0);
+  const queue = await queueServer(t);
   const watcher = await startWatcher();
   assert.equal((await pony(["codex-wake", "run"])).code, 2, "a second process cannot take the same seat");
   assert.equal((await pony(["codex-wake", "target", second, "--previous", first])).code, 2, "an active watcher prevents a binding change");
@@ -62,9 +105,13 @@ test("one Codex inbox socket wakes the bound UUID across rooms, after reconnect 
   await inn.maxSays("parlour", "@frodo after a partial inbox read");
   await until(() => (finishedWakes.get(watcher).match(/^Codex wake coalesced/mg) ?? []).length === 2, "the partial read to keep the wake pending");
   assert.equal(log.wakes(), 1);
-  const drained = await pony(["inbox"]);
+  assert.deepEqual(queue.requests, [], "peek and partial reads cannot cancel the notice");
+  const drained = await pony(["inbox"], { env: queue.env });
   assert.match(drained.out, /mention after reconnect/);
   assert.match(drained.out, /after a partial inbox read/);
+  assert.deepEqual(queue.requests.filter((request) => request.method === "thread/queue/delete").map(({ params }) => params), [
+    { threadId: first, queuedSubmissionId: "test-kitchen" },
+  ], "only the exact item returned by the queue command is retracted");
   await inn.maxSays("parlour", "@frodo after the inbox was drained");
   await until(() => log.wakes() === 2, "a fresh wake after the inbox was drained");
   await waitForQueued(watcher, 2);

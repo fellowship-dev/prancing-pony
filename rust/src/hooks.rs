@@ -69,7 +69,7 @@ pub(crate) fn inbox(ctx: &Ctx, flags: &Flags) -> Outcome<String> {
             let answer = ask(&inn, "GET", &format!("/api/inbox?{query}"), None)?;
             let more = truthy(answer.get("more"));
             if !flags.on("peek") && !more {
-                clear_codex_wake(ctx, &inn)?;
+                finish_codex_inbox(ctx, &inn, &me)?;
             }
             let mut blocks: Vec<Block> = Vec::new();
             for line in answer.get("messages").and_then(Value::as_array).cloned().unwrap_or_default() {

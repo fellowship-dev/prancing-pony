@@ -201,6 +201,8 @@ and run `pony codex-wake target <new-uuid> --previous <old-uuid>` before
 restarting. Use the reverse binding to roll back. The chat title can change.
 The watcher groups unread mentions into one Codex wake per bound seat. A full
 inbox read rearms delivery. A peek or partial read keeps the wake pending.
+When the local Codex app server returns a queue receipt, Pony uses that
+receipt to remove its own notice if the inbox drains before the turn starts.
 If the queue outcome is unclear, use `pony codex-wake pending`. Verify the
 destination's queue or turn before resolving that inn as `delivered` or `retry`.
 
