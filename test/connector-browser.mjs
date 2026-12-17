@@ -236,6 +236,10 @@ try {
     await captureOnboarding("choose", "chat", width, height);
     await click("dialog button", "Codex");
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
+    await onScreen(`(() => {
+      const steps = [...document.querySelectorAll('dialog .home-agent-steps li')];
+      return steps.length === 3 && new Set(steps.map((step) => step.getBoundingClientRect().top)).size === 1;
+    })()`, "all three setup steps fit above the form at phone size");
     await captureOnboarding("configure", "chat", width, height);
     const closeRect = await call(`(() => {
       const button = document.querySelector('dialog button[aria-label="Close setup"]');

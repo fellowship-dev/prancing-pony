@@ -93,11 +93,13 @@
 .home-agent-dialog-top { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
 .home-agent-dialog .home-agent-dialog-close { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; padding: 0; }
 .home-agent-dialog .home-agent-dialog-close svg, .home-agent-steps svg, .agent-setup-status svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.home-agents .home-agent-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0; margin: 0; list-style: none; color: var(--text-muted); }
-.home-agent-steps li { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
+.home-agents .home-agent-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0; margin: 0; list-style: none; font-size: var(--text-sm); color: var(--text-muted); }
+.home-agent-steps li { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) 6px; border-radius: var(--radius-pill); }
+.home-agent-steps svg { width: 12px; height: 12px; }
 .home-agent-steps [aria-current] { color: var(--text); background: var(--surface-selected); font-weight: 600; }
 .home-agent-dialog-content { display: grid; gap: var(--space-3); padding: var(--space-4); }
 .home-agent-dialog-content h3 { font: var(--weight-display) var(--text-lg)/var(--leading-tight) var(--font-display); }
+.home-agent-dialog-content h3:focus { outline: none; }
 .home-agent-dialog-content .runtime-cards { margin: 0; }
 .home-agent-dialog-content .runtime-card { width: 100%; min-height: 5rem; padding: var(--space-3); }
 .agent-setup-form { display: grid; gap: var(--space-2); }
