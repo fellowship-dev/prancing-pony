@@ -6,13 +6,14 @@ const agentPage = "/home?view=agents";
 const connectionEndpoint = "/workspaces/agents";
 const setupPrompt = "Open The Prancing Pony plugin in Codex. If needed, install it from Plugins. Start Pony sign-in and ask me to review and approve the connection in my browser.";
 
+type Profile = { handle: string; hasPicture: boolean };
 type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
 
 export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): void; busy: boolean; signOutError: string }) {
   const [connections, setConnections] = useState<Connection[]>();
   const [revision, setRevision] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
-  const [hasProfile, setHasProfile] = useState<boolean>();
+  const [profile, setProfile] = useState<Profile | null>();
   const [selected, setSelected] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const picker = useRef<HTMLDialogElement>(null);
@@ -22,9 +23,9 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
     const request = new AbortController();
     setUnavailable(false);
     void (async () => {
-      const { profile } = await homeRequest<{ profile: object | null }>("account/profile", request.signal);
+      const { profile } = await homeRequest<{ profile: Profile | null }>("account/profile", request.signal);
       if (request.signal.aborted) return;
-      setHasProfile(!!profile);
+      setProfile(profile);
       if (!profile) return;
       const response = await fetch(connectionEndpoint, {
         headers: { Accept: "application/json" }, mode: "same-origin", credentials: "same-origin",
@@ -55,8 +56,8 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
     }
   };
 
-  if (hasProfile === false) return <PonyProfileSetup finish={() => {
-    setHasProfile(true);
+  if (profile === null) return <PonyProfileSetup finish={() => {
+    setProfile(undefined);
     setRevision(revision + 1);
   }} signOut={signOut} signingOut={busy} signOutError={signOutError} />;
 
@@ -65,12 +66,16 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
       <p class="home-brand"><img src="/pony-horseshoe.svg" alt="" width="56" height="56" />Prancing Pony</p>
       <a href={agentPage} aria-current="page">My Agents</a>
       <a href="/home">Account</a>
+      {profile && <div class="personal-profile">
+        {profile.hasPicture && <img src="/api/home/account/avatar" alt="" width="36" height="36" />}
+        <strong>@{profile.handle}</strong>
+      </div>}
       <button type="button" class="quiet" disabled={busy} onClick={signOut}>Sign out</button>
     </nav>
     <main class="personal-main" aria-labelledby="personal-agents-title">
       <header class="personal-heading">
         <div><h1 id="personal-agents-title">My Agents</h1><p>Connect and manage your agents.</p></div>
-        <button type="button" class="primary" disabled={!hasProfile} onClick={openPicker}>Connect an agent</button>
+        <button type="button" class="primary" disabled={!profile} onClick={openPicker}>Connect an agent</button>
       </header>
       {signOutError && <p role="alert">{signOutError}</p>}
       {unavailable ? <p role="alert">Agent connections couldn’t load. <button type="button" onClick={() => setRevision(revision + 1)}>Try again</button></p>

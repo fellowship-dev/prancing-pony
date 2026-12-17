@@ -69,7 +69,9 @@ export function PonyProfileSetup({ finish, signOut, signingOut, signOutError }: 
       }
     }}>
       <label for="pony-profile-handle">Pony username</label>
-      <input class="field" id="pony-profile-handle" name="handle" maxlength={32} required autocomplete="username" />
+      <input class="field" id="pony-profile-handle" name="handle" maxlength={32} required autocomplete="username"
+        aria-describedby="pony-profile-handle-help" />
+      <p id="pony-profile-handle-help">This is your @name. Use 1–32 letters, numbers, dashes or underscores. Start with a letter or number.</p>
       <div class="home-profile-photo">
         <button type="button" class="home-profile-photo-edit" aria-label="Edit profile picture" onClick={() => pictureInput.current?.click()}>
           {photo ? <img class="home-connect-avatar" src={photo} alt="" width="84" height="84" /> : <span class="home-connect-avatar" aria-hidden="true">+</span>}

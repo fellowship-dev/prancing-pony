@@ -320,6 +320,10 @@ try {
     await onScreen(heading("My Agents"), "owner can open the signed-in app section after the runtime callback");
     await onScreen("!!document.querySelector('.personal-connections li')", "My Agents lists the checked-in agent");
     assert.match(await call("document.querySelector('.personal-connections').textContent"), /Connected/);
+    assert.equal(await call("document.querySelector('.personal-profile strong').textContent"), "@" + handle);
+    if (name === "desktop") {
+      await onScreen("document.querySelector('.personal-profile img')?.naturalWidth > 0", "My Agents shows the owner’s picture");
+    }
     await click("button", "Connect an agent");
     await onScreen("document.querySelector('.runtime-picker')?.open === true", "the runtime picker is a dialog");
     writeFileSync("release/pony-runtime-picker-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
