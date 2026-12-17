@@ -308,7 +308,8 @@ test("a person can always remove a workspace, and the workspace is told at the n
   const told = await whileHanging.text();
   assert.deepEqual(JSON.parse(told).workspaces.map(({ holder, status }) => [holder, status]), [["bobby", "member"]]);
   assert.equal(/alice/.test(told) || told.includes(world.innLinks()[0].account_hash), false, "and that account is told nothing of it");
-  assert.deepEqual(calls, ["alice"]);
+  for (let turn = 0; turn < 40 && !answerAtLast; turn++) await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(calls, ["alice"], "the unlink is sent after the list has been answered");
   answerAtLast(null);
   await world.settle();
   assert.deepEqual(world.waiting(), ["alice"]);
