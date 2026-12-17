@@ -36,32 +36,44 @@ const configured = (env: ConnectorEnv, origin: string): Workspace | undefined =>
 
 const pendingStore = (env: ConnectorEnv): ConnectorDirectory => directory(env);
 
-async function unlinkAt(workspace: Workspace, { holder, accountHash }: PendingUnlink, homeOrigin: string, keepHandoff = false): Promise<"done" | "not-serving" | "unreached"> {
+type Background = { waitUntil(work: Promise<unknown>): void } | undefined;
+type Seat = { origin: string; holder: string; accountHash: string };
+
+const WORKSPACE_ANSWERS_WITHIN_MS = 3000;
+
+async function unlinkAt(workspace: Workspace, { holder, accountHash }: Seat, homeOrigin: string, keepHandoff = false, linkedNoLaterThan?: number): Promise<"done" | "not-serving" | "unreached"> {
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await workspace.invites!.unlinkAccount(holder, accountHash, homeOrigin, keepHandoff) ? "done" : "not-serving";
+    const answer = await Promise.race([
+      workspace.invites!.unlinkAccount(holder, accountHash, homeOrigin, keepHandoff, linkedNoLaterThan),
+      new Promise<"late">((late) => { waiting = setTimeout(() => late("late"), WORKSPACE_ANSWERS_WITHIN_MS); }),
+    ]);
+    return answer === "late" ? "unreached" : answer ? "done" : "not-serving";
   } catch {
     return "unreached";
+  } finally {
+    clearTimeout(waiting);
   }
 }
 
-async function deliverPendingUnlinks(env: ConnectorEnv, homeOrigin: string, only?: string): Promise<void> {
-  try {
-    const routes = workspaces(env);
+function deliverPendingUnlinksLater(background: Background, env: ConnectorEnv, homeOrigin: string, origins: string[]): void {
+  const delivery = (async () => {
+    const routes = workspaces(env).filter(({ origin, invites }) => origins.includes(origin) && invites);
+    if (!routes.length) return;
     const store = pendingStore(env);
-    const waiting: PendingUnlink[] = await store.pendingUnlinks(routes.map(({ origin }) => origin));
+    const notes: PendingUnlink[] = await store.pendingUnlinks(routes.map(({ origin }) => origin));
     const away = new Set<string>();
-    for (const one of waiting) {
-      const workspace = routes.find(({ origin }) => origin === one.origin);
-      if ((only && one.origin !== only) || away.has(one.origin) || !workspace?.invites) continue;
-      if (await unlinkAt(workspace, one, homeOrigin) === "done") await store.clearPendingUnlink(one);
-      else away.add(one.origin);
+    for (const note of notes) {
+      const workspace = routes.find(({ origin }) => origin === note.origin);
+      if (!workspace || away.has(note.origin)) continue;
+      if (await unlinkAt(workspace, note, homeOrigin, false, note.notedAt) === "done") await store.clearPendingUnlink(note);
+      else away.add(note.origin);
     }
-  } catch {
-    return;
-  }
+  })().catch(() => undefined);
+  background?.waitUntil(delivery);
 }
 
-async function review(request: Request, env: ConnectorEnv, url: URL, keep: boolean): Promise<Response> {
+async function review(request: Request, env: ConnectorEnv, url: URL, keep: boolean, background: Background): Promise<Response> {
   const home = workspaceLinkBinding(env);
   if (!home) return missing();
   const { origin, receipt, attempt } = await fieldsOf(request, 1024);
@@ -73,33 +85,32 @@ async function review(request: Request, env: ConnectorEnv, url: URL, keep: boole
   if (!bound) return json({ error: SIGN_IN }, 401);
   if (!selected?.invites) return json({ error: "This workspace is unavailable." }, 404);
   const { invites, id, name, origin: workspaceOrigin } = selected;
-  await deliverPendingUnlinks(env, url.origin, workspaceOrigin);
   const answer = keep
     ? await invites.linkAccount(receipt, bound.attemptHash, bound.accountHash, url.origin, workspaceOrigin)
-    : await invites.reviewAccountLink(receipt, bound.attemptHash, bound.accountHash, url.origin, workspaceOrigin);
+    : await invites.reviewAccountLink(receipt, bound.attemptHash, url.origin, workspaceOrigin);
   if (!answer) return json({ error: UNAVAILABLE }, 503);
   if ("refused" in answer) return json({ error: REFUSED[answer.refused] ?? REFUSED.gone, reason: answer.refused === "used" ? "used" : "gone" }, 409);
   const { member } = answer;
   if (!shown(member?.holder) || !shown(member.name) || !shown(name)) return json({ error: UNAVAILABLE }, 503);
-  const atTheWorkspace = { origin: workspaceOrigin, holder: member.holder, accountHash: bound.accountHash };
+  const seat = { origin: workspaceOrigin, holder: member.holder, accountHash: bound.accountHash };
   if (keep) {
     const link = { workspace: id, title: name, origin: workspaceOrigin, holder: member.holder, name: member.name };
     if (!await home.keepWorkspaceLink(identity, link)) {
-      if (answer.created === true) await unlinkAt(selected, atTheWorkspace, url.origin, true);
+      if (answer.created === true) await unlinkAt(selected, seat, url.origin, true);
       return json({ error: SIGN_IN }, 401);
     }
+    await pendingStore(env).clearPendingUnlink(seat);
   }
   const onTheAccount = keep || !!(await home.workspaceLinks(identity))?.some((one) => one.origin === workspaceOrigin && one.holder === member.holder);
-  if (answer.linked === true && !onTheAccount) await unlinkAt(selected, atTheWorkspace, url.origin, true);
+  deliverPendingUnlinksLater(background, env, url.origin, [workspaceOrigin]);
   return json({ workspace: id, name, href: workspaceOrigin + "/", holder: member.holder, as: member.name, linked: answer.linked === true && onTheAccount });
 }
 
-async function list(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+async function list(request: Request, env: ConnectorEnv, url: URL, background: Background): Promise<Response> {
   const links = await workspaceLinkBinding(env)?.workspaceLinks(identityOf(request, url));
   if (!links) return json({ error: SIGN_IN }, 401);
   const routes = workspaces(env);
-  await deliverPendingUnlinks(env, url.origin);
-  return json({ workspaces: await Promise.all(links.map(async ({ workspace, title, origin, holder, name, accountHash }) => {
+  const listed = await Promise.all(links.map(async ({ workspace, title, origin, holder, name, accountHash }) => {
     const selected = routes.find((route) => route.origin === origin);
     const row = { workspace, name: selected?.name ?? title, href: selected ? origin + "/" : null, holder };
     if (!selected?.invites) return { ...row, as: name, status: "unavailable" };
@@ -110,10 +121,12 @@ async function list(request: Request, env: ConnectorEnv, url: URL): Promise<Resp
     } catch {
       return { ...row, as: name, status: "unavailable" };
     }
-  })) });
+  }));
+  deliverPendingUnlinksLater(background, env, url.origin, links.map(({ origin }) => origin));
+  return json({ workspaces: listed });
 }
 
-async function remove(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+async function remove(request: Request, env: ConnectorEnv, url: URL, background: Background): Promise<Response> {
   const home = workspaceLinkBinding(env);
   if (!home) return missing();
   const { workspace, holder, anyway } = await fieldsOf(request, 1024);
@@ -126,26 +139,28 @@ async function remove(request: Request, env: ConnectorEnv, url: URL): Promise<Re
   const link = links.find((one) => one.workspace === workspace && one.holder === holder);
   if (!link) return missing();
   const selected = configured(env, link.origin);
-  if (selected?.invites) await deliverPendingUnlinks(env, url.origin, link.origin);
   const told = selected?.invites ? await unlinkAt(selected, link, url.origin) : "not-configured";
   if (told === "unreached" && anyway !== true) return json({ error: UNREACHED, reason: "unreached" }, 503);
-  if (!await home.removeWorkspaceLink(identity, link.origin, link.holder)) return missing();
-  if (told === "unreached" || told === "not-serving") {
-    await pendingStore(env).keepPendingUnlink({ origin: link.origin, holder: link.holder, accountHash: link.accountHash });
+  const seat = { origin: link.origin, holder: link.holder, accountHash: link.accountHash };
+  if (told !== "done") await pendingStore(env).keepPendingUnlink({ ...seat, notedAt: Date.now() });
+  if (!await home.removeWorkspaceLink(identity, link.origin, link.holder)) {
+    if (told !== "done") await pendingStore(env).clearPendingUnlink(seat);
+    return missing();
   }
+  deliverPendingUnlinksLater(background, env, url.origin, [link.origin]);
   return json({ removed: true, ...(told === "unreached" ? { pending: true } : told === "done" ? {} : { reason: "gone" }) });
 }
 
-export async function accountWorkspaces(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+export async function accountWorkspaces(request: Request, env: ConnectorEnv, url: URL, background?: Background): Promise<Response> {
   const action = url.pathname.slice(WORKSPACE_LINKS.length);
   if (url.search || request.headers.has("upgrade")) return missing();
   try {
-    if (request.method === "GET" && action === "") return await list(request, env, url);
+    if (request.method === "GET" && action === "") return await list(request, env, url, background);
     if (request.method !== "POST" || !["/review", "/add", "/remove"].includes(action)) return missing();
     if (request.headers.get("origin") !== url.origin || ![null, "same-origin"].includes(request.headers.get("sec-fetch-site"))) {
       return json({ error: "Open The Prancing Pony to continue." }, 403);
     }
-    return action === "/remove" ? await remove(request, env, url) : await review(request, env, url, action === "/add");
+    return action === "/remove" ? await remove(request, env, url, background) : await review(request, env, url, action === "/add", background);
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.message }, error.status);
     return json({ error: UNAVAILABLE }, 503);

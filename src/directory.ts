@@ -1388,10 +1388,13 @@ export class Directory extends DurableObject {
     });
   }
 
-  reviewHomeAccountLink(receiptHash: string, attemptHash: string, accountHash: string, origin: string): HomeLinkAnswer {
+  reviewHomeAccountLink(receiptHash: string, attemptHash: string, origin: string): HomeLinkAnswer {
     const receipt = this.homeInviteReceipt(receiptHash, attemptHash, origin);
     if (typeof receipt === "string") return { refused: receipt };
-    return { member: this.homeMember(receipt.holder), linked: receipt.attempt_hash !== null && !!this.homeAccountLink(receipt.holder, accountHash) };
+    const linked: boolean = receipt.attempt_hash !== null && this.sql.exec(
+      "SELECT 1 FROM home_account_links WHERE holder = ? AND issuance_hash = ?", receipt.holder, receipt.issuance_hash,
+    ).toArray().length > 0;
+    return { member: this.homeMember(receipt.holder), linked };
   }
 
   linkHomeAccount(receiptHash: string, attemptHash: string, accountHash: string, origin: string): HomeLinkAnswer {
@@ -1403,9 +1406,8 @@ export class Directory extends DurableObject {
       const fresh = receipt.attempt_hash === null;
       if (fresh && !this.bindHomeInviteReceipt(receiptHash, attemptHash)) return { refused: "gone" };
       if (!fresh && kept && kept.account_hash !== accountHash) return { refused: "used" };
-      const created = fresh || !kept;
-      if (created) this.sql.exec("INSERT OR REPLACE INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, Date.now());
-      return { member: this.homeMember(holder), linked: true, created };
+      this.sql.exec("INSERT OR REPLACE INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, Date.now());
+      return { member: this.homeMember(holder), linked: true, created: fresh || !kept };
     });
   }
 
@@ -1416,10 +1418,10 @@ export class Directory extends DurableObject {
     return link && this.personHoldingKey(link.issuance_hash, holder) ? this.homeMember(holder) : null;
   }
 
-  unlinkHomeAccount(holder: string, accountHash: string, keepHandoff = false): boolean {
+  unlinkHomeAccount(holder: string, accountHash: string, keepHandoff = false, linkedNoLaterThan = Number.MAX_SAFE_INTEGER): boolean {
     return this.ctx.storage.transactionSync(() => {
       const removed: boolean = this.sql.exec(
-        "DELETE FROM home_account_links WHERE holder = ? AND account_hash = ?", holder, accountHash,
+        "DELETE FROM home_account_links WHERE holder = ? AND account_hash = ? AND linked_at <= ?", holder, accountHash, linkedNoLaterThan,
       ).rowsWritten > 0;
       if (removed && !keepHandoff) this.sql.exec("DELETE FROM home_invite_receipts WHERE holder = ?", holder);
       return removed;

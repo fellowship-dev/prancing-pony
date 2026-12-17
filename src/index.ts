@@ -30,9 +30,9 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
     return this.#check(receiptHash, attemptHash, homeOrigin, workspaceOrigin, true);
   }
 
-  async reviewAccountLink(receipt: string, attemptHash: string, accountHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
-    if (!this.#servesAccountsAt(homeOrigin) || ![receipt, attemptHash, accountHash].every((value) => OPAQUE.test(value))) return null;
-    return this.#directory().reviewHomeAccountLink(await sha256(receipt), attemptHash, accountHash, workspaceOrigin);
+  async reviewAccountLink(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || !OPAQUE.test(receipt) || !OPAQUE.test(attemptHash)) return null;
+    return this.#directory().reviewHomeAccountLink(await sha256(receipt), attemptHash, workspaceOrigin);
   }
 
   async linkAccount(receipt: string, attemptHash: string, accountHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
@@ -45,9 +45,10 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
     return { member: await this.#directory().homeAccountLink(holder, accountHash) };
   }
 
-  async unlinkAccount(holder: string, accountHash: string, homeOrigin: string, keepHandoff = false): Promise<{ removed: boolean } | null> {
-    if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash)) return null;
-    return { removed: await this.#directory().unlinkHomeAccount(holder, accountHash, keepHandoff === true) };
+  async unlinkAccount(holder: string, accountHash: string, homeOrigin: string, keepHandoff = false, linkedNoLaterThan?: number): Promise<{ removed: boolean } | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash) ||
+        (linkedNoLaterThan !== undefined && !Number.isSafeInteger(linkedNoLaterThan))) return null;
+    return { removed: await this.#directory().unlinkHomeAccount(holder, accountHash, keepHandoff === true, linkedNoLaterThan) };
   }
 
   #directory() {

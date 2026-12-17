@@ -519,13 +519,17 @@ the page asks for nothing under `/api/home/account/workspaces` without it.
 | --- | --- | --- | --- |
 | Account Worker, the `home` object of `HOME_ACCOUNTS` | `home_workspace_links` | `account_id`, workspace `origin`, `holder` (the seat's key label; these three are the key), configured `workspace` ID and `title`, the `name` the person had there, `linked_at` | By **Remove from my account**. Signing out does not remove it. |
 | The workspace's Directory | `home_account_links` | `holder` (the key), the SHA-256 of the member's key, `account_hash`, `linked_at` | By **Remove from my account**, and when a keeper revokes the key. A different account confirming a new handoff for the same seat replaces it. |
-| The connector's Directory | `connector_pending_unlinks` | workspace `origin`, `holder`, `account_hash`: no more than the workspace's own row holds | When the workspace confirms the unlink, or when the workspace is no longer configured |
+| The connector's Directory | `connector_pending_unlinks` | workspace `origin`, `holder`, `account_hash` (no more than the workspace's own row holds) and `noted_at` | When the workspace confirms the unlink, or when the same account adds the same seat again. Never by age |
 | The workspace's Directory | `home_invite_receipts` (as before) | The SHA-256 of the handoff value, the key's hash, holder, workspace origin, expiry, and the attempt it was bound to | 20 minutes after the join; at once on **Remove from my account** |
 
-`account_hash` is a keyed digest of the account ID and the workspace's
-origin, made with `HOME_ACCOUNT_KEY`. The workspace never receives the
-account ID, the email or its digest, and two workspaces cannot match their
-members by it. Nothing is written to the browser: the handoff value lives
+`account_hash` is a keyed digest of the workspace's origin and the account
+ID, made with `HOME_ACCOUNT_KEY` (`HomeAccounts.workspaceLinkOwner`). The
+origin is inside the digest, so the same person has a different value at
+every workspace and two workspaces cannot match their members by it. It is
+sent to the workspace only by `/add` and by later reads and removals of
+that link, never by `/review`: before the confirming press the workspace
+sees the handoff value it made itself and a one-time attempt hash. The
+workspace never receives the account ID, the email or its digest. Nothing is written to the browser: the handoff value lives
 in the workspace tab's memory, the account tab's memory and one POST body.
 
 Two rules hold together: a person can always take a workspace off their
@@ -534,25 +538,36 @@ own account, and nobody is left to tidy up after them.
 - Removal is done at the workspace first. While the workspace answers, the
   account's row goes only after the workspace's.
 - When a configured workspace does not answer, the person can remove it
-  anyway. The account's row goes at once and the connector keeps one small
-  note of the unlink still owed. Before the connector next speaks to that
-  workspace for anyone (a list, a question, an add, a removal) it sends
-  the notes it holds for it and drops each one the workspace confirms. A
-  note is never shown to, and never delays, another account: a workspace
-  that still does not answer leaves the request as it would have been.
-- A workspace that is no longer configured cannot be spoken to at all, so
-  its row is simply removed and any note for it is discarded. One that
-  stopped serving this account origin is removed the same way, with a note
-  in case it serves it again.
-- The workspace's row cannot stand without the account's. When the
-  workspace says a handoff is already linked and the account has no row
-  for it, the connector has the workspace drop its row then.
+  anyway. The connector first writes one small note of the unlink still
+  owed and only then removes the account's row, so a failed write removes
+  nothing.
+- A workspace that is no longer configured, or stopped serving this
+  account origin, cannot be asked at all. Its row is removed without a
+  second question and a note is kept all the same.
+- Notes are delivered in the background after a request has been answered,
+  never before or during it: after a list, for the workspaces that account
+  lists; after a question, an add or a removal, for that one workspace. A
+  workspace has three seconds to answer each. A note is never shown to
+  another account and cannot slow or fail anyone's request.
+- A note is kept until the workspace confirms it. It has no expiry: an
+  expired note would leave a row at the workspace that still looks live to
+  it. Notes for a workspace that is not configured wait, at the cost of one
+  row each, and are delivered if it is configured again.
+- A note only removes the link it was written for. It carries the time it
+  was written and the workspace drops a row only if it was linked no later
+  than that. Adding the same seat to the same account again clears the
+  note in the same step and stamps the workspace's row anew, so a note
+  already on its way cannot take the newer link.
+- The connector asks a workspace to drop a row at three moments only: a
+  removal, the delivery of a note, and the taking back described next. A
+  question never changes anything at the workspace.
 - If the session ends between the workspace's write and the account's on
   `/add`, the connector takes back the row that request made, and only
   that one (a repeated add that made nothing takes nothing back), and
   keeps the handoff value, so the same person can sign in and press the
-  button again. Revoking
-or removing the seat leaves the account's row, shown as ended until the
+  button again.
+
+Revoking or removing the seat leaves the account's row, shown as ended until the
 person removes it; that row names a seat and grants nothing. The link
 grants nothing by itself: no room, no agent, no token.
 
@@ -638,8 +653,8 @@ receipt is not made for them), and seating agents. An inn on a different
 registrable domain than the account would lose the `SameSite=Strict` cookie
 on the first load of the new tab only; every call after it is same-origin.
 The workspace's row for a workspace taken out of the connector's
-configuration stays in that workspace's own storage, where nothing reads
-it.
+configuration waits there, with a note at the connector, until the
+workspace is configured again.
 
 `test/home-workspace-link.test.mjs` holds the rules above against the real
 connector, account service and workspace Directory.

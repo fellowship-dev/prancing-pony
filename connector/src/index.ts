@@ -567,7 +567,7 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
 }
 
 export default {
-  async fetch(request: Request, env: ConnectorEnv): Promise<Response> {
+  async fetch(request: Request, env: ConnectorEnv, background?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
@@ -586,7 +586,7 @@ export default {
       if (!home) return json({ error: "not found" }, 404);
       if (url.pathname === "/api/home/invite") return continueHomeInvite(request, env, url);
       if ((url.pathname === WORKSPACE_LINKS || url.pathname.startsWith(WORKSPACE_LINKS + "/")) && workspaceLinkBinding(env)) {
-        return accountWorkspaces(request, env, url);
+        return accountWorkspaces(request, env, url, background);
       }
       const headers = new Headers();
       for (const name of ["cookie", "origin", "sec-fetch-site", "content-type", "upgrade"]) {
