@@ -512,7 +512,7 @@ try {
         assert.deepEqual(await run('[...document.querySelectorAll("main a, main button")].map(control => [control.textContent, control.href || ""])'), [
           ["Start a workspace", "https://prancingpony.chat/start"], ["Sign out", ""],
         ]);
-        assert.equal(await run('document.querySelector("main button").classList.contains("quiet")'), true);
+        assert.equal(await run('document.querySelector("main button").dataset.kind === "ghost"'), true);
         await run('document.querySelector("main h1").focus()');
         for (const words of ["Start a workspace", "Sign out"]) {
           await key("Tab", 9);
