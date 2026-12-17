@@ -478,6 +478,16 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
     await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "room with history");
     const toRoom = Date.now() - started;
     await sleep(500);
+    if (size.mobile) {
+      const listFirst = await run("(() => { const tabs = document.getElementById('tabs'), r = document.getElementById('rooms').getBoundingClientRect(); return { view: document.getElementById('app').dataset.view, whole: r.left >= 0 && r.width >= innerWidth - 1, bar: !!tabs && getComputedStyle(tabs).display !== 'none', tabs: tabs ? [...tabs.querySelectorAll('.tab')].map((one) => one.textContent) : [] }; })()");
+      await shot(`${size.name}-2-list`);
+      check(size.name, "on a phone the app opens on the room list, whole, with Rooms, Agents and You in a bar at the foot", listFirst.view === "rooms" && listFirst.whole && listFirst.bar && listFirst.tabs.join() === "Rooms,Agents,You", JSON.stringify(listFirst));
+      await run(`[...document.querySelectorAll('#roomList .row')].find((row) => row.querySelector('.name').textContent === ${JSON.stringify(room)}).click()`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0 && document.getElementById('app').dataset.view === 'room'`, "the room tapped on the list");
+      await sleep(500);
+      const opened = await run("({ view: document.getElementById('app').dataset.view, bar: getComputedStyle(document.getElementById('tabs')).display, back: getComputedStyle(document.querySelector('#roomsBtn .back')).display })");
+      check(size.name, "tapping a room opens it as a screen of its own: no bar, and a back arrow at the top left", opened.view === "room" && opened.bar === "none" && opened.back !== "none", JSON.stringify(opened));
+    }
     await shot(`${size.name}-2-room`);
     const view = await run("(() => { const c = document.getElementById('composer').getBoundingClientRect(), log = document.getElementById('log'); return { h: innerHeight, w: innerWidth, composerBottom: c.bottom, composerRight: c.right, lines: log.querySelectorAll('.msg').length, atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, title: document.getElementById('roomTitle').textContent, me: document.getElementById('me').textContent, inn: document.getElementById('innName').dataset.checked, overflowX: document.documentElement.scrollWidth > innerWidth, roomsShown: getComputedStyle(document.getElementById('rooms')).transform === 'none' && document.getElementById('rooms').getBoundingClientRect().left >= 0, peopleShown: document.getElementById('people').getBoundingClientRect().left < innerWidth }; })()");
     check(size.name, "lands in the room with history", view.lines > 0 && view.title.includes(room), `${view.lines} lines, "${view.title}", ${toRoom} ms`);

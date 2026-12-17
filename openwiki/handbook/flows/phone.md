@@ -21,7 +21,8 @@ a time; wider than that nothing changes. The flows are
 | Agents | Not a screen of the inn: it opens **My Agents** in the Pony app |
 | You | Your face, name and status, then Edit profile and Save your key; notifications on this phone; the room's own actions; the inn's actions and Settings; Log out on this device |
 
-A notification, or a link to a room, still opens straight into that room.
+An invitation, a notification or a link to a room still opens straight into
+that room.
 
 ## How it is built
 
