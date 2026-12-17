@@ -183,7 +183,7 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
       const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
       const guided = !!pluginHomeBinding(env);
       return page("Connect to The Prancing Pony",
-        (guided ? paragraph("Codex opened this page so you can choose whether your agent may join your private Pony chats.") : "")
+        (guided ? paragraph((app.name || app.host) + " opened this page so you can choose whether your agent may join your private Pony chats.") : "")
         + agent + paragraph("Workspace: Personal chats")
         + paragraph("Allow " + appName + " to read and reply in private conversations it joins.")
         + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats")
