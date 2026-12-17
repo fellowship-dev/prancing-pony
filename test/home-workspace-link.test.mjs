@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import connector from "../connector/src/index.ts";
+import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { WorkspaceHomeInvites } from "../src/index.ts";
 import { HomeBrowserService, HomeAccountDirectory } from "../home/worker.ts";
 import { sha256 } from "../src/records.ts";
@@ -35,6 +35,8 @@ function fixture({ homeLink = "true", edgeLink = "true" } = {}) {
     INN_TEAM_HOME: workspaceInvites,
     HOME_ASSETS: { async fetch() { return new Response("<!doctype html>", { headers: { "content-type": "text/html" } }); } },
   };
+  edge.DIRECTORY = namespace(ConnectorDirectory, edge);
+  const waiting = () => edge.DIRECTORY.get("directory").sql.exec("SELECT origin, holder FROM connector_pending_unlinks ORDER BY holder").toArray().map(({ holder }) => holder);
   const homeCall = (path, cookie, body, headers = {}) => connector.fetch(new Request(homeOrigin + "/api/home/" + path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -66,7 +68,7 @@ function fixture({ homeLink = "true", edgeLink = "true" } = {}) {
   const handoff = (receipt, attempt, origin = teamOrigin) => ({ origin, receipt, attempt });
   const review = (cookie, receipt, attempt, origin) => homeCall("account/workspaces/review", cookie, handoff(receipt, attempt, origin));
   const add = (cookie, receipt, attempt, origin) => homeCall("account/workspaces/add", cookie, handoff(receipt, attempt, origin));
-  const remove = (cookie, workspace, holder) => homeCall("account/workspaces/remove", cookie, { workspace, holder });
+  const remove = (cookie, workspace, holder, anyway) => homeCall("account/workspaces/remove", cookie, { workspace, holder, ...(anyway ? { anyway: true } : {}) });
   async function listed(cookie) {
     const response = await homeCall("account/workspaces", cookie);
     assert.equal(response.status, 200);
@@ -74,7 +76,7 @@ function fixture({ homeLink = "true", edgeLink = "true" } = {}) {
     return (await response.json()).workspaces;
   }
   const innLinks = () => teamDirectory.sql.exec("SELECT holder, account_hash FROM home_account_links ORDER BY holder").toArray();
-  return { edge, home, team, teamCall, teamDirectory, workspaceInvites, signIn, join, review, add, remove, listed, innLinks, homeCall };
+  return { edge, home, team, teamCall, teamDirectory, workspaceInvites, signIn, join, review, add, remove, listed, innLinks, homeCall, waiting };
 }
 
 const A = "a".repeat(64);
@@ -243,7 +245,9 @@ test("with the setting off the account answers as it did before", async () => {
   assert.deepEqual(half.innLinks(), []);
 });
 
-test("removing a workspace waits for the workspace, so neither side keeps a row the other dropped", async () => {
+const DOWN = { consume() {}, async unlinkAccount() { throw new Error("the workspace did not answer"); }, async accountLink() { throw new Error("the workspace did not answer"); } };
+
+test("removing a workspace waits for a workspace that can be reached", async () => {
   const world = fixture();
   const alice = await world.signIn("alice@example.test");
   const bob = await world.signIn("bob@example.test");
@@ -251,27 +255,17 @@ test("removing a workspace waits for the workspace, so neither side keeps a row 
   assert.equal((await world.add(alice.cookie, receipt, A)).status, 200);
   assert.equal((await world.remove(bob.cookie, "team", "alice")).status, 404, "one account cannot remove another's workspace");
   assert.equal((await world.remove(alice.cookie, "team", "someone-else")).status, 404);
+  assert.equal((await world.homeCall("account/workspaces/remove", alice.cookie, { workspace: "team", holder: "alice", anyway: "yes" })).status, 400);
 
-  const away = [
-    { consume() {}, async unlinkAccount() { throw new Error("the workspace did not answer"); } },
-    { consume() {}, async unlinkAccount() { return null; } },
-    { consume() {} },
-  ];
-  for (const binding of away) {
+  for (const binding of [DOWN, { consume() {} }]) {
     world.edge.INN_TEAM_HOME = binding;
     const refused = await world.remove(alice.cookie, "team", "alice");
-    assert.deepEqual([refused.status, (await refused.json()).error], [503, "The workspace couldn’t be reached, so nothing was removed. Try again."]);
+    assert.deepEqual([refused.status, (await refused.json()).reason], [503, "unreached"]);
   }
   world.edge.INN_TEAM_HOME = world.workspaceInvites;
-  delete world.team.HOME_INVITE_ORIGIN;
-  assert.equal((await world.remove(alice.cookie, "team", "alice")).status, 503);
-  world.team.HOME_INVITE_ORIGIN = homeOrigin;
-  const binding = world.edge.CONNECTOR_WORKSPACES.team;
-  delete world.edge.CONNECTOR_WORKSPACES.team;
-  assert.equal((await world.remove(alice.cookie, "team", "alice")).status, 503);
-  world.edge.CONNECTOR_WORKSPACES.team = binding;
   assert.deepEqual(await world.listed(alice.cookie), [member], "the account keeps its row while the workspace is away");
   assert.deepEqual(world.innLinks().map(({ holder }) => holder), ["alice"], "and the workspace keeps its own");
+  assert.deepEqual(world.waiting(), []);
 
   const removed = await world.remove(alice.cookie, "team", "alice");
   assert.deepEqual([removed.status, await removed.json()], [200, { removed: true }]);
@@ -280,6 +274,76 @@ test("removing a workspace waits for the workspace, so neither side keeps a row 
   assert.equal((await world.teamCall("GET", "/api/names", key)).status, 200, "the seat is untouched");
   assert.deepEqual(await refusal(await world.add(alice.cookie, receipt, A)), [409, "gone"], "a removed workspace does not come back from the spent handoff");
   assert.equal((await world.remove(alice.cookie, "team", "alice")).status, 404);
+});
+
+test("a person can always remove a workspace, and the workspace is told at the next contact", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  const bob = await world.signIn("bob@example.test");
+  assert.equal((await world.add(alice.cookie, (await world.join("alice")).receipt, A)).status, 200);
+  assert.equal((await world.add(bob.cookie, (await world.join("bobby")).receipt, B)).status, 200);
+
+  world.edge.INN_TEAM_HOME = DOWN;
+  assert.equal((await world.remove(alice.cookie, "team", "alice")).status, 503);
+  const anyway = await world.remove(alice.cookie, "team", "alice", true);
+  assert.deepEqual([anyway.status, await anyway.json()], [200, { removed: true, pending: true }]);
+  assert.deepEqual(await world.listed(alice.cookie), [], "the person is free at once");
+  assert.deepEqual(world.waiting(), ["alice"]);
+  assert.deepEqual(world.innLinks().map(({ holder }) => holder), ["alice", "bobby"]);
+
+  const whileAway = await world.homeCall("account/workspaces", bob.cookie);
+  assert.equal(whileAway.status, 200, "another account is not held up by what is waiting");
+  const told = await whileAway.text();
+  assert.deepEqual(JSON.parse(told).workspaces.map(({ holder, status }) => [holder, status]), [["bobby", "unavailable"]]);
+  assert.equal(/alice/.test(told) || told.includes(world.innLinks()[0].account_hash), false, "and is told nothing of it");
+  assert.deepEqual(world.waiting(), ["alice"]);
+
+  world.edge.INN_TEAM_HOME = world.workspaceInvites;
+  assert.deepEqual((await world.listed(bob.cookie)).map(({ holder, status }) => [holder, status]), [["bobby", "member"]]);
+  assert.deepEqual(world.waiting(), [], "the next contact with the workspace delivers it");
+  assert.deepEqual(world.innLinks().map(({ holder }) => holder), ["bobby"]);
+});
+
+test("a workspace that is gone from here is removed at once, and what waits for a dropped workspace is discarded", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  assert.equal((await world.add(alice.cookie, (await world.join("alice")).receipt, A)).status, 200);
+  assert.equal((await world.add(alice.cookie, (await world.join("second")).receipt, B)).status, 200);
+
+  world.team.HOME_INVITE_ORIGIN = "https://another-account.example";
+  const notServing = await world.remove(alice.cookie, "team", "alice");
+  assert.deepEqual([notServing.status, await notServing.json()], [200, { removed: true, reason: "gone" }]);
+  assert.deepEqual(world.waiting(), ["alice"], "a workspace that stopped serving this origin is told if it serves it again");
+
+  const binding = world.edge.CONNECTOR_WORKSPACES.team;
+  delete world.edge.CONNECTOR_WORKSPACES.team;
+  const dropped = await world.remove(alice.cookie, "team", "second");
+  assert.deepEqual([dropped.status, await dropped.json()], [200, { removed: true, reason: "gone" }]);
+  assert.deepEqual(await world.listed(alice.cookie), []);
+  assert.deepEqual(world.waiting(), [], "nothing waits for a workspace that is no longer configured");
+  world.edge.CONNECTOR_WORKSPACES.team = binding;
+  world.team.HOME_INVITE_ORIGIN = homeOrigin;
+  assert.deepEqual(await world.listed(alice.cookie), []);
+});
+
+test("repeating an add whose session ends leaves the link that was already there", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  const { receipt } = await world.join("alice");
+  assert.equal((await world.add(alice.cookie, receipt, A)).status, 200);
+  const service = world.edge.HOME_BROWSER;
+  world.edge.HOME_BROWSER = new Proxy(service, { get(target, name) {
+    if (name === "keepWorkspaceLink") return async () => false;
+    return typeof target[name] === "function" ? target[name].bind(target) : target[name];
+  } });
+  assert.equal((await world.add(alice.cookie, receipt, A)).status, 401);
+  world.edge.HOME_BROWSER = service;
+  assert.equal(world.innLinks().length, 1, "the second press did not make the row, so it does not take it back");
+  assert.deepEqual(await world.listed(alice.cookie), [member]);
+
+  world.home.HOME_ACCOUNTS.get("home").ctx.storage.sql.exec("DELETE FROM home_workspace_links");
+  assert.deepEqual(await (await world.review(alice.cookie, receipt, A)).json(), { ...seat, linked: false });
+  assert.deepEqual(world.innLinks(), [], "the workspace drops a row whose account side is gone as soon as it is asked");
 });
 
 test("a session that ends between the workspace's write and the account's leaves nothing behind and can be tried again", async () => {

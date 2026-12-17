@@ -41,8 +41,31 @@ function tokenPair(data: any) {
   return { access: data.access_token as string, refresh: data.refresh_token as string, expires: Date.now() + data.expires_in * 1000 };
 }
 
+export interface PendingUnlink {
+  origin: string;
+  holder: string;
+  accountHash: string;
+}
+
 export class ConnectorDirectory extends Directory {
   private tails = new Map<string, Promise<unknown>>();
+
+  keepPendingUnlink({ origin, holder, accountHash }: PendingUnlink): void {
+    this.sql.exec("INSERT OR IGNORE INTO connector_pending_unlinks VALUES (?, ?, ?)", origin, holder, accountHash);
+  }
+
+  pendingUnlinks(configuredOrigins: string[]): PendingUnlink[] {
+    const rows: { origin: string; holder: string; account_hash: string }[] = this.sql.exec("SELECT origin, holder, account_hash FROM connector_pending_unlinks").toArray();
+    const kept = rows.filter(({ origin }) => configuredOrigins.includes(origin));
+    if (kept.length < rows.length) for (const { origin } of rows) {
+      if (!configuredOrigins.includes(origin)) this.sql.exec("DELETE FROM connector_pending_unlinks WHERE origin = ?", origin);
+    }
+    return kept.map(({ origin, holder, account_hash: accountHash }) => ({ origin, holder, accountHash }));
+  }
+
+  clearPendingUnlink({ origin, holder, accountHash }: PendingUnlink): void {
+    this.sql.exec("DELETE FROM connector_pending_unlinks WHERE origin = ? AND holder = ? AND account_hash = ?", origin, holder, accountHash);
+  }
 
   constructor(ctx: any, env: ConnectorEnv) {
     super(ctx, env);
@@ -50,6 +73,7 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_requests (request TEXT PRIMARY KEY, browser TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending (state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_links (installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, nick TEXT NOT NULL, access TEXT NOT NULL, refresh TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY (installation, workspace))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending_unlinks (origin TEXT NOT NULL, holder TEXT NOT NULL, account_hash TEXT NOT NULL, PRIMARY KEY (origin, holder, account_hash))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_starts (
       browser TEXT PRIMARY KEY, installation TEXT NOT NULL UNIQUE, accountId TEXT NOT NULL,
       name TEXT NOT NULL, runtime TEXT NOT NULL, request TEXT NOT NULL, expires INTEGER NOT NULL

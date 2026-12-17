@@ -512,13 +512,17 @@ try {
       await tabShows("document.activeElement?.textContent === 'Remove from my account'", name + " returns the cursor to the row");
       await tabClick("Remove from my account");
       await tabShows(mainSays("Remove East test inn from your account?"), name + " asks again");
-      env.INN_EAST_HOME.unlinkAccount = async () => null;
+      env.INN_EAST_HOME.unlinkAccount = async () => { throw new Error("The workspace is away."); };
       await tabClick("Remove East test inn");
-      await tabShows(mainSays("We couldn’t reach East test inn, so it is still on your account. Try again."), name + " says the workspace could not be reached");
+      await tabShows(mainSays("We couldn’t reach East test inn, so it is still on your account."), name + " says the workspace could not be reached");
+      assert.match(await inTab("document.querySelector('main').innerText"), /Removing it anyway takes it off your account now\. The workspace is told as soon as it can be reached\./);
+      assert.deepEqual(await inTab("Array.from(document.querySelectorAll('.account-workspaces li button')).map(node => node.textContent)"),
+        ["Try removing East test inn again", "Remove from my account anyway", "Keep it"]);
+      assert.equal(await inTab("document.documentElement.scrollWidth <= innerWidth"), true);
       await picture("pony-workspace-unreached");
+      await tabClick("Remove from my account anyway");
+      await tabShows(mainSays("East test inn is off your account. The workspace is told as soon as it can be reached."), name + " removes the workspace from the account at once");
       env.INN_EAST_HOME.unlinkAccount = async () => ({ removed: true });
-      await tabClick("Remove East test inn");
-      await tabShows(mainSays("East test inn is off your account."), name + " removes the workspace from the account");
       await tabClick("Connect an agent");
       await tabShows("document.querySelector('h1')?.textContent === 'Choose where your agent runs'", name + " still reaches the runtime picker");
       await tabShows("!document.querySelector('.account-workspaces')", name + " keeps the runtime picker to itself");

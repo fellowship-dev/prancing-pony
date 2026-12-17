@@ -463,9 +463,20 @@ What the page says when it cannot add the workspace:
 Each has **Close this message**. A listed workspace whose seat has ended
 reads "You are no longer a member of The Taproom." A workspace that does
 not answer, or no longer serves this account origin, reads "We couldn’t
-check this workspace right now." Removing while the workspace cannot be
-reached removes nothing: "We couldn’t reach The Taproom, so it is still on
-your account. Try again."
+check this workspace right now."
+
+Removing always ends with the workspace off the account:
+
+- The workspace answers: "The Taproom is off your account."
+- The workspace is no longer configured here, or no longer serves this
+  account: it is removed without a second question, "The Taproom is no
+  longer available here, so it has been removed from your account."
+- The workspace is configured but does not answer: "We couldn’t reach The
+  Taproom, so it is still on your account." with **Try removing The
+  Taproom again**, **Remove from my account anyway** and **Keep it**, and
+  the line "Removing it anyway takes it off your account now. The workspace
+  is told as soon as it can be reached." After pressing it: "The Taproom is
+  off your account. The workspace is told as soon as it can be reached."
 
 Focus moves to the question when it appears, to the removal question when
 it opens, back to **Remove from my account** on **Keep it**, and to the
@@ -490,7 +501,7 @@ browser sends it, `Sec-Fetch-Site: same-origin`.
 | `GET` (the bare path) | `{workspaces: [{workspace, name, href, holder, as, status}]}`. `status` is `member`, `left` or `unavailable`, asked of the workspace on every read. `href` is null when the workspace is no longer configured. |
 | `POST /review` | `{origin, receipt, attempt}`, the three values the workspace's tab handed over. `200 {workspace, name, href, holder, as, linked}` names the workspace and the person's username there; `linked` is true when this account already added it with these values. Keeps nothing and binds nothing. |
 | `POST /add` | The same body. Binds the handoff value to this account, keeps the membership on both sides and answers as `/review`. The same account repeating the same body gets the same answer. |
-| `POST /remove` | `{workspace, holder}`. Asks the workspace to drop its row and the handoff value first, and removes the account's row only once the workspace has answered. `200 {removed: true}`. If the workspace is not configured, does not answer or does not serve this origin: 503 and nothing is removed. The seat, its key and its lines stay. |
+| `POST /remove` | `{workspace, holder}` and optionally `anyway: true`. Asks the workspace to drop its row and the handoff value, then removes the account's row: `200 {removed: true}`. A workspace that is not configured, or does not serve this origin, is removed at once with `reason: "gone"`. A configured workspace that does not answer gets 503 with `reason: "unreached"` and nothing is removed, unless `anyway` is true: then the account's row goes, the answer carries `pending: true`, and the connector tells the workspace later. The seat, its key and its lines stay. |
 
 Refusals: 400 for a malformed body, 403 from another origin, 404 for a
 workspace that is not configured with a `home_invite_binding`, 409 with
@@ -508,6 +519,7 @@ the page asks for nothing under `/api/home/account/workspaces` without it.
 | --- | --- | --- | --- |
 | Account Worker, the `home` object of `HOME_ACCOUNTS` | `home_workspace_links` | `account_id`, workspace `origin`, `holder` (the seat's key label; these three are the key), configured `workspace` ID and `title`, the `name` the person had there, `linked_at` | By **Remove from my account**. Signing out does not remove it. |
 | The workspace's Directory | `home_account_links` | `holder` (the key), the SHA-256 of the member's key, `account_hash`, `linked_at` | By **Remove from my account**, and when a keeper revokes the key. A different account confirming a new handoff for the same seat replaces it. |
+| The connector's Directory | `connector_pending_unlinks` | workspace `origin`, `holder`, `account_hash`: no more than the workspace's own row holds | When the workspace confirms the unlink, or when the workspace is no longer configured |
 | The workspace's Directory | `home_invite_receipts` (as before) | The SHA-256 of the handoff value, the key's hash, holder, workspace origin, expiry, and the attempt it was bound to | 20 minutes after the join; at once on **Remove from my account** |
 
 `account_hash` is a keyed digest of the account ID and the workspace's
@@ -516,12 +528,30 @@ account ID, the email or its digest, and two workspaces cannot match their
 members by it. Nothing is written to the browser: the handoff value lives
 in the workspace tab's memory, the account tab's memory and one POST body.
 
-Neither side is left pointing at a row that is gone. Removal is done at
-the workspace first and the account's row goes only after the workspace has
-answered, so the workspace never keeps a link the account has dropped. If
-the session ends between the workspace's write and the account's on
-`/add`, the connector takes the workspace's row back and keeps the handoff
-value, so the same person can sign in and press the button again. Revoking
+Two rules hold together: a person can always take a workspace off their
+own account, and nobody is left to tidy up after them.
+
+- Removal is done at the workspace first. While the workspace answers, the
+  account's row goes only after the workspace's.
+- When a configured workspace does not answer, the person can remove it
+  anyway. The account's row goes at once and the connector keeps one small
+  note of the unlink still owed. Before the connector next speaks to that
+  workspace for anyone (a list, a question, an add, a removal) it sends
+  the notes it holds for it and drops each one the workspace confirms. A
+  note is never shown to, and never delays, another account: a workspace
+  that still does not answer leaves the request as it would have been.
+- A workspace that is no longer configured cannot be spoken to at all, so
+  its row is simply removed and any note for it is discarded. One that
+  stopped serving this account origin is removed the same way, with a note
+  in case it serves it again.
+- The workspace's row cannot stand without the account's. When the
+  workspace says a handoff is already linked and the account has no row
+  for it, the connector has the workspace drop its row then.
+- If the session ends between the workspace's write and the account's on
+  `/add`, the connector takes back the row that request made, and only
+  that one (a repeated add that made nothing takes nothing back), and
+  keeps the handoff value, so the same person can sign in and press the
+  button again. Revoking
 or removing the seat leaves the account's row, shown as ended until the
 person removes it; that row names a seat and grants nothing. The link
 grants nothing by itself: no room, no agent, no token.
@@ -579,7 +609,10 @@ show again when it is set.
   its own members and nothing else. What it returns is shown as text and
   must be a name of at most 80 characters with no control, format
   (bidirectional override, zero-width) or line-separator characters; the
-  configured workspace name is held to the same rule. A workspace on older code is
+  configured workspace name is held to the same rule. By not answering it
+  can delay the cleanup of its own row after a person removed it anyway,
+  and nothing more: the account is already free and that row grants
+  nothing. A workspace on older code is
   treated as unavailable.
 - **A hostile page.** The account page takes the handoff only from the
   window that opened it and only from the origin named in the address, and
@@ -604,8 +637,9 @@ member whose key grants private rooms or carries the moderator tag (the
 receipt is not made for them), and seating agents. An inn on a different
 registrable domain than the account would lose the `SameSite=Strict` cookie
 on the first load of the new tab only; every call after it is same-origin.
-A row whose workspace has been taken out of the connector's configuration
-cannot be removed until it is configured again.
+The workspace's row for a workspace taken out of the connector's
+configuration stays in that workspace's own storage, where nothing reads
+it.
 
 `test/home-workspace-link.test.mjs` holds the rules above against the real
 connector, account service and workspace Directory.

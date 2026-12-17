@@ -53,6 +53,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
+  const [unreached, setUnreached] = useState(false);
   const [focus, setFocus] = useState<"" | "said" | "page" | "removal" | "row">("");
   const question = useRef<HTMLHeadingElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
@@ -144,15 +145,21 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
       : "We couldn’t add this workspace. Try again.");
   });
 
-  const remove = (row: KeptWorkspace) => act(async () => {
-    await homeRequest<{ removed: boolean }>(path + "/remove", undefined, { workspace: row.workspace, holder: row.holder });
+  const remove = (row: KeptWorkspace, anyway = false) => act(async () => {
+    const answer = await homeRequest<{ removed: boolean; pending?: boolean; reason?: string }>(path + "/remove", undefined,
+      { workspace: row.workspace, holder: row.holder, ...(anyway ? { anyway: true } : {}) });
     setRemoving(null);
-    setNotice(row.name + " is off your account.");
+    setUnreached(false);
+    setNotice(answer.reason === "gone" ? row.name + " is no longer available here, so it has been removed from your account."
+      : answer.pending === true ? row.name + " is off your account. The workspace is told as soon as it can be reached."
+      : row.name + " is off your account.");
     setFocus("said");
     setRevision((previous) => previous + 1);
-  }, (error) => setProblem(error instanceof HomeRequestError && error.status === 503
-    ? `We couldn’t reach ${row.name}, so it is still on your account. Try again.`
-    : "We couldn’t remove this workspace. Try again."));
+  }, (error) => {
+    const away = error instanceof HomeRequestError && error.status === 503;
+    setUnreached(away);
+    setProblem(away ? `We couldn’t reach ${row.name}, so it is still on your account.` : "We couldn’t remove this workspace. Try again.");
+  });
 
   const close = () => {
     forgetAskedWorkspace();
@@ -193,11 +200,13 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
           : <>{row.status === "unavailable" ? "We couldn’t check this workspace right now. " : ""}You joined <strong>{row.name}</strong> as <strong>{row.as}</strong>.</>}</p>
         {removing === rowKey(row) ? <div class="account-workspace-actions">
           <p ref={removal} tabIndex={-1}>Remove {row.name} from your account?{row.status === "left" ? "" : " You stay a member there. Adding it back needs a new invitation."}</p>
-          <button type="button" class="quiet" disabled={busy} onClick={() => void remove(row)}>Remove {row.name}</button>
-          <button type="button" class="quiet" disabled={busy} onClick={() => { setRemoving(null); setFocus("row"); }}>Keep it</button>
+          <button type="button" class="quiet" disabled={busy} onClick={() => void remove(row)}>{unreached ? "Try removing " + row.name + " again" : "Remove " + row.name}</button>
+          {unreached && <button type="button" class="quiet" disabled={busy} onClick={() => void remove(row, true)}>Remove from my account anyway</button>}
+          <button type="button" class="quiet" disabled={busy} onClick={() => { setRemoving(null); setUnreached(false); setProblem(""); setFocus("row"); }}>Keep it</button>
+          {unreached && <p class="account-workspace-note">Removing it anyway takes it off your account now. The workspace is told as soon as it can be reached.</p>}
         </div> : <div class="account-workspace-actions">
           {row.href && row.status !== "left" && <a href={row.href} target="_blank" rel="noopener noreferrer">Open {row.name}</a>}
-          <button type="button" class="quiet" onClick={() => { lastRow.current = rowKey(row); setRemoving(rowKey(row)); setFocus("removal"); }}>Remove from my account</button>
+          <button type="button" class="quiet" onClick={() => { lastRow.current = rowKey(row); setRemoving(rowKey(row)); setUnreached(false); setFocus("removal"); }}>Remove from my account</button>
         </div>}
       </li>)}</ul>
     </>}

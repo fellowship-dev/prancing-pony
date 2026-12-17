@@ -186,7 +186,7 @@ export interface HomeMember {
 }
 
 export type HomeLinkRefusal = "used" | "gone";
-export type HomeLinkAnswer = { member: HomeMember; linked: boolean } | { refused: HomeLinkRefusal };
+export type HomeLinkAnswer = { member: HomeMember; linked: boolean; created?: boolean } | { refused: HomeLinkRefusal };
 
 type HomeInviteReceipt = { issuance_hash: string; holder: string; attempt_hash: string | null };
 
@@ -1400,13 +1400,12 @@ export class Directory extends DurableObject {
       if (typeof receipt === "string") return { refused: receipt };
       const { holder, issuance_hash: issuanceHash } = receipt;
       const kept: { account_hash: string } | undefined = this.sql.exec("SELECT account_hash FROM home_account_links WHERE holder = ?", holder).toArray()[0];
-      if (receipt.attempt_hash === null) {
-        if (!this.bindHomeInviteReceipt(receiptHash, attemptHash)) return { refused: "gone" };
-        this.sql.exec("INSERT OR REPLACE INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, Date.now());
-      } else if (!kept) {
-        this.sql.exec("INSERT INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, Date.now());
-      } else if (kept.account_hash !== accountHash) return { refused: "used" };
-      return { member: this.homeMember(holder), linked: true };
+      const fresh = receipt.attempt_hash === null;
+      if (fresh && !this.bindHomeInviteReceipt(receiptHash, attemptHash)) return { refused: "gone" };
+      if (!fresh && kept && kept.account_hash !== accountHash) return { refused: "used" };
+      const created = fresh || !kept;
+      if (created) this.sql.exec("INSERT OR REPLACE INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, Date.now());
+      return { member: this.homeMember(holder), linked: true, created };
     });
   }
 
