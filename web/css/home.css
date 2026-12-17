@@ -5,7 +5,7 @@
 .home-welcome .primary { width: fit-content; max-width: 100%; padding-inline: var(--space-4); }
 
 .home-account { height: 100dvh; overflow-y: auto; align-items: center; justify-content: safe center; padding: var(--space-4); background: var(--surface-sidebar); }
-.home-account .doorCard { flex: none; }
+.home-account .doorCard { flex: none; position: relative; }
 .home-account .home-connect { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); max-width: 46rem; padding: 0; overflow: hidden; }
 .home-connect-profile { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-4); background: var(--surface-raised); text-align: center; }
 .home-connect-avatar { display: grid; place-items: center; width: 84px; height: 84px; border-radius: var(--radius-round); object-fit: cover; background: var(--surface-page); font: var(--weight-display) var(--text-lg)/1 var(--font-display); }
@@ -44,6 +44,13 @@
 .home-account [role="status"]:not(:empty),
 .home-account-error:not(:empty) { margin-top: var(--space-2); }
 .home-account-error { color: var(--negative); }
+.home-account-said { position: absolute; inset: 100% 0 auto; padding: 0 24px; }
+.home-account-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.home-account .home-wait.quiet { display: inline-flex; flex-direction: column; }
+.home-account .home-wait.home-account-leave { display: flex; }
+.home-wait.quiet::after { content: attr(data-reserve); height: 0; overflow: hidden; visibility: hidden; }
+.home-wait[aria-disabled="true"] { cursor: default; }
+.home-wait.primary[aria-disabled="true"] { opacity: .6; }
 
 #app.home-app { grid-template-columns: 64px 256px minmax(0, 1fr); }
 .home-app .home-sign-out { margin-inline-start: auto; flex-shrink: 0; }
