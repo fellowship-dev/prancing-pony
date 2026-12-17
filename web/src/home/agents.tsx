@@ -226,19 +226,19 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
     {actions.sendHello && <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />}
     {actions.chatReady && <p>Ask your agent to read its private chat and reply to your hello.</p>}
   </>;
-  if (progress.phase === "approval") return actions.approvalInRuntime
-    ? <p role="status">Review access in the browser tab opened by {runtime}.</p>
-    : <>
-      <p>App: {attempt.appName}</p>
-      <Permissions entries={attempt.permissions} />
-      <AsyncAction attemptId={attempt.id} primary label="Open approval" failure="Couldn’t open approval. Try again."
-        run={() => actions.onOpenApproval?.(target)} />
-    </>;
   if (progress.phase === "approved") return <p role="status">Approval saved. Return to {runtime} to finish connecting.</p>;
+  const readyToApprove = progress.phase === "approval";
+  if (readyToApprove && actions.approvalInRuntime) return <p role="status">Review access in the browser tab opened by {runtime}.</p>;
   return <>
-    <p role="status">{progress.phase === "denied" ? "Approval declined." : "The approval link expired."}</p>
-    <AsyncAction attemptId={attempt.id} primary label="Try again" failure="Couldn’t restart setup. Try again."
-      run={() => actions.onResume(target)} />
+    <div key="approval-context">
+      {readyToApprove ? <>
+        <p>App: {attempt.appName}</p>
+        <Permissions entries={attempt.permissions} />
+      </> : <p role="status">{progress.phase === "denied" ? "Approval declined." : "The approval link expired."}</p>}
+    </div>
+    <AsyncAction key="approval-action" attemptId={attempt.id} primary label={readyToApprove ? "Open approval" : "Try again"}
+      failure={readyToApprove ? "Couldn’t open approval. Try again." : "Couldn’t restart setup. Try again."}
+      run={() => readyToApprove ? actions.onOpenApproval?.(target) : actions.onResume(target)} />
   </>;
 }
 
