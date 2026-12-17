@@ -46,7 +46,7 @@ try {
       const click = async (label, scope = "main") => {
         const point = await until(`(() => {
           const button = [...document.querySelectorAll(${JSON.stringify(scope)} + ' button')].find(
-            element => element.textContent.trim() === ${JSON.stringify(label)} && !element.disabled);
+            element => (element.getAttribute("aria-label") || element.textContent.trim()) === ${JSON.stringify(label)} && !element.disabled);
           if (!button) return null;
           button.scrollIntoView({ block: "center" });
           const box = button.getBoundingClientRect();
@@ -67,75 +67,73 @@ try {
         }
       };
       const see = (value) => until(`document.body?.innerText.includes(${JSON.stringify(value)})`);
+      async function fixtureAction(label) {
+        await run(`[...document.querySelectorAll('aside button')].find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`);
+      }
       const action = (value) => until(`document.querySelector("output")?.value === ${JSON.stringify(value)}`);
 
       for (const width of [1280, 390]) {
         await cdp("Emulation.setDeviceMetricsOverride", { width, height: 844, mobile: width === 390, deviceScaleFactor: 1 });
         await cdp("Page.navigate", { url: page.address + "?width=" + width });
         await click("Connect my agent");
-        await focused("Choose a runtime");
+        await focused("Where does your agent run?");
         await click("Codex");
-        await focused("Connect Codex");
-        await see("Workspace: Birch");
+        await focused("Rowan");
         await see("App: Fixture Codex");
-        await see("Agent: Rowan");
         await see("Read rooms");
         await see("Preview only.");
-        await click("Switch fixture workspace", "aside");
-        await see("Workspace: Personal chats");
-        await see("Waiting for Codex to request approval.");
+        await fixtureAction("Switch fixture workspace");
+        await see("Waiting for your agent to start sign-in…");
         assert.doesNotMatch(await run('document.querySelector(".home-agent-setup").innerText'), /Fixture Codex|Rowan|Open approval/);
-        await click("Switch fixture workspace", "aside");
+        await fixtureAction("Switch fixture workspace");
         await click("Copy Codex command");
         await action("copy:codex mcp add pony --url https://pony.example/mcp");
         await see("Copied.");
         await click("Open approval");
         await action("approval:try-codex:birch:rowan");
-        await see("Review this request before approving access.");
-        await click("Deny fixture request", "aside");
-        await see("Approval denied. You can try again.");
+        await fixtureAction("Deny fixture request");
+        await see("Approval declined.");
         await click("Try again");
         await action("resume:try-codex:birch:rowan");
         await focused("Open approval");
         await enter();
         await action("approval:try-codex-retry:birch:rowan");
-        await click("Approve fixture request", "aside");
-        await see("Approved. In Codex, ask the agent to use Pony’s hello tool");
+        await fixtureAction("Approve fixture request");
+        await see("Approval saved. Return to Codex to finish connecting.");
         assert.doesNotMatch(await run('document.querySelector(".home-agent-setup").innerText'), /Open chat|Connect a second runtime/);
-        await click("Observe check-in", "aside");
-        await see("Connected. Waiting for the first reply.");
-        await click("Observe reply", "aside");
+        await fixtureAction("Observe check-in");
+        await see("Your agent is ready to chat.");
+        await fixtureAction("Observe reply");
         await see("I’m here, and this is our private chat.");
         await click("Open chat", ".home-agent-setup");
         await action("chat:rowan-dm");
         await click("Connect a second runtime");
-        await see("Choose a second runtime");
+        await see("Connect another agent");
         await click("Claude Code");
         await click("Copy Claude Code command");
         await action("copy:claude mcp add --transport http pony https://pony.example/mcp");
         await see("Approval link expired.");
-        await click("Resume setup");
+        await click("Try again");
         await action("resume:try-claude:home:beech");
         await see("Open approval");
-        await click("Back to My Agents");
+        await click("Close setup");
         await focused("Add agent");
         await enter();
-        await focused("Choose a runtime");
+        await focused("Where does your agent run?");
         await click("Other");
         await see("MCP Streamable HTTP, OAuth and a Client ID Metadata Document.");
-        await see("Waiting for the MCP client to request approval.");
+        await see("Waiting for your agent to start sign-in…");
         await click("Copy MCP URL");
         await action("copy:https://pony.example/mcp");
-        await click("Back to My Agents");
+        await click("Close setup");
         await click("Add agent");
         await click("Codex");
-        await click("Switch fixture workspace", "aside");
-        await see("Workspace: Birch");
+        await fixtureAction("Switch fixture workspace");
         await see("App: Fixture Codex");
-        await click("Switch fixture runtime", "aside");
-        await see("Waiting for the MCP client to request approval.");
+        await fixtureAction("Switch fixture runtime");
+        await see("Waiting for your agent to start sign-in…");
         assert.doesNotMatch(await run('document.querySelector(".home-agent-setup").innerText'), /Fixture Codex|Rowan|Open approval/);
-        await click("Back to My Agents");
+        await click("Close setup");
         await click("Open chat", ".home-agent-list");
         await action("chat:rowan-dm");
         await click("Disconnect from Birch");
@@ -145,7 +143,7 @@ try {
         await focused("Disconnect from Birch");
         await enter();
         await click("Add agent");
-        await click("Back to My Agents");
+        await click("Close setup");
         await until(`${grant("Birch")}.querySelector("button").getAttribute("aria-disabled") === "true"`);
         await click("Disconnect from Birch");
         assert.equal(await run('document.querySelector("output").dataset.disconnectCalls'), "1");

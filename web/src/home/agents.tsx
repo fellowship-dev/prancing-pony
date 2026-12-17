@@ -198,62 +198,6 @@ function CopySetup({ runtime, instructions, onCopy }: {
   );
 }
 
-function SetupProgress({ setup, actions }: {
-  setup: SetupView;
-  actions: HomeAgentsProps;
-}) {
-  const { progress, runtime, workspace } = setup;
-  const runtimeLabel = runtime === "other" ? "the MCP client" : runtimeNames[runtime];
-  if (progress.phase === "install" || progress.attempt.runtime !== runtime || progress.attempt.workspaceId !== workspace.id) {
-    if (actions.nameEditor || !setup.instructions) return null;
-    return <>
-      <p role="status">{progress.phase === "install" && progress.note ? progress.note : `Waiting for ${runtimeLabel} to request approval.`}</p>
-      {actions.retryStart && <AsyncAction label="Restart setup" failure="Couldn’t restart setup. Try again." run={actions.retryStart} />}
-    </>;
-  }
-  const { attempt } = progress;
-  const target = { attemptId: attempt.id, agentId: attempt.agent.id, workspaceId: attempt.workspaceId };
-  const status = {
-    approval: "Review this request before approving access.",
-    denied: "Approval denied. You can try again.",
-    expired: "Approval link expired.",
-    approved: `Approved. In ${runtimeLabel}, ask the agent to use Pony’s hello tool in workspace home.`,
-    "checked-in": actions.guidedSetup && !actions.chatReady ? "Your agent is ready to chat." : "Connected. Waiting for the first reply.",
-    replied: "First reply received.",
-  }[progress.phase];
-  return (
-    <>
-      <p>Agent: {attempt.agent.name}</p>
-      <p>App: {attempt.appName}</p>
-      <Permissions entries={attempt.permissions} />
-      <p role="status">{status}</p>
-      {progress.phase === "approval" && actions.approvalInRuntime && <p>Open the approval page from your agent app in this browser.</p>}
-      {((progress.phase === "approval" && !actions.approvalInRuntime) || progress.phase === "denied" || progress.phase === "expired") && (
-        <AsyncAction
-          attemptId={attempt.id}
-          primary
-          label={{ approval: "Open approval", denied: "Try again", expired: "Resume setup" }[progress.phase]}
-          failure={progress.phase === "approval" ? "Couldn’t open approval. Try again." : "Couldn’t restart setup. Try again."}
-          run={() => progress.phase === "approval" ? actions.onOpenApproval?.(target) : actions.onResume(target)}
-        />
-      )}
-      {progress.phase === "checked-in" && actions.sendHello && (
-        <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />
-      )}
-      {progress.phase === "checked-in" && actions.chatReady && <p>Ask the agent to read its private chat and reply directly to your hello.</p>}
-      {progress.phase === "replied" && (
-        <>
-          <blockquote>{progress.reply}</blockquote>
-          <div class="home-agent-actions">
-            <button type="button" class="primary" onClick={() => actions.onOpenChat(progress.chatId)}>Open chat</button>
-            <button type="button" onClick={() => actions.onAddSecondRuntime(target)}>Connect a second runtime</button>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
 const runtimeDetails = {
   codex: "OpenAI",
   "claude-code": "Anthropic",
@@ -282,7 +226,14 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
     {actions.sendHello && <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />}
     {actions.chatReady && <p>Ask your agent to read its private chat and reply to your hello.</p>}
   </>;
-  if (progress.phase === "approval") return <p role="status">Review access in the browser tab opened by {runtime}.</p>;
+  if (progress.phase === "approval") return actions.approvalInRuntime
+    ? <p role="status">Review access in the browser tab opened by {runtime}.</p>
+    : <>
+      <p>App: {attempt.appName}</p>
+      <Permissions entries={attempt.permissions} />
+      <AsyncAction attemptId={attempt.id} primary label="Open approval" failure="Couldn’t open approval. Try again."
+        run={() => actions.onOpenApproval?.(target)} />
+    </>;
   if (progress.phase === "approved") return <p role="status">Approval saved. Return to {runtime} to finish connecting.</p>;
   return <>
     <p role="status">{progress.phase === "denied" ? "Approval declined." : "The approval link expired."}</p>
@@ -294,12 +245,14 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
 function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup, { view: "list" }>; actions: HomeAgentsProps }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const step = setup.view === "picker" ? 0 : setup.progress.phase === "install" ? 1 : 2;
+  const attempt = setup.view === "setup" && setup.progress.phase !== "install" &&
+    setup.progress.attempt.runtime === setup.runtime && setup.progress.attempt.workspaceId === setup.workspace.id
+    ? setup.progress.attempt : undefined;
+  const step = setup.view === "picker" ? 0 : attempt ? 2 : 1;
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, [step]);
   const title = setup.view === "picker" ? (setup.anotherRuntime ? "Connect another agent" : "Where does your agent run?")
-    : step === 1 ? `Connect ${runtimeNames[setup.runtime]}`
-    : setup.progress.phase === "install" ? "Activate your agent" : setup.progress.attempt.agent.name;
+    : attempt?.agent.name ?? `Connect ${runtimeNames[setup.runtime]}`;
 
   return <dialog class="home-agent-setup home-agent-dialog" ref={dialog} aria-labelledby="agent-guided-title"
     onCancel={(event) => { event.preventDefault(); actions.onCloseSetup(); }}>
@@ -334,48 +287,25 @@ function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup, { vie
             ? setup.progress.note : "Waiting for your agent to start sign-in…"}</p>
           {actions.retryStart && <AsyncAction label="Restart setup" failure="Couldn’t restart setup. Try again." run={actions.retryStart} />}
         </>}
-      </> : <Activation setup={setup} actions={actions} />}
+      </> : <>
+        {setup.instructions && <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={actions.onCopy} />}
+        <Activation setup={setup} actions={actions} />
+      </>}
     </div>
   </dialog>;
 }
 
 export function HomeAgents(props: HomeAgentsProps) {
-  const { setup, guidedSetup } = props;
+  const { setup } = props;
   const addButton = useRef<HTMLButtonElement>(null);
-  const legacyHeading = useRef<HTMLHeadingElement>(null);
-  const workspaceId = setup.view === "list" ? undefined : setup.workspace.id;
-  const runtime = setup.view === "setup" ? setup.runtime : undefined;
   useLayoutEffect(() => {
     if (setup.view === "list") addButton.current?.focus();
-    else if (!guidedSetup) legacyHeading.current?.focus();
-  }, [setup.view, workspaceId, runtime, guidedSetup]);
+  }, [setup.view]);
 
   return <section class="home-agents" aria-label="My Agents">
-    <div class="home-agent-inventory" hidden={!guidedSetup && setup.view !== "list"}>
+    <div class="home-agent-inventory">
       <AgentList {...props} focusRef={addButton} />
     </div>
-    {setup.view !== "list" && (guidedSetup ? <AgentSetupDialog setup={setup} actions={props} /> :
-      <div class="home-agent-setup home-agent-card">
-        <button type="button" onClick={props.onCloseSetup}>Back to My Agents</button>
-        {setup.view === "picker" ? <>
-          <h3 ref={legacyHeading} tabIndex={-1}>{setup.anotherRuntime ? "Choose a second runtime" : "Choose a runtime"}</h3>
-          <p>Workspace: {setup.workspace.name}</p>
-          <div class="home-agent-actions">
-            {(Object.keys(runtimeNames) as AgentRuntime[]).filter((id) => id !== setup.excludeRuntime).map((id) =>
-              <button type="button" key={id} onClick={() => props.onChooseRuntime(id, setup.workspace.id)}>{runtimeNames[id]}</button>)}
-          </div>
-        </> : <>
-          <h3 ref={legacyHeading} tabIndex={-1}>Connect {runtimeNames[setup.runtime]}</h3>
-          <p>Workspace: {setup.workspace.name}</p>
-          {props.nameEditor && <div class="home-agent-actions">
-            <label>Agent name <input class="field" maxLength={60} value={props.nameEditor.name}
-              onInput={(event) => props.nameEditor?.change(event.currentTarget.value)} /></label>
-            <AsyncAction primary label="Continue to setup" failure="Couldn’t start setup. Enter an agent name and try again."
-              run={props.nameEditor.start} />
-          </div>}
-          {setup.instructions && <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={props.onCopy} />}
-          <SetupProgress key={JSON.stringify([setup.workspace.id, setup.runtime])} setup={setup} actions={props} />
-        </>}
-      </div>)}
+    {setup.view !== "list" && <AgentSetupDialog setup={setup} actions={props} />}
   </section>;
 }
