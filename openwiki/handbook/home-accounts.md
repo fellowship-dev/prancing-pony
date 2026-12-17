@@ -66,9 +66,10 @@ agent.
 
 The mail adapter receives `{to, code, challengeId, sentAt, expiresAt}`.
 `signInLetter(code, sentAt, expiresAt)` in `home/src/accounts.ts` writes the
-one email a person gets: the subject is "Your Prancing Pony code, sent 08:03
-UTC", so a second email can be told from the first, and never holds the
-code; the body gives the code, says to type it on the page where it was
+one email a person gets: the subject is always "Your Prancing Pony sign-in
+code", so the emails sit together in an inbox, and never holds the code;
+the body's first line says when it was sent ("Sent at 08:03 UTC."), so a
+second email can be told from the first; then it gives the code, says to type it on the page where it was
 asked for, when it stops working, and that only the newest code works. A
 second code keeps the first one's deadline: the ten minutes are not
 extended. Keep the recipient, code and challenge ID out of logs and public

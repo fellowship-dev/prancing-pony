@@ -481,7 +481,8 @@ try {
         await until(codeReady);
         assert.match(await shown(), new RegExp("We sent a six-digit code to " + address.replace(".", "\\.") + " at "));
         const letter = service.letters.findLast(({ to }) => to === address);
-        assert.match(letter.subject, /^Your Prancing Pony code, sent \d\d:\d\d UTC$/);
+        assert.equal(letter.subject, "Your Prancing Pony sign-in code");
+        assert.match(letter.text, /^Sent at \d\d:\d\d UTC\.\n\nYour Prancing Pony code is \d{6}\./);
         assert.doesNotMatch(letter.subject + letter.text, /\bHome\b/);
         await fill("input[autocomplete=one-time-code]", /\b\d{6}\b/.exec(letter.text)[0]);
         await click("main", "Continue");

@@ -235,15 +235,17 @@ test("Home rejects oversized requests and refuses code delivery without a truste
   assert.deepEqual(world.letters, []);
 });
 
-test("the code email says when it was sent and when it stops working, without the code in its subject", async () => {
+test("the code email keeps one subject and says in its first line when it was sent", async () => {
   const world = fixture();
   const first = await world.send();
   world.advance(3 * minute);
   const second = await world.send(email, first.cookie);
   const [early, late] = world.letters.map(({ code, sentAt, expiresAt }) => signInLetter(code, sentAt, expiresAt));
-  assert.equal(early.subject, "Your Prancing Pony code, sent 08:00 UTC");
-  assert.equal(late.subject, "Your Prancing Pony code, sent 08:03 UTC");
-  assert.match(early.text, new RegExp("^Your Prancing Pony code is " + first.code + "\\."));
+  assert.equal(early.subject, "Your Prancing Pony sign-in code");
+  assert.equal(late.subject, early.subject);
+  assert.equal(early.text.split("\n\n")[0], "Sent at 08:00 UTC.");
+  assert.equal(late.text.split("\n\n")[0], "Sent at 08:03 UTC.");
+  assert.equal(early.text.split("\n\n")[1], "Your Prancing Pony code is " + first.code + ".");
   assert.match(early.text, /It works until 08:10 UTC\./);
   assert.match(late.text, /It works until 08:10 UTC\./, "a second code does not extend the ten minutes");
   assert.match(late.text, /only the newest code works/);

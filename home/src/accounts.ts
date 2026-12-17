@@ -24,8 +24,8 @@ export const UNAVAILABLE = SENDER_NAME + " is unavailable right now. Try again."
 const clock = (at: number): string => new Date(at).toISOString().slice(11, 16) + " UTC";
 
 export const signInLetter = (code: string, sentAt: number, expiresAt: number) => ({
-  subject: `Your Prancing Pony code, sent ${clock(sentAt)}`,
-  text: `Your Prancing Pony code is ${code}.\n\nType it on the page where you asked for it. It works until ${clock(expiresAt)}.\n\nIf you asked more than once, only the newest code works. If you didn't ask for it, ignore this email.\n\n${SENDER_NAME}`,
+  subject: "Your Prancing Pony sign-in code",
+  text: `Sent at ${clock(sentAt)}.\n\nYour Prancing Pony code is ${code}.\n\nType it on the page where you asked for it. It works until ${clock(expiresAt)}.\n\nIf you asked more than once, only the newest code works. If you didn't ask for it, ignore this email.\n\n${SENDER_NAME}`,
 });
 
 const randomToken = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
