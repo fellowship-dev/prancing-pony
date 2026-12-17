@@ -3,7 +3,8 @@
 A person opens the inn's address on a phone for the first time, from an invitation
 link or with a key they saved. The page has no account and no password: an
 invitation gives a key, and a saved key opens the inn again.
-The door is the same at every width.
+The door is the same at every width; past it a phone opens on the room list
+(D-84).
 
 - **Value moment:** The key goes in and the inn opens (`door.key`).
 
@@ -14,8 +15,8 @@ stateDiagram-v2
     [*] --> invitation : open the address with no key kept
     invitation --> key : Use a key instead
     key --> invitation : Use an invitation link instead
-    invitation --> [*] : Enter, rooms.room
-    key --> [*] : Enter, rooms.room
+    invitation --> [*] : Enter, rooms.list
+    key --> [*] : Enter, rooms.list
 ```
 
 ## States
@@ -31,5 +32,5 @@ stateDiagram-v2
 | --- | --- | --- |
 | `door.invitation` | `door.key` | you: Use a key instead |
 | `door.key` | `door.invitation` | you: Use an invitation link instead |
-| `door.invitation` | `rooms.room` | you: Enter, with a link the inn takes |
-| `door.key` | `rooms.room` | you: Enter, with a key the inn knows |
+| `door.invitation` | `rooms.list` | you: Enter, with a link the inn takes |
+| `door.key` | `rooms.list` | you: Enter, with a key the inn knows |

@@ -21,12 +21,13 @@ soon(() => (store.door ? !$('gate').hidden : $('log').querySelector('.msg')), ()
     opened.observe($('sheet'), { attributes: true, childList: true });
   }
   // In the room, as on a phone where a room is a screen of its own: reply to a line.
-  // (openRoom forgets a reply, so this waits for the room to be open and drawn.)
+  // (openRoom forgets a reply, so this waits for the room to be open and drawn.) A page
+  // that names its screen (the phone version, D-84) opens on the room list, so there the
+  // reply waits for the room to be opened from it, by the screen's steps.
   if (store.replying) {
-    const inRoom = () => !$('app').dataset.view || $('app').dataset.view === 'room';
     const reply = () => setTimeout(() => window.ponyWalk.replyTo(store.replying), 300);
-    if (inRoom()) reply();
-    else { const opened = new MutationObserver(() => { if (inRoom()) { opened.disconnect(); reply(); } }); opened.observe($('app'), { attributes: true, attributeFilter: ['data-view'] }); }
+    if (!('view' in $('app').dataset)) reply();
+    else { const opened = new MutationObserver(() => { if ($('app').dataset.view === 'room') { opened.disconnect(); reply(); } }); opened.observe($('app'), { attributes: true, attributeFilter: ['data-view'] }); }
   }
   mock.start();
 });
