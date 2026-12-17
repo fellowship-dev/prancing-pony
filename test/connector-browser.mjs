@@ -333,6 +333,8 @@ try {
       "custom runtime gives workspace setup instructions");
     assert.equal(await call("document.querySelector('.runtime-setup textarea').value"), local + "/mcp");
     assert.match(await call("document.querySelector('.runtime-setup p').textContent"), /choose a Pony workspace/i);
+    await onScreen("document.querySelector('.runtime-setup button')?.getBoundingClientRect().bottom <= innerHeight",
+      "the custom setup action is visible after selection");
     writeFileSync("release/pony-runtime-picker-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
     await call("document.querySelector('button.runtime-card').click()");
     await onScreen("document.querySelector('#runtime-setup-title')?.textContent === 'Set up Codex'",

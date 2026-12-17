@@ -30,6 +30,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
   const [selected, setSelected] = useState<keyof typeof setup>();
   const [copyStatus, setCopyStatus] = useState("");
   const picker = useRef<HTMLDialogElement>(null);
+  const setupSection = useRef<HTMLElement>(null);
   const prompt = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -52,6 +53,10 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
     });
     return () => request.abort();
   }, [revision]);
+
+  useEffect(() => {
+    if (selected) setupSection.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
 
   const selectRuntime = (runtime?: keyof typeof setup) => {
     setSelected(runtime);
@@ -135,7 +140,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
             <strong>Custom runtime</strong><small>Workspace MCP</small>
           </button>
         </div>
-        {instructions && <section class="runtime-setup" aria-labelledby="runtime-setup-title">
+        {instructions && <section class="runtime-setup" ref={setupSection} aria-labelledby="runtime-setup-title">
           <h3 id="runtime-setup-title">{instructions.title}</h3>
           <p>{instructions.details}</p>
           <textarea class="field" ref={prompt} aria-label={instructions.label} value={instructions.value} readOnly />
