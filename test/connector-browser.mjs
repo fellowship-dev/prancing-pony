@@ -395,22 +395,41 @@ try {
     console.log(name + " Pony Connect walked sign-in, agent choice, consent, and runtime check-in at " + width + " px");
   }
   assert.deepEqual(privateHomeRequests, [], "signup-only onboarding does not boot private chat APIs");
-  delete env.HOME_SIGNUP_ONLY;
-  env.HOME_ENABLED = "true";
-  await cdp("Page.navigate", { url: local + "/home" });
-  await onScreen("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label') === 'Home' && document.querySelector('#rooms [aria-current]')?.textContent === 'My Agents'", "turning chats on keeps the Home and My Agents entry");
-  assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), true);
-  assert.equal(await call("document.querySelector('#rooms [aria-current]').textContent"), "My Agents");
-  await onScreen("document.querySelector('.home-agent-inventory .primary')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");
-  writeFileSync("release/pony-private-chat-home-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
-  await click("button", "Connect an agent");
-  await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "the runtime choices open in the guided modal");
-  await click("dialog button", "Codex");
-  await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
-  writeFileSync("release/pony-private-chat-setup-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
-  await call(`document.querySelector('dialog button[aria-label="Close setup"]').click()`);
-  await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "the X returns to the entry action");
-  assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
+  async function captureOnboarding(state, variant, width, height) {
+    const image = await cdp("Page.captureScreenshot");
+    writeFileSync(`release/onboarding-${state}-${variant}-${width}x${height}.png`, Buffer.from(image.data, "base64"));
+    assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
+  }
+  for (const [width, height] of [[390, 844], [360, 640]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+    env.HOME_SIGNUP_ONLY = "true";
+    delete env.HOME_ENABLED;
+    await cdp("Page.navigate", { url: local + "/home" });
+    await onScreen(heading("Your agents"), "the staged signup-only entry is visible");
+    await captureOnboarding("agents", "management", width, height);
+    await click("button", "Connect an agent");
+    await onScreen(heading("Choose where your agent runs"), "the management-only runtime picker is visible");
+    await captureOnboarding("choose", "management", width, height);
+    await call("document.querySelector('button.runtime-card').click()");
+    await onScreen(heading("Set up Codex"), "the management-only setup is visible");
+    await captureOnboarding("configure", "management", width, height);
+
+    delete env.HOME_SIGNUP_ONLY;
+    env.HOME_ENABLED = "true";
+    await cdp("Page.navigate", { url: local + "/home" });
+    await onScreen("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label') === 'Home' && document.querySelector('#rooms [aria-current]')?.textContent === 'My Agents'", "turning chats on keeps the Home and My Agents entry");
+    assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), true);
+    await onScreen("document.querySelector('.home-agent-inventory .primary')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");
+    await captureOnboarding("agents", "chat", width, height);
+    await click("button", "Connect an agent");
+    await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "the runtime choices open in the guided modal");
+    await captureOnboarding("choose", "chat", width, height);
+    await click("dialog button", "Codex");
+    await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
+    await captureOnboarding("configure", "chat", width, height);
+    await call(`document.querySelector('dialog button[aria-label="Close setup"]').click()`);
+    await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "the X returns to the entry action");
+  }
 
 } finally {
   await close();

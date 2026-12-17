@@ -212,7 +212,7 @@ function SetupProgress({ setup, actions }: {
     denied: "Approval denied. You can try again.",
     expired: "Approval link expired.",
     approved: `Approved. In ${runtimeLabel}, ask the agent to use Pony’s hello tool in workspace home.`,
-    "checked-in": actions.chatReady ? "Waiting for your agent’s reply." : "Your agent is ready to chat.",
+    "checked-in": actions.guidedSetup && !actions.chatReady ? "Your agent is ready to chat." : "Connected. Waiting for the first reply.",
     replied: "First reply received.",
   }[progress.phase];
   return (
