@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { PonyProfileSetup } from "./agent-profile.tsx";
 import { homeRequest } from "./api.ts";
 import { HomeRailButton, HomeSidebar, type HomeSection } from "./home.tsx";
@@ -75,7 +75,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prior = previousView.current;
     previousView.current = view;
     setCopyStatus("");

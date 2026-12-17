@@ -15,12 +15,16 @@ const nativeFetch = globalThis.fetch;
 const reached = [];
 const callbacks = [];
 const agentPosts = [];
+const privateHomeRequests = [];
 let launch;
 let clientProof;
 let checkedIn;
 const server = createServer(async (request, outgoing) => {
   try {
     const address = new URL(env.CONNECTOR_ORIGIN + request.url);
+    if (/^\/api\/home\/(conversations(?:\/|$)|agents$|invite$)/.test(address.pathname)) {
+      privateHomeRequests.push(address.pathname);
+    }
     if (address.pathname === "/fixture-plugin") {
       outgoing.writeHead(200, { "content-type": "text/html" });
       outgoing.end(`<button>Authenticate</button><script>document.querySelector('button').onclick =
@@ -345,7 +349,7 @@ try {
     await onScreen("document.querySelector('#agent-setup-title')?.textContent === 'Set up Codex'",
       "the Codex selection gives the agent a setup prompt");
     assert.match(await call("document.querySelector('.runtime-setup textarea').value"), /start Pony sign-in/i);
-    assert.equal(await call("document.activeElement?.id"), "agent-setup-title");
+    await onScreen("document.activeElement?.id === 'agent-setup-title'", "opening setup moves focus to its heading");
     await call("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } })");
     await click("button", "Copy setup prompt");
     await onScreen("document.querySelector('.runtime-setup button')?.textContent === 'Copied'", "clipboard success is visible");
@@ -366,6 +370,7 @@ try {
     }, null, 2) + "\n");
     console.log(name + " Pony Connect walked sign-in, agent choice, consent, and runtime check-in at " + width + " px");
   }
+  assert.deepEqual(privateHomeRequests, [], "signup-only onboarding does not boot private chat APIs");
 } finally {
   await close();
   server.closeAllConnections();
