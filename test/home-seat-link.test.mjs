@@ -31,6 +31,8 @@ async function fixture(t) {
   env.HOME_SEAT_LINK_SOURCE = source;
   const alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
+  assert.equal((await homeCall("account/profile", alice.cookie, { handle: "alice" })).status, 200);
+  assert.equal((await homeCall("account/profile", bob.cookie, { handle: "bob" })).status, 200);
   const call = serverOn(sourceEnv);
   assert.equal((await call("POST", "/api/rooms", OWNER, { name: "fixture-room" })).status, 201);
   const seat = await seatsAt(call)(holder, nick, [], ["fixture-room"]);
@@ -48,9 +50,9 @@ async function fixture(t) {
       client_id: client, redirect_uri: callback, state, response_type: "code", code_challenge_method: "S256",
       code_challenge: challenge, resource, scope: "inn",
     }));
-    assert.equal(page.status, 200);
+    assert.equal(page.status, 303);
     const browser = page.headers.get("set-cookie").split(";")[0];
-    const attempt = (await page.text()).match(/\/home\?connect=([a-f0-9]{64})/)?.[1];
+    const attempt = page.headers.get("location")?.match(/^\/home\?connect=([a-f0-9]{64})$/)?.[1];
     assert.ok(attempt);
     const cookies = (principal) => principal.cookie + "; " + browser;
     const opened = await send("/workspaces/home/seat-link?request=" + attempt, { cookie: cookies(owner) });
@@ -98,8 +100,7 @@ test("exact-seat ownership and a real OAuth installation work in signup-only mod
   const { edge, env, request, homeCall, alice, bob, source, sourceEnv, sourceForm, other, oauth, begin, approve, roomWrite, send } = await fixture(t);
   const first = await oauth(alice, "first");
   const competing = await oauth(alice, "competing");
-  const stale = field(await (await first.post(alice, "create")).text(), "decision");
-  assert.ok(stale);
+  const stale = "0".repeat(64);
   await roomWrite("Before linking");
   assert.equal((await sourceForm("begin", OWNER, { ...first.target, nick: other.nick })).status, 404);
   assert.equal((await sourceForm("begin", other.key, { ...first.target, nick })).status, 404);

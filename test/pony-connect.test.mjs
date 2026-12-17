@@ -13,6 +13,8 @@ const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]
 test("plugin-first consent binds the verified session and chosen agent before issuing a management credential", async (t) => {
   const { edge, env, signIn, call, directory } = homeServiceFixture();
   edge.HOME_PLUGIN_CONNECT = "true";
+  edge.CONNECTOR_WORKSPACES = { east: { name: "East test inn", origin: "https://east.pony.test", binding: "INN_EAST" } };
+  edge.INN_EAST = { fetch() { assert.fail("Personal sign-in must never contact the team inn"); } };
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const connectorStore = edge.DIRECTORY.get("directory");
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -28,7 +30,10 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const rpc = (token, method, name) => send("/mcp", { token, json: { jsonrpc: "2.0", id: 1, method, params: { name, arguments: {} } } });
   const wrong = await signIn("wrong@example.test");
   const right = await signIn("right@example.test");
+  assert.equal((await call("account/profile", wrong.cookie, { handle: "wrong" })).status, 200);
+  assert.equal((await call("account/profile", right.cookie, { handle: "right" })).status, 200);
   directory.registerHomeAgent(wrong.accountId, "wrong-fixture", "agent-wrong", "Wrong owner’s agent", "other");
+  directory.registerHomeAgent(wrong.accountId, "wrong-fixture-two", "agent-duplicate", "Wrong owner’s agent", "other");
   directory.registerHomeAgent(right.accountId, "right-fixture", "agent-right", "Right owner’s agent", "other");
 
   async function begin(state, browserCookie, callback = codexCallback("127.0.0.1", 45721)) {
@@ -37,12 +42,11 @@ test("plugin-first consent binds the verified session and chosen agent before is
       client_id: client, redirect_uri: callback, state, response_type: "code", code_challenge_method: "S256",
       code_challenge: challenge, resource, scope: "inn",
     }), { cookie: browserCookie });
-    assert.equal(page.status, 200);
     const browser = requestFrom(page);
     const html = await page.text();
-    const request = html.match(/\/home\?connect=([a-f0-9]{64})/)?.[1];
+    const request = page.headers.get("location")?.match(/^\/home\?connect=([a-f0-9]{64})$/)?.[1];
     return {
-      html, browser, callback, request,
+      html, browser, callback, request, status: page.status,
       get: (owner) => send("/workspaces/agent?request=" + request, { cookie: browser + "; " + owner.cookie }),
       post: (owner, action, input) => send("/workspaces/agent", { cookie: browser + "; " + owner.cookie,
         form: { request, action, ...input } }),
@@ -61,6 +65,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const started = await call("agents/start", wrong.cookie, { name: "Home-first fixture", runtime: "codex" });
   assert.equal(started.status, 200);
   const homeFirst = await begin("home-first", requestFrom(started));
+  assert.equal(homeFirst.status, 200);
   assert.match(homeFirst.html, /Approve Home/);
   const canceled = await send("/workspaces/home/consent", {
     cookie: homeFirst.browser + "; " + wrong.cookie,
@@ -70,13 +75,21 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal(new URL(canceled.headers.get("location")).searchParams.get("error"), "access_denied");
 
   const first = await begin("fixture-state", homeFirst.browser);
+  assert.equal(first.status, 303);
   assert.ok(first.request, "canceling Home-first leaves a fresh Codex plugin attempt available");
-  assert.match(first.html, /Continue/);
+  assert.equal(first.html, "");
+  assert.equal((await send("/workspaces/connect", {
+    cookie: first.browser, form: { request: first.request, workspace: "east" },
+  })).status, 400, "a personal attempt cannot start a team grant");
   edge.HOME_SIGNUP_ONLY = env.HOME_SIGNUP_ONLY = "true";
   delete edge.HOME_ENABLED;
   delete env.HOME_ENABLED;
-  assert.match(await (await first.get(wrong)).text(), /Wrong owner’s agent/);
-  const stale = field(await (await first.post(wrong, "select", { agent: "agent-wrong" })).text(), "decision");
+  const wrongPicker = await (await first.get(wrong)).text();
+  assert.match(wrongPicker, /Wrong owner’s agent · -wrong/);
+  assert.match(wrongPicker, /Wrong owner’s agent · licate/);
+  const wrongChoice = await (await first.post(wrong, "select", { agent: "agent-wrong" })).text();
+  assert.match(wrongChoice, /Wrong owner’s agent/);
+  const stale = field(wrongChoice, "decision");
   assert.ok(stale);
   const switched = await first.post(wrong, "switch");
   assert.equal(switched.status, 303);
@@ -85,13 +98,16 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal((await first.post(wrong, "approve", { decision: stale })).status, 400);
   const picker = await (await first.get(right)).text();
   assert.match(picker, /Right owner’s agent/);
+  assert.match(picker, /@right/);
+  assert.match(picker, /value="right-codex"/);
   assert.doesNotMatch(picker, /Wrong owner’s agent/);
+  assert.doesNotMatch(picker, new RegExp(right.accountId));
   assert.equal((await first.post(right, "select", { agent: "agent-wrong" })).status, 400);
   assert.equal((await first.post(right, "approve", { decision: stale })).status, 400);
   assert.equal(connectorStore.sql.exec("SELECT * FROM oauth_grants").toArray().length, 0);
   const chosen = await (await first.post(right, "select", { agent: "agent-right" })).text();
-  assert.match(chosen, /Runtime: Codex/);
-  assert.match(chosen, /Room access: none. Chat actions: none./);
+  assert.match(chosen, /Connect Right owner’s agent to Codex/);
+  assert.match(chosen, /@right/);
   const decision = field(chosen, "decision");
   const approvals = await Promise.all([first.post(right, "approve", { decision }), first.post(right, "approve", { decision })]);
   assert.deepEqual(approvals.map(({ status }) => status).sort(), [303, 400]);
@@ -143,8 +159,8 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.equal(directory.homeAgentsFor(right.accountId).length, 1);
 
   const second = await begin("create-state");
-  const create = field(await (await second.post(right, "create", {})).text(), "decision");
-  const created = await second.post(right, "approve", { decision: create });
+  assert.equal((await second.post(right, "create", { username: "not a username" })).status, 400);
+  const created = await second.post(right, "create", { username: "renamed" });
   assert.equal(created.status, 303);
   const fresh = await (await second.exchange(new URL(created.headers.get("location")).searchParams.get("code"))).json();
   const other = await status(fresh.access_token);
@@ -153,6 +169,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const ownedAgents = directory.homeAgentsFor(right.accountId);
   assert.equal(ownedAgents.length, 2);
   assert.equal(ownedAgents.find(({ holder }) => holder === other.agent).runtime, "codex");
+  assert.equal(ownedAgents.find(({ holder }) => holder === other.agent).name, "renamed");
   assert.equal(ownedAgents.find(({ holder }) => holder === kept.agent).runtime, "other");
   assert.equal((await send("/oauth/revoke", { form: { client_id: client, token: tokens.refresh_token } })).status, 200);
   assert.equal((await rpc(tokens.access_token, "ping")).status, 401);

@@ -44,6 +44,11 @@ export interface HomePrincipal {
   accountId: string;
 }
 
+export interface HomeProfile {
+  handle: string;
+  hasPicture: boolean;
+}
+
 export class HomeStore {
   private readonly storage: HomeStorage;
 
@@ -67,6 +72,10 @@ export class HomeStore {
     )`);
     this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_code_sends (
       address_bucket TEXT NOT NULL, network_bucket TEXT NOT NULL, sent_at INTEGER NOT NULL
+    )`);
+    this.storage.sql.exec(`CREATE TABLE IF NOT EXISTS home_profiles (
+      account_id TEXT PRIMARY KEY REFERENCES home_accounts(account_id),
+      handle TEXT NOT NULL UNIQUE, picture TEXT NOT NULL DEFAULT ''
     )`);
   }
 
@@ -150,6 +159,34 @@ export class HomeStore {
         Math.min(now + IDLE_MS, session.expires_at), browser,
       );
       return { accountId: session.account_id };
+    });
+  }
+
+  profile(accountId: string): HomeProfile | null {
+    const [row] = this.storage.sql.exec<{ handle: string; has_picture: number }>(
+      "SELECT handle, picture <> '' AS has_picture FROM home_profiles WHERE account_id = ?", accountId,
+    ).toArray();
+    return row ? { handle: row.handle, hasPicture: !!row.has_picture } : null;
+  }
+
+  picture(accountId: string): string {
+    return this.storage.sql.exec<{ picture: string }>(
+      "SELECT picture FROM home_profiles WHERE account_id = ?", accountId,
+    ).toArray()[0]?.picture ?? "";
+  }
+
+  keepProfile(accountId: string, handle: string, picture?: string): boolean {
+    return this.storage.transactionSync(() => {
+      const sql = this.storage.sql;
+      if (sql.exec(
+        "SELECT 1 FROM home_profiles WHERE handle = ? AND account_id <> ?", handle, accountId,
+      ).toArray().length) return false;
+      sql.exec(
+        `INSERT INTO home_profiles (account_id, handle, picture) VALUES (?, ?, ?)
+         ON CONFLICT(account_id) DO UPDATE SET handle = excluded.handle, picture = excluded.picture`,
+        accountId, handle, picture ?? this.picture(accountId),
+      );
+      return true;
     });
   }
 

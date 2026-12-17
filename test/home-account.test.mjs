@@ -34,7 +34,7 @@ function fixture() {
   let now = at;
   let network = "203.0.113.9";
   const request = (path, cookie, body, headers) => new Request(origin + "/api/home/account/" + path, {
-    method: path === "session" ? "GET" : "POST",
+    method: ["session", "avatar"].includes(path) || (path === "profile" && body === undefined) ? "GET" : "POST",
     headers: { origin, "content-type": "application/json", ...(cookie ? { cookie } : {}), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -83,6 +83,48 @@ test("a verified email creates one stable account and a returning browser gets a
   assert.match(logout.headers.get("set-cookie"), /Max-Age=0$/);
   assert.equal(await world.principal(stored.cookie), null);
   assert.equal((await world.principal(again.cookie)).accountId, stored.accountId);
+});
+
+test("account profiles keep usernames unique and pictures private to the signed-in account", async () => {
+  const world = fixture();
+  const picture = "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQoAIWpP+BiOh/AAA=";
+  assert.equal((await world.call("profile")).status, 401);
+  assert.equal((await world.call("profile", null, { handle: "alice" })).status, 401);
+  assert.equal((await world.call("avatar")).status, 401);
+  const alice = await world.session(await world.verify(await world.send()));
+  const bob = await world.session(await world.verify(await world.send("bob@example.com")));
+  const put = (account, details, headers) => world.call("profile", account.cookie, details, headers);
+
+  assert.deepEqual(await (await world.call("profile", alice.cookie)).json(), { profile: null });
+  assert.equal((await put(alice, { handle: "@alice" })).status, 400);
+  assert.equal((await put(alice, { handle: "alice", accountId: bob.accountId })).status, 400);
+  assert.equal((await put(alice, { handle: "alice", picture: "aGVsbG8=" })).status, 400);
+  assert.equal((await put(alice, { handle: "alice", picture: "A".repeat(43692) })).status, 400);
+  assert.equal((await put(alice, { handle: "alice" }, { origin: "https://other.example" })).status, 403);
+  const created = await put(alice, { handle: "Alice_Pony", picture });
+  assert.equal(created.status, 200);
+  assert.deepEqual(await created.json(), { profile: { handle: "alice_pony", hasPicture: true } });
+  assert.equal((await put(bob, { handle: "ALICE_PONY" })).status, 409);
+  assert.deepEqual(await (await world.call("profile", bob.cookie)).json(), { profile: null });
+  assert.equal((await world.call("avatar", bob.cookie)).status, 404);
+
+  const avatar = await world.call("avatar", alice.cookie);
+  assert.equal(avatar.status, 200);
+  assert.equal(avatar.headers.get("content-type"), "image/webp");
+  assert.match(avatar.headers.get("cache-control"), /no-store/);
+  assert.equal(Buffer.from(await avatar.arrayBuffer()).toString("base64"), picture);
+  const updated = await put(alice, { handle: "alice" });
+  assert.deepEqual(await updated.json(), { profile: { handle: "alice", hasPicture: true } });
+
+  await world.call("logout", alice.cookie);
+  assert.equal((await world.call("avatar", alice.cookie)).status, 401);
+  world.restart();
+  const returning = await world.session(await world.verify(await world.send()));
+  assert.deepEqual(await (await world.call("profile", returning.cookie)).json(),
+    { profile: { handle: "alice", hasPicture: true } });
+  const cleared = await put(returning, { handle: "alice", picture: null });
+  assert.deepEqual(await cleared.json(), { profile: { handle: "alice", hasPicture: false } });
+  assert.equal((await world.call("avatar", returning.cookie)).status, 404);
 });
 
 test("proofs expire at ten minutes and session expiry is enforced at the server", async () => {

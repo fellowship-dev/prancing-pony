@@ -5,13 +5,19 @@ import { SENDER_NAME } from "../../start/src/mail.ts";
 import { keyed, sameText, sixDigits } from "../../start/src/secrets.ts";
 import { networkOf } from "../../start/src/visitor.ts";
 import { HomeStore, PROOF_MS, SESSION_MS } from "./store.ts";
-import type { HomeInviteSelection, HomePrincipal, HomeStorage } from "./store.ts";
+import type { HomeInviteSelection, HomePrincipal, HomeProfile, HomeStorage } from "./store.ts";
 
 const COOKIE = "__Host-pony-home";
 const PREFIX = "/api/home/account/";
 export const isHomeAccountPath = (path: string) => path.startsWith(PREFIX);
 const TOKEN = /^[0-9a-f]{64}$/;
 const MAX_BODY = 2048;
+
+const MAX_PICTURE_BYTES = 32 * 1024;
+const MAX_PICTURE_EDGE = 512;
+const MAX_PICTURE_BASE64 = Math.ceil(MAX_PICTURE_BYTES / 3) * 4;
+const MAX_PROFILE_BODY = MAX_PICTURE_BASE64 + 256;
+const HANDLE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/;
 
 export interface HomeAccountConfig {
   origin: string;
@@ -71,6 +77,49 @@ export async function fieldsOf(request: Request, maxBytes = MAX_BODY): Promise<F
   throw new Refused(400, "Send a JSON object.");
 }
 
+function webpPicture(picture: unknown): string | undefined {
+  if (picture === undefined) return;
+  if (picture === null) return "";
+  const invalid = () => new Refused(400, "Choose a WebP picture up to 512 × 512 pixels and 32 KiB.");
+  if (typeof picture !== "string" || picture.length > MAX_PICTURE_BASE64 ||
+      picture.length % 4 !== 0 || !/^[a-z0-9+/]+={0,2}$/i.test(picture)) throw invalid();
+  const decoded = atob(picture);
+  if (decoded.length < 20 || decoded.length > MAX_PICTURE_BYTES ||
+      decoded.slice(0, 4) !== "RIFF" || decoded.slice(8, 12) !== "WEBP") throw invalid();
+  const bytes = Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  if (view.getUint32(4, true) !== bytes.length - 8) throw invalid();
+  const smallImage = (width: number, height: number) =>
+    width > 0 && width <= MAX_PICTURE_EDGE && height > 0 && height <= MAX_PICTURE_EDGE;
+  let foundImage = false;
+  for (let offset = 12; offset < bytes.length;) {
+    if (offset + 8 > bytes.length) throw invalid();
+    const type = decoded.slice(offset, offset + 4);
+    const size = view.getUint32(offset + 4, true);
+    const start = offset + 8;
+    offset = start + size + (size % 2);
+    if (offset > bytes.length) throw invalid();
+    if (type === "VP8X") {
+      if (size !== 10 || (bytes[start] & 2) ||
+          !smallImage(view.getUint32(start + 4, true) % 0x1000000 + 1,
+            view.getUint16(start + 7, true) + bytes[start + 9] * 65536 + 1)) throw invalid();
+    }
+    if (type === "VP8 ") {
+      if (foundImage || size < 10 || decoded.slice(start + 3, start + 6) !== "\x9d\x01\x2a" ||
+          !smallImage(view.getUint16(start + 6, true) & 0x3fff, view.getUint16(start + 8, true) & 0x3fff)) throw invalid();
+      foundImage = true;
+    }
+    if (type === "VP8L") {
+      if (foundImage || size < 5 || bytes[start] !== 0x2f) throw invalid();
+      const dimensions = view.getUint32(start + 1, true);
+      if (!smallImage((dimensions & 0x3fff) + 1, ((dimensions >>> 14) & 0x3fff) + 1)) throw invalid();
+      foundImage = true;
+    }
+  }
+  if (!foundImage) throw invalid();
+  return picture;
+}
+
 export class HomeAccounts {
   private readonly store: HomeStore;
   private readonly config: HomeAccountConfig;
@@ -102,6 +151,42 @@ export class HomeAccounts {
     if (!browser) return null;
     const hash = await this.hash("browser", browser);
     return this.store.authenticate(hash, now());
+  }
+
+  profile(accountId: string): HomeProfile | null {
+    return this.store.profile(accountId);
+  }
+
+  private async profileRequest(request: Request, now: () => number): Promise<Response> {
+    const writing = request.method === "POST";
+    const fields = writing ? await fieldsOf(request, MAX_PROFILE_BODY) : null;
+    const principal = await this.authenticate(request, now);
+    if (!principal) return answer(401, { error: "Sign in to your account." });
+    const { accountId } = principal;
+    if (fields) {
+      const handle = typeof fields.handle === "string" ? fields.handle.trim() : "";
+      if (!HANDLE.test(handle) || Object.keys(fields).some((name) => name !== "handle" && name !== "picture")) {
+        throw new Refused(400, "Use 1–32 letters, numbers, dashes or underscores. Start with a letter or number.");
+      }
+      if (!this.store.keepProfile(accountId, handle.toLowerCase(), webpPicture(fields.picture))) {
+        return answer(409, { error: "That username is taken. Try another." });
+      }
+    }
+    return answer(200, { profile: this.profile(accountId) });
+  }
+
+  private async avatar(request: Request, now: () => number): Promise<Response> {
+    const principal = await this.authenticate(request, now);
+    if (!principal) return answer(401, { error: "Sign in to your account." });
+    const picture = this.store.picture(principal.accountId);
+    if (!picture) return answer(404, { error: "No profile picture." });
+    const bytes = Uint8Array.from(atob(picture), (character) => character.charCodeAt(0));
+    return new Response(bytes, { headers: {
+      "content-type": "image/webp",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "cross-origin-resource-policy": "same-origin",
+    } });
   }
 
   async inviteSelection(request: Request, selection?: HomeInviteSelection): Promise<HomeInviteSelection | null> {
@@ -158,10 +243,16 @@ export class HomeAccounts {
   }
 
   async handle(request: Request, trustedNetwork: string, now: () => number = Date.now): Promise<Response> {
-    const path = new URL(request.url).pathname;
+    const { pathname: path, search } = new URL(request.url);
     const method = request.method;
     if (!this.atHome(request, method !== "GET")) return answer(403, { error: "Open this page at its own address and try again." });
     try {
+      if ((method === "GET" || method === "POST") && path === PREFIX + "profile" && !search) {
+        return await this.profileRequest(request, now);
+      }
+      if (method === "GET" && path === PREFIX + "avatar" && !search) {
+        return await this.avatar(request, now);
+      }
       if (method === "POST" && path === PREFIX + "code") return await this.send(request, trustedNetwork, now);
       if (method === "POST" && path === PREFIX + "verify") return await this.verify(request, now);
       if (method === "POST" && path === PREFIX + "logout") {

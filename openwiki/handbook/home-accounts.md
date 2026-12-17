@@ -83,6 +83,11 @@ proofs, counters and allocator state remain in the trial service. Before
 binding a real sender, verify Home's allocation and the trial sender's
 remaining capacity with the operator.
 
+Agent setup shows the signed-in Pony profile, with its username and picture
+if one was added. The profile is saved under the verified account. The
+username describes the account on screen. OAuth and agent ownership checks
+use the account ID and current browser session.
+
 Key continuity preserves stable email lookup. Rotating this key without a
 lookup migration would orphan existing accounts from returning sign-in. Keep
 the key and data through rollback. The account-path rollback is to remove
@@ -404,11 +409,11 @@ No new Worker is required. Approve the exact holder, flags and source
 binding before staging a live pilot.
 
 1. **Owner.** Start OAuth in the intended runtime, sign into Pony, and open
-   **Link a seat with an operator** from the selector. Send the operator
+   **Link an existing seat with an innkeeper** from the selector. Send the innkeeper
    the target details shown on the page. These contain the Pony account
    ID, connector installation, OAuth client ID and runtime. Keep the same
    browser and pending OAuth request. Do not send cookies.
-2. **Operator.** Verify the target with the owner and the seat’s exact inn,
+2. **Innkeeper.** Verify the target with the owner and the seat’s exact inn,
    configured holder and current name. Send `POST /api/home-seat-link/begin`
    to the source inn with the existing innkeeper bearer from its approved
    credential store and a URL-encoded body containing `accountId`,

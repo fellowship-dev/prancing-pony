@@ -5,6 +5,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { openChrome } from "./browser.mjs";
 import { namespace } from "./inn.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
+import { homeServiceFixture, origin as homeOrigin } from "./fixtures/home-service.mjs";
+import { pkce } from "./sign-in.mjs";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 
 const CLIENT = "https://client.pony.test/metadata";
@@ -13,20 +15,45 @@ const nativeFetch = globalThis.fetch;
 const reached = [];
 const callbacks = [];
 const agentPosts = [];
+let launch;
+let clientProof;
+let checkedIn;
 const server = createServer(async (request, outgoing) => {
   try {
     const address = new URL(env.CONNECTOR_ORIGIN + request.url);
+    if (address.pathname === "/fixture-plugin") {
+      outgoing.writeHead(200, { "content-type": "text/html" });
+      outgoing.end(`<button>Authenticate</button><script>document.querySelector('button').onclick =
+        () => location.assign(${JSON.stringify(launch)});</script>`);
+      return;
+    }
     if (address.pathname === "/callback") {
+      const authCode = address.searchParams.get("code");
       callbacks.push({ host: request.headers.host, state: address.searchParams.get("state"), issuer: address.searchParams.get("iss"),
-        code: /^pony_ac_[a-f0-9]{64}$/.test(address.searchParams.get("code")) });
+        code: /^pony_ac_[a-f0-9]{64}$/.test(authCode) });
+      const exchange = await connector.fetch(new Request(env.CONNECTOR_ORIGIN + "/oauth/token", {
+        method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", client_id: codexClient,
+          redirect_uri: clientProof.callback, code_verifier: clientProof.verifier, resource: env.CONNECTOR_ORIGIN + "/mcp", code: authCode }),
+      }), env);
+      assert.equal(exchange.status, 200);
+      const { access_token: access } = await exchange.json();
+      const checked = await connector.fetch(new Request(env.CONNECTOR_ORIGIN + "/mcp", {
+        method: "POST", headers: { authorization: "Bearer " + access, "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "connection_status", arguments: {} } }),
+      }), env);
+      const { result } = await checked.json();
+      assert.equal(result.isError, undefined);
+      checkedIn = JSON.parse(result.content[0].text);
       outgoing.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
       outgoing.end("<h1>Runtime callback received</h1>");
       return;
     }
     const body = [];
     for await (const part of request) body.push(part);
+    const headers = new Headers(request.headers);
+    headers.set("cf-connecting-ip", "203.0.113.9");
     const answer = await connector.fetch(new Request(env.CONNECTOR_ORIGIN + request.url, {
-      method: request.method, headers: request.headers, body: body.length ? Buffer.concat(body) : undefined,
+      method: request.method, headers, body: body.length ? Buffer.concat(body) : undefined,
     }), env);
     if (request.url === "/workspaces/connect") reached.push({
       origin: request.headers.origin, status: answer.status, location: answer.headers.get("location"),
@@ -86,25 +113,33 @@ try {
     console.log(name + " approval form reached the selected inn with the correct browser Origin");
   }
   env.HOME_PLUGIN_CONNECT = env.HOME_SIGNUP_ONLY = "true";
-  let activeOwner;
+  const { edge, signIn, call: homeCall, letters, directory } = homeServiceFixture();
+  const other = await signIn("other@example.test");
+  const returning = await signIn("returning@example.test");
+  assert.equal((await homeCall("account/profile", other.cookie, { handle: "other" })).status, 200);
+  assert.equal((await homeCall("account/profile", returning.cookie, { handle: "returning" })).status, 200);
+  directory.registerHomeAgent(other.accountId, "other-fixture", "agent-other", "Other account’s agent", "other");
+  directory.registerHomeAgent(returning.accountId, "returning-fixture", "agent-returning", "Returning agent", "other");
+  let afterVerification;
+  const toHome = (request) => {
+    const url = new URL(request.url);
+    const forwarded = new Request(homeOrigin + url.pathname + url.search, request);
+    if (forwarded.headers.get("origin") === local) forwarded.headers.set("origin", homeOrigin);
+    return forwarded;
+  };
   env.HOME_BROWSER = {
-    browser(request) {
+    async browser(request, network) {
       const action = new URL(request.url).pathname.split("/").at(-1);
-      if (action === "logout") {
-        activeOwner = null;
-        return new Response(null, { status: 204 });
-      }
-      if (action === "code") return Response.json({ challengeId: "fixture-challenge", expiresAt: Date.now() + 60000 }, { status: 202 });
-      if (action === "verify") activeOwner = "fixture-owner";
-      return activeOwner ? Response.json({ accountId: activeOwner }) : Response.json({}, { status: 401 });
+      if (action === "session" && afterVerification) await afterVerification;
+      return edge.HOME_BROWSER.browser(toHome(request), network);
     },
-    connectOwner: () => activeOwner && ({ accountId: activeOwner, session: activeOwner + "-session",
-      agents: activeOwner === "fixture-owner" ? [{ id: "agent-fixture", name: "Fixture agent" }]
-        : [{ id: "agent-wrong", name: "Wrong account agent" }] }),
+    connectOwner: (request, installation) => edge.HOME_BROWSER.connectOwner(toHome(request), installation),
+    retainConnectAgent: (binding) => edge.HOME_BROWSER.retainConnectAgent(binding),
   };
   env.HOME_ASSETS = { fetch(request) {
     const path = new URL(request.url).pathname;
-    const type = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : "text/javascript";
+    const type = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css"
+      : path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".woff2") ? "font/woff2" : "text/javascript";
     try {
       return new Response(readFileSync("connector/site" + path), { headers: { "content-type": type } });
     } catch {
@@ -122,49 +157,94 @@ try {
   const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
     .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
   for (const [name, width, height, hostname] of [["desktop", 1440, 900, "127.0.0.1"], ["phone", 375, 812, "localhost"]]) {
-    activeOwner = "wrong-fixture-account";
+    await cdp("Network.clearBrowserCookies");
+    if (name === "phone") {
+      const [cookieName, value] = other.cookie.split("=");
+      assert.equal((await cdp("Network.setCookie", { url: local, name: cookieName, value,
+        path: "/", secure: true, httpOnly: true, sameSite: "Strict" })).success, true);
+    }
+    await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: name === "phone" ? "dark" : "light" }] });
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
     const callback = codexCallback(hostname, server.address().port);
+    const { verifier, challenge } = pkce();
+    clientProof = { verifier, callback };
     const params = new URLSearchParams({
       client_id: codexClient, redirect_uri: callback, response_type: "code", code_challenge_method: "S256",
-      code_challenge: "A".repeat(43), resource: local + "/mcp", scope: "inn", state: name,
+      code_challenge: challenge, resource: local + "/mcp", scope: "inn", state: name,
     });
-    await cdp("Page.navigate", { url: local + "/oauth/authorize?" + params });
-    await onScreen(heading("Connect an agent"), name + " opens the plugin entry");
-    await click("a", "Continue");
-    await onScreen("!!document.querySelector('.doorCard a[href^=\"/workspaces/agent\"]')", name + " can resume sign-in");
-    assert.match(await call("document.body.textContent"), /wrong-fixture-account/);
-    await click("a", "Continue");
-    await onScreen(heading("Choose an agent"), name + " opens the owner choice");
-    assert.match(await call("document.body.textContent"), /Wrong account agent/);
-    await click("button", "Switch account");
-    await onScreen("!!document.querySelector('#home-sign-in-email')", name + " can switch accounts");
-    await call("document.querySelector('#home-sign-in-email').value = 'owner@example.test'");
+    launch = local + "/oauth/authorize?" + params;
+    await cdp("Page.navigate", { url: "http://localhost:" + server.address().port + "/fixture-plugin" });
+    await onScreen("document.querySelector('button')?.textContent === 'Authenticate'", name + " opens the test client");
+    await click("button", "Authenticate");
+    if (name === "phone") {
+      await onScreen(heading("Create your Codex agent"), "signed-in browser goes directly to agent creation");
+      assert.match(await call("document.body.textContent"), /@other/);
+      assert.match(await call("document.body.textContent"), /Other account’s agent/);
+      await click("button", "Switch account");
+    }
+    await onScreen("!!document.querySelector('#home-sign-in-email')", name + " opens Pony sign-in directly");
+    const address = name === "desktop" ? "first-visit@example.test" : "returning@example.test";
+    await call("document.querySelector('#home-sign-in-email').value = " + JSON.stringify(address));
     await click("button", "Email me a code");
-    await onScreen("!!document.querySelector('#home-sign-in-code')", name + " can verify a new account");
-    await call("document.querySelector('#home-sign-in-code').value = '123456'");
-    await click("button", "Continue");
-    await onScreen("!!document.querySelector('.doorCard a[href^=\"/workspaces/agent\"]')", name + " can resume with a different account");
-    await click("a", "Continue");
-    await onScreen(heading("Choose an agent"), name + " returns to the owner choice");
-    assert.match(await call("document.body.textContent"), /fixture-owner/);
-    assert.doesNotMatch(await call("document.body.textContent"), /Wrong account agent/);
+    await onScreen("!!document.querySelector('#home-sign-in-code')", name + " reaches the code view");
+    assert.ok((await call("document.querySelector('#home-account-hint').textContent")).includes(address));
+    const letter = letters.findLast(({ to }) => to === address);
+    const code = /\b\d{6}\b/.exec(letter.text)[0];
+    await call("document.querySelector('#home-sign-in-code').value = " + JSON.stringify(code));
+    let releaseSession;
+    afterVerification = new Promise((resume) => { releaseSession = resume; });
+    try {
+      await click("button", "Continue");
+      await onScreen("document.querySelector('#home-sign-in-code')?.readOnly === true", name + " stays in sign-in while session readback is delayed");
+      assert.equal(await call("!!document.querySelector('#home-sign-in-email')"), false);
+    } finally {
+      releaseSession();
+      afterVerification = undefined;
+    }
+    if (name === "desktop") {
+      await onScreen(heading("Your Pony profile"), "fresh account completes its profile");
+      await call(`document.querySelector('#pony-profile-handle').value = 'first-visit';
+        { const transfer = new DataTransfer();
+          const bytes = Uint8Array.from(atob('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQoAIWpP+BiOh/AAA='), c => c.charCodeAt(0));
+          transfer.items.add(new File([bytes], 'avatar.webp', {type:'image/webp'}));
+          document.querySelector('#pony-profile-picture').files = transfer.files; }`);
+      await click("button", "Save profile");
+    }
+    await onScreen(heading("Create your Codex agent"), name + " opens agent creation after the identity handoff");
+    const picker = await call("document.body.textContent");
+    assert.doesNotMatch(picker, /Continue|East test inn|Other account’s agent|[0-9a-f]{8}-[0-9a-f]{4}-/);
+    const handle = address.split("@")[0];
+    assert.ok(picker.includes("@" + handle));
+    await onScreen("document.querySelector('.home-brand img')?.naturalWidth > 0", name + " loads the Pony mark");
+    if (name === "desktop") await onScreen("document.querySelector('img.home-connect-avatar')?.naturalWidth > 0", "the selected picture loads");
+    assert.equal(await call("document.querySelector('#pony-agent-username').value"), handle + "-codex");
+    await call("document.querySelector('#pony-agent-username').value = 'draft-name'");
+    await call("document.querySelector('.home-connect-existing summary').click()");
+    assert.equal(await call("document.querySelector('.home-connect-existing').open"), true);
+    await call("document.querySelector('.home-connect-existing summary').click()");
+    assert.equal(await call("document.querySelector('#pony-agent-username').value"), "draft-name");
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
-    await click("button", name === "desktop" ? "Fixture agent · ixture" : "Create new");
-    await onScreen(heading("Approve agent connection"), name + " sees the exact consent");
-    assert.match(await call("document.body.textContent"), /Runtime: Codex/);
-    assert.match(await call("document.body.textContent"), /Room access: none. Chat actions: none./);
-    assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
-    const screenshot = await cdp("Page.captureScreenshot");
-    writeFileSync("release/pony-connect-" + name + ".png", Buffer.from(screenshot.data, "base64"));
-    await click("button", "Approve connection");
+    const pickerImage = await cdp("Page.captureScreenshot");
+    writeFileSync("release/pony-connect-picker-" + name + ".png", Buffer.from(pickerImage.data, "base64"));
+    if (name === "desktop") {
+      await click("button", "Create and connect");
+    } else {
+      await call("document.querySelector('.home-connect-existing summary').click()");
+      await click("button", "Returning agent");
+      await onScreen(heading("Connect Returning agent to Codex?"), "existing agent has explicit consent");
+      await click("button", "Approve connection");
+    }
     try {
       await onScreen(heading("Runtime callback received"), name + " returns the authorization code to the fixture runtime");
     } catch (error) {
       throw new Error(name + " callback missing; connector POST status codes: " + agentPosts.join(", "), { cause: error });
     }
     assert.deepEqual(callbacks.at(-1), { host: new URL(callback).host, state: name, issuer: local, code: true });
-    console.log(name + " Pony Connect walked Continue, account switch, owner choice, consent, and callback at " + width + " px");
+    assert.deepEqual(checkedIn.rooms, []);
+    assert.deepEqual(checkedIn.actions, []);
+    assert.equal(directory.homeAgentsFor(checkedIn.owner).find(({ holder }) => holder === checkedIn.agent).name,
+      name === "desktop" ? "draft-name" : "Returning agent");
+    console.log(name + " Pony Connect walked sign-in, agent choice, consent, and runtime check-in at " + width + " px");
   }
 } finally {
   await close();

@@ -36,6 +36,7 @@ if (home) {
   if (end < 0) throw new Error("The Home build needs the Pony page head.");
   const head = page.slice(0, end).replace(/^<link rel="manifest"[^>]*>\n/m, "");
   cpSync(at("docs/icon.svg"), at(output + "/icon.svg"));
+  cpSync(at("docs/pony-horseshoe.svg"), at(output + "/pony-horseshoe.svg"));
   cpSync(at("docs/icon-180.png"), at(output + "/icon-180.png"));
   writeFileSync(at(output + "/home.html"), head + `<meta name="robots" content="noindex">
 <script type="module" src="/app/home.js"></script>

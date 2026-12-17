@@ -1,7 +1,7 @@
 import AUTHORIZATION_PAGE from "../../docs/authorize.html";
 import { SENDER_NAME } from "../../start/src/mail.ts";
 
-const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (character) => ({
+export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
 
@@ -11,11 +11,15 @@ const style = AUTHORIZATION_PAGE.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
 const css = new TextEncoder().encode(style);
 const cssHash = crypto.subtle.digest("SHA-256", css).then((digest) => btoa(String.fromCharCode(...new Uint8Array(digest))));
 
-export async function page(title: string, content: string, status = 200, cookie = "", callbackOrigin = ""): Promise<Response> {
+function formTargets(callbackOrigin: string): string {
   const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::[0-9]+)?$/.test(callbackOrigin) ? " " + callbackOrigin : "";
+  return "'self' https:" + loopback;
+}
+
+export async function page(title: string, content: string, status = 200, cookie = "", callbackOrigin = ""): Promise<Response> {
   const headers = {
     ...PRIVATE, "referrer-policy": "same-origin", "content-type": "text/html; charset=utf-8",
-    "content-security-policy": `default-src 'none'; style-src 'sha256-${await cssHash}'; form-action 'self' https:${loopback}; frame-ancestors 'none'; base-uri 'none'`,
+    "content-security-policy": `default-src 'none'; style-src 'sha256-${await cssHash}'; form-action ${formTargets(callbackOrigin)}; frame-ancestors 'none'; base-uri 'none'`,
     ...(cookie ? { "set-cookie": cookie } : {}),
   };
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${style}</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`, { status, headers });
@@ -29,13 +33,41 @@ export function accountPage(title: string, content: string, status: number): Res
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><link rel="icon" href="/icon.svg" type="image/svg+xml"><title>${escapeHtml(title)} · ${SENDER_NAME}</title><link rel="stylesheet" href="/app/page.css"></head><body><main class="home-account"><section class="doorCard"><p class="home-brand"><img src="/icon.svg" alt="" width="24" height="24">${SENDER_NAME}</p><h1>${escapeHtml(title)}</h1>${content}</section></main></body></html>`, { status, headers });
 }
 
+export function connectPage(title: string, content: string, callbackOrigin = "", status = 200, profile = ""): Response {
+  const name = escapeHtml(title);
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex"><title>${name} · The Prancing Pony</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app/page.css">
+</head><body><main class="home-account"><section class="doorCard${profile ? " home-connect" : ""}" aria-labelledby="connect-title">
+${profile || '<img class="home-account-mark" src="/pony-horseshoe.svg" alt="The Prancing Pony" width="48" height="48">'}
+<div class="home-connect-body"><h1 id="connect-title">${name}</h1>${content}</div></section></main></body></html>`, {
+    status,
+    headers: {
+      ...PRIVATE, "referrer-policy": "same-origin", "content-type": "text/html; charset=utf-8",
+      "content-security-policy": `default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action ${formTargets(callbackOrigin)}; frame-ancestors 'none'; base-uri 'none'`,
+    },
+  });
+}
+
 export const paragraph = (words: string): string => "<p>" + escapeHtml(words) + "</p>";
 export const heading = (words: string): string => "<h2>" + escapeHtml(words) + "</h2>";
 export const link = (address: string, words: string): string => `<p><a href="${escapeHtml(address)}">${escapeHtml(words)}</a></p>`;
 
-export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent" | "/workspaces/agent" | "/workspaces/agents" | "/workspaces/home/seat-link", values: Record<string, string>, label: string): string {
+export function newAgentForm(request: string, draft: string): string {
+  return `<form method="post" action="/workspaces/agent" data-new-agent>
+<input type="hidden" name="request" value="${escapeHtml(request)}">
+<input type="hidden" name="action" value="create">
+<label for="pony-agent-username">Agent username</label>
+<input id="pony-agent-username" class="field" name="username" value="${escapeHtml(draft)}" maxlength="40"
+  aria-describedby="pony-agent-hint" required>
+<p id="pony-agent-hint">Suggested for Codex. You can change it.</p>
+<button class="primary" type="submit">Create and connect</button></form>`;
+}
+
+export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent" | "/workspaces/agent" | "/workspaces/agents" | "/workspaces/home/seat-link", values: Record<string, string>, label: string, appearance: "primary" | "field" | "quiet" = "quiet"): string {
   const fields = Object.entries(values).map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
-  return `<form method="post" action="${action}">${fields}<button class="quiet" type="submit">${escapeHtml(label)}</button></form>`;
+  return `<form method="post" action="${action}">${fields}<button class="${appearance}" type="submit">${escapeHtml(label)}</button></form>`;
 }
 
 

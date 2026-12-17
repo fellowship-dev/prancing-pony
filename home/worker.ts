@@ -352,7 +352,7 @@ export class HomeAccountDirectory extends DurableObject {
       ? seatLinks.filter((seat) => seat.installation === installation && seat.disconnectedAt === null && !seat.retryable)
       : (await store.homeAgentsFor(principal.accountId)).map(({ holder, name }) => ({ id: holder, name }));
     return {
-      accountId: principal.accountId, session: await sha256(browserOf(request)),
+      accountId: principal.accountId, profile: this.#accounts.profile(principal.accountId), session: await sha256(browserOf(request)),
       agents: agents.map(({ id, name }) => ({ id, name })), seatLinks, reserved,
     };
   }

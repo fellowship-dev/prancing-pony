@@ -5,7 +5,7 @@ import { sha256 } from "../../src/records.ts";
 import { approvalAt, callbackAt, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
-const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
+export const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
 const MINUTE = 60 * 1000;
 export const INSTALLATION_SECONDS = 365 * 24 * 60 * 60;
 

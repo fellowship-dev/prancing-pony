@@ -2048,9 +2048,11 @@ callback. If the app waits for a person to start OAuth, use its Connect action.
 The manifest does not control when the app opens a browser.
 
 Set `HOME_PLUGIN_CONNECT=true` on an isolated shared connector with a Home
-account binding, including in signup-only mode. The flag defaults off. In
-this mode, Continue opens Pony sign-in. Confirm the current Pony account ID or use Switch account to sign in
-with another account on the same approval. Choose Create new or an existing agent from that account, then approve.
+account binding, including in signup-only mode. The flag defaults off. With
+the flag enabled, Codex OAuth opens Pony sign-in and resumes at the agent
+picker. Check the profile or select Switch account to use a different Pony
+account. Keep or edit the suggested username, then select Create and connect.
+Use Link an existing agent to select and confirm one you already own.
 The app can call `connection_status` to confirm the exact owner, agent and
 connector installation. The credential carries zero rooms and chat actions.
 Disconnect from the URL returned by `connection_status` or use the OAuth

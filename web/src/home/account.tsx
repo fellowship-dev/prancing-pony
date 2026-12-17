@@ -163,9 +163,9 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
       throw await requestError(response, "We couldn’t check that code. Try again.");
     }
     const answered = await response.json().catch(() => null);
-    changePending(null);
     const verified = await readSession();
     setCreated(!!verified && answered?.created === true);
+    changePending(null);
     if (!verified) {
       setSession(null);
       throw new Error("That sign-in didn’t finish. Ask for a new code.");
