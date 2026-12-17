@@ -368,9 +368,9 @@ try {
         const pendingId = 'JSON.parse(sessionStorage.getItem("pony.home.challenge") || "{}").id';
         const fits = async () => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
         await load("?account", emailReady);
-        assert.equal(await run('document.querySelector("main h1").textContent'), "Create an account or sign in");
+        assert.equal(await run('document.querySelector("main h1").textContent'), "Sign in or create a free account");
         assert.match(await shown(), /^The Prancing Pony\n/);
-        assert.match(await shown(), /An account is free\. Enter your email and we’ll send you a six-digit code\. There is no password\. New or returning, it’s the same step\./);
+        assert.match(await shown(), /We’ll email you a six-digit code\./);
         assert.deepEqual(await run('[...document.querySelectorAll("main a")].map(link => [link.textContent, link.href])'), [
           ["terms", "https://prancingpony.chat/terms"], ["privacy policy", "https://prancingpony.chat/privacy"],
           ["About The Prancing Pony", "https://prancingpony.chat/"],

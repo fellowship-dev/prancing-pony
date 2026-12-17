@@ -123,7 +123,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const connectionRow = () => connectorStore.agentConnections(right.accountId)[0];
   const manage = (cookie = right.cookie) => send("/workspaces/agents", { cookie, accept: "application/json" });
   assert.equal((await send("/workspaces/agents", { cookie: right.cookie })).headers.get("location"), "/home?view=agents");
-  assert.deepEqual((await (await manage(wrong.cookie)).json()).connections, []);
+  assert.equal((await manage(wrong.cookie)).status, 401);
   assert.equal(connectionRow().status, "waiting-for-check-in");
   assert.equal(connectionRow().firstCheckInAt, null);
   assert.equal((await (await manage()).json()).connections[0].status, "Waiting for check-in");
@@ -192,6 +192,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   assert.deepEqual(await status(repeatedToken.access_token), repeatedConnection);
   assert.deepEqual(await status(fresh.access_token), other);
   const intruder = await signIn("another@example.test");
+  assert.deepEqual((await (await manage(intruder.cookie)).json()).connections, []);
   const disconnect = (owner) => send("/workspaces/agents", { cookie: owner.cookie, form: { installation: other.installation } });
   assert.equal((await disconnect(intruder)).status, 404);
   assert.equal((await disconnect(right)).status, 303);
