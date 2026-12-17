@@ -129,6 +129,46 @@ Worker's static assets, in a container too.
 The README tells one story and stays short. Reference material goes in
 `docs/`.
 
+## A screen or a flow, side by side
+
+A change to a screen or a flow starts in `.flowchad/mock/`: its flow file in
+`flows/` first (the chart of the flow, each state's id, and any open decision as
+A or B), then the change. `.flowchad/mock/` is the page around a made-up inn, the
+mockup [flowchad](https://github.com/fellowship-dev/flowchad) builds; flowchad
+is pinned to one commit in `.github/workflows/flowchad.yml` and fetched into the
+git-ignored `.flowchad/flowchad/`.
+
+The workflow runs for pull requests that touch `web/`, `design/`,
+`docs/index.html`, `.flowchad/mock/` or the workflow itself. It builds the page
+at the base and head commits recorded in the pull request event, labelled
+`base-<branch>` and `head-<branch>`. The `flowchad-atlas` artifact shows the
+flow states on two phones, with a ref picker and a card for each open decision.
+The `flowchad-shots` artifact includes `built/refs.json` with the commit IDs.
+To compare branches, tags or commits on demand, run the workflow with their refs.
+
+```bash
+gh workflow run flowchad.yml --ref my-branch -f refs="main staging my-branch"
+gh run download <run id> -n flowchad-atlas
+```
+
+Where builds may run (CI or a devbox, not a laptop kept clean), the same script
+makes the file. It needs flowchad at the pinned commit, and the esbuild the page
+names and a browser outside the checkout:
+
+```bash
+git init -q .flowchad/flowchad
+git -C .flowchad/flowchad fetch -q --depth 1 https://github.com/fellowship-dev/flowchad <the FLOWCHAD commit in flowchad.yml>
+git -C .flowchad/flowchad checkout -q FETCH_HEAD
+esbuild=$(node -p "require('./package.json').devDependencies.esbuild")
+mkdir -p ../tools && (cd ../tools && npm init -y >/dev/null && npm install --no-audit --no-fund "esbuild@$esbuild" playwright@1 && npx playwright install --with-deps --only-shell chromium)
+PLAYWRIGHT_DIR=$PWD/../tools ESBUILD_DIR=$PWD/../tools bash .flowchad/flowchad/.flowchad/skills/flow-atlas/scripts/compare-refs.sh --app . --mock .flowchad/mock --out out main HEAD
+```
+
+Run it from the checkout's root.
+A state that a ref does not have is shown as not there, not as a failure.
+`.flowchad/mock/atlas/screens.json` says how each state is reached in the made-up
+inn, and `atlas/plan.mjs` holds the page's words and the decision cards.
+
 ## What the inn will not take
 
 - Anything that makes the inn run, wake or direct agents. It is a room; what

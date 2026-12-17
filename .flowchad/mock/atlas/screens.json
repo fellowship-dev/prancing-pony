@@ -1,0 +1,10 @@
+{
+ "from": "The way to each state of flows/ in the made-up inn: a scenario of server.js and the steps from it. \"*\" is every ref that does not name the state; a ref that does not get there by it has not got that state.",
+ "screens": {
+  "door.invitation": {"*": {"scenario": "phone-door", "steps": []}},
+  "door.key": {"*": {"scenario": "phone-door", "steps": [{"do": "click", "control": "button:Use a key instead"}]}},
+  "rooms.list": {"*": {"scenario": "phone-menu", "steps": []}},
+  "rooms.room": {"*": {"scenario": "phone", "steps": []}},
+  "rooms.replying": {"*": {"scenario": "phone-replying", "steps": []}}
+ }
+}
