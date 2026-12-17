@@ -138,7 +138,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
         <button type="button" class="quiet home-sign-out" disabled={busy} onClick={signOut}>Sign out</button>
       </header>
       {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
-      {inviteUnavailable && <p class="home-content" role="alert">This workspace invitation couldn’t open in Home.</p>}
+      {inviteUnavailable && <p class="home-content" role="alert">This workspace invitation couldn’t open.</p>}
       {section === "friends" ? <p class="home-content">Friends aren’t available yet.</p>
         : <div class="personal-main">
           {view === "list" && (unavailable
