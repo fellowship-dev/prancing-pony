@@ -52,8 +52,9 @@ function installInstructions(runtime: AgentRuntime, endpoint: string) {
   return url.href;
 }
 
-export function AgentConnections({ entry, invitedWorkspace, onChat }: {
+export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup = false }: {
   entry: "list" | "picker" | "resume";
+  guidedSetup?: boolean;
   invitedWorkspace: { workspace: string; name: string } | null;
   onChat(id: string): void;
 }) {
@@ -99,7 +100,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
         setSetup(scoped);
         setAgents(owned);
         const agent = view === "resume" && scoped?.agentId ? owned.find(({ id }) => id === scoped.agentId) : undefined;
-        const chatId = agent?.chatId && agent.grants.some(({ status }) => status === "connected") ? agent.chatId : undefined;
+        const chatId = agent?.chatId && agent.grants.some(({ id, status }) => id === workspace.id && status === "connected") ? agent.chatId : undefined;
         const history = agent && chatId ? await firstExchange(agent, chatId, run.signal) : null;
         if (!run.signal.aborted) {
           setHistory(history);
@@ -188,7 +189,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
   }
 
   const linked = setup?.agentId ? agents.find(({ id }) => id === setup.agentId) : undefined;
-  const connected = linked?.grants.some(({ status }) => status === "connected");
+  const connected = linked?.grants.some(({ id, status }) => id === workspace.id && status === "connected");
   const chatId = linked?.chatId;
   const exchange = connected && history?.chatId === chatId ? history : null;
   const prompt = exchange?.prompt;
@@ -203,7 +204,10 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
     const note = Date.now() >= setup.expiresAt - 9 * minute
       ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
       : "Waiting for the agent app to request approval in this browser.";
-    const instructions = setup.phase === "install" ? { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const } : undefined;
+    const nativeCodex = guidedSetup && setup.runtime === "codex";
+    const instructions = setup.phase !== "install" ? undefined : nativeCodex
+      ? { text: `Connect to The Prancing Pony at ${setup.endpoint} using its Codex plugin. Start MCP sign-in and open the browser approval page. Pause for me to approve private chat access. When Codex returns, call hello in Personal chats and reply directly when I send you a hello.`, validation: "documented" as const, kind: "prompt" as const }
+      : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(instructions ? { instructions } : {}),
       progress: reply && chatId ? { phase: "replied", attempt, chatId, reply: reply.body }
@@ -225,7 +229,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
   return <>
     {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}
     {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}
-    {view === "resume" && !setup && !loading && !error && <p class="home-content">Start a new setup from Add agent to continue.</p>}
+    {!guidedSetup && view === "resume" && !setup && !loading && !error && <p class="home-content">Start a new setup from Add agent to continue.</p>}
     {view === "list" && setup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
     {view === "list" && reconnect && <section class="home-content home-agent-card" aria-label="Reconnect to Personal chats">
       <h3>Reconnect to Personal chats</h3>
@@ -240,7 +244,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat }: {
       <p>Connect your agent to The Prancing Pony first, then choose the connection to review {invitedWorkspace.name} access.</p>
       <p><a href={"/workspaces?" + new URLSearchParams({ workspace: invitedWorkspace.workspace })}>Review {invitedWorkspace.name} access</a></p>
     </section>}
-    <HomeAgents agents={agents} setup={displayed} approvalInRuntime onAddAgent={() => picker()}
+    <HomeAgents agents={agents} setup={displayed} approvalInRuntime guidedSetup={guidedSetup} onAddAgent={() => picker()}
       onChooseRuntime={(chosen) => { setRuntime(chosen); setName(names[chosen]); setView("name"); }}
       onCloseSetup={() => { leaveSetup(); setView("list"); }}
       onCopy={(value) => navigator.clipboard.writeText(value)}

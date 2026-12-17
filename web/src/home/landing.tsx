@@ -4,10 +4,10 @@ import { HomeRequestError, homeRequest } from "./api.ts";
 import { AgentConnections } from "./agent-connections.tsx";
 import { runtimeNames, type OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate } from "./account.tsx";
-import { ResumeAgentConnect } from "./agent-profile.tsx";
+import { PonyProfileSetup, ResumeAgentConnect } from "./agent-profile.tsx";
 import { resetPersonalAgentView } from "./personal-agents.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
-import { HomeRailButton, HomeSidebar, PonyWelcome, type HomeChat, type HomeSection } from "./home.tsx";
+import { HomeRailButton, HomeSidebar, PonyWelcome, StartWorkspaceRailLink, type HomeChat, type HomeSection } from "./home.tsx";
 import { NewChat, type HomeParticipant } from "./new-chat.tsx";
 
 const welcome = { id: "welcome", name: "Pony welcome" };
@@ -65,7 +65,13 @@ async function sendMessage(room: string, body: string, once: string): Promise<st
 }
 
 const requestedChat = () => new URLSearchParams(location.search).get("chat") || welcome.id;
-const requestedSection = (): HomeSection => new URLSearchParams(location.search).get("pane") === "agents" ? "agents" : "chats";
+function requestedSection(preferAgents: boolean): HomeSection {
+  const route = new URLSearchParams(location.search);
+  if (route.get("pane") === "friends") return "friends";
+  if (route.get("pane") === "agents") return "agents";
+  if (route.has("chat") || route.has("workspace") || route.get("pane") === "chats") return "chats";
+  return preferAgents ? "agents" : "chats";
+}
 
 async function readMessages(room: string, signal: AbortSignal): Promise<Line[]> {
   const { messages } = await homeRequest<{ messages: Line[] }>("conversations/read", signal, { room, peek: true });
@@ -149,17 +155,20 @@ function useInvitedWorkspace(attempt: number) {
   return { workspace, inviteFailed };
 }
 
-function SignedInHome({ signOut, signingOut, signOutError }: {
+function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, handle }: {
   signOut(): void;
   signingOut: boolean;
   signOutError: string;
+  pluginConnect: boolean;
+  handle?: string;
 }) {
   const [chats, setChats] = useState<HomeChat[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [requested, setRequested] = useState(requestedChat);
-  const [section, setSection] = useState(requestedSection);
+  const [section, setSection] = useState(() => requestedSection(pluginConnect));
   const [agentEntry, setAgentEntry] = useState<"list" | "picker" | "resume">("resume");
+  const [agentEntryVersion, setAgentEntryVersion] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [draft, setDraft] = useState(false);
   const [inviteAttempt, setInviteAttempt] = useState(0);
@@ -189,23 +198,24 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
   useEffect(() => {
     const onBack = () => {
       setRequested(requestedChat());
-      showSection(requestedSection(), "resume");
+      showSection(requestedSection(pluginConnect), "resume");
     };
     window.addEventListener("popstate", onBack);
     return () => window.removeEventListener("popstate", onBack);
-  }, []);
+  }, [pluginConnect]);
 
   function showSection(next: HomeSection, entry: typeof agentEntry) {
     setListOpen(false);
     draftOpen.current = false;
     setDraft(false);
     setAgentEntry(entry);
+    setAgentEntryVersion((version) => version + 1);
     setSection(next);
   }
 
   function openSection(next: HomeSection, entry: typeof agentEntry = "list") {
     const url = new URL(location.href);
-    if (next === "agents") url.searchParams.set("pane", "agents");
+    if (next === "agents" || pluginConnect) url.searchParams.set("pane", next);
     else url.searchParams.delete("pane");
     if (url.href !== location.href) history.pushState(null, "", url);
     showSection(next, entry);
@@ -214,7 +224,10 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
   function openChat(id: string) {
     const url = new URL(location.href);
     url.searchParams.delete("pane");
-    if (id === welcome.id) url.searchParams.delete("chat");
+    if (id === welcome.id) {
+      url.searchParams.delete("chat");
+      if (pluginConnect) url.searchParams.set("pane", "chats");
+    }
     else url.searchParams.set("chat", id);
     if (url.href !== location.href) history.pushState(null, "", url);
     setRequested(id);
@@ -229,13 +242,15 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
         onSection={openSection} onChat={openChat} onNewChat={() => { openSection("chats"); draftOpen.current = true; setDraft(true); }} />
     </nav>
     <nav id="inns" aria-label="Workspaces">
-      <HomeRailButton active onOpen={() => openSection("chats")} />
+      <HomeRailButton active label={pluginConnect ? "Home" : undefined} onOpen={() => openSection(pluginConnect ? "agents" : "chats")} />
+      {pluginConnect && <StartWorkspaceRailLink />}
     </nav>
     <main>
       <header class="head">
         <button type="button" class="icon" id="roomsBtn" aria-label="Menu" aria-expanded={listOpen} aria-controls="rooms" onClick={() => setListOpen(!listOpen)}>☰</button>
         <h2 ref={heading} tabIndex={-1}>{title}</h2>
-        {section === "agents" && <button type="button" class="quiet" onClick={() => openSection("chats")}>Back to Chats</button>}
+        {section === "agents" && !pluginConnect && <button type="button" class="quiet" onClick={() => openSection("chats")}>Back to Chats</button>}
+        {handle && <span class="personal-profile">@{handle}</span>}
         <button type="button" class="quiet home-sign-out" disabled={signingOut} onClick={signOut}>Sign out</button>
       </header>
       {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
@@ -252,7 +267,7 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
             heading.current?.focus();
           }
         }} />
-      {section === "agents" ? <AgentConnections key={agentEntry} entry={agentEntry} invitedWorkspace={workspace} onChat={(id) => {
+      {section === "agents" ? <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />
@@ -276,6 +291,30 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
   </div>;
 }
 
+function ProfiledHome(props: Parameters<typeof SignedInHome>[0]) {
+  const [profile, setProfile] = useState<{ handle: string } | null>();
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const request = new AbortController();
+    setFailed(false);
+    void homeRequest<{ profile: { handle: string } | null }>("account/profile", request.signal)
+      .then(({ profile }) => { if (!request.signal.aborted) setProfile(profile); })
+      .catch(() => { if (!request.signal.aborted) setFailed(true); });
+    return () => request.abort();
+  }, [revision]);
+  if (failed) return <main class="home-account"><section class="doorCard">
+    <p role="alert">Your profile couldn’t load.</p>
+    <button type="button" class="primary" onClick={() => setRevision((value) => value + 1)}>Try again</button>
+  </section></main>;
+  if (profile === undefined) return <main class="home-account"><p role="status">Opening your account…</p></main>;
+  if (!profile) return <PonyProfileSetup {...props} finish={() => {
+    setProfile(undefined);
+    setRevision((value) => value + 1);
+  }} />;
+  return <SignedInHome {...props} handle={profile.handle} />;
+}
+
 const root = document.getElementById("home-root");
 const entry = new URLSearchParams(location.search);
 const connect = entry.get("connect") ?? "";
@@ -283,4 +322,5 @@ const connecting = /^[a-f0-9]{64}$/.test(connect);
 
 if (root) render(<HomeAccountGate accountOnly={connecting} onSignedOut={resetPersonalAgentView}>{({ accountId, ...session }) => connecting
   ? <ResumeAgentConnect key={accountId} request={connect} {...session} />
+  : session.pluginConnect ? <ProfiledHome key={accountId} {...session} />
   : <SignedInHome key={accountId} {...session} />}</HomeAccountGate>, root);

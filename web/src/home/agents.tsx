@@ -53,7 +53,7 @@ export type AgentSetup =
       view: "setup";
       workspace: AgentWorkspace;
       runtime: AgentRuntime;
-      instructions?: { text: string; validation: "preview" | "verified" | "documented" };
+      instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt" };
       progress: AgentProgress;
     };
 
@@ -84,6 +84,7 @@ export interface HomeAgentsProps {
   onAddSecondRuntime(target: AttemptTarget): void;
   nameEditor?: { name: string; change(name: string): void; start(): Promise<void> };
   approvalInRuntime?: boolean;
+  guidedSetup?: boolean;
   sendHello?: () => Promise<void>;
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
@@ -95,12 +96,12 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, focusRef }: HomeAgentsProps & {
+function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, guidedSetup, focusRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
 }) {
   return (
     <>
-      <button type="button" class="primary" ref={focusRef} onClick={onAddAgent}>Add agent</button>
+      <button type="button" class="primary" ref={focusRef} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
       {agents.length === 0 ? <p>Connect an agent to start a private chat.</p> : (
         <ul class="home-agent-list">
           {agents.map((agent) => {
@@ -163,16 +164,17 @@ function CopySetup({ runtime, instructions, onCopy }: {
     <>
       {instructions.validation === "preview" && <p>Preview only. Setup instructions haven’t been verified for this client.</p>}
       {runtime === "other" && <p>Requires MCP Streamable HTTP, OAuth and a Client ID Metadata Document.</p>}
-      {instructions.validation !== "preview" && (
+      {instructions.kind === "prompt" && <p>Paste this prompt into Codex. Return here after you approve in the browser.</p>}
+      {instructions.kind !== "prompt" && instructions.validation !== "preview" && (
         <p>{runtime === "other" ? "Add this URL to your MCP client." : `Run this command in a terminal to add Pony to ${runtimeNames[runtime]}.`}</p>
       )}
-      {instructions.validation === "documented" && <p>{{
+      {instructions.kind !== "prompt" && instructions.validation === "documented" && <p>{{
         codex: "If sign-in doesn’t open, run codex mcp login pony-home.",
         "claude-code": "In Claude Code, open /mcp, choose pony-home, then authenticate.",
         other: "Start OAuth sign-in from your client.",
       }[runtime]} Use this same browser for approval.</p>}
       <pre><code>{instructions.text}</code></pre>
-      <button type="button" onClick={copy}>{copyLabels[runtime]}</button>
+      <button type="button" onClick={copy}>{feedback === "Copied." && instructions.kind === "prompt" ? "Copied" : instructions.kind === "prompt" ? "Copy setup prompt" : copyLabels[runtime]}</button>
       <p role="status">{feedback}</p>
     </>
   );
@@ -198,7 +200,7 @@ function SetupProgress({ setup, actions }: {
     denied: "Approval denied. You can try again.",
     expired: "Approval link expired.",
     approved: `Approved. In ${runtimeLabel}, ask the agent to use Pony’s hello tool in workspace home.`,
-    "checked-in": "Connected. Waiting for the first reply.",
+    "checked-in": actions.chatReady ? "Waiting for your agent’s reply." : "Your agent is ready to chat.",
     replied: "First reply received.",
   }[progress.phase];
   return (
@@ -238,22 +240,29 @@ export function HomeAgents(props: HomeAgentsProps) {
   const { setup } = props;
   const addButton = useRef<HTMLButtonElement>(null);
   const setupHeading = useRef<HTMLHeadingElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const shown = setup.view !== "list";
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    if (props.guidedSetup && shown && modal && !modal.open) modal.showModal();
+  }, [props.guidedSetup, shown]);
   const workspaceId = setup.view === "list" ? undefined : setup.workspace.id;
   const runtime = setup.view === "setup" ? setup.runtime : undefined;
   useLayoutEffect(() => {
     (setup.view === "list" ? addButton.current : setupHeading.current)?.focus();
   }, [setup.view, workspaceId, runtime]);
-  return (
-    <section class="home-agents" aria-label="My Agents">
-      <div class="home-agent-inventory" hidden={setup.view !== "list"}>
-        <AgentList {...props} focusRef={addButton} />
-      </div>
-      {setup.view !== "list" && (
-        <div class="home-agent-setup home-agent-card">
-          <button type="button" onClick={props.onCloseSetup}>Back to My Agents</button>
+  const phase = setup.view === "setup" && setup.progress.phase;
+  const step = setup.view === "picker" ? 0 : !phase || phase === "install" ? 1 : 2;
+  const content = setup.view !== "list" && <>
+          {props.guidedSetup ? <>
+            <button type="button" class="home-agent-dialog-close icon" aria-label="Close setup" onClick={props.onCloseSetup}>×</button>
+            <ol class="home-agent-steps" aria-label="Connection steps">
+              {["Choose", "Configure", "Activate"].map((title, index) => <li key={title} aria-current={step === index ? "step" : undefined}>{title}</li>)}
+            </ol>
+          </> : <button type="button" onClick={props.onCloseSetup}>Back to My Agents</button>}
           {setup.view === "picker" ? (
             <>
-              <h3 ref={setupHeading} tabIndex={-1}>{setup.anotherRuntime ? "Choose a second runtime" : "Choose a runtime"}</h3>
+              <h3 id={props.guidedSetup ? "agent-guided-title" : undefined} ref={setupHeading} tabIndex={-1}>{setup.anotherRuntime ? "Choose a second runtime" : "Choose a runtime"}</h3>
               <p>Workspace: {setup.workspace.name}</p>
               <div class="home-agent-actions">
                 {(Object.keys(runtimeNames) as AgentRuntime[]).filter((runtime) => runtime !== setup.excludeRuntime).map((runtime) => (
@@ -265,7 +274,7 @@ export function HomeAgents(props: HomeAgentsProps) {
             </>
           ) : (
             <>
-              <h3 ref={setupHeading} tabIndex={-1}>Connect {runtimeNames[setup.runtime]}</h3>
+              <h3 id={props.guidedSetup ? "agent-guided-title" : undefined} ref={setupHeading} tabIndex={-1}>Connect {runtimeNames[setup.runtime]}</h3>
               <p>Workspace: {setup.workspace.name}</p>
               {props.nameEditor && <div class="home-agent-actions">
                 <label>Agent name <input class="field" maxLength={60} value={props.nameEditor.name}
@@ -278,8 +287,16 @@ export function HomeAgents(props: HomeAgentsProps) {
               <SetupProgress key={JSON.stringify([setup.workspace.id, setup.runtime])} setup={setup} actions={props} />
             </>
           )}
-        </div>
-      )}
+  </>;
+  return (
+    <section class="home-agents" aria-label="My Agents">
+      <div class="home-agent-inventory" hidden={!props.guidedSetup && shown}>
+        <AgentList {...props} focusRef={addButton} />
+      </div>
+      {content && (props.guidedSetup
+        ? <dialog class="home-agent-setup home-agent-card home-agent-dialog" ref={dialog} aria-labelledby="agent-guided-title"
+            onCancel={(event) => { event.preventDefault(); props.onCloseSetup(); }}>{content}</dialog>
+        : <div class="home-agent-setup home-agent-card">{content}</div>)}
     </section>
   );
 }

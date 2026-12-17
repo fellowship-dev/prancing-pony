@@ -19,6 +19,7 @@ interface HomeSidebarProps {
   onSection(section: "friends" | "agents"): void;
   onChat?(id: string): void;
   onNewChat?(): void;
+  workspaceInRail?: boolean;
 }
 
 export function HomeRailButton({ active, onOpen, label = "The Prancing Pony" }: { active: boolean; onOpen(): void; label?: string }) {
@@ -27,6 +28,12 @@ export function HomeRailButton({ active, onOpen, label = "The Prancing Pony" }: 
       <img class="face" src="/icon.svg" alt="" />
     </button>
   );
+}
+
+export function StartWorkspaceRailLink() {
+  return <a class="inn" href={startWorkspaceUrl} aria-label="Start a workspace" title="Start a workspace">
+    <span class="glyph" aria-hidden="true"><Glyph shape="plus" /></span>
+  </a>;
 }
 
 interface HomeRowProps {
@@ -47,7 +54,7 @@ function HomeRow({ name, shape, current, unread, onOpen }: HomeRowProps) {
   );
 }
 
-export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat }: HomeSidebarProps) {
+export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat, workspaceInRail }: HomeSidebarProps) {
   return (
     <div class="scroll">
       <HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
@@ -55,7 +62,7 @@ export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, o
       <h2 class="label home-chats-heading">Chats</h2>
       {onNewChat && <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />}
       {chats?.length === 0 && <p class="label">{onChat ? "No chats yet" : "Chats aren’t open on this account."}</p>}
-      {!onChat && <a class="home-start-workspace" href={startWorkspaceUrl}>Start a workspace</a>}
+      {!onChat && !workspaceInRail && <a class="home-start-workspace" href={startWorkspaceUrl}>Start a workspace</a>}
       {onChat && chats?.map(({ id, name, unread }) => (
         <HomeRow key={id} name={name} shape="lock" current={section === "chats" && id === selectedChat} unread={unread === true} onOpen={() => onChat(id)} />
       ))}

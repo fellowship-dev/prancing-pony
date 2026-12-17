@@ -181,11 +181,13 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
       if (routes.length) await store.bindBrowser(requestHash, browserId);
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
       const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
-      return page("Connect to The Prancing Pony", agent
-        + paragraph("Workspace: Personal chats")
+      const guided = !!pluginHomeBinding(env);
+      return page("Connect to The Prancing Pony",
+        (guided ? paragraph("Codex opened this page so you can choose whether your agent may join your private Pony chats.") : "")
+        + agent + paragraph("Workspace: Personal chats")
         + paragraph("Allow " + appName + " to read and reply in private conversations it joins.")
         + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats")
-        + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")
+        + (guided ? "" : form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel"))
         + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
     }
     if (state && pluginHomeBinding(env) && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT) {
@@ -587,8 +589,11 @@ export default {
         const forwarded = new Request(request, { headers });
         if (account) {
           const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
-          if (env.HOME_SIGNUP_ONLY !== "true" || !response.ok || url.pathname !== "/api/home/account/session") return response;
-          return json({ ...await response.json(), signupOnly: true, ...(pluginHomeBinding(env) ? { pluginConnect: true } : {}) });
+          if (!response.ok || url.pathname !== "/api/home/account/session") return response;
+          const signupOnly = env.HOME_SIGNUP_ONLY === "true";
+          const pluginConnect = !!pluginHomeBinding(env);
+          if (!signupOnly && !pluginConnect) return response;
+          return json({ ...await response.json(), ...(signupOnly ? { signupOnly } : {}), ...(pluginConnect ? { pluginConnect } : {}) });
         }
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);

@@ -146,6 +146,7 @@ try {
       }
       return edge.HOME_BROWSER.browser(toHome(request), network);
     },
+    agentInventory: (request) => edge.HOME_BROWSER.agentInventory(toHome(request)),
     connectOwner: (request, installation) => edge.HOME_BROWSER.connectOwner(toHome(request), installation),
     retainConnectAgent: (binding) => edge.HOME_BROWSER.retainConnectAgent(binding),
   };
@@ -394,6 +395,23 @@ try {
     console.log(name + " Pony Connect walked sign-in, agent choice, consent, and runtime check-in at " + width + " px");
   }
   assert.deepEqual(privateHomeRequests, [], "signup-only onboarding does not boot private chat APIs");
+  delete env.HOME_SIGNUP_ONLY;
+  env.HOME_ENABLED = "true";
+  await cdp("Page.navigate", { url: local + "/home" });
+  await onScreen("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label') === 'Home' && document.querySelector('#rooms [aria-current]')?.textContent === 'My Agents'", "turning chats on keeps the Home and My Agents entry");
+  assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), true);
+  assert.equal(await call("document.querySelector('#rooms [aria-current]').textContent"), "My Agents");
+  await onScreen("document.querySelector('.home-agent-inventory .primary')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");
+  writeFileSync("release/pony-private-chat-home-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+  await click("button", "Connect an agent");
+  await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "the runtime choices open in the guided modal");
+  await click("dialog button", "Codex");
+  await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
+  writeFileSync("release/pony-private-chat-setup-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+  await call(`document.querySelector('dialog button[aria-label="Close setup"]').click()`);
+  await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "the X returns to the entry action");
+  assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
+
 } finally {
   await close();
   server.closeAllConnections();

@@ -14,6 +14,7 @@ interface Pending {
 
 interface SignedInHome {
   accountId: string;
+  pluginConnect: boolean;
   signOut(): void;
   signingOut: boolean;
   signOutError: string;
@@ -197,7 +198,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   if (session?.signupOnly && !accountOnly) {
     return <AccountReady created={created} pluginConnect={session.pluginConnect} busy={busy} error={error} signOut={signOut} />;
   }
-  if (session) return children({ accountId: session.accountId, signOut, signingOut: busy, signOutError: error });
+  if (session) return children({ accountId: session.accountId, pluginConnect: session.pluginConnect, signOut, signingOut: busy, signOutError: error });
 
   return (
     <main class="home-account">
