@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { stagingCodexLink } from "./codex-setup.ts";
+import { RuntimeCard } from "./runtime-card.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
 const setup = {
@@ -129,27 +130,23 @@ export function PersonalAgents() {
       <button type="button" class="quiet" onClick={() => history.back()}>Back</button>
       <h1 id="agent-setup-title" ref={viewHeading} tabIndex={-1}>{instructions?.title ?? "Choose where your agent runs"}</h1>
       {view === "picker" && <div class="runtime-cards" role="group" aria-label="Agent runtimes">
-          <button type="button" class="runtime-card" ref={(el) => { if (el) cards.current.codex = el; }} onClick={() => show("codex")}>
-      <span class="runtime-picture runtime-terminal" aria-hidden="true"><span>›_</span></span>
-      <strong>Codex</strong><small>OpenAI</small>
-          </button>
-          <div class="runtime-card runtime-pending">
-      <span class="runtime-picture runtime-claude" aria-hidden="true">✳</span>
-      <strong>Claude Code</strong><small>Setup unavailable</small>
-          </div>
-          <div class="runtime-card runtime-pending">
-      <span class="runtime-picture runtime-dot" aria-hidden="true">●</span>
-      <strong>Dot</strong><small>Setup unavailable</small>
-          </div>
-          <div class="runtime-card runtime-pending">
-      <span class="runtime-picture runtime-duet" aria-hidden="true">◒</span>
-      <strong>Duet</strong><small>Setup unavailable</small>
-          </div>
-          <button type="button" class="runtime-card" ref={(el) => { if (el) cards.current.custom = el; }} onClick={() => show("custom")}>
-      <img class="runtime-picture runtime-custom" src="/app/custom-runtime.webp" alt="" width="576" height="384" />
-      <strong>Custom runtime</strong><small>Workspace MCP</small>
-          </button>
-        </div>}
+        <RuntimeCard name="Codex" detail="OpenAI" buttonRef={(el) => { if (el) cards.current.codex = el; }} onChoose={() => show("codex")}
+          picture={<span class="runtime-picture runtime-terminal" aria-hidden="true"><span>›_</span></span>} />
+        <div class="runtime-card runtime-pending">
+          <span class="runtime-picture runtime-claude" aria-hidden="true">✳</span>
+          <strong>Claude Code</strong><small>Setup unavailable</small>
+        </div>
+        <div class="runtime-card runtime-pending">
+          <span class="runtime-picture runtime-dot" aria-hidden="true">●</span>
+          <strong>Dot</strong><small>Setup unavailable</small>
+        </div>
+        <div class="runtime-card runtime-pending">
+          <span class="runtime-picture runtime-duet" aria-hidden="true">◒</span>
+          <strong>Duet</strong><small>Setup unavailable</small>
+        </div>
+        <RuntimeCard name="Custom runtime" detail="Workspace MCP" buttonRef={(el) => { if (el) cards.current.custom = el; }} onChoose={() => show("custom")}
+          picture={<img class="runtime-picture runtime-custom" src="/app/custom-runtime.webp" alt="" width="576" height="384" />} />
+      </div>}
       {instructions && <div class="runtime-setup">
         {openCodex && <a class="primary home-open-codex" href={openCodex}>Connect The Prancing Pony</a>}
         <p>{instructions.details}</p>

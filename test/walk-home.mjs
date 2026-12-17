@@ -593,8 +593,8 @@ try {
         assert.match(approval, /Workspace: Personal chats/);
         assert.doesNotMatch(approval, />Cancel</);
         await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Activate"');
-        await until('document.querySelector("main").innerText.includes("Review this request before approving access")');
-        assert.match(await run('document.querySelector("main").innerText'), /App: Claude Code \(claude.ai\)/);
+        await until('document.querySelector("dialog[open]").innerText.includes("Review access in the browser tab opened by Claude Code.")');
+        assert.match(approval, /Claude Code \(claude.ai\)/);
         const consent = await provider("/workspaces/home/consent", {
           body: new URLSearchParams({ request: approval.match(/name="request" value="([a-f0-9]{64})"/)[1], consent: "home" }),
         });
@@ -615,12 +615,12 @@ try {
           return result;
         };
         await tool("list_workspaces");
-        await until('document.querySelector("main").innerText.includes("Approved. In Claude Code")');
+        await until('document.querySelector("main").innerText.includes("Approval saved. Return to Claude Code to finish connecting.")');
         assert.equal(await run('document.querySelector("main").innerText.includes("Send a hello")'), false);
         await tool("hello", { workspace: "home" });
         await until(`!!${pick(".home-agents", "Send a hello")}`);
         await click(".home-agents", "Send a hello");
-        await until('document.querySelector("main").innerText.includes("reply directly to your hello")');
+        await until('document.querySelector("main").innerText.includes("Waiting for your agent to reply")');
 
         const account = await service.signIn(address);
         const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms;

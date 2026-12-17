@@ -172,7 +172,7 @@ try {
   }
   const heading = (words) => "document.querySelector('h1')?.textContent === " + JSON.stringify(words);
   const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
-    .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
+    .find(node => (node.getAttribute("aria-label") || node.textContent.trim()) === ${JSON.stringify(words)})?.click()`);
   const fresh = await signIn("runtime-picker@example.test");
   const [freshCookie, freshValue] = fresh.cookie.split("=");
   await cdp("Network.clearBrowserCookies");
@@ -231,6 +231,8 @@ try {
     await captureOnboarding("agents", "chat", width, height);
     await click("button", "Connect an agent");
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "the runtime choices open in the guided modal");
+    assert.equal(await call("document.querySelectorAll('dialog[open] .runtime-card').length"), 3);
+    assert.equal(await call("document.querySelector('dialog[open] #agent-guided-title').textContent"), "Where does your agent run?");
     await captureOnboarding("choose", "chat", width, height);
     await click("dialog button", "Codex");
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
