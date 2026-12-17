@@ -30,7 +30,7 @@ export function AsyncAction({ label, failure, run, primary, attemptId }: {
 
   return (
     <>
-      <WaitButton says={label} waits="Working…" look={primary ? "primary" : undefined} waiting={pending} onPress={() => void invoke()} />
+      <WaitButton says={label} waits="Working…" look={primary ? "primary" : ""} waiting={pending} onPress={() => void invoke()} />
       <WaitSaid waiting={pending} says="Working…" />
       {failureKey === actionKey && <p role="alert">{failure}</p>}
     </>
