@@ -150,4 +150,3 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
     </div>
   </dialog>;
 }
-

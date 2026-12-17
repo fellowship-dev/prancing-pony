@@ -77,4 +77,3 @@ export function useInvitedWorkspace(attempt: number, enabled: boolean) {
   }, [attempt, enabled]);
   return { workspace, inviteFailed };
 }
-
