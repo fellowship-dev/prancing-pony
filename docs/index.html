@@ -45,7 +45,7 @@
 
   <main>
     <div id="homeInvite" hidden>
-      <button type="button" class="primary" id="openInviteHome">Continue to Pony Home</button>
+      <button type="button" class="primary" id="openInviteHome">Continue to The Prancing Pony</button>
     </div>
     <div class="head">
       <button class="icon" id="roomsBtn" aria-label="Rooms"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -188,7 +188,7 @@ function offerHomeAfterInvite({ origin, receipt, expiresAt }) {
   button.onclick = () => {
     if (opened && !opened.closed) { opened.focus(); return; }
     opened = window.open(home.href, "_blank");
-    if (!opened) note("Allow the Home tab to open, or stay in this workspace.");
+    if (!opened) note("Allow the new tab to open, or stay in this workspace.");
   };
   window.addEventListener("message", giveReceipt);
   $("homeInvite").hidden = false;
