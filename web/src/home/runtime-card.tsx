@@ -7,7 +7,7 @@ export function RuntimeCard({ name, detail, picture, onChoose, buttonRef }: {
   onChoose(): void;
   buttonRef?: Ref<HTMLButtonElement>;
 }) {
-  return <button type="button" class="runtime-card" aria-label={name} ref={buttonRef} onClick={onChoose}>
+  return <button type="button" class="runtime-card" aria-label={name} ref={buttonRef ?? null} onClick={onChoose}>
     {picture}
     <strong>{name}</strong>
     <small>{detail}</small>
