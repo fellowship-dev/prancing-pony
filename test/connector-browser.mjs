@@ -521,7 +521,7 @@ try {
       await tabShows(mainSays("East test inn is off your account."), name + " removes the workspace from the account");
       await tabClick("Connect an agent");
       await tabShows("document.querySelector('h1')?.textContent === 'Choose where your agent runs'", name + " still reaches the runtime picker");
-      assert.equal(await inTab("!!document.querySelector('.account-workspaces')"), false);
+      await tabShows("!document.querySelector('.account-workspaces')", name + " keeps the runtime picker to itself");
     } finally {
       await opened.cdp("Page.close").catch(() => {});
       opened.leave();
