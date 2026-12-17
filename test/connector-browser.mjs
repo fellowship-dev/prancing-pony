@@ -162,6 +162,25 @@ try {
   const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
     .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
   for (const [name, width, height, hostname] of [["desktop", 1440, 900, "127.0.0.1"], ["phone", 375, 812, "localhost"]]) {
+    const steps = [];
+    const start = performance.now();
+    async function record(screen, primary, { clicks = 0, fields = 0, firstValue = false } = {}) {
+      const frame = await call(`(() => {
+        const control = document.querySelector(${JSON.stringify(primary)});
+        const box = control?.getBoundingClientRect();
+        return { height: innerHeight, bottom: box?.bottom ?? 0, hasPrimary: !!control,
+          overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth) };
+      })()`);
+      const index = steps.length + 1;
+      const screenshot = await cdp("Page.captureScreenshot");
+      const file = "pony-agent-walk-" + name + "-" + index + ".png";
+      writeFileSync("release/" + file, Buffer.from(screenshot.data, "base64"));
+      steps.push({ index, screen, status: "pass", first_value: firstValue, screenshot: file,
+        elapsed_ms: Math.round(performance.now() - start), measures: {
+          clicks, fields, dead_end: !firstValue && !frame.hasPrimary, horizontal_overflow_px: { [width]: frame.overflow },
+          ...(frame.hasPrimary ? { scroll_before_primary_vh: { [width]: Math.max(0, frame.bottom - frame.height) / frame.height } } : {}),
+        } });
+    }
     await cdp("Network.clearBrowserCookies");
     if (name === "phone") {
       const [cookieName, value] = other.cookie.split("=");
@@ -181,6 +200,7 @@ try {
     launch = local + "/oauth/authorize?" + params;
     await cdp("Page.navigate", { url: "http://localhost:" + server.address().port + "/fixture-plugin" });
     await onScreen("document.querySelector('button')?.textContent === 'Authenticate'", name + " opens the test client");
+    await record("Test runtime starts OAuth", "button", { clicks: 1 });
     await click("button", "Authenticate");
     if (name === "phone") {
       await onScreen(heading("Create your Codex agent"), "signed-in browser goes directly to agent creation");
@@ -189,10 +209,12 @@ try {
       await click("button", "Switch account");
     }
     await onScreen("!!document.querySelector('#home-sign-in-email')", name + " opens Pony sign-in directly");
+    await record("Pony account email", 'form button[type="submit"]', { clicks: 1, fields: 1 });
     const address = name === "desktop" ? "first-visit@example.test" : "returning@example.test";
     await call("document.querySelector('#home-sign-in-email').value = " + JSON.stringify(address));
     await click("button", "Email me a code");
     await onScreen("!!document.querySelector('#home-sign-in-code')", name + " reaches the code view");
+    await record("Pony email code", 'form button[type="submit"]', { clicks: 1, fields: 1 });
     assert.ok((await call("document.querySelector('#home-account-hint').textContent")).includes(address));
     const letter = letters.findLast(({ to }) => to === address);
     const code = /\b\d{6}\b/.exec(letter.text)[0];
@@ -204,14 +226,17 @@ try {
       await onScreen("document.body.textContent.includes('Finishing sign-in')", name + " stays in sign-in while session readback is delayed");
       assert.equal(await call("!!document.querySelector('#home-sign-in-email')"), false);
     } finally {
-      failSessionOnce = name === "desktop";
+      failSessionOnce = name === "phone";
       releaseSession();
       afterVerification = undefined;
     }
-    if (name === "desktop") {
+    if (name === "phone") {
       await onScreen("document.body.textContent.includes('Check sign-in again')", "session readback offers a retry instead of reusing the code");
       await click("button", "Check sign-in again");
+    }
+    if (name === "desktop") {
       await onScreen(heading("Your Pony profile"), "fresh account completes its profile");
+      await record("New Pony profile", 'form button[type="submit"]', { clicks: 1, fields: 2 });
       await call(`document.querySelector('#pony-profile-handle').value = 'first-visit';
         { const transfer = new DataTransfer();
           const bytes = Uint8Array.from(atob('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQoAIWpP+BiOh/AAA='), c => c.charCodeAt(0));
@@ -237,12 +262,15 @@ try {
     const pickerImage = await cdp("Page.captureScreenshot");
     writeFileSync("release/pony-connect-picker-" + name + ".png", Buffer.from(pickerImage.data, "base64"));
     if (name === "desktop") {
+      await record("Create your Codex agent", "form[data-new-agent] button.primary", { clicks: 1, fields: 1 });
       await click("button", "Create and connect");
     } else {
       await call("document.querySelector('.home-connect-existing summary').click()");
+      await record("Choose an owned agent", ".home-connect-existing button.field", { clicks: 1 });
       await click("button", "Returning agent");
       await onScreen(heading("Connect Returning agent to Codex?"), "existing agent has explicit consent");
       assert.match(await call("document.body.textContent"), /grants no room or chat access/);
+      await record("Approve an owned agent", "button.primary", { clicks: 1 });
       await click("button", "Approve connection");
     }
     try {
@@ -255,6 +283,13 @@ try {
     assert.deepEqual(checkedIn.actions, []);
     assert.equal(directory.homeAgentsFor(checkedIn.owner).find(({ holder }) => holder === checkedIn.agent).name,
       name === "desktop" ? "draft-name" : "Returning agent");
+    await record("Runtime callback and verified check-in", "button", { firstValue: true });
+    writeFileSync("release/pony-agent-walk-" + name + ".json", JSON.stringify({
+      flow: "pony-agent-onboarding-" + name, kind: "screens", target: local,
+      timestamp: new Date().toISOString(), goal_reached: true,
+      value_moment: "The fixture runtime verifies the exact connected agent and its scope.",
+      counts: { time_to_first_value_ms: steps.at(-1).elapsed_ms }, steps,
+    }, null, 2) + "\n");
     console.log(name + " Pony Connect walked sign-in, agent choice, consent, and runtime check-in at " + width + " px");
   }
 } finally {
