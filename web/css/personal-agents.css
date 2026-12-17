@@ -7,7 +7,7 @@
 .personal-heading h1, .personal-heading h2, .personal-heading p { margin: 0 0 var(--space-1); }
 .personal-heading h1, .personal-heading h2 { font-family: var(--font-display); }
 .personal-heading p, .personal-main li p { color: var(--text-muted); }
-.personal-main .primary { width: auto; min-height: 44px; padding-inline: var(--space-4); }
+.personal-main .pony-button { min-height: 44px; }
 .personal-connections { padding: 0; list-style: none; }
 .personal-connections li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); border-bottom: var(--line-hair) solid var(--border); padding-block: var(--space-2); }
 .personal-connections li p { margin: 0; }
@@ -17,5 +17,4 @@
 .runtime-card small { color: var(--text-muted); }
 .runtime-custom { width: 100%; height: 7rem; border-radius: var(--radius-sm); object-fit: cover; }
 .runtime-setup textarea.field { display: block; min-height: 5rem; height: auto; resize: vertical; }
-.runtime-setup .primary { min-inline-size: 12rem; }
 .runtime-setup [role=status] { min-height: 1.5em; }

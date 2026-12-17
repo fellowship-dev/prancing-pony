@@ -239,9 +239,9 @@ function ProfiledHome(props: Parameters<typeof SignedInHome>[0]) {
       .catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
   }, [revision]);
-  if (failed) return <main class="home-account"><section class="doorCard">
+  if (failed) return <main class="home-account"><section class="pony-card">
     <p role="alert">Your profile couldn’t load.</p>
-    <button type="button" class="primary" onClick={() => setRevision((value) => value + 1)}>Try again</button>
+    <button type="button" class="pony-button" data-kind="primary" data-wide="" onClick={() => setRevision((value) => value + 1)}>Try again</button>
   </section></main>;
   if (profile === undefined) return <main class="home-account"><p role="status">Opening your account…</p></main>;
   if (!profile) return <PonyProfileSetup {...props} finish={() => {

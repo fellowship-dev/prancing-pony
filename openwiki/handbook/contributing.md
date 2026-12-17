@@ -108,6 +108,13 @@ CI builds it, and nothing built is committed. `wrangler dev` and
 `wrangler deploy` run that build first, and the inn serves `site/` as the
 Worker's static assets, in a container too.
 
+## Changing a view
+
+Use the tokens and components in the [design system](design/components.md).
+When a view needs a reusable variant, add it to the kit and document it there
+in the same change. Keep view-specific styles to layout. When a replacement
+goes live, remove the views, components and styles it supersedes.
+
 ## What a change needs
 
 - **A test that fails without it.** Say in the pull request that you saw it

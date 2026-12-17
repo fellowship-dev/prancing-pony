@@ -462,7 +462,7 @@ try {
         };
         const title = (words) => `document.querySelector("main h1")?.textContent === ${JSON.stringify(words)}`;
         const cardLook = () => run(`(() => {
-          const card = getComputedStyle(document.querySelector(".doorCard")), page = getComputedStyle(document.querySelector("main"));
+          const card = getComputedStyle(document.querySelector(".pony-card")), page = getComputedStyle(document.querySelector("main"));
           return [card.backgroundColor, card.borderRadius, page.backgroundColor, getComputedStyle(document.querySelector("main h1")).fontFamily].join(" | ");
         })()`);
         const follow = (words) => run(`[...document.querySelectorAll("main a")].find(link => link.textContent === ${JSON.stringify(words)}).click()`);

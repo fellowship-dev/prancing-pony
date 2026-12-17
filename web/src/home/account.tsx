@@ -203,13 +203,13 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
 
   return (
     <main class="home-account">
-      <section class="doorCard" aria-label="Account">
+      <section class="pony-card" aria-label="Account">
         <Brand />
         {session === undefined ? (
-          error ? <button type="button" class="primary" onClick={checkSession}>Try again</button>
+          error ? <button type="button" class="pony-button" data-kind="primary" data-wide="" onClick={checkSession}>Try again</button>
             : <p role="status">One moment…</p>
         ) : verifiedCode ? (
-          error ? <button type="button" class="primary" onClick={() => void perform(finishSignIn)}>Check sign-in again</button>
+          error ? <button type="button" class="pony-button" data-kind="primary" data-wide="" onClick={() => void perform(finishSignIn)}>Check sign-in again</button>
             : <p role="status">Finishing sign-in…</p>
         ) : pending && !askEmail ? (
           <form key="code" method="post" onSubmit={(event) => {
@@ -225,10 +225,10 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <input id="home-sign-in-code" class="field" ref={field} type="text" inputMode="numeric" autocomplete="one-time-code"
               pattern="[0-9]{6}" maxLength={6} required readOnly={busy} disabled={expired}
               aria-invalid={codeInvalid} aria-describedby="home-account-hint home-account-error" />
-            <button type="submit" class="primary" disabled={busy || expired}>Continue</button>
+            <button type="submit" class="pony-button" data-kind="primary" data-wide="" disabled={busy || expired}>Continue</button>
             <p class="home-account-note">Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.</p>
-            <button type="button" class="quiet" disabled={busy} onClick={() => void send(pending.email)}>Send a new code</button>
-            <button type="button" class="quiet" disabled={busy} onClick={enterEmail}>Use a different email</button>
+            <button type="button" class="pony-button" data-kind="ghost" disabled={busy} onClick={() => void send(pending.email)}>Send a new code</button>
+            <button type="button" class="pony-button" data-kind="ghost" disabled={busy} onClick={enterEmail}>Use a different email</button>
           </form>
         ) : (
           <form key="email" method="post" onSubmit={(event) => {
@@ -240,8 +240,8 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <label for="home-sign-in-email">Email address</label>
             <input id="home-sign-in-email" class="field" ref={field} type="email" autocomplete="email"
               autocapitalize="off" spellcheck={false} required readOnly={busy} />
-            <button type="submit" class="primary" disabled={busy}>Email me a code</button>
-            {pending && !expired && <button type="button" class="quiet" disabled={busy} onClick={() => {
+            <button type="submit" class="pony-button" data-kind="primary" data-wide="" disabled={busy}>Email me a code</button>
+            {pending && !expired && <button type="button" class="pony-button" data-kind="ghost" disabled={busy} onClick={() => {
               if (running.current) return;
               setError("");
               setNotice("");

@@ -5,9 +5,10 @@
 .home-welcome .primary { width: fit-content; max-width: 100%; padding-inline: var(--space-4); }
 
 .home-account { height: 100dvh; overflow-y: auto; align-items: center; justify-content: safe center; padding: var(--space-4); background: var(--surface-sidebar); }
-.home-account :is(.doorCard, .pony-card) { flex: none; }
-.home-account > .pony-card { width: min(100%, 46rem); }
-.home-account .home-connect { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); max-width: 46rem; padding: 0; overflow: hidden; }
+.home-account > .pony-card { flex: none; width: min(100%, 26rem); }
+.home-account .pony-button { white-space: normal; }
+.home-account :is(p + button, [data-wide] + button) { margin-top: var(--space-2); }
+.home-account .home-connect { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); width: min(100%, 46rem); padding: 0; overflow: hidden; }
 .home-connect-profile { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-4); background: var(--surface-raised); text-align: center; }
 .home-connect-avatar { display: grid; place-items: center; width: 84px; height: 84px; border-radius: var(--radius-round); object-fit: cover; background: var(--surface-page); font: var(--weight-display) var(--text-lg)/1 var(--font-display); }
 .home-connect-profile strong { font: var(--weight-display) var(--text-lg)/1 var(--font-display); overflow-wrap: anywhere; }
@@ -32,14 +33,13 @@
 .home-account button.field { height: auto; min-height: 44px; padding-block: var(--space-2); overflow-wrap: anywhere; text-align: start; }
 .home-account label { display: block; margin-bottom: var(--space-1); }
 .home-account .field { border-color: var(--border-control); }
-.home-account .quiet + .quiet { margin-left: var(--space-3); }
 .home-account .home-brand { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-4); color: var(--text); font: var(--weight-display) var(--text-md)/var(--leading-tight) var(--font-display); }
 .home-account h1:focus { outline: none; }
 .home-account h2 { margin: var(--space-4) 0 0; font-size: var(--text-md); font-weight: 600; }
 .home-account p { overflow-wrap: anywhere; }
 .home-account strong { color: var(--text); font-weight: 600; }
 .home-account a { color: var(--text-link); text-underline-offset: 3px; }
-.home-account a.primary { display: flex; align-items: center; justify-content: center; color: var(--text-on-accent); text-decoration: none; }
+.home-account a.pony-button[data-kind="primary"] { color: var(--text-on-accent); }
 .home-account .home-account-note { margin: var(--space-4) 0 0; font-size: var(--text-sm); }
 .home-account .home-account-leave { display: block; margin-top: var(--space-4); }
 .home-account [role="status"]:not(:empty),

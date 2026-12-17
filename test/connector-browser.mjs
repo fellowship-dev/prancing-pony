@@ -227,7 +227,7 @@ try {
     await cdp("Page.navigate", { url: local + "/home?comparison=chat-" + width });
     await onScreen("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label') === 'Home' && document.querySelector('#rooms [aria-current]')?.textContent === 'My Agents'", "turning chats on keeps the Home and My Agents entry");
     assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), true);
-    await onScreen("document.querySelector('.home-agent-inventory .primary')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");
+    await onScreen("document.querySelector('.home-agent-inventory .pony-button[data-kind=primary]')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");
     await captureOnboarding("agents", "chat", width, height);
     await click("button", "Connect an agent");
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "the runtime choices open in the guided modal");

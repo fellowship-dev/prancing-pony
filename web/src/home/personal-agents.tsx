@@ -108,7 +108,7 @@ export function PersonalAgents() {
 
   return <div class="personal-main">
     {view === "list" && (unavailable
-      ? <p role="alert">Agent connections couldn’t load. <button type="button" onClick={() => setRevision(revision + 1)}>Try again</button></p>
+      ? <p role="alert">Agent connections couldn’t load. <button type="button" class="pony-button" onClick={() => setRevision(revision + 1)}>Try again</button></p>
       : !connections ? <p role="status">Loading agent connections…</p> : <>
         <header class="personal-heading">
           <div>
@@ -116,27 +116,27 @@ export function PersonalAgents() {
       <p>{connections.length ? "Manage the agents connected to your account."
         : "Give your agent an identity it can use in a Pony workspace. You review its access before approving."}</p>
           </div>
-          <button type="button" class="primary" ref={connectButton} onClick={() => show("picker")}>Connect an agent</button>
+          <button type="button" class="pony-button" data-kind="primary" ref={connectButton} onClick={() => show("picker")}>Connect an agent</button>
         </header>
         {connections.length > 0 && <ul class="personal-connections">{connections.map((connection) => <li key={connection.installation}>
           <div><strong>{connection.name}</strong><p>{connection.app} · {connection.status}</p></div>
           {connection.canDisconnect && <form method="post" action={connectionEndpoint}>
       <input type="hidden" name="installation" value={connection.installation} />
-      <button type="submit" class="quiet" aria-label={`Disconnect ${connection.name}`}>Disconnect</button>
+      <button type="submit" class="pony-button" data-kind="ghost" aria-label={`Disconnect ${connection.name}`}>Disconnect</button>
           </form>}
         </li>)}</ul>}
       </>)}
     {view !== "list" && <section aria-labelledby="agent-setup-title">
-      <button type="button" class="quiet" onClick={() => history.back()}>Back</button>
+      <button type="button" class="pony-button" data-kind="ghost" onClick={() => history.back()}>Back</button>
       <h1 id="agent-setup-title" ref={viewHeading} tabIndex={-1}>{instructions?.title ?? "Choose where your agent runs"}</h1>
       {view === "picker" && <RuntimePicker available={["codex", "other"]}
         onChoose={(id) => show(id === "other" ? "custom" : "codex")}
         buttonRef={(id) => (el) => { if (el) cards.current[id === "other" ? "custom" : "codex"] = el; }} />}
       {instructions && <div class="runtime-setup">
-        {openCodex && <a class="primary home-open-codex" href={openCodex}>Connect The Prancing Pony</a>}
+        {openCodex && <a class="pony-button home-open-codex" data-kind="primary" href={openCodex}>Connect The Prancing Pony</a>}
         <p>{instructions.details}</p>
         <textarea class="field" ref={prompt} aria-label={instructions.label} value={instructions.value} readOnly />
-        <button type="button" class="primary" onClick={() => void copySetup()}>
+        <button type="button" class="pony-button" data-kind="primary" onClick={() => void copySetup()}>
           {copyStatus === "Copied" ? "Copied" : instructions.copy}
         </button>
         <p role="status">{copyStatus}</p>

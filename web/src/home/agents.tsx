@@ -99,7 +99,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
         <h3>Connect your first agent</h3>
         <p>Give your agent a place to receive messages and reply.</p>
       </>}
-      <button type="button" class="primary" ref={focusRef} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
+      <button type="button" class="pony-button" data-kind="primary" ref={focusRef} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
       {agents.length === 0 ? !guidedSetup && <p>Connect an agent to start a private chat.</p> : (
         <ul class="home-agent-list">
           {agents.map((agent) => {
