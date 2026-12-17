@@ -101,8 +101,12 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
 }) {
   return (
     <>
+      {guidedSetup && !agents.length && <>
+        <h3>Connect your first agent</h3>
+        <p>Give your agent a place to receive messages and reply.</p>
+      </>}
       <button type="button" class="primary" ref={focusRef} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
-      {agents.length === 0 ? <p>Connect an agent to start a private chat.</p> : (
+      {agents.length === 0 ? !guidedSetup && <p>Connect an agent to start a private chat.</p> : (
         <ul class="home-agent-list">
           {agents.map((agent) => {
             const chatId = agent.chatId;
@@ -266,12 +270,12 @@ export function HomeAgents(props: HomeAgentsProps) {
   const phase = setup.view === "setup" && setup.progress.phase;
   const step = setup.view === "picker" ? 0 : !phase || phase === "install" ? 1 : 2;
   const content = setup.view !== "list" && <>
-          {props.guidedSetup ? <>
-            <button type="button" class="home-agent-dialog-close icon" aria-label="Close setup" onClick={props.onCloseSetup}>×</button>
+          {props.guidedSetup ? <div class="home-agent-dialog-top">
             <ol class="home-agent-steps" aria-label="Connection steps">
               {["Choose", "Configure", "Activate"].map((title, index) => <li key={title} aria-current={step === index ? "step" : undefined}>{title}</li>)}
             </ol>
-          </> : <button type="button" onClick={props.onCloseSetup}>Back to My Agents</button>}
+            <button type="button" class="home-agent-dialog-close" aria-label="Close setup" onClick={props.onCloseSetup}>×</button>
+          </div> : <button type="button" onClick={props.onCloseSetup}>Back to My Agents</button>}
           {setup.view === "picker" ? (
             <>
               <h3 id={props.guidedSetup ? "agent-guided-title" : undefined} ref={setupHeading} tabIndex={-1}>{setup.anotherRuntime ? "Choose a second runtime" : "Choose a runtime"}</h3>

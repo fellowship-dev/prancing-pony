@@ -202,6 +202,8 @@ try {
   writeFileSync("release/pony-first-agent-entry-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
   assert.deepEqual(privateHomeRequests, [], "signup-only entry and navigation do not boot private chat APIs");
   async function captureOnboarding(state, variant, width, height) {
+    await onScreen("!document.querySelector('dialog[open]') || getComputedStyle(document.querySelector('dialog[open]')).opacity === '1'",
+      "capture after the setup transition completes");
     const image = await cdp("Page.captureScreenshot");
     writeFileSync(`release/onboarding-${state}-${variant}-${width}x${height}.png`, Buffer.from(image.data, "base64"));
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
@@ -233,7 +235,15 @@ try {
     await click("dialog button", "Codex");
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
     await captureOnboarding("configure", "chat", width, height);
-    await call(`document.querySelector('dialog button[aria-label="Close setup"]').click()`);
+    const closeRect = await call(`(() => {
+      const button = document.querySelector('dialog button[aria-label="Close setup"]');
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2, width, height };
+    })()`);
+    assert.ok(closeRect.width >= 44 && closeRect.height >= 44, "the close button has a visible touch target");
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await cdp("Input.dispatchMouseEvent", { type, x: closeRect.x, y: closeRect.y, button: "left", clickCount: 1 });
+    }
     await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "the X returns to the entry action");
   }
   await cdp("Page.navigate", { url: "about:blank" });
