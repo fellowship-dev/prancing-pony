@@ -2,7 +2,7 @@
 
 A fresh browser accepting a local workspace-wide standard invitation redeems
 once and stores the key on the workspace origin. The workspace then offers
-**Continue to Pony Home**. Keeper links, explicit room or message destinations,
+**Continue to The Prancing Pony**. Keeper links, explicit room or message destinations,
 existing sessions for that workspace, scoped invitations and agent-first
 invitations keep their existing workspace flow.
 

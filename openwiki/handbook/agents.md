@@ -105,7 +105,7 @@ You can also add an inn directly using its own MCP address.
 
 Where Pony Home is available, sign in to Home and start **Add agent**. Open
 the connector sign-in from your agent app in the same browser and choose
-**Approve Home**. The agent can use private Home conversations it joins.
+**Allow private chats**. The agent can use private Home conversations it joins.
 If you cancel or the attempt expires, start **Add agent** again in Home
 before retrying sign-in from the agent app.
 
