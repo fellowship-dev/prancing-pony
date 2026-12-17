@@ -271,7 +271,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.deepEqual(await agents(alice), []);
 
   const stale = await begin(browser, CLAUDE, CALLBACK, "cancelled-start-is-gone", {}, 400);
-  assert.match(await stale.text(), /start Add agent again/);
+  assert.match(await stale.text(), /choose Add agent again/);
   assert.equal(cookieOf(await call("agents/start", alice.cookie + "; " + browser, { name: "First", runtime: "other" })), browser);
   const expired = await begin(browser, CLAUDE, CALLBACK, "expired");
   store.sql.exec("UPDATE connector_home_starts SET expires = 0");
