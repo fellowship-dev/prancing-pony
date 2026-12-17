@@ -280,14 +280,48 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
         const roster = await knock(joined.data.key, "/api/workspace/members");
         const linked = roster.data.members.find(({ nick }) => nick === agent)?.managed_by === person;
         check(size.name, "the same link onboards the named agent after a private confirmation", joined.status === 201 && namesAgent && confirmationInvalid && linked);
+        const wren = "wren-" + suffix, pike = "pike-" + suffix, owl = "owl-" + suffix, jay = "jay-" + suffix, elsewhere = "elsewhere-" + suffix, unlisted = "unlisted-" + suffix;
+        const added = { members: [{ nick: wren, tags: [], under: person }, { nick: pike, tags: [], under: person }, { nick: elsewhere, tags: [] }, { nick: owl, tags: [], under: elsewhere }, { nick: jay, tags: [], under: unlisted }], here: [{ nick: owl, tags: [] }] };
+        await run(`(() => { const real = window.fetch, added = ${JSON.stringify(added)}; window.walkRosterFetch = real; window.fetch = async (asked, how) => { const answer = await real(asked, how), at = String(asked).split("?")[0]; const field = at.endsWith("/api/workspace/members") ? "members" : at.endsWith("/who") ? "here" : ""; if (!field || !answer.ok) return answer; const data = await answer.json(); data[field] = [...data[field], ...added[field]]; return new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } }); }; })()`);
         const theirAgents = `document.querySelector('#peopleList [role="group"][aria-label="Agents of ${person}"]')`;
         await until("!!ponyWalk.current", "a room open for the person");
         await run("ponyWalk.loadPeople()");
-        const grouped = await soon(`!!${theirAgents}`, 15000);
+        const grouped = await soon(`!!${theirAgents} && ${theirAgents}.querySelectorAll('.row').length === 3`, 15000);
         if (size.mobile) { await run("document.getElementById('peopleBtn').click()"); await sleep(350); }
-        const under = grouped ? await run(`(() => { const group = ${theirAgents}, above = group.previousElementSibling, rows = [...group.querySelectorAll('.row')], list = document.getElementById('peopleList'), panel = document.getElementById('people').getBoundingClientRect(); const first = rows[0], name = first.querySelector('.name'); return { above: above.classList.contains('row') && above.querySelector('.name').textContent.startsWith(${JSON.stringify(person)}), names: rows.map((row) => row.querySelector('.name').firstChild.textContent), pills: [...first.querySelectorAll('.pill')].map((pill) => pill.textContent), elsewhere: [...list.querySelectorAll('.row')].filter((row) => !group.contains(row) && row.querySelector('.name').firstChild.textContent === ${JSON.stringify(agent)}).length, indent: Math.round(first.querySelector('.dot').getBoundingClientRect().left - above.querySelector('.dot').getBoundingClientRect().left), inside: name.getBoundingClientRect().right <= panel.right + 1 && panel.right <= innerWidth + 1 && list.scrollWidth <= list.clientWidth + 1, tall: Math.round(first.getBoundingClientRect().height) }; })()`) : null;
-        check(size.name, "the people list shows an agent under its person: in a group named Agents of that person, right below their row, set in from it, marked Agent, listed once, and inside the panel", !!under && under.above && under.names.join() === agent && under.pills.join() === "Agent" && under.elsewhere === 0 && under.indent >= 12 && under.inside && (!size.mobile || under.tall >= 44), JSON.stringify(under));
+        const drawn = `(() => {
+          const { read, contrast } = (${browserColors})();
+          const group = ${theirAgents}, above = group.previousElementSibling, rows = [...group.querySelectorAll('.row')], list = document.getElementById('peopleList'), panel = document.getElementById('people').getBoundingClientRect();
+          const nameOf = (row) => row.querySelector('.name').firstChild.textContent, pillsOf = (row) => [...row.querySelectorAll('.pill')].map((pill) => pill.textContent).join();
+          const apart = (name) => [...list.querySelectorAll('.row')].filter((row) => !row.closest('[role="group"]') && nameOf(row) === name);
+          const parts = [...list.children], others = parts.findIndex((part) => part.textContent === 'Other workspace members');
+          const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+          const behind = read(getComputedStyle(document.getElementById('people')).backgroundColor);
+          const strength = (node) => { let all = 1; for (let at = node; at instanceof Element; at = at.parentElement) all *= Number(getComputedStyle(at).opacity); return all; };
+          const stands = (node) => { const text = read(getComputedStyle(node).color); return Math.round(contrast(over({ ...text, a: text.a * strength(node) }, behind), behind) * 100) / 100; };
+          return {
+            above: above.classList.contains('row') && nameOf(above).startsWith(${JSON.stringify(person)}), names: rows.map(nameOf), pills: rows.map(pillsOf), dimmed: rows.filter((row) => row.classList.contains('away')).length,
+            listedTwice: [${JSON.stringify(agent)}, ${JSON.stringify(wren)}, ${JSON.stringify(pike)}].filter((name) => apart(name).length).length,
+            inTheRoom: apart(${JSON.stringify(owl)}).map((row) => ({ pills: pillsOf(row), here: parts.indexOf(row) < others, dimmed: row.classList.contains('away') })),
+            personUnlisted: apart(${JSON.stringify(jay)}).map(pillsOf),
+            indent: Math.round(rows[0].querySelector('.dot').getBoundingClientRect().left - above.querySelector('.dot').getBoundingClientRect().left),
+            inside: [...list.querySelectorAll('.name')].every((name) => name.getBoundingClientRect().right <= panel.right + 1) && panel.right <= innerWidth + 1 && list.scrollWidth <= list.clientWidth + 1,
+            tall: Math.min(...rows.map((row) => Math.round(row.getBoundingClientRect().height))),
+            stands: Math.min(...[...group.querySelectorAll('.name, .pill')].map(stands)),
+            dark: matchMedia('(prefers-color-scheme: dark)').matches,
+          };
+        })()`;
+        const under = grouped ? await run(drawn) : null;
+        const theirs = "Agent,Not here now";
+        check(size.name, "the people list shows a person's three agents under them: in a group named Agents of that person, right below their row, set in from it, each marked Agent and Not here now in words and not dimmed, listed once, at 4.5 to 1 or more, and inside the panel", !!under && under.above && under.names.join() === [agent, wren, pike].join() && under.pills.join("|") === [theirs, theirs, theirs].join("|") && under.dimmed === 0 && under.listedTwice === 0 && under.indent >= 12 && under.inside && under.stands >= 4.5 && (!size.mobile || under.tall >= 44), JSON.stringify(under));
+        check(size.name, "an agent that is in the room while its person is not stays among those here and reads Agent · its person; so does one whose person is not listed", !!under && under.inTheRoom.length === 1 && under.inTheRoom[0].pills === "Agent · " + elsewhere && under.inTheRoom[0].here && !under.inTheRoom[0].dimmed && under.personUnlisted.join() === "Agent · " + unlisted, JSON.stringify(under && { inTheRoom: under.inTheRoom, personUnlisted: under.personUnlisted }));
         await shot(`${size.name}-people-agent-under-person`);
+        await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+        await sleep(400);
+        const underInDark = grouped ? await run(drawn) : null;
+        check(size.name, "in the dark theme a person's agents under them still read at 4.5 to 1 or more", !!underInDark && underInDark.dark && underInDark.stands >= 4.5, JSON.stringify(underInDark && { dark: underInDark.dark, stands: underInDark.stands }));
+        await shot(`${size.name}-people-agent-under-person-dark`);
+        await cdp("Emulation.setEmulatedMedia", { features: [] });
+        await run("window.fetch = window.walkRosterFetch");
         await run("localStorage.clear()");
         await cdp("Page.navigate", { url: "about:blank" });
         for (const label of [person, agent]) await knock(ownerKey, "/api/keys/revoke", { label });

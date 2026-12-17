@@ -825,8 +825,9 @@ function drawPeople() {
     agentsOf.set(person.nick, [...(agentsOf.get(person.nick) || []), agent]);
     return false;
   });
-  const rowOf = (person, theirs) => {
-    const row = el("div", "row" + (person.away ? " away" : ""));
+  const rowOf = (person, under) => {
+    const theirs = !!under, elsewhere = theirs && placeOf(under) === 0 && placeOf(person) > 0;
+    const row = el("div", "row" + (person.away && !elsewhere ? " away" : ""));
     const mine = person.nick === me.nick, plain = bareName(person.nick), gone = !!person.away && removed.has(plain);
     const tags = person.tags || people.value.tags[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
     const shownAs = person.display || people.value.display[person.nick];
@@ -836,6 +837,7 @@ function drawPeople() {
     if (theirs) name.append(el("span", "pill", "Agent"));
     else if (personOf(person)) name.append(el("span", "pill", "Agent · " + personOf(person)));
     else if (person.agent) name.append(el("span", "pill", "Unclaimed agent"));
+    if (elsewhere) name.append(el("span", "pill", "Not here now"));
     if (gone) name.append(el("span", "pill", "removed"));
     if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
     if (!mine && !gone && keepsFriends && !noPersons.has(plain)) offerPerson(name, plain);
@@ -852,12 +854,12 @@ function drawPeople() {
   let place = 0;
   for (const person of apart) {
     if (placeOf(person) !== place) { place = placeOf(person); rows.push(el("div", "label", place === 1 ? "Not here now" : "Other workspace members")); }
-    rows.push(rowOf(person, false));
+    rows.push(rowOf(person, null));
     const theirs = agentsOf.get(person.nick);
     if (!theirs) continue;
     const group = el("div", "theirs");
     group.setAttribute("role", "group"); group.setAttribute("aria-label", "Agents of " + bareName(person.nick));
-    group.append(...theirs.map((agent) => rowOf(agent, true)));
+    group.append(...theirs.map((agent) => rowOf(agent, person)));
     rows.push(group);
   }
   $("peopleList").replaceChildren(...rows);

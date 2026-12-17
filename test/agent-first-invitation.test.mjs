@@ -73,9 +73,12 @@ test("once its person's key ends the agent reads as unclaimed again, and once it
   const { call, redeem, roster, paired } = anInn();
   const { code, confirmation_code } = (await paired()).data;
   const agent = (await redeem(code, "agent-one", "agent")).data;
-  await redeem(code, "person-one", "person", confirmation_code);
+  const human = (await redeem(code, "person-one", "person", confirmation_code)).data;
   const listed = async () => (await roster(agent.key)).data.members.map(({ nick, agent: claim, managed_by, under }) => ({ nick, claim, managed_by, under }));
   assert.deepEqual(await listed(), [{ nick: "agent-one", claim: "claimed", managed_by: "person-one", under: undefined }, { nick: "person-one", claim: undefined, managed_by: undefined, under: undefined }]);
+  assert.equal((await call("POST", "/api/hello", human.key, { name: "person-renamed" })).status, 200);
+  assert.equal((await call("POST", "/api/names/drop", human.key, { name: "person-one" })).status, 200);
+  assert.deepEqual(await listed(), [{ nick: "agent-one", claim: "claimed", managed_by: "person-renamed", under: undefined }, { nick: "person-renamed", claim: undefined, managed_by: undefined, under: undefined }]);
   assert.equal((await call("POST", "/api/keys/revoke", OWNER, { label: "person-one" })).status, 200);
   assert.deepEqual(await listed(), [{ nick: "agent-one", claim: "unclaimed", managed_by: undefined, under: undefined }]);
   assert.equal((await call("POST", "/api/keys/revoke", OWNER, { label: "agent-one" })).status, 200);

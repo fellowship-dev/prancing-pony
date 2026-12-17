@@ -1246,15 +1246,19 @@ export class Directory extends DurableObject {
         AND (keys.label IS NOT NULL OR nicks.holder = ?)
         AND (oauth_grants.label IS NULL OR (oauth_grants.access_expires_at > ?
           AND (oauth_grants.under IN (?, ?) OR (sponsor.label IS NOT NULL AND former.holder IS NULL))))
-      ORDER BY nicks.nick`, INNKEEPER_HOLDER, Date.now(), UNDER_NOBODY, INNKEEPER_HOLDER).toArray().map(({ nick, holder, person, agent, under }) => ({
-        nick: holder === INNKEEPER_HOLDER ? "@" + nick : nick,
-        ...(this.isAPersonWithAgentsUnderTheirKey(under, holder) ? { under } : {}),
-        ...(person && this.keyIsAlive(person) && this.holderOf(person) === person ? { agent: "claimed", managed_by: person } : agent ? { agent: "unclaimed" } : {}),
-      }));
+      ORDER BY nicks.nick`, INNKEEPER_HOLDER, Date.now(), UNDER_NOBODY, INNKEEPER_HOLDER).toArray().map(({ nick, holder, person, agent, under }) => {
+        const keyHolder = under === holder ? null : this.nameOfThePersonWhoseKeyIs(under), manager = this.nameOfThePersonWhoseKeyIs(person);
+        return {
+          nick: holder === INNKEEPER_HOLDER ? "@" + nick : nick,
+          ...(keyHolder ? { under: keyHolder } : {}),
+          ...(manager ? { agent: "claimed" as const, managed_by: manager } : agent ? { agent: "unclaimed" as const } : {}),
+        };
+      });
   }
 
-  isAPersonWithAgentsUnderTheirKey(under: string | null, agent: string): boolean {
-    return !!under && under !== UNDER_NOBODY && under !== INNKEEPER_HOLDER && under !== agent && this.keyIsAlive(under) && this.holderOf(under) === under;
+  nameOfThePersonWhoseKeyIs(label: string | null): string | null {
+    if (!label || label === UNDER_NOBODY || label === INNKEEPER_HOLDER || !this.keyIsAlive(label)) return null;
+    return this.namesOf(label)[0] ?? null;
   }
 
   lookAtInvitation({ hash, from, most, now = Date.now(), paired = false }: { hash: string; from: string; most: number; now?: number; paired?: boolean }): InvitationSeen | Refusable {

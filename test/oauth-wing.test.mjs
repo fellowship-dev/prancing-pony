@@ -210,6 +210,19 @@ test("the roster stops naming a person once the agent is ended, the person is re
   assert.deepEqual(await seenByTheKeeper(), { "@max": undefined, jay: "tom", tom: undefined });
 });
 
+test("the roster names a person by the name they go by now, never by their key's label, and names nobody while they hold no name", async () => {
+  const inn = await innWithAWing();
+  const bella = await inn.person("bella");
+  const sam = await inn.person("sam");
+  await inn.signIn({ key: bella.key, name: "wren" });
+  assert.equal((await inn.call("POST", "/api/hello", bella.key, { name: "isabella" })).status, 200);
+  assert.equal((await inn.call("POST", "/api/names/drop", bella.key, { name: "bella" })).status, 200);
+  assert.deepEqual(await inn.whoseAgents(sam.key), { isabella: undefined, sam: undefined, wren: "isabella" });
+  assert.ok(!JSON.stringify((await inn.roster(sam.key)).data).includes('"bella"'), "the key's label is not told");
+  inn.directory.sql.exec("DELETE FROM nicks WHERE holder = ?", "bella");
+  assert.deepEqual(await inn.whoseAgents(sam.key), { sam: undefined, wren: undefined });
+});
+
 test("a wrong key is a wrong try at the sign-in, and a taken name is refused while the sign-in waits", async () => {
   const inn = await innWithAWing();
   const bella = await inn.person("bella");
