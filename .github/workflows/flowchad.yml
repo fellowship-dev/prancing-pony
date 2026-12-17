@@ -15,15 +15,14 @@ on:
   workflow_dispatch:
     inputs:
       refs:
-        description: Branches, tags or commits, by spaces; the flow files are held to the last
+        description: Two or more branches, tags or commits, by spaces (main HEAD); the flow files are held to the last
         required: true
-        default: main
 
 permissions:
   contents: read
 
 concurrency:
-  group: flowchad-${{ github.ref }}
+  group: flowchad-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -63,7 +62,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            echo "REFS=$BASE $(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')=$HEAD_SHA" >> "$GITHUB_ENV"
+            echo "REFS=$BASE head-$(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')=$HEAD_SHA" >> "$GITHUB_ENV"
           else
             echo "REFS=$(printf %s "$GIVEN" | tr -s ' \n' '  ')" >> "$GITHUB_ENV"
           fi

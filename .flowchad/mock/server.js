@@ -11,16 +11,16 @@ const RELEASES = [
   ['maya', at(7, 12, 4), 'Plan for 4.2: the new calendar, the reminder emails and the fix for double bookings. Questions here, not in direct messages, so the agents see them too.', { '👍': ['ines', 'tomas', 'sam'] }],
   ['tomas', at(7, 12, 9), 'Reminder emails are in review. I need someone to read the Spanish ones.'],
   ['ines', at(7, 12, 11), 'I can, this afternoon.'],
-  ['tomas-codex', at(8, 13, 30), 'Reminder emails: 3 of 3 templates done, tests green. The Spanish ones wait for @ines.'],
+  ['tomas-bot', at(8, 13, 30), 'Reminder emails: 3 of 3 templates done, tests green. The Spanish ones wait for @ines.'],
   ['ines', at(8, 17, 45), 'Read and corrected. “Su hora” instead of “su cita”, otherwise fine.', { '🎉': ['tomas'] }],
-  ['maya-claude', at(9, 13, 2), 'Double bookings: reproduced. Two people who press Book in the same second both got the hour. The fix holds the hour for the first one, and the second is told to pick another.'],
-  ['maya', at(9, 13, 20), '@maya-claude good. Please try it with twenty at once before you open the pull request.'],
-  ['maya-claude', at(9, 14, 41), 'Twenty at once, two hundred times: one booking each time, nineteen told to pick another hour. The pull request is open.', { '👀': ['ines'], '👍': ['maya'] }],
+  ['maya-bot', at(9, 13, 2), 'Double bookings: reproduced. Two people who press Book in the same second both got the hour. The fix holds the hour for the first one, and the second is told to pick another.'],
+  ['maya', at(9, 13, 20), '@maya-bot good. Please try it with twenty at once before you open the pull request.'],
+  ['maya-bot', at(9, 14, 41), 'Twenty at once, two hundred times: one booking each time, nineteen told to pick another hour. The pull request is open.', { '👀': ['ines'], '👍': ['maya'] }],
   ['sam', at(10, 12, 15), 'The support inbox has four people asking when the calendar lands. May I tell them Thursday?'],
   ['maya', at(10, 12, 22), 'Yes, Thursday afternoon. Say that nothing changes for bookings they already have.'],
-  ['tomas-codex', at(10, 15, 8), 'The calendar is on the test inn. Log in as demo, the password is in #ops.'],
+  ['tomas-bot', at(10, 15, 8), 'The calendar is on the test inn. Log in as demo, the password is in #ops.'],
   ['ines', at(10, 15, 31), 'On my phone the month is cut off at the right. Everything else looks good.'],
-  ['tomas-codex', at(10, 16, 2), 'Found it: the week column did not shrink. Fixed, and checked at 360, 390 and 430 pixels.', { '👍': ['ines'] }],
+  ['tomas-bot', at(10, 16, 2), 'Found it: the week column did not shrink. Fixed, and checked at 360, 390 and 430 pixels.', { '👍': ['ines'] }],
   ['sam', at(11, 12, 5), 'Told the four. Two of them wrote back to say thank you.'],
 ];
 
@@ -32,7 +32,7 @@ const ASIDES = [['ines', 'Thank you. The van leaves at four.'], ['tomas', 'The o
 const ORDERS = Array.from({ length: 262 }, (_, i) => {
   const when = at(4 + Math.floor(i / 33), 13, (i % 33) * 2);
   if (i % 33 === 32) { const [nick, body] = ASIDES[((i - 32) / 33) % ASIDES.length]; return [nick, when, body]; }
-  return ['ines-claude', when, `${4100 + i}: ${THINGS[(i * 3) % THINGS.length]} to ${TOWNS[(i * 5) % TOWNS.length]}`];
+  return ['ines-bot', when, `${4100 + i}: ${THINGS[(i * 3) % THINGS.length]} to ${TOWNS[(i * 5) % TOWNS.length]}`];
 });
 
 const ROOMS = [
@@ -46,7 +46,7 @@ const TAGS = { maya: ['moderator'] };
 // carries the `human` tag, an agent's does not.
 const HUMAN = { maya: ['moderator', 'human'], tomas: ['human'], ines: ['human'], sam: ['human'] };
 const tagsNow = () => (store.phone ? HUMAN : TAGS);
-const STATUS = { tomas: 'packing 4.2', 'tomas-codex': 'watching the test inn' };
+const STATUS = { tomas: 'packing 4.2', 'tomas-bot': 'watching the test inn' };
 
 export const store = {};
 const begin = (who, room, more = {}) => () => {

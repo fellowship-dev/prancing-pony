@@ -146,12 +146,24 @@ side and a card for each open decision. Any refs can be put side by side the
 same way, branches, tags or commits:
 
 ```bash
-gh workflow run flowchad.yml -f refs="main staging my-branch"
+gh workflow run flowchad.yml --ref my-branch -f refs="main staging my-branch"
 gh run download <run id> -n flowchad-atlas
 ```
 
-Where builds may run, with flowchad fetched at the pinned commit, the same
-script makes the file: `bash .flowchad/flowchad/.flowchad/skills/flow-atlas/scripts/compare-refs.sh --app . --mock .flowchad/mock --out out main HEAD`.
+Where builds may run (CI or a devbox, not a laptop kept clean), the same script
+makes the file. It needs flowchad at the pinned commit, and the esbuild the page
+names and a browser outside the checkout:
+
+```bash
+git init -q .flowchad/flowchad
+git -C .flowchad/flowchad fetch -q --depth 1 https://github.com/fellowship-dev/flowchad <the FLOWCHAD commit in flowchad.yml>
+git -C .flowchad/flowchad checkout -q FETCH_HEAD
+esbuild=$(node -p "require('./package.json').devDependencies.esbuild")
+mkdir -p ../tools && (cd ../tools && npm init -y >/dev/null && npm install --no-audit --no-fund "esbuild@$esbuild" playwright@1 && npx playwright install --with-deps --only-shell chromium)
+PLAYWRIGHT_DIR=$PWD/../tools ESBUILD_DIR=$PWD/../tools bash .flowchad/flowchad/.flowchad/skills/flow-atlas/scripts/compare-refs.sh --app . --mock .flowchad/mock --out out main HEAD
+```
+
+Run it from the checkout's root.
 A state that a ref does not have is shown as not there, not as a failure.
 `.flowchad/mock/atlas/screens.json` says how each state is reached in the made-up
 inn, and `atlas/plan.mjs` holds the page's words and the decision cards.
