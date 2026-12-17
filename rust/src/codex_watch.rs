@@ -2,7 +2,6 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PAGE_SIZE: i64 = 100;
-const QUEUE_WAIT: Duration = Duration::from_secs(12);
 static RECONNECT_REQUEST: AtomicUsize = AtomicUsize::new(0);
 
 extern "C" fn request_reconnect(_: libc::c_int) {
@@ -29,7 +28,7 @@ pub(crate) fn resolve_codex_wake(ctx: &Ctx, inn: &str, outcome: &str) -> Outcome
         keep_cursor(&transaction, &ctx.seat, inn, &room, seq)?;
         if let Some(inn) = private_inns(ctx)?.into_iter().find(|item| item.name == inn) {
             if let Some(me) = seat_already_taken(ctx, &inn)? {
-                if wake_line_unread(&inn, &me, &room, seq)? {
+                if !codex_inbox_empty(&inn, &me)? {
                     mark_pending(&transaction, &ctx.seat, &inn.name)?;
                 }
             }
@@ -257,12 +256,12 @@ impl InboxWatcher<'_> {
             return Ok(());
         }
         self.ctx.db.execute("INSERT INTO codex_wake_attempts (seat, inn, room, seq) VALUES (?, ?, ?, ?)", params![self.ctx.seat, self.inn.name, room, seq])?;
-        let notice = self.enqueue(room, seq)?;
+        let notice = enqueue_codex_wake(self.ctx, self.command, self.target, &self.inn.name, room, seq)?;
         let transaction = self.ctx.db.unchecked_transaction()?;
         waking.note_a_wake()?;
         if let Some(notice) = notice {
             transaction.execute(
-                "INSERT OR REPLACE INTO codex_wake_notices (seat, target, notice) VALUES (?, ?, ?)",
+                "INSERT OR IGNORE INTO codex_wake_notices (seat, target, notice) VALUES (?, ?, ?)",
                 params![self.ctx.seat, self.target, notice],
             )?;
         }
@@ -278,43 +277,7 @@ impl InboxWatcher<'_> {
         keep_cursor(db, &self.ctx.seat, &self.inn.name, room, seq)
     }
 
-    fn enqueue(&self, room: &str, seq: i64) -> Outcome<Option<String>> {
-        let child = Command::new(&self.command[0])
-            .args(&self.command[1..])
-            .env("PONY_ROOM", room)
-            .env("PONY_INN", &self.inn.name)
-            .env("PONY_LINES", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = match child {
-            Ok(child) => child,
-            Err(error) => {
-                self.ctx.db.execute("DELETE FROM codex_wake_attempts WHERE seat = ? AND inn = ?", params![self.ctx.seat, self.inn.name])?;
-                return fail(format!("could not start Codex queue: {error}"), 5);
-            }
-        };
-        let deadline = Instant::now() + QUEUE_WAIT;
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) if status.success() => {
-                    let mut output = String::new();
-                    return Ok(child.stdout.take().and_then(|stdout| {
-                        stdout.take(512).read_to_string(&mut output).ok()?;
-                        codex_queue_id(&output, self.target)
-                    }));
-                }
-                Ok(Some(status)) => return fail(format!("Codex queue returned {status} for {room} line {seq}; verify the pending wake before restarting"), INTERNAL),
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return fail(format!("Codex queue outcome uncertain for {room} line {seq}; verify its session before restarting"), INTERNAL);
-                }
-            }
-        }
-    }
+
 }
 
 fn mark_pending(db: &Connection, seat: &str, inn: &str) -> Outcome<()> {

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { openInn, machine, wakeLog, until, sleep } from "../client-helpers.mjs";
 
-async function queueServer(t) {
+async function queueServer(t, refuse = () => false) {
   const home = mkdtempSync("/tmp/pony-queue-");
   const path = join(home, "app-server-control");
   mkdirSync(path);
@@ -31,7 +31,9 @@ async function queueServer(t) {
         requests.push(message);
         if (message.id === undefined) continue;
         const response = Buffer.from(JSON.stringify({
-          id: message.id, result: message.method === "thread/queue/delete" ? { deleted: true } : {},
+          id: message.id,
+          ...(refuse(message) ? { error: { code: -32603, message: "temporary failure" } }
+            : { result: message.method === "thread/queue/delete" ? { deleted: true } : {} }),
         }));
         wire.write(Buffer.concat([Buffer.from([0x81, response.length]), response]));
       }
@@ -138,6 +140,52 @@ test("one Codex inbox socket wakes the bound UUID across rooms, after reconnect 
   assert.ok(log.read().split("\n").filter((line) => line.startsWith("ARGS ")).at(-1).includes(first));
   assert.match((await pony(["inbox", "--peek"])).out, /mention after rollback/);
   await stop(restored);
+});
+
+test("a failed queue deletion survives a later receipt and retries both exact IDs", async (t) => {
+  const inn = await openInn(t);
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony, state } = machine(t);
+  const target = "11111111-1111-7111-8111-111111111111";
+  let refuse = true;
+  const queue = await queueServer(t, (request) => refuse && request.method === "thread/queue/delete");
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  assert.equal((await pony(["codex-wake", "target", target])).code, 0);
+  const remember = (id) => state("INSERT INTO codex_wake_notices VALUES (?, ?, ?)", "default", target, id);
+  const deletes = () => queue.requests.filter((request) => request.method === "thread/queue/delete").map(({ params }) => params.queuedSubmissionId);
+  remember("first");
+  assert.match((await pony(["inbox"], { env: queue.env })).err, /could not retract/);
+  assert.deepEqual(deletes(), ["first"]);
+  remember("second");
+  refuse = false;
+  assert.equal((await pony(["inbox"], { env: queue.env })).code, 0);
+  assert.deepEqual(deletes().slice(1).sort(), ["first", "second"]);
+  assert.equal(state("SELECT count(*) AS count FROM codex_wake_notices").count, 0);
+});
+
+test("resolving an uncertain delivery after a partial read keeps the remaining mentions covered", async (t) => {
+  const inn = await openInn(t);
+  for (const name of ["kitchen", "parlour"]) await inn.asOwner("POST", "/api/rooms", { name });
+  const { key } = await inn.asOwner("POST", "/api/keys", { label: "frodo" });
+  const { pony, state } = machine(t);
+  const target = "11111111-1111-7111-8111-111111111111";
+
+  assert.equal((await pony(["join", inn.url, "--key", key, "--inn", "shire", "--name", "frodo"])).code, 0);
+  assert.equal((await pony(["on"])).code, 0);
+  assert.equal((await pony(["codex-wake", "target", target])).code, 0);
+  await inn.maxSays("kitchen", "@frodo first");
+  await sleep(10);
+  await inn.maxSays("parlour", "@frodo second");
+  const partial = await pony(["inbox", "--json", "--limit", "1"]);
+  const [page] = JSON.parse(partial.out);
+  assert.equal(page.more, true);
+  const latest = await inn.asOwner("GET", "/api/rooms/kitchen/messages?limit=1");
+  state("INSERT INTO codex_wake_attempts VALUES (?, ?, ?, ?)", "default", "shire", "kitchen", latest.messages.at(-1).seq);
+  assert.equal((await pony(["codex-wake", "resolve", "shire", "delivered"])).code, 0);
+  assert.equal(state("SELECT count(*) AS count FROM codex_wake_pending").count, 1);
+  assert.match((await pony(["inbox"])).out, /@frodo second/);
+  assert.equal(state("SELECT count(*) AS count FROM codex_wake_pending").count, 0);
 });
 
 test("pony wake wakes only its own session, on the conditions the seat set, and never hands over room text", async (t) => {

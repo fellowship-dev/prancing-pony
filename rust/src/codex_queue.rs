@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use tungstenite::{client, Message, WebSocket};
 
@@ -47,38 +48,92 @@ fn response(socket: &mut WebSocket<UnixStream>, id: i64) -> Option<Value> {
     None
 }
 
+
+pub(crate) fn codex_inbox_empty(inn: &Inn, me: &Me) -> Outcome<bool> {
+    let as_token = uri_component(&me.as_token);
+    let answer = ask(inn, "GET", &format!("/api/inbox?as={as_token}&peek=1&limit=1"), None)?;
+    Ok(!truthy(answer.get("more")) && answer["messages"].as_array().is_some_and(Vec::is_empty))
+}
+
 pub(crate) fn finish_codex_inbox(ctx: &Ctx, inn: &Inn, me: &Me) -> Outcome<()> {
-    let receipt: Option<(String, String)> = ctx.db.query_row(
-        "SELECT target, notice FROM codex_wake_notices WHERE seat = ?",
-        params![ctx.seat], |row| Ok((row.get(0)?, row.get(1)?)),
-    ).optional()?;
-    if codex_target(ctx)?.is_some() {
-        // Older inns can serve a non-consuming read when paused.
-        let as_token = uri_component(&me.as_token);
-        let answer = ask(inn, "GET", &format!("/api/inbox?as={as_token}&peek=1&limit=1"), None);
-        let drained = answer.ok().is_some_and(|value| {
-            !truthy(value.get("more")) && value["messages"].as_array().is_some_and(Vec::is_empty)
-        });
-        if !drained {
-            return Ok(());
-        }
+    // Older inns can serve a non-consuming read when paused.
+    if codex_target(ctx)?.is_some() && !codex_inbox_empty(inn, me).unwrap_or(false) {
+        return Ok(());
     }
     clear_codex_wake(ctx, inn)?;
-    let Some((target, notice)) = receipt else { return Ok(()); };
     let unconsumed: bool = ctx.db.query_row(
         "SELECT EXISTS(SELECT 1 FROM codex_wake_pending WHERE seat = ?)",
         params![ctx.seat], |row| row.get(0),
     )?;
-    if !unconsumed {
+    if unconsumed {
+        return Ok(());
+    }
+    let mut query = ctx.db.prepare("SELECT target, notice FROM codex_wake_notices WHERE seat = ?")?;
+    let notices = query.query_map(params![ctx.seat], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (target, notice) in notices {
         match retract_codex_notice(&target, &notice) {
             Some(true) => eprintln!("Pony removed its queued Codex wake after the inbox was read."),
             Some(false) => {}
             None => {
                 eprintln!("Pony could not retract its queued Codex wake; the notice may still open a turn.");
-                return Ok(());
+                continue;
             }
         }
-        ctx.db.execute("DELETE FROM codex_wake_notices WHERE seat = ?", params![ctx.seat])?;
+        ctx.db.execute(
+            "DELETE FROM codex_wake_notices WHERE seat = ? AND target = ? AND notice = ?",
+            params![ctx.seat, target, notice],
+        )?;
     }
     Ok(())
+}
+
+pub(crate) fn enqueue_codex_wake(
+    ctx: &Ctx, command: &[String], target: &str, inn: &str, room: &str, seq: i64,
+) -> Outcome<Option<String>> {
+    let capture = queue_receipt_file(&ctx.home).ok();
+    let output = capture.as_ref().and_then(|file| file.try_clone().ok()).map(Stdio::from).unwrap_or_else(Stdio::null);
+    let mut child = match Command::new(&command[0])
+        .args(&command[1..])
+        .env("PONY_ROOM", room)
+        .env("PONY_INN", inn)
+        .env("PONY_LINES", "1")
+        .stdin(Stdio::null())
+        .stdout(output)
+        .stderr(Stdio::null())
+        .spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            ctx.db.execute("DELETE FROM codex_wake_attempts WHERE seat = ? AND inn = ?", params![ctx.seat, inn])?;
+            return fail(format!("could not start Codex queue: {error}"), 5);
+        }
+    };
+    let deadline = Instant::now() + Duration::from_secs(12);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                let mut bytes = [0u8; 512];
+                return Ok(capture.and_then(|file| {
+                    let count = file.read_at(&mut bytes, 0).ok()?;
+                    codex_queue_id(std::str::from_utf8(&bytes[..count]).ok()?, target)
+                }));
+            }
+            Ok(Some(status)) => return fail(format!("Codex queue returned {status} for {room} line {seq}; verify the pending wake before restarting"), INTERNAL),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return fail(format!("Codex queue outcome uncertain for {room} line {seq}; verify its session before restarting"), INTERNAL);
+            }
+        }
+    }
+}
+
+fn queue_receipt_file(home: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut random = [0u8; 8];
+    getrandom::getrandom(&mut random).map_err(|error| std::io::Error::other(error.to_string()))?;
+    let output = home.join(format!("codex-queue-{:016x}.tmp", u64::from_ne_bytes(random)));
+    let file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&output)?;
+    std::fs::remove_file(output)?;
+    Ok(file)
 }

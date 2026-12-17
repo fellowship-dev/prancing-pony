@@ -21,7 +21,7 @@ pub(crate) fn open_db_shared_with_other_pony_processes(home: &PathBuf) -> Outcom
          CREATE TABLE IF NOT EXISTS codex_wake_targets (seat TEXT PRIMARY KEY, session TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS codex_wake_attempts (seat TEXT NOT NULL, inn TEXT NOT NULL, room TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (seat, inn));
          CREATE TABLE IF NOT EXISTS wakes (inn TEXT, room TEXT, seat TEXT, at INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS codex_wake_notices (seat TEXT PRIMARY KEY, target TEXT NOT NULL, notice TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS codex_wake_notices (seat TEXT NOT NULL, target TEXT NOT NULL, notice TEXT NOT NULL, PRIMARY KEY (seat, target, notice));
          CREATE TABLE IF NOT EXISTS codex_wake_pending (seat TEXT NOT NULL, inn TEXT NOT NULL, PRIMARY KEY (seat, inn));
          CREATE TABLE IF NOT EXISTS claude_sessions (seat TEXT PRIMARY KEY, inn TEXT NOT NULL, session TEXT NOT NULL, socket TEXT NOT NULL DEFAULT '', silent_socket TEXT, turn_at INTEGER NOT NULL DEFAULT 0, idle_at INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL DEFAULT 0, last_fault INTEGER NOT NULL DEFAULT 0, more_unread INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS engaged (inn TEXT, room TEXT, seat TEXT, until INTEGER NOT NULL, PRIMARY KEY (inn, room, seat));
