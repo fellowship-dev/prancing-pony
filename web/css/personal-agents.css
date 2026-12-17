@@ -10,7 +10,7 @@
 .personal-heading h1, .personal-heading h2, .personal-heading p { margin: 0 0 var(--space-1); }
 .personal-heading h1, .personal-heading h2 { font-family: var(--font-display); }
 .personal-heading p, .personal-main li p { color: var(--text-muted); }
-.personal-main .primary { width: auto; min-height: 44px; }
+.personal-main .primary { width: auto; min-height: 44px; padding-inline: var(--space-4); }
 .personal-connections { padding: 0; list-style: none; }
 .personal-connections li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); border-bottom: var(--line-hair) solid var(--border); padding-block: var(--space-2); }
 .personal-connections li p { margin: 0; }
@@ -18,9 +18,11 @@
 .runtime-picker::backdrop { background: rgb(0 0 0 / 65%); }
 .runtime-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-2); margin-block: var(--space-4); }
 .runtime-card { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-2); text-align: start; color: var(--text); background: var(--surface-page); border: var(--line-hair) solid var(--border-control); border-radius: var(--radius-md); }
-.runtime-card[aria-pressed=true] { border-color: var(--text-link); }
+button.runtime-card:hover, .runtime-card[aria-pressed=true] { border-color: var(--text-link); }
+.runtime-card strong { font-size: 1rem; }
 .runtime-card small { color: var(--text-muted); }
-.runtime-picture { min-height: 6rem; display: grid; place-items: center; border-radius: var(--radius-sm); background: #39281c; color: #ffcb86; font: 700 3rem/1 var(--font-display); }
+.runtime-pending { border-color: var(--border); }
+.runtime-picture { min-height: 7rem; display: grid; place-items: center; border-radius: var(--radius-sm); background: #39281c; color: #ffcb86; font: 700 3rem/1 var(--font-display); }
 .runtime-terminal span { border: 2px solid currentColor; padding: .08em .18em; border-radius: var(--radius-sm); font: 600 .7em/1 var(--font-mono); }
 .runtime-claude { background: #5a3125; color: #ffc4a2; }
 .runtime-dot { background: #303645; color: #cbd6fb; }
