@@ -17,17 +17,17 @@ async function listen(server, t) {
   return "http://127.0.0.1:" + server.address().port;
 }
 
-async function browserDevice(browser, origin, id) {
+async function browserDevice(browser, origin, id, suite) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto(origin + "/?id=" + encodeURIComponent(id));
+  await page.goto(origin + "/?" + new URLSearchParams({ id, suite }));
   await page.waitForFunction(() => !!globalThis.device, undefined, { timeout: 5000 });
   return (method, ...args) =>
     page.evaluate(({ method, args }) => globalThis.device[method](...args), { method, args });
 }
 
-function agentDevice(t) {
-  const child = fork(new URL("./agent.mjs", import.meta.url));
+function agentDevice(t, suite) {
+  const child = fork(new URL("./agent.mjs", import.meta.url), [suite]);
   t.after(() => child.kill());
   return async (method, ...args) => {
     // Commands run serially in this fixture, so each response belongs to the only pending call.
@@ -49,7 +49,10 @@ function agentDevice(t) {
   };
 }
 
-test("MLS browser and agent exchange across a ciphertext-only relay and rotate on removal", { timeout: 45_000 }, async (t) => {
+const classical = "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519";
+const experimental = "MLS_256_XWING_AES256GCM_SHA256_MLDSA65";
+
+async function exerciseChat(t, suite, expectedSuiteId) {
   const directory = await mkdtemp(join(tmpdir(), "pony-mls-proof-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const relayUrl = await listen(relay(directory), t);
@@ -66,10 +69,13 @@ test("MLS browser and agent exchange across a ciphertext-only relay and rotate o
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
 
-  const owner = await browserDevice(browser, origin, "owner-browser");
-  const second = await browserDevice(browser, origin, "second-browser");
-  const outsider = await browserDevice(browser, origin, "agent-runtime");
-  const agent = agentDevice(t);
+  const owner = await browserDevice(browser, origin, "owner-browser", suite);
+  const second = await browserDevice(browser, origin, "second-browser", suite);
+  const outsider = await browserDevice(browser, origin, "agent-runtime", suite);
+  const agent = agentDevice(t, suite);
+  for (const device of [owner, second, agent]) {
+    assert.equal(await device("suiteId"), expectedSuiteId);
+  }
 
   // Only public signature keys cross this fixture's out-of-band enrollment channel.
   const pins = await Promise.all([owner("publicIdentity"), second("publicIdentity"), agent("publicIdentity")]);
@@ -96,6 +102,14 @@ test("MLS browser and agent exchange across a ciphertext-only relay and rotate o
     const substituted = await viaRelay(await outsider("keyPackage"));
     await assert.rejects(owner("add", substituted), /Unpinned device key/);
   });
+
+  if (suite === experimental) {
+    await t.test("the experimental room refuses a classical device KeyPackage", async () => {
+      const olderDevice = await browserDevice(browser, origin, "classical-only", classical);
+      const classicalPackage = await viaRelay(await olderDevice("keyPackage"));
+      await assert.rejects(owner("add", classicalPackage), /Wrong MLS cipher suite/);
+    });
+  }
 
   const first = await owner("add", await viaRelay(await agent("keyPackage")));
   await viaRelay(first.commit);
@@ -162,4 +176,10 @@ test("MLS browser and agent exchange across a ciphertext-only relay and rotate o
       }
     }
   });
-});
+}
+
+test("classical MLS browser and agent exchange", { timeout: 45_000 }, (t) =>
+  exerciseChat(t, classical, 1));
+
+test("experimental hybrid post-quantum MLS browser and agent exchange", { timeout: 45_000 }, (t) =>
+  exerciseChat(t, experimental, 0xf017));

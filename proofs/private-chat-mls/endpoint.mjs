@@ -7,7 +7,6 @@ import {
 
 const encodeText = new TextEncoder();
 const decodeText = new TextDecoder();
-const suite = "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519";
 
 function decodeFrame(wire, expected) {
   const frame = decode(mlsMessageDecoder, base64ToBytes(wire));
@@ -15,7 +14,7 @@ function decodeFrame(wire, expected) {
   return frame;
 }
 
-export async function endpoint(identity) {
+export async function endpoint(identity, suite) {
   const cipherSuite = await getCiphersuiteImpl(suite);
   const keys = await generateKeyPackage({
     cipherSuite,
@@ -51,6 +50,9 @@ export async function endpoint(identity) {
   }
 
   return {
+    suiteId() {
+      return keys.publicPackage.cipherSuite;
+    },
     publicIdentity() {
       return [identity, bytesToBase64(keys.publicPackage.leafNode.signaturePublicKey)];
     },
@@ -73,10 +75,12 @@ export async function endpoint(identity) {
     },
     async add(wire) {
       const { keyPackage } = decodeFrame(wire, [wireformats.mls_key_package]);
+      if (keyPackage.cipherSuite !== cipherSuite.id) throw new Error("Wrong MLS cipher suite");
       return commit([await processKeyPackage({ context, state, keyPackage })]);
     },
     async join(wire, groupId) {
       const { welcome } = decodeFrame(wire, [wireformats.mls_welcome]);
+      if (welcome.cipherSuite !== cipherSuite.id) throw new Error("Wrong MLS cipher suite");
       const joined = await joinGroup({ context, welcome, keyPackage: keys.publicPackage, privateKeys: keys.privatePackage });
       if (decodeText.decode(joined.groupContext.groupId) !== groupId) throw new Error("Wrong conversation");
       state = joined;

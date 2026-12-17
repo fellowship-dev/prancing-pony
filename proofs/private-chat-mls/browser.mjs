@@ -1,3 +1,4 @@
 import { endpoint } from "./endpoint.mjs";
 
-globalThis.device = await endpoint(new URL(location.href).searchParams.get("id"));
+const params = new URL(location.href).searchParams;
+globalThis.device = await endpoint(params.get("id"), params.get("suite"));
