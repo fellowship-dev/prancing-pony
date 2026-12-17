@@ -117,6 +117,12 @@ settings only; no screen, title, email or error says it.
   in `sessionStorage` under `pony.home.challenge`, for that tab only, so a
   reload (a phone coming back from its mail app) shows the same screen. It
   removes them on sign-in, on sign-out and when the server ends the attempt.
+- **Waiting.** While a request is on its way, the button that was pressed
+  says "One moment…" in its own place and cannot be pressed again; it keeps
+  its size and the keyboard's focus, and nothing on the card moves. Errors
+  and notices appear in two lines kept empty for them under the field, so
+  they push nothing; a refused email or code also outlines its field in red.
+  The buttons on My Agents wait the same way and say "Working…".
 - **Signed in, with personal plugin connections disabled.** Signup-only
   accounts see the account-ready page and can start a hosted workspace or
   open an invitation link they received.

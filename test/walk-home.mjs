@@ -23,12 +23,20 @@ const email = "rowan@example.test";
 const code = "012345";
 const account = "fixture-account";
 
+let held = Promise.resolve();
+const holdAnswers = () => {
+  let answer;
+  held = new Promise((free) => { answer = free; });
+  return answer;
+};
+
 function accountFixture() {
   let signedIn = false;
   let issued = 0;
   let active = 0;
   let needsRestart = true;
   let revokeOnVerify = false;
+  let refusal = null;
   const requests = [];
   async function route(request, response) {
     if (!request.url.startsWith(accountPath)) return false;
@@ -40,11 +48,15 @@ function accountFixture() {
     active++;
     try {
       assert.equal(active, 1, "account mutations are serialized");
+      await held;
       let status = 200;
       let result = { accountId: account };
       if (action === "session" && !signedIn) {
         status = 401;
         result = {};
+      } else if (action === "code" && refusal) {
+        [status, result] = refusal;
+        refusal = null;
       } else if (action === "code" && issued === 2 && needsRestart) {
         needsRestart = false;
         status = 401;
@@ -73,7 +85,8 @@ function accountFixture() {
   return {
     route, requests,
     revokeNextVerification() { revokeOnVerify = true; },
-    reset() { signedIn = false; issued = 0; needsRestart = true; revokeOnVerify = false; requests.length = 0; },
+    refuseNextCode(status, error) { refusal = [status, { error }]; },
+    reset() { signedIn = false; issued = 0; needsRestart = true; revokeOnVerify = false; refusal = null; requests.length = 0; },
   };
 }
 
@@ -121,6 +134,7 @@ try {
     const headers = new Headers(request.headers);
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
+    if (request.url.startsWith(accountPath)) await held;
     headers.set("cf-connecting-ip", walkNetwork);
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -367,6 +381,36 @@ try {
         const shown = () => run('document.querySelector("main").innerText');
         const pendingId = 'JSON.parse(sessionStorage.getItem("pony.home.challenge") || "{}").id';
         const fits = async () => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        const places = () => run(`document.fonts.ready.then(() => [document.querySelector(".doorCard"), document.querySelector("main form"), window.pressed,
+          ...document.querySelectorAll(".doorCard *:not(.home-account-said *)")].map((part) => {
+            if (!part) return null;
+            const { x, y, width, height } = part.getBoundingClientRect();
+            return [part.tagName, x, y, width, height];
+          }))`);
+        const pressedIs = (state) => `document.activeElement === window.pressed && window.pressed.isConnected && (window.pressed.getAttribute("aria-disabled") === "true") === ${state}`;
+        const saidInPlace = async (words) => {
+          await until(`document.querySelector("main [role=alert]").textContent === ${JSON.stringify(words)}`);
+          assert.equal(await run(`(() => {
+            const [said, card, field] = ["main [role=alert]", ".doorCard", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
+            return said.height > 0 && said.top >= field.bottom && said.top - field.bottom < 24 && said.bottom <= card.bottom
+              && said.left >= card.left && said.right <= card.right && said.top >= 0 && said.bottom <= innerHeight && said.left >= 0 && said.right <= innerWidth;
+          })()`), true, words + " shows under its field, inside the card and the screen, at " + width);
+        };
+        const pressSteady = async (label, waits, picture) => {
+          const answer = holdAnswers();
+          await run(`(window.pressed = ${pick("main", label)}).scrollIntoView({ block: "nearest" })`);
+          const before = await places();
+          await click("main", label);
+          await until(pressedIs(true));
+          assert.equal(await run("window.pressed.textContent"), waits);
+          assert.deepEqual(await places(), before, label + " waits in place at " + width);
+          await run("window.pressed.click(); document.querySelector('main form')?.requestSubmit(); true");
+          await key("Enter", 13);
+          assert.equal(await run("window.pressed.textContent"), waits);
+          if (picture) await shot(`${picture}-${width}`);
+          answer();
+          return before;
+        };
         await load("?account", emailReady);
         assert.equal(await run('document.querySelector("main h1").textContent'), "Sign in or create a free account");
         assert.match(await shown(), /^The Prancing Pony\n/);
@@ -379,9 +423,18 @@ try {
         await fits();
         await shot(`home-sign-in-${width}`);
         await fill("input[type=email]", email);
-        await click("main", "Email me a code");
+        const refusedEmail = "That email address can’t be used here. Check it and try again.";
+        mock.refuseNextCode(400, refusedEmail);
+        const beforeEmail = await pressSteady("Email me a code", "One moment…", "home-sign-in-waiting");
+        await saidInPlace(refusedEmail);
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "true");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-error");
+        assert.deepEqual(await places(), beforeEmail, "a refused email moves nothing at " + width);
+        await fits();
+        await shot(`home-email-refused-${width}`);
+        await pressSteady("Email me a code", "One moment…");
         await until('document.querySelector("main").innerText.includes("That code has run out. Ask for a new one.")');
-        await click("main", "Send a new code");
+        await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-2"`);
         assert.deepEqual((await storage()).map(kept => Object.keys(JSON.parse(kept)).sort()), [["email", "expiresAt", "id"]]);
         await load("?account", codeReady);
@@ -392,16 +445,29 @@ try {
         await fits();
         await shot(`home-enter-code-${width}`);
         await fill("input[autocomplete=one-time-code]", "654321");
-        await click("main", "Continue");
-        await until('document.querySelector("[role=alert]").textContent.includes("That code didn’t work. Type the code from the newest email")');
+        const beforeCode = await pressSteady("Continue", "One moment…", "home-enter-code-waiting");
+        await saidInPlace("That code didn’t work. Type the code from the newest email, or ask for a new one.");
+        assert.deepEqual(await places(), beforeCode, "a refused code moves nothing at " + width);
         assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "true");
         assert.equal(await run('document.querySelector("#home-sign-in-code").value'), "");
         assert.equal(await run('document.activeElement === document.querySelector("#home-sign-in-code")'), true);
         await fits();
         await shot(`home-wrong-code-${width}`);
-        await click("main", "Send a new code");
+        const tooMany = "Too many codes for now. Wait a few minutes, then ask for a new one.";
+        mock.refuseNextCode(429, tooMany);
+        const beforeRefusal = await pressSteady("Send a new code", "One moment…");
+        await saidInPlace(tooMany);
+        assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after a refusal");
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "false");
+        assert.deepEqual(await places(), beforeRefusal, "a refused new code moves nothing at " + width);
+        await shot(`home-new-code-refused-${width}`);
+        const beforeNewCode = await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-3"`);
         await until('document.querySelector("main div[role=status]").textContent === "New code sent. The older one no longer works."');
+        assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after its answer");
+        assert.equal(await run("window.pressed.textContent"), "Send a new code");
+        assert.deepEqual(await places(), beforeNewCode, "a new code moves nothing at " + width);
+        await shot(`home-new-code-${width}`);
         await fill("input[autocomplete=one-time-code]", code);
         await run(`(() => {
           const form = document.querySelector("main form");
@@ -421,8 +487,10 @@ try {
           ["session", "GET", ""],
           ["code", "POST", { email }],
           ["code", "POST", { email }],
+          ["code", "POST", { email }],
           ["session", "GET", ""],
           ["verify", "POST", { challengeId: "fixture-challenge-2", code: "654321" }],
+          ["code", "POST", { email }],
           ["code", "POST", { email }],
           ["logout", "POST", ""],
           ["code", "POST", { email }],
@@ -492,7 +560,7 @@ try {
         assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
         await fits();
         await shot(`home-signup-new-${width}`);
-        await click("main", "Sign out");
+        await pressSteady("Sign out", "One moment…");
         await until(emailReady);
         await fill("input[type=email]", address);
         await click("main", "Email me a code");

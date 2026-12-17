@@ -2,6 +2,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { PersonalAgents } from "./personal-agents.tsx";
 
 import { startWorkspaceUrl } from "./home.tsx";
+import { WaitButton, WaitSaid } from "./wait-button.tsx";
 
 export function Brand() {
   return <p class="home-brand"><img src="/pony-horseshoe.svg" alt="" width="56" height="56" />The Prancing Pony</p>;
@@ -30,8 +31,8 @@ export function AccountReady({ created, pluginConnect, busy, error, signOut }: A
       <h2>Join with an invitation</h2>
       <p>If someone sent you an invitation link, open it to join their workspace.</p>
       <p class="home-account-note">Chatting with your own agents from this account isn’t open yet.</p>
-      <button type="button" class="quiet home-account-leave" disabled={busy} onClick={signOut}>Sign out</button>
-      {error && <p role="alert">{error}</p>}
+      <WaitButton says="Sign out" look="quiet home-account-leave" waiting={busy} onPress={signOut} />
+      <div class="home-account-said"><WaitSaid waiting={busy} />{error && <p role="alert">{error}</p>}</div>
     </section>
   </main>;
 }

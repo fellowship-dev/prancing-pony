@@ -269,8 +269,10 @@ try {
     afterVerification = new Promise((resume) => { releaseSession = resume; });
     try {
       await click("button", "Continue");
-      await onScreen("document.body.textContent.includes('Finishing sign-in')", name + " stays in sign-in while session readback is delayed");
-      assert.equal(await call("!!document.querySelector('#home-sign-in-email')"), false);
+      const waitingButton = "document.querySelector('form button[type=\"submit\"]')";
+      await onScreen(waitingButton + "?.textContent === 'One moment…'", name + " stays in sign-in while session readback is delayed");
+      assert.equal(await call(waitingButton + ".getAttribute('aria-disabled')"), "true");
+      assert.equal(await call("!!document.querySelector('#home-sign-in-code') && !document.querySelector('#home-sign-in-email')"), true);
     } finally {
       failSessionOnce = name === "phone";
       releaseSession();

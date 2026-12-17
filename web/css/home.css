@@ -44,6 +44,17 @@
 .home-account [role="status"]:not(:empty),
 .home-account-error:not(:empty) { margin-top: var(--space-2); }
 .home-account-error { color: var(--negative); }
+.home-account-said { min-height: 2lh; margin-bottom: var(--space-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.home-account-said:last-child { margin-bottom: 0; }
+.home-account .home-account-said > [role] { margin: 0; }
+.home-account .field[aria-invalid="true"] { border-color: var(--negative); box-shadow: 0 0 0 1px var(--negative); }
+.home-account-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.home-wait { display: inline-flex; flex-direction: column; justify-content: center; }
+.home-wait.primary { display: flex; align-items: center; }
+.home-account .home-wait.home-account-leave { display: flex; }
+.home-wait::after { content: attr(data-reserve); height: 0; overflow: hidden; visibility: hidden; }
+.home-wait[aria-disabled="true"] { cursor: default; }
+.home-wait.primary[aria-disabled="true"] { opacity: .6; }
 
 #app.home-app { grid-template-columns: 64px 256px minmax(0, 1fr); }
 .home-app .home-sign-out { margin-inline-start: auto; flex-shrink: 0; }

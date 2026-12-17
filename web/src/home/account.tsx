@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AccountReady, Brand } from "./account-ready.tsx";
+import { WaitButton, WaitSaid } from "./wait-button.tsx";
 
 const pendingKey = "pony.home.challenge";
 const unavailable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
@@ -77,27 +78,29 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   const [pending, setPending] = useState(() => savedPending());
   const [expired, setExpired] = useState(false);
   const [askEmail, setAskEmail] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState("");
   const [error, setError] = useState("");
-  const [codeInvalid, setCodeInvalid] = useState(false);
+  const [fieldInvalid, setFieldInvalid] = useState(false);
   const [notice, setNotice] = useState("");
   const [created, setCreated] = useState(false);
-  const [verifiedCode, setVerifiedCode] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const running = useRef(false);
   const field = useRef<HTMLInputElement>(null);
+  const said = useRef<HTMLDivElement>(null);
   const showCode = !!pending && !askEmail;
+  const busy = doing !== "";
 
   const changePending = (next: Pending | null) => {
     savedPending(next);
     setPending(next);
   };
 
-  const perform = async (task: () => Promise<void>) => {
+  const perform = async (what: string, task: () => Promise<void>) => {
     if (running.current) return;
     running.current = true;
-    setBusy(true);
+    setDoing(what);
     setError("");
-    setCodeInvalid(false);
+    setFieldInvalid(false);
     setNotice("");
     try {
       await task();
@@ -105,20 +108,28 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
       setError(problem instanceof TypeError || !(problem instanceof Error) ? unavailable : problem.message);
     } finally {
       running.current = false;
-      setBusy(false);
+      setDoing("");
     }
   };
 
-  const checkSession = () => perform(async () => {
-    const verified = await readSession();
+  const sessionNow = async () => {
+    const verified = await readSession().catch((problem) => {
+      setStuck(true);
+      throw problem;
+    });
+    setStuck(false);
+    return verified;
+  };
+
+  const checkSession = () => perform("session", async () => {
+    const verified = await sessionNow();
     if (verified) changePending(null);
     setSession(verified);
   });
 
   const finishSignIn = async () => {
-    const verified = await readSession();
+    const verified = await sessionNow();
     changePending(null);
-    setVerifiedCode(false);
     setSession(verified);
     if (!verified) throw new Error("That sign-in didn’t finish. Ask for a new code.");
   };
@@ -134,18 +145,31 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   useEffect(() => {
     if (session === null) field.current?.focus();
   }, [session, showCode]);
+  useEffect(() => {
+    if (error || notice) said.current?.scrollIntoView({ block: "nearest" });
+  }, [error, notice]);
 
-  const send = (address: string) => perform(async () => {
+  const startOver = () => {
+    changePending(null);
+    setAskEmail(true);
+  };
+
+  const send = (address: string) => perform("code", async () => {
     let response = await accountRequest("code", { email: address });
     if (response.status === 401) {
       const result = await response.json().catch(() => null);
       if (result?.restart !== true) throw new Error(unavailable);
       await logout();
-      changePending(null);
-      setAskEmail(true);
-      response = await accountRequest("code", { email: address });
+      response = await accountRequest("code", { email: address }).catch((problem) => {
+        startOver();
+        throw problem;
+      });
+      if (response.status !== 202) startOver();
     }
-    if (response.status !== 202) throw await requestError(response, "We couldn’t send a code. Try again.");
+    if (response.status !== 202) {
+      setFieldInvalid(!showCode && response.status === 400);
+      throw await requestError(response, "We couldn’t send a code. Try again.");
+    }
     const result = await response.json().catch(() => null);
     if (typeof result?.challengeId !== "string" || !result.challengeId || !Number.isFinite(result.expiresAt) || result.expiresAt <= 0) {
       throw new Error(unavailable);
@@ -156,7 +180,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     if (showCode) setNotice("New code sent. The older one no longer works.");
   });
 
-  const verify = (code: string) => perform(async () => {
+  const verify = (code: string) => perform("verify", async () => {
     if (!pending || !/^\d{6}$/.test(code)) return;
     if (pending.expiresAt <= Date.now()) {
       setExpired(true);
@@ -165,7 +189,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     const response = await accountRequest("verify", { challengeId: pending.id, code });
     if (response.status !== 200) {
       if (response.status === 401 || response.status === 429) {
-        setCodeInvalid(true);
+        setFieldInvalid(true);
         if (field.current) field.current.value = "";
         field.current?.focus();
       }
@@ -173,14 +197,12 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     }
     const answered = await response.json().catch(() => null);
     setCreated(answered?.created === true);
-    setVerifiedCode(true);
     await finishSignIn();
   });
 
-  const signOut = () => void perform(async () => {
+  const signOut = () => void perform("leave", async () => {
     await logout();
     changePending(null);
-    setVerifiedCode(false);
     setAskEmail(false);
     setSession(null);
     setNotice("You’re signed out.");
@@ -199,18 +221,26 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   }
   if (session) return children({ accountId: session.accountId, signOut, signingOut: busy, signOutError: error });
 
+  const messages = (
+    <div class="home-account-said" ref={said}>
+      <div role="status">{session === null && notice}</div>
+      <div class="home-account-error" id="home-account-error" role="alert">{error}</div>
+      <WaitSaid waiting={session === null && busy} />
+    </div>
+  );
+
   return (
     <main class="home-account">
       <section class="doorCard" aria-label="Account">
         <Brand />
         {session === undefined ? (
-          error ? <button type="button" class="primary" onClick={checkSession}>Try again</button>
+          stuck ? <WaitButton says="Try again" look="primary" waiting={busy} onPress={checkSession} />
             : <p role="status">One moment…</p>
-        ) : verifiedCode ? (
-          error ? <button type="button" class="primary" onClick={() => void perform(finishSignIn)}>Check sign-in again</button>
-            : <p role="status">Finishing sign-in…</p>
+        ) : stuck ? (
+          <WaitButton says="Check sign-in again" waits="Finishing sign-in…" look="primary" waiting={busy}
+            onPress={() => void perform("session", finishSignIn)} />
         ) : pending && !askEmail ? (
-          <form key="code" method="post" onSubmit={(event) => {
+          <form key="code" method="post" aria-busy={busy} onSubmit={(event) => {
             event.preventDefault();
             if (field.current) void verify(field.current.value);
           }}>
@@ -222,14 +252,15 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <label for="home-sign-in-code">Six-digit code</label>
             <input id="home-sign-in-code" class="field" ref={field} type="text" inputMode="numeric" autocomplete="one-time-code"
               pattern="[0-9]{6}" maxLength={6} required readOnly={busy} disabled={expired}
-              aria-invalid={codeInvalid} aria-describedby="home-account-hint home-account-error" />
-            <button type="submit" class="primary" disabled={busy || expired}>Continue</button>
+              aria-invalid={fieldInvalid} aria-describedby="home-account-hint home-account-error" />
+            {messages}
+            <WaitButton says="Continue" look="primary" submits waiting={doing === "verify"} blocked={busy || expired} />
             <p class="home-account-note">Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.</p>
-            <button type="button" class="quiet" disabled={busy} onClick={() => void send(pending.email)}>Send a new code</button>
+            <WaitButton says="Send a new code" look="quiet" waiting={doing === "code"} blocked={busy} onPress={() => void send(pending.email)} />
             <button type="button" class="quiet" disabled={busy} onClick={enterEmail}>Use a different email</button>
           </form>
         ) : (
-          <form key="email" method="post" onSubmit={(event) => {
+          <form key="email" method="post" aria-busy={busy} onSubmit={(event) => {
             event.preventDefault();
             if (field.current) void send(field.current.value.trim());
           }}>
@@ -237,8 +268,10 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <p>{pending ? "We’ll email you a new code." : "We’ll email you a six-digit code."}</p>
             <label for="home-sign-in-email">Email address</label>
             <input id="home-sign-in-email" class="field" ref={field} type="email" autocomplete="email"
-              autocapitalize="off" spellcheck={false} required readOnly={busy} />
-            <button type="submit" class="primary" disabled={busy}>Email me a code</button>
+              autocapitalize="off" spellcheck={false} required readOnly={busy}
+              aria-invalid={fieldInvalid} aria-describedby="home-account-error" />
+            {messages}
+            <WaitButton says="Email me a code" look="primary" submits waiting={doing === "code"} blocked={busy} />
             {pending && !expired && <button type="button" class="quiet" disabled={busy} onClick={() => {
               if (running.current) return;
               setError("");
@@ -250,8 +283,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             </p>
           </form>
         )}
-        <div role="status">{session === null && (busy ? "One moment…" : notice)}</div>
-        <div class="home-account-error" id="home-account-error" role="alert">{error}</div>
+        {(session === undefined || stuck) && messages}
       </section>
     </main>
   );

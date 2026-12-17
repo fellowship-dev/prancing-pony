@@ -4,6 +4,7 @@ import { HomeRequestError, homeRequest } from "./api.ts";
 import { AgentConnections } from "./agent-connections.tsx";
 import { runtimeNames, type OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate } from "./account.tsx";
+import { WaitButton } from "./wait-button.tsx";
 import { ResumeAgentConnect } from "./agent-profile.tsx";
 import { resetPersonalAgentView } from "./personal-agents.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
@@ -236,7 +237,7 @@ function SignedInHome({ signOut, signingOut, signOutError }: {
         <button type="button" class="icon" id="roomsBtn" aria-label="Menu" aria-expanded={listOpen} aria-controls="rooms" onClick={() => setListOpen(!listOpen)}>☰</button>
         <h2 ref={heading} tabIndex={-1}>{title}</h2>
         {section === "agents" && <button type="button" class="quiet" onClick={() => openSection("chats")}>Back to Chats</button>}
-        <button type="button" class="quiet home-sign-out" disabled={signingOut} onClick={signOut}>Sign out</button>
+        <WaitButton says="Sign out" look="quiet home-sign-out" waiting={signingOut} onPress={signOut} />
       </header>
       {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
       <NewChat active={draft} loadParticipants={loadParticipants} openGroup={openGroup} sendMessage={sendMessage}
