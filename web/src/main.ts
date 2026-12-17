@@ -8,6 +8,7 @@ import { mountRail } from "./switcher/rail.tsx";
 import { mountNight } from "./night/card.tsx";
 import { mountMenus } from "./menus/menu.tsx";
 import { mountPanel } from "./menus/panel.tsx";
+import { mountPhone } from "./phone/phone.tsx";
 
 export { agentConnectorAt, apiAt, fromBase64url } from "./api.ts";
 export { Link } from "./socket.ts";
@@ -24,6 +25,7 @@ export { isArchiveOpen } from "./rooms/archive.tsx";
 export { headRoom } from "./rooms/header.tsx";
 export { answerInTheMenus, showMenu } from "./menus/menu.tsx";
 export { showMe } from "./menus/panel.tsx";
+export { answerOnThePhone, landOnList, onPhone, showView } from "./phone/phone.tsx";
 export { answerInTheLog, quoteOf, showLine } from "./lines/line.tsx";
 export { applyReaction, changeLine, clearLog, findInLog, forgetNotes, keepPinned, lineAt, missOne, pinned, showLines, tell, toBottom } from "./lines/log.tsx";
 export { answerInTheComposer, clearComposer, focusBox, forgetRoom, offerTools, startLine, takeBack } from "./composer/composer.tsx";
@@ -44,6 +46,9 @@ mountMenus();
 
 const face = document.getElementById("meFace"), display = document.getElementById("meDisplay"), at = document.getElementById("meAt"), status = document.getElementById("meStatus");
 if (face && display && at && status) mountPanel(face, display, at, status);
+
+const app = document.getElementById("app");
+if (app) mountPhone(app);
 
 const firstNight = document.getElementById("firstNight");
 if (firstNight) mountNight(firstNight);
