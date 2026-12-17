@@ -210,7 +210,7 @@ try {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
     env.HOME_SIGNUP_ONLY = "true";
     delete env.HOME_ENABLED;
-    await cdp("Page.navigate", { url: local + "/home" });
+    await cdp("Page.navigate", { url: local + "/home?comparison=management-" + width });
     await onScreen(heading("Connect your first agent"), "the staged signup-only entry is visible");
     await captureOnboarding("agents", "management", width, height);
     await click("button", "Connect an agent");
@@ -222,7 +222,7 @@ try {
 
     delete env.HOME_SIGNUP_ONLY;
     env.HOME_ENABLED = "true";
-    await cdp("Page.navigate", { url: local + "/home" });
+    await cdp("Page.navigate", { url: local + "/home?comparison=chat-" + width });
     await onScreen("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label') === 'Home' && document.querySelector('#rooms [aria-current]')?.textContent === 'My Agents'", "turning chats on keeps the Home and My Agents entry");
     assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), true);
     await onScreen("document.querySelector('.home-agent-inventory .primary')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");

@@ -207,8 +207,9 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
       : "Waiting for the agent app to request approval in this browser.";
     const nativeCodex = guidedSetup && setup.runtime === "codex";
     const codexPrompt = `Connect to The Prancing Pony at ${setup.endpoint} using its Codex plugin. Pause for me to approve private chat access. After I approve, call hello in Personal chats and reply directly when I send you a hello.`;
+    const openCodex = stagingCodexLink(setup.endpoint, codexPrompt);
     const instructions = setup.phase !== "install" ? undefined : nativeCodex
-      ? { text: codexPrompt, openCodex: stagingCodexLink(setup.endpoint, codexPrompt), validation: "documented" as const, kind: "prompt" as const }
+      ? { text: codexPrompt, ...(openCodex ? { openCodex } : {}), validation: "documented" as const, kind: "prompt" as const }
       : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(instructions ? { instructions } : {}),

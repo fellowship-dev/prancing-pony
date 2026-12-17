@@ -249,7 +249,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
           onNewChat: () => { openSection("chats"); draftOpen.current = true; setDraft(true); } })} />
     </nav>
     <nav id="inns" aria-label="Workspaces">
-      <HomeRailButton active label={pluginConnect ? "Home" : undefined} onOpen={() => openSection(pluginConnect ? "agents" : "chats")} />
+      <HomeRailButton active label={pluginConnect ? "Home" : "The Prancing Pony"} onOpen={() => openSection(pluginConnect ? "agents" : "chats")} />
       {pluginConnect && <StartWorkspaceRailLink />}
     </nav>
     <main>
