@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,6 @@ import { openChrome, servePage, tabOpenedAt } from "./browser.mjs";
 const networkFetch = globalThis.fetch;
 const { pkce } = await import("./sign-in.mjs");
 const { codexClient, codexMetadata, codexCallback } = await import("./fixtures/codex-cimd.mjs");
-const callback = codexCallback("127.0.0.1", 53124);
 globalThis.fetch = (address, options) => String(address) === codexClient
   ? Promise.resolve(Response.json(codexMetadata))
   : networkFetch(address, options);
@@ -130,15 +130,19 @@ try {
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
   let callbackLocation;
+  const loopback = createServer((request, response) => {
+    const received = new URL(request.url, callback);
+    if (received.pathname !== "/callback") { response.writeHead(404).end(); return; }
+    callbackLocation = received;
+    response.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    response.end("Authorization returned to the fixture app.");
+  });
+  await new Promise((ready) => loopback.listen(0, "127.0.0.1", ready));
+  const callback = codexCallback("127.0.0.1", loopback.address().port);
   const built = at("connector/site");
   service.edge.HOME_ASSETS = assetsFrom(built);
   const canonical = await servePage(join(built, "home.html"), async (request, response) => {
     // Loopback HTTP for Chrome. The Worker and account objects still see their configured HTTPS origin.
-    if (request.url === "/walk-callback") {
-      response.writeHead(200, { "content-type": "text/plain" });
-      response.end("Authorization returned to the fixture app.");
-      return true;
-    }
     const headers = new Headers(request.headers);
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
@@ -157,13 +161,7 @@ try {
       headers,
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     }), service.edge);
-    const replyHeaders = new Headers(result.headers);
-    const redirect = replyHeaders.get("location");
-    if (request.url === "/workspaces/home/consent" && result.status === 303 && redirect?.startsWith(callback + "?")) {
-      callbackLocation = new URL(redirect);
-      replyHeaders.set("location", "/walk-callback");
-    }
-    response.writeHead(result.status, Object.fromEntries(replyHeaders));
+    response.writeHead(result.status, Object.fromEntries(result.headers));
     response.end(Buffer.from(await result.arrayBuffer()));
     return true;
   });
@@ -788,7 +786,8 @@ try {
           }
           assert.equal(callbackLocation?.searchParams.get("state"), "walk-" + width);
           authCode = callbackLocation?.searchParams.get("code");
-          assert.ok(authCode, "the fixture app received the authorization code");
+          assert.ok(authCode, "the fixture app received the authorization code through the unmodified form redirect");
+          assert.equal(callbackLocation.searchParams.get("iss"), origin);
         } finally {
           approve.leave();
           await cdp("Target.closeTarget", { targetId: target.targetId });
@@ -836,6 +835,12 @@ try {
         const replyVisible = `document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`;
         await visit("?chat=" + agentRoom, replyVisible);
         assert.equal(await run(replyVisible), true);
+        assert.deepEqual(await run('[...document.querySelectorAll(".home-history strong")].map(node => node.textContent)'),
+          ["@walk-" + width, "Walk agent " + width]);
+        assert.equal(await run(`(() => {
+          const title = document.querySelector(".head h2");
+          return title.textContent === "Walk agent ${width}" && title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight;
+        })()`), true, "the conversation title fits without being clipped");
         await shot(`home-first-reply-reloaded-${width}`);
         writeFileSync(join(out, `home-first-reply-${width}.json`), JSON.stringify({
           viewport: { width, height }, submittedFields: ["Email address", "Six-digit code", "Username", "Agent name"],
@@ -915,6 +920,8 @@ try {
       await close();
     }
   } finally {
+    loopback.close();
+    loopback.closeAllConnections();
     canonical.close();
     page.close();
   }

@@ -11,9 +11,9 @@ const style = AUTHORIZATION_PAGE.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
 const css = new TextEncoder().encode(style);
 const cssHash = crypto.subtle.digest("SHA-256", css).then((digest) => btoa(String.fromCharCode(...new Uint8Array(digest))));
 
-function formTargets(callbackOrigin: string): string {
+function formTargets(callbackOrigin: string, targets = "https:"): string {
   const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::[0-9]+)?$/.test(callbackOrigin) ? " " + callbackOrigin : "";
-  return "'self' https:" + loopback;
+  return ["'self'", targets, loopback.trim()].filter(Boolean).join(" ");
 }
 
 export async function page(title: string, content: string, status = 200, cookie = "", callbackOrigin = ""): Promise<Response> {
@@ -45,7 +45,7 @@ ${profile || '<img class="home-account-mark" src="/pony-horseshoe.svg" alt="The 
     status,
     headers: {
       ...PRIVATE, "referrer-policy": "same-origin", "content-type": "text/html; charset=utf-8",
-      "content-security-policy": `default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action ${formTargets(callbackOrigin)}; frame-ancestors 'none'; base-uri 'none'`,
+      "content-security-policy": `default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action ${formTargets(callbackOrigin, /^https:\/\/[^\s;]+$/.test(callbackOrigin) ? callbackOrigin : "")}; frame-ancestors 'none'; base-uri 'none'`,
       ...(cookie ? { "set-cookie": cookie } : {}),
     },
   });

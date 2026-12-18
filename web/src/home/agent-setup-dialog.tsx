@@ -38,7 +38,7 @@ function CopySetup({ runtime, instructions, onCopy }: {
   return (
     <>
       {instructions.openCodex && <>
-        <a class="pony-button home-open-codex" data-kind="primary" href={instructions.openCodex}>Connect The Prancing Pony</a>
+        <a class="pony-button home-open-codex" data-kind="primary" href={instructions.openCodex}>Open Codex to connect</a>
         <p>Continue in Codex, then review access when your browser opens.</p>
         <details><summary>Trouble signing in?</summary>{copyControls}
           <p>For an installed plugin, open Codex Settings, then MCP servers, From plugins, and Authenticate for The Prancing Pony (Staging).</p>
@@ -46,7 +46,9 @@ function CopySetup({ runtime, instructions, onCopy }: {
       </>}
       {!instructions.openCodex && <>
       {instructions.validation === "preview" && <p>Preview only. Setup instructions haven’t been verified for this client.</p>}
-      {runtime === "other" && <p>Requires MCP Streamable HTTP, OAuth and a Client ID Metadata Document.</p>}
+      {runtime === "other" && <p>{instructions.validation === "verified"
+        ? "Add the server to your app, start sign-in, then choose a Pony workspace to approve."
+        : "Requires MCP Streamable HTTP, OAuth and a Client ID Metadata Document."}</p>}
       {instructions.kind === "prompt" && <p>Paste this prompt into Codex. Return here after you approve in the browser.</p>}
       {instructions.kind !== "prompt" && instructions.validation !== "preview" && (
         <p>{runtime === "other" ? "Add this URL to your MCP client." : `Run this command in a terminal to add Pony to ${runtimeNames[runtime]}.`}</p>
@@ -77,6 +79,7 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
       <button type="button" class="pony-button" data-kind="ghost" onClick={() => actions.onAddSecondRuntime(target)}>Connect a second runtime</button>
     </div>
   </>;
+  if (progress.phase === "managed") return <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex.</p>;
   if (progress.phase === "checked-in") return <>
     <p class="agent-setup-status" role="status"><Glyph shape="check" />
       {actions.chatReady ? "Waiting for your agent to reply…" : "Your agent is ready to chat."}
@@ -110,7 +113,7 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, [step]);
   const title = setup.view === "picker" ? (setup.anotherRuntime ? "Connect another agent" : "Where does your agent run?")
-    : attempt?.agent.name ?? `Connect ${runtimeNames[setup.runtime]}`;
+    : attempt?.agent.name || `Connect ${runtimeNames[setup.runtime]}`;
 
   return <dialog class="pony-dialog home-agent-setup" ref={dialog} aria-labelledby="agent-guided-title"
     onCancel={(event) => { event.preventDefault(); actions.onCloseSetup(); }}>
@@ -128,7 +131,7 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
       {setup.view === "picker" ? <>
         <p>Choose the app you use to run your agent.</p>
         <RuntimePicker excluded={setup.excludeRuntime} onChoose={(id) => actions.onChooseRuntime(id, setup.workspace.id)}
-          available={["codex", "claude-code", "other"]} />
+          available={actions.availableRuntimes ?? ["codex", "claude-code", "other"]} />
       </> : step === 1 ? <>
         {actions.nameEditor && <div class="agent-setup-form">
           <label for="agent-setup-name">Agent name</label>
@@ -139,7 +142,7 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
         </div>}
         {setup.instructions && <>
           <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={actions.onCopy} />
-          <p class="agent-setup-status" role="status">{setup.progress.phase === "install" && setup.progress.note
+          <p class="agent-setup-status" role="status">{setup.progress.phase === "install" && setup.progress.note !== undefined
             ? setup.progress.note : "Waiting for your agent to start sign-in…"}</p>
           {actions.retryStart && <AsyncAction label="Restart setup" failure="Couldn’t restart setup. Try again." run={actions.retryStart} />}
         </>}

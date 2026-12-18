@@ -192,7 +192,8 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
         + (guided ? "" : form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel"))
         + (teamForms ? heading("Choose a team workspace") + teamForms : "");
       const cookie = cookieHeader(browser);
-      return guided ? connectPage(title, content, "", 200, "", cookie) : page(title, content, 200, cookie);
+      const callbackOrigin = new URL(saidOnceIn(url.searchParams, "redirect_uri")).origin;
+      return guided ? connectPage(title, content, "", 200, "", cookie) : page(title, content, 200, cookie, callbackOrigin);
     }
     if (state && pluginHomeBinding(env) && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT) {
       await store.startAgentSignIn(browserId, requestHash, appName, back.host);
@@ -268,7 +269,6 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     if (cookie) response.headers.set("set-cookie", cookie);
     return response;
   }
-  const cancel = formFor({ action: "deny" }, "Cancel");
   const app = attempt.runtime === "codex" ? "Codex" : attempt.app;
   if (owner.profile === undefined && !posting) return connectPage("Agent setup is temporarily unavailable",
     paragraph("Try again from the Pony plugin in a moment."), attempt.callbackOrigin, 503);
@@ -286,19 +286,21 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
       : '<span class="home-connect-avatar" aria-hidden="true">' + escapeHtml(owner.profile.handle[0].toUpperCase()) + "</span>")
     + '<strong>@' + escapeHtml(owner.profile.handle) + "</strong>"
     + formFor({ action: "switch" }, "Switch account") + "</aside>";
+  await store.noteAgentOwner(browser, requestHash, owner.accountId);
+  const intro = paragraph(app + " opened this page so you can choose which Pony agent it connects to.");
   const choices = owner.agents;
   const agentLabel = (agent: { id: string; name: string }) => choices.filter(({ name }) => name === agent.name).length === 1
     ? agent.name : agent.name + " · " + agent.id.slice(-6);
   const owned = choices.map((agent) => formFor({ action: "select", agent: agent.id }, agentLabel(agent), "field")).join("");
   const existing = (open: boolean) => '<details class="home-connect-existing"' + (open ? " open" : "") + '><summary><span class="open-list">Link an existing agent <span aria-hidden="true">›</span></span>'
-    + '<span class="back-to-create">← New agent</span></summary>'
+    + '<span class="back-to-create">Use a new agent</span></summary>'
     + heading("Link an existing agent") + (owned || paragraph("You don’t have any other agents yet.")) + "</details>";
-  const creation = (draft: string, error = "", open = false) => connectPage("Create your " + app + " agent",
-    (error ? '<p role="alert">' + escapeHtml(error) + "</p>" : "")
-    + newAgentForm(requestId, draft) + existing(open) + cancel, attempt.callbackOrigin, error ? 400 : 200, profile);
+  const creation = (draft: string, error = "", open = false) => connectPage("Connect an agent to " + app,
+    intro + (error ? '<p role="alert">' + escapeHtml(error) + "</p>" : "")
+    + newAgentForm(requestId, draft) + existing(open), attempt.callbackOrigin, error ? 400 : 200, profile);
   const suggested = owner.profile.handle + "-codex";
   const existingOnly = () => connectPage("Connect an existing agent",
-    (owned || paragraph("Switch to the account that owns this agent.")) + cancel, attempt.callbackOrigin, 200, profile);
+    intro + (owned || paragraph("Switch to the account that owns this agent.")), attempt.callbackOrigin, 200, profile);
   if (!posting) return owner.reserved ? existingOnly() : creation(suggested);
   if (action === "back") {
     const draft = await store.reviseAgentChoice(browser, requestHash, field("decision"), owner.accountId, owner.session);
@@ -321,8 +323,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   return connectPage("Connect " + name + " to " + app + "?",
     (create ? paragraph("This creates a new Pony agent and connects it to " + app + ".") : "")
     + agentConnectionScope
-    + formFor({ action: "approve", decision }, "Approve connection", "primary")
-    + formFor({ action: "back", decision }, "Back") + cancel, attempt.callbackOrigin, 200, profile);
+    + formFor({ action: "approve", decision }, "Approve connection", "primary"), attempt.callbackOrigin, 200, profile);
 }
 
 async function manageAgentConnections(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -349,7 +350,7 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     const linked = owner.seatLinks.some((seat) => seat.installation === installation);
     const ended = await store.disconnectAgent(owner.accountId, installation, linked);
     if (!ended) return page("My Agents", paragraph("This connection is unavailable."), 404);
-    return redirect(legacyPilot ? AGENT_CONNECTIONS : personalAgents);
+    return structured ? new Response(null, { status: 204, headers: PRIVATE }) : redirect(legacyPilot ? AGENT_CONNECTIONS : personalAgents);
   }
   const connections = await store.agentConnections(owner.accountId);
   const linkedInstalls = new Set(owner.seatLinks.map(({ installation }) => installation));
@@ -362,7 +363,11 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
       : active?.status === "connected" ? "Connected" : active ? "Waiting for check-in" : "Waiting for app sign-in";
     return { installation, app: "Codex", name, status, canDisconnect: disconnectedAt === null };
   });
-  if (structured) return json({ connections: [...exact, ...regular] });
+  if (structured) {
+    const browser = await browserHash(request);
+    const setup = browser ? await store.managementSetup(browser, owner.accountId) : null;
+    return json({ connections: [...exact, ...regular], setup });
+  }
   if (!legacyPilot) return redirect(personalAgents);
   const disconnect = (installation: string) => form(AGENT_CONNECTIONS, { installation }, "Disconnect");
   const entries = [

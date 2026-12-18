@@ -1,20 +1,17 @@
 .personal-section-title { font: var(--weight-display) var(--text-md)/var(--leading-tight) var(--font-display); }
-.home-start-workspace { display: block; padding: var(--space-2) var(--space-3); color: var(--text-link); }
 .personal-profile { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
-.personal-profile img { border-radius: var(--radius-round); }
-.personal-main { overflow-y: auto; min-width: 0; padding: clamp(1rem, 5vw, 4rem); overflow-wrap: anywhere; }
-.personal-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-bottom: var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
-.personal-heading h1, .personal-heading h2, .personal-heading p { margin: 0 0 var(--space-1); }
-.personal-heading h1, .personal-heading h2 { font-family: var(--font-display); }
-.personal-heading p, .personal-main li p { color: var(--text-muted); }
-.personal-main .pony-button { min-height: 44px; }
-.personal-connections { padding: 0; list-style: none; }
-.personal-connections li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); border-bottom: var(--line-hair) solid var(--border); padding-block: var(--space-2); }
-.personal-connections li p { margin: 0; }
+.personal-profile img { border-radius: var(--radius-round); flex: none; }
+.personal-profile > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-app main > .head h2 { display: block; flex: 0 1 auto; min-width: 6ch; }
+@media (max-width: 760px) {
+  .home-app main > .head h2 { white-space: normal; overflow-wrap: anywhere; font-size: var(--text-md); }
+  .home-app .personal-profile { flex: 0 5 auto; }
+}
+.home-agent-heading h1 { margin: 0 0 var(--space-1); font-family: var(--font-display); }
+.home-agent-heading p { margin-block: 0 var(--space-3); }
+.home-agents .account-workspaces { margin-top: var(--space-4); }
 .runtime-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-2); margin-block: var(--space-4); }
 .runtime-card { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-2); text-align: start; }
 .runtime-card strong { font-size: 1rem; }
 .runtime-card small { color: var(--text-muted); }
 .runtime-custom { width: 100%; height: 7rem; border-radius: var(--radius-sm); object-fit: cover; }
-.runtime-setup textarea.field { display: block; min-height: 5rem; height: auto; resize: vertical; }
-.runtime-setup [role=status] { min-height: 1.5em; }

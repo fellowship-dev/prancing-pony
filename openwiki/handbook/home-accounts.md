@@ -490,7 +490,7 @@ it opens, back to **Remove from my account** on **Keep it**, and to the
 line that says what happened after adding or removing.
 
 The view is `web/src/home/workspaces.tsx`. It is drawn in My Agents
-(`personal-agents.tsx`) and, while `HOME_PLUGIN_CONNECT` is off, on the
+(`management-agents.tsx`) and, while `HOME_PLUGIN_CONNECT` is off, on the
 signed-in card (`account-ready.tsx`). The two tabs talk through
 `web/src/home/workspace-handoff.ts`, which the chat shell's older
 continuation uses too.

@@ -5,7 +5,7 @@ import { AgentConnections } from "./agent-connections.tsx";
 import { runtimeNames, type OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate } from "./account.tsx";
 import { PonyProfileSetup, ResumeAgentConnect } from "./agent-profile.tsx";
-import { PersonalAgents, resetPersonalAgentView } from "./personal-agents.tsx";
+import { ManagementAgents, clearManagementSetup } from "./management-agents.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, StartWorkspaceRailLink, type HomeChat, type HomeSection } from "./home.tsx";
 import { useInvitedWorkspace } from "./workspace-invitation.ts";
@@ -92,6 +92,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
   profile?: { handle: string; hasPicture: boolean };
 }) {
   const [chats, setChats] = useState<HomeChat[] | null>(null);
+  const [speakerNames, setSpeakerNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [requested, setRequested] = useState(requestedChat);
@@ -119,11 +120,15 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
       const conversations = rooms.filter(({ visibility, dm }) => visibility === "private" && dm?.names.includes(nick))
         .map(({ name, dm }) => ({ id: name, name: dm?.names.filter((person) => person !== nick)
           .map((person) => names.get(person) ?? person).join(", ") || "Private chat" }));
-      if (!load.signal.aborted) setChats(conversations);
+      if (!load.signal.aborted) {
+        names.set(nick, profile?.handle ? "@" + profile.handle : "You");
+        setSpeakerNames(names);
+        setChats(conversations);
+      }
     }
     void open().catch(() => { if (!load.signal.aborted) setFailed(true); });
     return () => load.abort();
-  }, [attempt, signupOnly]);
+  }, [attempt, signupOnly, profile?.handle]);
 
   useEffect(() => {
     const onBack = () => {
@@ -140,7 +145,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
     setDraft(false);
     setAgentEntry(entry);
     if (reset) {
-      resetPersonalAgentView();
+      clearManagementSetup();
       setAgentEntryVersion((version) => version + 1);
     }
     setSection(next);
@@ -186,7 +191,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
         {section === "agents" && !pluginConnect && <button type="button" class="quiet" onClick={() => openSection("chats")}>Back to Chats</button>}
         {profile && <span class="personal-profile">
           {profile.hasPicture && <img src="/api/home/account/avatar" alt="" width="28" height="28" />}
-          @{profile.handle}
+          <span title={"@" + profile.handle}>@{profile.handle}</span>
         </span>}
         <WaitButton says="Sign out" kind="ghost" className="home-sign-out" waiting={signingOut} onPress={signOut} />
       </header>
@@ -206,7 +211,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
             heading.current?.focus();
           }
         }} />}
-      {section === "agents" ? signupOnly ? <PersonalAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
+      {section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />
@@ -223,7 +228,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
                 {workspace && <p><a href={workspace.href} target="_blank" rel="noopener noreferrer">Open {workspace.name}</a></p>}
               </PonyWelcome>
             : chats === null ? <p class="home-content" role="status">Opening your chats…</p>
-            : selected ? <ChatHistory key={selected.id} chat={selected} readMessages={readMessages} sendMessage={sendMessage} />
+            : selected ? <ChatHistory key={selected.id} chat={selected} speakerNames={speakerNames} readMessages={readMessages} sendMessage={sendMessage} />
             : <p class="home-content" role="alert">This conversation is unavailable. <button type="button" class="quiet" onClick={() => openChat(welcome.id)}>Open Pony welcome</button></p>}
         </>}
     </main>
@@ -259,7 +264,7 @@ const entry = new URLSearchParams(location.search);
 const connect = entry.get("connect") ?? "";
 const connecting = /^[a-f0-9]{64}$/.test(connect);
 
-if (root) render(<HomeAccountGate accountOnly={connecting} onSignedOut={resetPersonalAgentView}>{({ accountId, ...session }) => connecting
+if (root) render(<HomeAccountGate accountOnly={connecting} onSignedOut={clearManagementSetup}>{({ accountId, ...session }) => connecting
   ? <ResumeAgentConnect key={accountId} request={connect} {...session} />
   : session.pluginConnect ? <ProfiledHome key={accountId} {...session} />
   : <SignedInHome key={accountId} {...session} />}</HomeAccountGate>, root);

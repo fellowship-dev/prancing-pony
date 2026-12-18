@@ -23,6 +23,8 @@ export interface OwnedAgent {
   runtime: AgentRuntime;
   chatId?: string;
   canReconnect?: boolean;
+  managementStatus?: string;
+  canDisconnect?: boolean;
   grants: readonly AgentGrant[];
 }
 
@@ -37,7 +39,7 @@ export interface AgentAttempt {
 
 type AgentProgress =
   | { phase: "install"; note?: string }
-  | { phase: "approval" | "denied" | "expired" | "approved" | "checked-in"; attempt: AgentAttempt }
+  | { phase: "approval" | "denied" | "expired" | "approved" | "checked-in" | "managed"; attempt: AgentAttempt }
   | { phase: "replied"; attempt: AgentAttempt; chatId: string; reply: string };
 
 export type AgentSetup =
@@ -79,6 +81,10 @@ export interface HomeAgentsProps {
   nameEditor?: { name: string; change(name: string): void; start(): Promise<void> };
   approvalInRuntime?: boolean;
   guidedSetup?: boolean;
+  managementOnly?: boolean;
+  availableRuntimes?: readonly AgentRuntime[];
+  retryInventory?: () => void;
+  loadingInventory?: boolean;
   sendHello?: () => Promise<void>;
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
@@ -90,16 +96,18 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, guidedSetup, focusRef }: HomeAgentsProps & {
+function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, focusRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
 }) {
   return (
     <>
-      {guidedSetup && !agents.length && <>
-        <h3>Connect your first agent</h3>
-        <p>Give your agent a place to receive messages and reply.</p>
-      </>}
-      <button type="button" class="pony-button" data-kind="primary" ref={focusRef} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
+      {guidedSetup && <header class="home-agent-heading">
+        <h1>{agents.length ? "Your agents" : "Connect your first agent"}</h1>
+        {!agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>}
+      </header>}
+      <button type="button" class="pony-button" data-kind="primary" ref={focusRef} disabled={loadingInventory} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
+      {loadingInventory && !retryInventory && <p role="status">Loading agent connections…</p>}
+      {retryInventory && <p role="alert">Agent connections couldn’t load. <button type="button" class="pony-button" onClick={retryInventory}>Try again</button></p>}
       {agents.length === 0 ? !guidedSetup && <p>Connect an agent to start a private chat.</p> : (
         <ul class="home-agent-list">
           {agents.map((agent) => {
@@ -118,9 +126,9 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                     return (
                       <li key={JSON.stringify([grant.workspace.id, grant.id])} class="home-agent-grant">
                         <h4>{management ? "Agent management" : grant.workspace.name}</h4>
-                        <p>{grantStatus[grant.status]}</p>
+                        <p>{management ? agent.managementStatus ?? grantStatus[grant.status] : grantStatus[grant.status]}</p>
                         {!disconnected && (management ? <p>No room access</p> : <Permissions entries={grant.permissions} />)}
-                        {disconnected && management ? null : disconnected && agent.canReconnect === false ? <p>Reconnect from the original signed-in installation browser, while its app session is active.</p> : <AsyncAction
+                        {management && (disconnected || agent.canDisconnect === false) ? null : disconnected && agent.canReconnect === false ? <p>Reconnect from the original signed-in installation browser, while its app session is active.</p> : <AsyncAction
                           label={management ? "Disconnect from Agent management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}
                           run={() => disconnected ? onReconnect(target) : onDisconnect(target)}

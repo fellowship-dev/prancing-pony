@@ -125,7 +125,7 @@ export class ConnectorDirectory extends Directory {
 
   startAgentSignIn(browser: string, request: string, app: string, back: string): void {
     const now = Date.now();
-    this.sql.exec("DELETE FROM connector_agent_signins WHERE approved = 0 AND expires <= ?", now);
+    this.sql.exec("DELETE FROM connector_agent_signins WHERE approved <> 1 AND expires <= ?", now);
     this.sql.exec(`INSERT INTO connector_agent_signins (request, browser, installation, app, back, expires)
       VALUES (?, ?, ?, ?, ?, ?)`, request, browser, "app-" + randomHex(10), app, back, now + 10 * MINUTE);
   }
@@ -138,6 +138,22 @@ export class ConnectorDirectory extends Directory {
       WHERE browser = ? AND request = ? AND expires > ? AND approved = 0`, browser, request, now).toArray()[0];
     const runtime = waiting.client_id === CODEX_CLIENT ? "codex" : "other";
     if (attempt) return { ...attempt, runtime, callbackOrigin: new URL(waiting.redirect_uri).origin } as const;
+  }
+
+  noteAgentOwner(browser: string, request: string, account: string): void {
+    this.sql.exec(`UPDATE connector_agent_signins SET account = ?
+      WHERE browser = ? AND request = ? AND approved = 0 AND account = ''`, account, browser, request);
+  }
+
+  managementSetup(browser: string, account: string) {
+    const attempt: AgentSignIn | undefined = this.sql.exec(`SELECT * FROM connector_agent_signins
+      WHERE browser = ? AND account = ? ORDER BY rowid DESC LIMIT 1`, browser, account).toArray()[0];
+    if (!attempt) return null;
+    const { installation: id, app, choice, approved, expires, firstCheckInAt } = attempt;
+    const name = choice ? (JSON.parse(choice) as AgentChoice).name : "";
+    const phase = firstCheckInAt !== null ? "managed" : approved < 0 ? "denied"
+      : expires <= Date.now() ? "expired" : approved ? "approved" : "approval";
+    return { id, app, name, phase } as const;
   }
 
   chooseAgent(browser: string, request: string, decision: string, choice: Omit<AgentChoice, "runtime">): boolean {
@@ -187,7 +203,7 @@ export class ConnectorDirectory extends Directory {
         const back = { redirectUri: waiting.redirect_uri, state: waiting.state };
         if (!approved) {
           this.denySignIn({ requestHash, now });
-          this.sql.exec("DELETE FROM connector_agent_signins WHERE request = ?", requestHash);
+          this.sql.exec("UPDATE connector_agent_signins SET approved = -1, decision = '', choice = '', account = ? WHERE request = ?", accountId, requestHash);
           return addressToGoBackTo(back, this.env.CONNECTOR_ORIGIN, { error: "access_denied" });
         }
         if (!attempt.choice || !decision || decision !== attempt.decision) return null;
