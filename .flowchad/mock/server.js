@@ -112,6 +112,9 @@ export const server = {
     'phone-door': begin('maya', 'releases', { phone: true, door: true }),
     // `replying`: once the room is on screen, maya replies to the line about twenty bookings
     'phone-replying': begin('maya', 'releases', { phone: true, owner: true, replying: 8 }),
+    // `phoneVersion`: this device keeps the phone version switched on (D-89)
+    'phone-version': begin('maya', 'releases', { phone: true, owner: true, phoneVersion: true }),
+    'phone-version-replying': begin('maya', 'releases', { phone: true, owner: true, phoneVersion: true, replying: 8 }),
   },
   reads: {
     getNote,

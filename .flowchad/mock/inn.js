@@ -1,6 +1,7 @@
 // inn.js — the made-up inn at the two places where the page reaches the real one:
 // fetch and WebSocket. The page calls them itself, so nothing in it is replaced.
-// Also what this browser kept from an earlier visit: the key, the name and the room.
+// Also what this browser kept from an earlier visit: the key, the name, the room, and
+// whether the phone version is switched on.
 import { everyoneHears, store } from './server.js';
 
 const INN = 'https://brightwater.example'; const ID = 'mockup';
@@ -53,4 +54,5 @@ export function openInn(mock) {
     [`seen.${ID}`]: JSON.stringify(Object.fromEntries(Object.entries(store.lines).map(([room, lines]) => [room, lines.at(-1).seq - (room === 'ops' ? 1 : 0)]))),
   };
   if (!store.door) for (const [name, value] of Object.entries(kept)) localStorage.setItem(`pony.${name}`, value);
+  if (store.phoneVersion) localStorage.setItem('pony.phone', '1'); else localStorage.removeItem('pony.phone');
 }
