@@ -132,7 +132,7 @@ export function forgetKept(one: Door & { id?: string }): Inn[] {
   return left;
 }
 
-const FORGOTTEN_AT_LOG_OUT = ["key", "base", "inns", "notify"];
+const FORGOTTEN_AT_LOG_OUT = ["key", "base", "inns", "notify", "notifyAsked"];
 const FORGOTTEN_BY_PREFIX = [...PLACES, "inn"].map((part) => "pony." + part + ".");
 
 export function forgetEveryInn() {

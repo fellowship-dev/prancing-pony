@@ -17,7 +17,7 @@ export function wearTint(tint: string): void {
   metas.forEach((meta) => { meta.content = (page && page[/dark/.test(meta.media) ? 2 : 1]) || hallColours.get(meta) || meta.content; });
 }
 
-const ON_A_PHONE = "(max-width: 760px)";
+export const ON_A_PHONE = "(max-width: 760px)";
 const GAP = 4, EDGE = 8;
 
 export function place(box: HTMLElement, anchor: HTMLElement | null) {

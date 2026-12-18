@@ -20,7 +20,7 @@ stateDiagram-v2
     page --> logout : Log out on this device
     logout --> page : Cancel
     logout --> [*] : Log out, door.invitation
-    page --> [*] : Rooms in the bar, phone.list_quiet
+    page --> [*] : Rooms in the bar, phone.list_quiet (phone.list while notifications are unanswered)
 ```
 
 ## States
@@ -40,4 +40,4 @@ stateDiagram-v2
 | `you.page` | `you.logout` | you: Log out on this device |
 | `you.logout` | `you.page` | you: Cancel |
 | `you.logout` | `door.invitation` | you: Log out |
-| `you.page` | `phone.list_quiet` | you: Rooms in the bar |
+| `you.page` | `phone.list_quiet`, or `phone.list` while notifications are unanswered | you: Rooms in the bar |

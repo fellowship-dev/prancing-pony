@@ -1,8 +1,10 @@
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
+import { ON_A_PHONE } from "../dom.ts";
 import { Glyph } from "../glyph.tsx";
 import { myAgentsUrl } from "../home/home.tsx";
 import { store } from "../inns.ts";
+import { notifyChosen } from "../notify.ts";
 import type { Shape } from "../shapes.ts";
 import { phoneVersion } from "./switch.ts";
 import { mountYou } from "./you.tsx";
@@ -17,7 +19,7 @@ export interface OnThePhone {
 let answer: OnThePhone = { syncShade: () => {}, refreshRooms: () => {} };
 export const answerOnThePhone = (given: OnThePhone) => { answer = given; };
 
-const narrow = matchMedia("(max-width: 760px)");
+const narrow = matchMedia(ON_A_PHONE);
 export const onPhone = () => phoneVersion && narrow.matches;
 
 export const view = signal<View>("room");
@@ -55,7 +57,7 @@ function Tabs() {
 }
 
 const ASKED = "notifyAsked";
-const answered = signal(store.get("notify") !== null || store.get(ASKED) !== null);
+const answered = signal(notifyChosen() || store.get(ASKED) !== null);
 const bellOffered = signal(false);
 
 function PushAsk() {
@@ -80,7 +82,9 @@ function made(tag: "nav" | "section" | "div", id: string, label: string) {
 }
 
 function follow(app: HTMLElement, list: HTMLElement) {
+  const rooms = document.getElementById("roomsBtn");
   const draw = () => {
+    rooms?.setAttribute("aria-label", onPhone() ? "Back to rooms" : "Rooms");
     if (!onPhone()) { delete app.dataset.view; return; }
     const listed = view.value === "rooms";
     app.dataset.view = view.value;
@@ -110,7 +114,7 @@ export function mountPhone(app: HTMLElement) {
   }
   const bell = document.getElementById("notifyBtn");
   if (bell) {
-    const look = () => { bellOffered.value = !bell.hidden; if (store.get("notify") !== null) answered.value = true; };
+    const look = () => { bellOffered.value = !bell.hidden; if (notifyChosen()) answered.value = true; };
     look();
     new MutationObserver(look).observe(bell, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
   }

@@ -472,7 +472,7 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       } else console.log(`ok   ${size.name} the keeper's landing: skipped, the inn serves no page`);
     } else console.log(`note ${size.name}: no owner key was given, so coming in through the splash with a fresh invitation was not walked`);
 
-    await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, ${JSON.stringify("walk-" + size.name)});`);
+    await run(`localStorage.removeItem('pony.phone'); localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, ${JSON.stringify("walk-" + size.name)});`);
     const started = Date.now();
     await cdp("Page.navigate", { url: page });
     await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "room with history");

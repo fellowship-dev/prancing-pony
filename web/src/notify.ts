@@ -28,6 +28,8 @@ const REFUSED = "This browser is not allowing notifications for this page. Allow
 
 const row = (): HTMLElement => document.getElementById("notifyBtn")!;
 
+export const notifyChosen = (): boolean => store.get("notify") !== null;
+
 const notifying = (kept: string | null): boolean => (kept === "push" || kept === "on") && "Notification" in window && Notification.permission === "granted";
 
 const notifyLabel = (kept: string | null): string => (!notifying(kept) ? NOTIFY_OFF : kept === "push" ? NOTIFY_CLOSED : NOTIFY_OPEN);

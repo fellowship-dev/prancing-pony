@@ -25,6 +25,7 @@ stateDiagram-v2
     room --> replying : Reply to this line
     replying --> room : Stop replying, or Send
     list --> [*] : Agents, opens My Agents in the Pony app
+    list --> [*] : You, you.page
     quiet --> [*] : You, you.page
 ```
 

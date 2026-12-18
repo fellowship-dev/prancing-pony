@@ -13,7 +13,7 @@ test("switched off, the phone version's style sheet only hides what it would dra
   assert.deepEqual(loose, [], "these rules of web/css/phone.css apply with the phone version switched off");
 });
 
-test("the phone version is drawn, and a phone told apart, only when it is switched on", () => {
+test("the source keeps the phone version behind its switch (the walk checks the page itself)", () => {
   const phone = read("web/src/phone/phone.tsx");
   assert.match(phone, /import \{ phoneVersion \} from "\.\/switch\.ts";/, "web/src/phone/phone.tsx asks web/src/phone/switch.ts");
   assert.match(phone, /if \(!phoneVersion \|\| !list\) return;/, "mountPhone draws nothing when switched off");
