@@ -631,6 +631,23 @@ export default {
         if (value !== null) headers.set(name, value);
       }
       try {
+        if (url.pathname === HOME_START) {
+          if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
+          // Keep both streams at the connector. Home only needs the authenticated request and decoded fields.
+          const verified = await home.agentStart(new Request(url, { method: "POST", headers }), await fieldsOf(request));
+          if (verified.status === 400) return json({ error: "Choose an agent name and runtime." }, 400);
+          if (verified.status !== 200) return homeAgentError(verified.status);
+          const { start } = verified;
+          const browser = cookieFrom(request) ||
+            (start.previousInstallation ? await recoveryBrowser(request, url.origin) : "") || randomHex(32);
+          const setup = await current(env).startHome(await sha256(browser), start);
+          if (!setup) return json({ error: "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
+          const cookie = { "set-cookie": cookieHeader(browser) };
+          if (start.previousInstallation && request.headers.get("prefer") === "return=minimal") {
+            return new Response(null, { status: 204, headers: { ...PRIVATE, ...cookie, "preference-applied": "return=minimal" } });
+          }
+          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, cookie);
+        }
         const forwarded = new Request(request, { headers });
         const inventoryRequest = () => new Request(url, { method: request.method, headers });
         if (account) {
@@ -644,21 +661,6 @@ export default {
             ...await response.json(), ...(signupOnly ? { signupOnly } : {}),
             ...(pluginConnect ? { pluginConnect } : {}), ...(workspaceLink ? { workspaceLink } : {}),
           });
-        }
-        if (url.pathname === HOME_START) {
-          if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
-          const verified = await home.browser(forwarded, "");
-          if (!verified.ok) return verified;
-          const start = await verified.json();
-          const browser = cookieFrom(request) ||
-            (start.previousInstallation ? await recoveryBrowser(request, url.origin) : "") || randomHex(32);
-          const setup = await current(env).startHome(await sha256(browser), start);
-          if (!setup) return json({ error: "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
-          const cookie = { "set-cookie": cookieHeader(browser) };
-          if (start.previousInstallation && request.headers.get("prefer") === "return=minimal") {
-            return new Response(null, { status: 204, headers: { ...PRIVATE, ...cookie, "preference-applied": "return=minimal" } });
-          }
-          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, cookie);
         }
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
           const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");

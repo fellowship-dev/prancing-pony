@@ -35,10 +35,22 @@ let launchError;
 try {
   await writeFile(join(fixture, "seed-home.ts"), `
     import { WorkerEntrypoint } from "cloudflare:workers";
-    import { HomeAccountDirectory as Accounts } from ${JSON.stringify(resolve("home/worker.ts"))};
+    import { HomeAccountDirectory as Accounts, HomeBrowserService as Browser } from ${JSON.stringify(resolve("home/worker.ts"))};
     import { HomeStore } from ${JSON.stringify(resolve("home/src/store.ts"))};
     import { keyed } from ${JSON.stringify(resolve("start/src/secrets.ts"))};
-    export { default, HomeBrowserService, Directory, Room } from ${JSON.stringify(resolve("home/worker.ts"))};
+    export { default, Directory, Room } from ${JSON.stringify(resolve("home/worker.ts"))};
+
+    export class HomeBrowserService extends Browser {
+      browser(request, ...args) {
+        if (new URL(request.url).pathname === "/api/home/agents/start") throw new Error("Start used the streaming RPC");
+        return super.browser(request, ...args);
+      }
+
+      agentStart(request, fields) {
+        if (request.body !== null) throw new Error("Start streamed the request body to Home");
+        return super.agentStart(request, fields);
+      }
+    }
 
     export class HomeAccountDirectory extends Accounts {
       async seedReturningSession() {
