@@ -173,12 +173,12 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false) {
     const removed = await owner("remove", 2, "second-browser");
     const removal = await viaRelay(removed.commit);
     assert.equal(removed.welcome, null);
-    if (useOpenMls) {
+    if (useOpenMls) await t.test("withholding removal exposes stale sends to the removed device", async () => {
       const stale = await viaRelay(await agent("send", staleText));
       // Withholding the commit leaves both devices in the preceding epoch.
       assert.deepEqual(await second("receive", stale), { text: staleText, sender: 1 });
       await assert.rejects(owner("receive", stale, { currentEpochOnly: true }), /Stale application epoch/);
-    }
+    });
     assert.equal(await agent("receive", removal), null);
     // The removed device refuses to erase anything and can inspect the removal commit.
     // Leave its state intact for the first attempt, then also try processing the commit.

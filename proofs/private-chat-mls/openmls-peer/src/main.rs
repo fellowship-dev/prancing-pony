@@ -5,7 +5,7 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use serde_json::{json, Value};
 use std::error::Error;
 use std::io::{self, BufRead, Write};
-use tls_codec::{Deserialize as _, Serialize as _};
+use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
 
 const ID: &str = "agent-runtime";
 const SUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
