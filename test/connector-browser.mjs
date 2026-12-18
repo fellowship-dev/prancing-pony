@@ -12,6 +12,11 @@ import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 const CLIENT = "https://client.pony.test/metadata";
 const INN = "https://east.pony.test";
 const nativeFetch = globalThis.fetch;
+const productionHome = "https://app.prancingpony.chat";
+const stagingHome = "https://app-stage.prancingpony.chat";
+const productionStart = "https://prancingpony.chat/start";
+const homeHosts = [stagingHome, productionHome];
+let fixtureHomeCookie;
 const reached = [];
 const callbacks = [];
 const agentPosts = [];
@@ -97,15 +102,37 @@ const workspaceTabFixture = () => `<!doctype html><title>East test inn</title><b
   });
   document.querySelector("button").onclick = () => { opened = window.open(${JSON.stringify(local + "/home?workspace=")} + encodeURIComponent(location.origin), "_blank"); };
 </script>`;
-const { cdp, close, port } = await openChrome((message, tell) => {
+const { cdp, close, port } = await openChrome(async (message, tell) => {
   if (message.method !== "Fetch.requestPaused") return;
+  const { requestId, request } = message.params;
+  const address = new URL(request.url);
+  if (homeHosts.includes(address.origin)) {
+    const fixture = request.method === "GET" && fixtureHomeCookie
+      ? await nativeFetch(local + address.pathname + address.search, {
+          headers: { cookie: fixtureHomeCookie }, redirect: "manual",
+        }).catch(() => null)
+      : null;
+    tell("Fetch.fulfillRequest", {
+      requestId, responseCode: fixture?.status ?? 403,
+      ...(fixture ? {
+        responseHeaders: [...fixture.headers].filter(([name]) => !["connection", "transfer-encoding"].includes(name))
+          .map(([name, value]) => ({ name, value })),
+        body: Buffer.from(await fixture.arrayBuffer()).toString("base64"),
+      } : {}),
+    });
+    return;
+  }
+  if (address.origin === new URL(productionStart).origin) {
+    tell("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+    return;
+  }
   const fixture = [INN + "/join/fixture", INN + "/join/silent"].includes(message.params.request.url);
   tell("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200,
     ...(fixture ? { responseHeaders: [{ name: "content-type", value: "text/html; charset=utf-8" }] } : {}),
     body: Buffer.from(fixture ? workspaceTabFixture() : "Inn reached").toString("base64") });
-});
+}, [`--host-resolver-rules=${[...homeHosts, new URL(productionStart).origin].map(origin => "MAP " + new URL(origin).hostname + " ~NOTFOUND").join(", ")}`]);
 try {
-  await cdp("Fetch.enable", { patterns: [{ urlPattern: INN + "/*" }] });
+  await cdp("Fetch.enable", { patterns: [INN, ...homeHosts, new URL(productionStart).origin].map(origin => ({ urlPattern: origin + "/*" })) });
   const evaluate = async (tab, expression) => {
     try {
       return (await tab("Runtime.evaluate", { expression, returnByValue: true })).result.value;
@@ -272,7 +299,7 @@ try {
     env.HOME_ENABLED = "true";
     await cdp("Page.navigate", { url: local + "/home?comparison=chat-" + width });
     await onScreen("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label') === 'Home' && document.querySelector('#rooms [aria-current]')?.textContent === 'My Agents'", "turning chats on keeps the Home and My Agents entry");
-    assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), true);
+    assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), false);
     await onScreen("document.querySelector('.home-agent-inventory .pony-button[data-kind=primary]')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");
     await captureOnboarding("agents", "chat", width, height);
     await click("button", "Connect an agent");
@@ -697,6 +724,21 @@ try {
     console.log(name + " added, checked and removed a workspace on the account at " + width + " px");
   }
   assert.deepEqual(privateHomeRequests, [], "signup-only onboarding does not boot private chat APIs");
+
+  fixtureHomeCookie = fresh.cookie;
+  for (const [width, height] of [[390, 844], [1280, 800]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 761 });
+    for (const [host, name] of [[stagingHome, "stage"], [productionHome, "production"]]) {
+      await cdp("Page.navigate", { url: host + "/home?pane=agents" });
+      await onScreen(`location.origin === ${JSON.stringify(host)} && document.querySelector(".home-agent-inventory h1") !== null`,
+        name + " fixture opens My Agents");
+      assert.deepEqual(await call(`[...document.querySelectorAll('a')].filter(a => a.href === ${JSON.stringify(productionStart)})
+        .map(a => [a.closest("nav")?.id, a.getAttribute("aria-label")])`),
+        name === "production" ? [["inns", "Start a workspace"]] : []);
+      if (width < 761) await call("document.querySelector('#roomsBtn').click()");
+      await captureOnboarding("agents", "workspace-start-" + name, width, height);
+    }
+  }
 
 } finally {
   await close();

@@ -42,7 +42,7 @@ stateDiagram-v2
 | --- | --- |
 | `onboard.email` and `onboard.code` | Waiting text stays inside the disabled action, without shifting the card. Use a fresh mailbox alias that receives real email. |
 | `onboard.profile` | A first-time person chooses and sees their own username. Returning owners retain their profile. |
-| `onboard.agents` | My Agents is selected, with no chat highlighted. The rail offers **Start a workspace**. An enabled Chats section remains available in the same shell. |
+| `onboard.agents` | My Agents is selected, with no chat highlighted. Production Home offers **Start a workspace** in the rail. Staging Home has no workspace creation link until it has an isolated start page and claim service. An enabled Chats section remains available in the same shell. |
 | `onboard.choose` | The modal has an X and the Choose, Configure, Activate steps. Use the shared runtime catalogue. Offer only the setups the current account can complete. Show the vendor marks and the approved Custom artwork. |
 | `onboard.configure` | A single visible action starts Codex sign-in. Codex generates the request. The native Desktop path must be confirmed from a clean eligible profile. |
 | `onboard.approve` | Explain why the owner is here before asking for a name. Show the agent, destination and specific access. The owner performs approval on a separate page using the same design system. |

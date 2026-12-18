@@ -2,8 +2,9 @@ import type { ComponentChildren } from "preact";
 import { Glyph } from "../glyph.tsx";
 import type { Shape } from "../shapes.ts";
 
-export const startWorkspaceUrl = "https://prancingpony.chat/start";
-export const myAgentsUrl = "https://app.prancingpony.chat/home?pane=agents";
+const startWorkspaceUrl = "https://prancingpony.chat/start";
+const hostedHomeOrigin = "https://app.prancingpony.chat";
+export const myAgentsUrl = hostedHomeOrigin + "/home?pane=agents";
 
 export type HomeSection = "chats" | "friends" | "agents";
 
@@ -20,7 +21,6 @@ interface HomeSidebarProps {
   onSection(section: "friends" | "agents"): void;
   onChat?(id: string): void;
   onNewChat?(): void;
-  workspaceInRail?: boolean;
   accountOnly?: boolean;
 }
 
@@ -33,6 +33,7 @@ export function HomeRailButton({ active, onOpen, label = "The Prancing Pony" }: 
 }
 
 export function StartWorkspaceRailLink() {
+  if (location.origin !== hostedHomeOrigin) return null;
   return <a class="inn" href={startWorkspaceUrl} aria-label="Start a workspace" title="Start a workspace">
     <span class="glyph" aria-hidden="true"><Glyph shape="plus" /></span>
   </a>;
@@ -56,7 +57,7 @@ function HomeRow({ name, shape, current, unread, onOpen }: HomeRowProps) {
   );
 }
 
-export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat, workspaceInRail, accountOnly }: HomeSidebarProps) {
+export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat, accountOnly }: HomeSidebarProps) {
   return (
     <div class="scroll">
       {!accountOnly && <><HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
@@ -64,7 +65,6 @@ export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, o
       {(onChat || onNewChat) && <h2 class="label home-chats-heading">Chats</h2>}
       {onNewChat && <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />}
       {onChat && chats?.length === 0 && <p class="label">No chats yet</p>}
-      {!onChat && !workspaceInRail && <a class="home-start-workspace" href={startWorkspaceUrl}>Start a workspace</a>}
       {onChat && chats?.map(({ id, name, unread }) => (
         <HomeRow key={id} name={name} shape="lock" current={section === "chats" && id === selectedChat} unread={unread === true} onOpen={() => onChat(id)} />
       ))}

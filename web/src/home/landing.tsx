@@ -191,7 +191,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
   return <div id="app" class="home-app">
     <nav id="rooms" aria-label="Pony navigation" class={listOpen ? "open" : undefined}>
       <HomeSidebar section={section} chats={signupOnly ? [] : chats ? [welcome, ...chats] : null} selectedChat={draft ? null : selected?.id ?? requested}
-        onSection={openSection} workspaceInRail accountOnly={accountOnly} {...(signupOnly ? {} : { onChat: openChat,
+        onSection={openSection} accountOnly={accountOnly} {...(signupOnly ? {} : { onChat: openChat,
           onNewChat: () => { openSection("chats"); draftOpen.current = true; setDraft(true); } })} />
     </nav>
     <nav id="inns" aria-label="Workspaces">

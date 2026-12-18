@@ -641,7 +641,7 @@ try {
         await click("main", "Continue");
         const signedUp = title("You’re signed in");
         await until(signedUp);
-        assert.equal(await run('document.querySelector("nav#inns a.inn")?.getAttribute("aria-label")'), "Start a workspace");
+        assert.equal(await run('!!document.querySelector("nav#inns a.inn")'), false, "the fixture offers no production workspace start");
         await fits();
         await shot(`home-signup-new-${width}`);
         const unreachable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
