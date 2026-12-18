@@ -344,7 +344,7 @@ export class ConnectorDirectory extends Directory {
   }
 
   homeCodePending(installation: string, now: number): boolean {
-    return this.sql.exec("SELECT 1 FROM oauth_codes WHERE label = ? AND expires_at > ?", installation, now).toArray().length > 0;
+    return this.sql.exec("SELECT 1 FROM oauth_codes WHERE label = ? AND expires_at > ? AND code_challenge <> ''", installation, now).toArray().length > 0;
   }
 
   bindHomeSignIn(browser: string, request: string, appName: string): HomeStart | undefined {
