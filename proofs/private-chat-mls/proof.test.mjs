@@ -161,6 +161,11 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
   const staleText = "pony-fixture-withheld-removal-5352";
   const freshText = "pony-fixture-updated-native-sender-9368";
   const afterText = "pony-fixture-after-device-removal-7542";
+  if (authority) await t.test("a browser without a verification key emits no frame", async () => {
+    const before = (await readdir(directory)).length;
+    await assert.rejects(async () => viaRelay(await owner("send", staleText)), /Checkpoint verification key required/);
+    assert.equal((await readdir(directory)).length, before);
+  });
   const oldFrame = await viaRelay(await owner("send", oldText));
   assert.deepEqual(await agent("receive", oldFrame), { text: oldText, sender: 0 });
 
@@ -188,6 +193,7 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
   });
 
   await t.test("the removed device retains old state and cannot decrypt the next epoch", async (removalTest) => {
+    const inFlight = authority ? await owner("send", staleText) : null;
     const removed = await owner("remove", 2, "second-browser");
     const removal = await viaRelay(removed.commit);
     assert.equal(removed.welcome, null);
@@ -206,6 +212,14 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
       authority.setAvailable(false);
       await assert.rejects(attempt(), /Checkpoint unavailable/);
       authority.setAvailable(true);
+      assert.equal((await readdir(directory)).length, before);
+    });
+    if (authority) await removalTest.test("removal between encryption and append refuses the old epoch", async () => {
+      const before = (await readdir(directory)).length;
+      const response = await fetch(relayUrl + "/frames/" + (frameId + 1), {
+        method: "POST", body: Buffer.from(inFlight, "base64"),
+      });
+      assert.equal(response.status, 409);
       assert.equal((await readdir(directory)).length, before);
     });
     if (useOpenMls && !authority) await removalTest.test("withholding removal exposes stale sends to the removed device", async () => {
