@@ -1,0 +1,30 @@
+name: PR 46 isolated baseline replay
+on:
+  push:
+    branches: [codex/pr46-red-replay]
+permissions:
+  contents: read
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          - 'a linked workspace that hangs'
+          - 'an add cut off after remove anyway'
+          - 'a late answer to an older note'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Execute one changed regression against the base
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          set -o pipefail
+          node --import ./test/register.mjs --test --test-reporter=spec --test-name-pattern="$CASE" test/home-workspace-link.test.mjs
