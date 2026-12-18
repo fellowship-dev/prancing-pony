@@ -163,8 +163,19 @@ try {
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     }), service.edge);
     if (request.url.startsWith("/oauth/authorize?")) consentPolicy = result.headers.get("content-security-policy");
-    response.writeHead(result.status, Object.fromEntries(result.headers));
-    response.end(Buffer.from(await result.arrayBuffer()));
+    const responseHeaders = Object.fromEntries(result.headers);
+    if (result.ok && /^\/api\/home\/agents\/(start|setup)$/.test(request.url)) {
+      // Map only the configured fixture endpoint onto the browser's loopback origin.
+      const payload = await result.json();
+      const binding = payload.setup ?? payload;
+      if (binding.endpoint === origin + "/mcp") binding.endpoint = new URL("/mcp", canonical.address).href;
+      delete responseHeaders["content-length"];
+      response.writeHead(result.status, responseHeaders);
+      response.end(JSON.stringify(payload));
+    } else {
+      response.writeHead(result.status, responseHeaders);
+      response.end(Buffer.from(await result.arrayBuffer()));
+    }
     return true;
   });
   try {
@@ -716,7 +727,7 @@ try {
         await act(".home-agents", "Continue to setup");
         const waiting = 'document.querySelector("main").innerText.includes("Waiting for the agent app")';
         await until(waiting);
-        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /help me connect the server named pony-home.*Pause for me to approve private chat access\./);
+        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /direct MCP server named pony-home-test.*Pause for me to approve private chat access\./);
         await visit("?pane=agents", waiting);
         await shot(`home-first-resumed-${width}`);
 

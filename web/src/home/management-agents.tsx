@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { HomeAgents, type AgentAttempt, type AgentSetup, type OwnedAgent } from "./agents.tsx";
-import { codexConnectPrompt, openCodex } from "./codex-setup.ts";
+import { codexConnection } from "./codex-setup.ts";
 import { AccountWorkspaces } from "./workspaces.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
@@ -66,7 +66,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   const progress = codex && current && current.id !== view.previous ? current : null;
   const tryCodex = () => show({ runtime: "codex", previous: current?.id ?? "" });
   const endpoint = location.origin + "/mcp";
-  const instructions = codexConnectPrompt(endpoint);
+  const instructions = codexConnection(endpoint, location.origin);
   const attempt: AgentAttempt | undefined = progress ? {
     id: progress.id, runtime: "codex", workspaceId: workspace.id,
     agent: { id: progress.id, name: progress.name }, appName: progress.app, permissions: [],
@@ -76,7 +76,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
     : {
         view: "setup", workspace, runtime: view.runtime,
         ...(!progress ? { instructions: view.runtime === "codex"
-          ? { text: instructions, kind: "prompt", validation: "documented", openCodex: openCodex(instructions), endpoint }
+          ? { ...instructions, kind: "prompt", validation: "documented" }
           : { text: endpoint, validation: "verified" } } : {}),
         progress: attempt && progress ? { phase: progress.phase, attempt }
           : { phase: "install", ...(view.runtime === "other" ? { note: "" } : {}) },

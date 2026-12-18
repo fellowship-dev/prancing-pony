@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentRuntime, type AgentSetup, type HomeAgentsProps, type OwnedAgent } from "./agents.tsx";
 import { homeRequest } from "./api.ts";
-import { codexConnectPrompt, openCodex } from "./codex-setup.ts";
+import { codexConnection, connectorEndpoint } from "./codex-setup.ts";
 
 const workspace = { id: "home", name: "Personal chats" };
 const permissions = ["Read and reply in private conversations you join"];
@@ -44,13 +44,9 @@ async function firstExchange(agent: Agent, chatId: string, signal: AbortSignal):
 }
 
 function installInstructions(runtime: AgentRuntime, endpoint: string) {
-  const url = new URL(endpoint);
-  if (url.pathname !== "/mcp" || url.search || url.hash || !/^https:\/\/[a-z0-9.-]+(?::\d+)?\/mcp$/.test(url.href)) {
-    throw new Error("Invalid Pony connector endpoint");
-  }
-  if (runtime === "codex") return `codex mcp add pony-home --url ${url.href}`;
-  if (runtime === "claude-code") return `claude mcp add --transport http pony-home ${url.href}`;
-  return url.href;
+  const url = connectorEndpoint(endpoint, location.origin);
+  if (runtime === "claude-code") return `claude mcp add --transport http pony-home ${url}`;
+  return url;
 }
 
 export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents, onInventory }: {
@@ -100,6 +96,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         ]);
         if (run.signal.aborted) return;
         const scoped = expected.current && current?.id !== expected.current ? null : current;
+        if (scoped) connectorEndpoint(scoped.endpoint, location.origin);
         const owned = inventory.map((agent) => {
           const room = directRoom(rooms, agent.id);
           return room ? { ...agent, chatId: room.name } : agent;
@@ -217,9 +214,8 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     const note = Date.now() >= setup.expiresAt - 9 * minute
       ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
       : "Waiting for the agent app to request approval in this browser.";
-    const codexPrompt = codexConnectPrompt(setup.endpoint, "After I approve, call hello in Personal chats. Check for my hello and reply directly to it when it appears.");
     const instructions = setup.phase !== "install" ? undefined : setup.runtime === "codex"
-      ? { text: codexPrompt, openCodex: openCodex(codexPrompt), endpoint: setup.endpoint, validation: "documented" as const, kind: "prompt" as const }
+      ? { ...codexConnection(setup.endpoint, location.origin, "After I approve, call hello in Personal chats. Check for my hello and reply directly to it when it appears."), validation: "documented" as const, kind: "prompt" as const }
       : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(instructions ? { instructions } : {}),

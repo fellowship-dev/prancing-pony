@@ -39,10 +39,10 @@ function CopySetup({ runtime, instructions, onCopy }: {
     <>
       {instructions.openCodex && <>
         <a class="pony-button home-open-codex" data-kind="primary" href={instructions.openCodex}>Open Codex to connect</a>
-        <p>Press Send in Codex, approve access in your browser, then return to this Pony tab.</p>
+        <p>Press Send in Codex. Approve access only if the Pony approval page is on {instructions.origin}, then return to this tab.</p>
         <details><summary>Trouble signing in?</summary>{copyControls}
-          {instructions.endpoint && <p>For Codex CLI, run <code>codex mcp add pony-home --url {instructions.endpoint}</code>, then <code>codex mcp login pony-home</code> if needed.</p>}
-          <p>For an installed plugin, open Codex Settings → MCP servers → From plugins → The Prancing Pony → Authenticate.</p>
+          {instructions.endpoint && <p>For Codex CLI, run <code>codex mcp add {instructions.server} --url {instructions.endpoint}</code>, then <code>codex mcp login {instructions.server}</code> if needed. Verify the saved URL before signing in.</p>}
+          {instructions.plugin && <p>In Codex Settings → MCP servers → From plugins, authenticate The Prancing Pony only if its URL is {instructions.endpoint}.</p>}
         </details>
       </>}
       {!instructions.openCodex && <>

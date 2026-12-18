@@ -50,7 +50,7 @@ export type AgentSetup =
       view: "setup";
       workspace: AgentWorkspace;
       runtime: AgentRuntime;
-      instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt"; openCodex?: string; endpoint?: string };
+      instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt"; openCodex?: string; endpoint?: string; server?: string; plugin?: boolean; origin?: string };
       progress: AgentProgress;
     };
 

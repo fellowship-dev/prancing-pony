@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { codexConnectPrompt, openCodex } from "../web/src/home/codex-setup.ts";
+import { codexConnection } from "../web/src/home/codex-setup.ts";
 
 test("Pony has one portable Codex identity with the canonical mark and the connector's OAuth discovery", () => {
   const root = new URL("../distribution/codex/prancing-pony/", import.meta.url);
@@ -25,13 +25,27 @@ test("Pony has one portable Codex identity with the canonical mark and the conne
   });
 });
 
-test("the desktop launcher works with the active connector URL and has no private plugin identity", () => {
-  for (const endpoint of ["https://app.prancingpony.chat/mcp", "https://app-stage.prancingpony.chat/mcp"]) {
-    const prompt = codexConnectPrompt(endpoint);
-    const link = new URL(openCodex(prompt));
+test("Codex launch and copied instructions bind to the current host, even with the production plugin installed", () => {
+  const production = "https://app.prancingpony.chat";
+  const staging = "https://app-stage.prancingpony.chat";
+  for (const origin of [production, staging]) {
+    const endpoint = origin + "/mcp";
+    const setup = codexConnection(endpoint, origin);
+    const link = new URL(setup.openCodex);
     assert.equal(link.protocol + "//" + link.host + link.pathname, "codex://threads/new");
-    assert.equal(link.searchParams.get("prompt"), prompt);
-    assert.ok(prompt.includes(endpoint));
-    assert.doesNotMatch(link.href, /created-by-me|plugin%3A%2F%2F/);
+    assert.equal(link.searchParams.get("prompt"), setup.text);
+    assert.ok(setup.text.includes(endpoint));
+    assert.match(setup.text, /If it differs or cannot be verified, stop/);
+    assert.doesNotMatch(setup.text, /created-by-me|plugin:\/\//);
+    assert.throws(() => codexConnection((origin === production ? staging : production) + "/mcp", origin), /does not match/);
   }
+  const productionSetup = codexConnection(production + "/mcp", production);
+  assert.equal(productionSetup.plugin, true);
+  assert.match(productionSetup.text, /plugin only if its MCP endpoint is exactly/);
+  const stageSetup = codexConnection(staging + "/mcp", staging);
+  assert.equal(stageSetup.server, "pony-home-staging");
+  assert.equal(stageSetup.plugin, false);
+  assert.match(stageSetup.text, /Do not use any plugin/);
+  assert.ok(!stageSetup.text.includes(production));
+  assert.throws(() => codexConnection(staging + "/mcp?target=production", staging), /does not match/);
 });
