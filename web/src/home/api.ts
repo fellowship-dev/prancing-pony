@@ -28,7 +28,8 @@ export async function startExistingHomeAgent<T extends { restoreAgentId?: string
     const response = await requestHome("agents/start", signal, { agentId }, "return=minimal");
     void response.body?.cancel().catch(() => {});
   } catch (error) {
-    if (signal.aborted || error instanceof HomeRequestError) throw error;
+    // An upstream error can hide a committed setup. Read it back without repeating the POST.
+    if (signal.aborted || (error instanceof HomeRequestError && error.status < 500)) throw error;
   }
   const { setup } = await homeRequest<{ setup: T | null }>("agents/setup", signal);
   if (setup?.restoreAgentId !== agentId || !["install", "approval", "approved"].includes(setup.phase)) {

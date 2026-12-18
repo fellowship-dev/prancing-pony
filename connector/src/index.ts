@@ -1,4 +1,4 @@
-import { fieldsOf, isHomeAccountPath, UNAVAILABLE } from "../../home/src/accounts.ts";
+import { browserOf, fieldsOf, isHomeAccountPath, UNAVAILABLE } from "../../home/src/accounts.ts";
 import { Refused } from "../../start/src/http.ts";
 import { SENDER_NAME } from "../../start/src/mail.ts";
 import { TOOLS } from "../../src/actions.ts";
@@ -77,6 +77,12 @@ const browserHash = async (request: Request): Promise<string> => {
   const cookie = cookieFrom(request);
   return cookie ? sha256(cookie) : "";
 };
+
+// An authenticated Home session can recover the same browser identity if start loses its Set-Cookie.
+async function recoveryBrowser(request: Request, origin: string): Promise<string> {
+  const homeBrowser = browserOf(request);
+  return homeBrowser ? sha256(JSON.stringify(["pony-home-recovery-browser-v1", origin, homeBrowser])) : "";
+}
 
 async function seatLinkDoor(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const home = pluginHomeBinding(env);
@@ -643,8 +649,9 @@ export default {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
           const verified = await home.browser(forwarded, "");
           if (!verified.ok) return verified;
-          const browser = cookieFrom(request) || randomHex(32);
           const start = await verified.json();
+          const browser = cookieFrom(request) ||
+            (start.previousInstallation ? await recoveryBrowser(request, url.origin) : "") || randomHex(32);
           const setup = await current(env).startHome(await sha256(browser), start);
           if (!setup) return json({ error: "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
           const cookie = { "set-cookie": cookieHeader(browser) };
@@ -659,7 +666,9 @@ export default {
           const { accountId, signupOnly } = await session.json();
           if (signupOnly) return homeAgentError(404);
           const store = current(env);
-          const setup = await store.homeSetup(await browserHash(request), accountId);
+          const existingBrowser = cookieFrom(request);
+          const browser = existingBrowser || await recoveryBrowser(request, url.origin);
+          const setup = await store.homeSetup(browser ? await sha256(browser) : "", accountId);
           if (!setup) return json({ setup: null });
           const { installation, runtime, name, expires, appName, request: pending, phase } = setup;
           const inventory = await home.agentInventory(inventoryRequest());
@@ -676,7 +685,7 @@ export default {
             id: await sha256(installation), runtime, name, expiresAt: expires, appName,
             phase: expired ? "expired" : phase, endpoint: url.origin + "/mcp",
             agentId: state?.live || expired ? agent?.id : undefined,
-          } });
+          } }, 200, existingBrowser ? {} : { "set-cookie": cookieHeader(browser) });
         }
         if (url.pathname === "/api/home/agents" && request.method === "GET" && !url.search) {
           const inventory = await home.agentInventory(inventoryRequest());

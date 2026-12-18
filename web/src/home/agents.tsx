@@ -153,7 +153,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
                 {onStartChatAccess && agent.connectionAction && <AsyncAction
                   label={agent.connectionAction === "sign-in" ? "Sign in again"
                     : agent.connectionAction === "enable-chats" ? "Set up Personal chats" : "Connect separately for Personal chats"}
-                  failure="Couldn’t start Personal chats setup. Refresh My Agents and try again."
+                  failure="Personal chats setup is unavailable right now. Try again later."
                   run={() => onStartChatAccess(agent)}
                 />}
               </li>

@@ -197,17 +197,21 @@ try {
   assert.equal(started.status, 204);
   assert.equal(started.headers.get("preference-applied"), "return=minimal");
   assert.equal(await started.text(), "");
-  const connectorCookie = started.headers.get("set-cookie").split(";")[0];
-  const both = { cookie: returningCookie + "; " + connectorCookie };
-  const saved = await probe("agents/setup", 5000, both);
+  const saved = await probe("agents/setup", 5000, headers);
   assert.equal(saved.status, 200);
+  const connectorCookie = saved.headers.get("set-cookie")?.split(";")[0];
+  assert.match(connectorCookie, /^__Host-pony-connector=[a-f0-9]{64}$/);
+  assert.equal(connectorCookie, started.headers.get("set-cookie").split(";")[0], "Home recovers the browser cookie if the start acknowledgement is lost");
+  const both = { cookie: returningCookie + "; " + connectorCookie };
   const { setup } = await saved.json();
   assert.match(setup.id, /^[a-f0-9]{64}$/);
   assert.deepEqual([setup.name, setup.runtime, setup.endpoint, setup.phase, setup.restoreAgentId],
     ["Returning agent", "codex", origin + "/mcp", "install", "agent-disconnected"]);
-  const repeated = await probe("agents/start", 5000, { ...startHeaders, ...both }, { agentId: "agent-disconnected" });
+  const repeated = await probe("agents/start", 5000, startHeaders, { agentId: "agent-disconnected" });
   assert.equal(repeated.status, 204);
   assert.equal((await (await probe("agents/setup", 5000, both)).json()).setup.id, setup.id, "retry reads the same setup");
+  const unknown = await probe("agents/setup", 5000, { cookie: "__Host-pony-home=" + "ab".repeat(32) + "; " + connectorCookie });
+  assert.equal(unknown.status, 401, "the connector cookie alone cannot read setup");
   const after = await probe("agents", 5000, both);
   assert.deepEqual((await after.json()).agents, agents, "starting setup does not alter inventory or grants");
   console.log("Home RPC starts and reads back an existing agent over separate Worker bindings with a bodyless response and no grant change.");

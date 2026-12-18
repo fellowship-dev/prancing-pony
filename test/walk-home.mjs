@@ -130,6 +130,7 @@ try {
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
   const existingStarts = [];
+  let maskExistingStart = false;
   let callbackLocation;
   let consentPolicy;
   const loopback = createServer((request, response) => {
@@ -166,6 +167,12 @@ try {
     if (request.url.startsWith("/oauth/authorize?")) consentPolicy = result.headers.get("content-security-policy");
     if (request.url === "/api/home/agents/start" && headers.get("prefer") === "return=minimal") {
       existingStarts.push({ status: result.status, preference: result.headers.get("preference-applied") });
+      if (maskExistingStart && result.status === 204) {
+        maskExistingStart = false;
+        response.writeHead(503, { "content-type": "text/html" });
+        response.end("<h1>Temporarily unavailable</h1>");
+        return true;
+      }
     }
     const responseHeaders = Object.fromEntries(result.headers);
     if (result.status === 200 && /^\/api\/home\/agents\/(start|setup)$/.test(request.url)) {
@@ -1016,6 +1023,7 @@ try {
           name: homeCookie, value: homeValue, url: canonical.address, path: "/", secure: true, httpOnly: true, sameSite: "Strict",
         });
         assert.equal(seeded.success, true);
+        await cdp("Network.deleteCookies", { name: "__Host-pony-connector", url: canonical.address });
         const enableChats = `!!${pick(".home-agent-list", "Set up Personal chats")}`;
         await visit("?pane=agents", enableChats);
         assert.equal(await run(`!!${pick(".home-agent-list", "Sign in again")}`), false);
@@ -1023,9 +1031,15 @@ try {
         const existingDialog = 'document.querySelector("dialog[open] .home-open-codex") !== null';
         const startsBefore = existingStarts.length;
         const navigation = await run("performance.timeOrigin");
+        const hasConnectorCookie = async () => (await cdp("Network.getCookies", { urls: [canonical.address] }))
+          .cookies.some(({ name }) => name === "__Host-pony-connector");
+        assert.equal(await hasConnectorCookie(), false, "the returning browser starts without a connector cookie");
+        maskExistingStart = true;
         await click(".home-agent-list", "Set up Personal chats");
         await until(existingDialog);
-        assert.equal(await run("performance.timeOrigin"), navigation, "one click opens the dialog without navigation");
+        assert.equal(await run("performance.timeOrigin"), navigation, "one click opens the dialog without navigation even when the edge hides the complete acknowledgement");
+        assert.equal(maskExistingStart, false);
+        assert.equal(await hasConnectorCookie(), true, "setup read-back restores the missing browser cookie");
         assert.deepEqual(existingStarts.slice(startsBefore), [{ status: 204, preference: "return=minimal" }]);
         assert.equal(await run('document.querySelectorAll("dialog[open]").length'), 1);
         assert.equal(await run('document.querySelector("dialog h3").textContent'), "Connect " + returningName);
@@ -1035,27 +1049,25 @@ try {
         assert.equal(saved.restoreAgentId, returningId);
         await shot(`home-enable-personal-chats-${width}`);
         await click("dialog", "Close setup");
-        if (mobile) {
-          await run(`(() => {
-            const fetchFromHome = window.fetch;
-            window.fetch = async (path, options) => {
-              const response = await fetchFromHome(path, options);
-              if (path !== "/api/home/agents/start" || response.status !== 204) return response;
-              window.fetch = fetchFromHome;
-              window.lostExistingStart = true;
-              throw new TypeError("Fixture lost the acknowledgement after the Worker saved setup");
-            };
-            return true;
-          })()`);
-          await click(".home-agent-list", "Set up Personal chats");
-          await until(existingDialog);
-          assert.equal(await run("window.lostExistingStart"), true);
-          assert.equal(existingStarts.length, startsBefore + 2, "read-back does not repeat the POST");
-          assert.equal(await run("performance.timeOrigin"), navigation);
-          assert.equal((await readBack()).setup.id, saved.id, "the lost response opens the same setup");
-          await shot(`home-enable-personal-chats-lost-response-${width}`);
-          await click("dialog", "Close setup");
-        }
+        await run(`(() => {
+          const fetchFromHome = window.fetch;
+          window.fetch = async (path, options) => {
+            const response = await fetchFromHome(path, options);
+            if (path !== "/api/home/agents/start" || response.status !== 204) return response;
+            window.fetch = fetchFromHome;
+            window.lostExistingStart = true;
+            throw new TypeError("Fixture lost the acknowledgement after the Worker saved setup");
+          };
+          return true;
+        })()`);
+        await click(".home-agent-list", "Set up Personal chats");
+        await until(existingDialog);
+        assert.equal(await run("window.lostExistingStart"), true);
+        assert.equal(existingStarts.length, startsBefore + 2, "read-back does not repeat the POST");
+        assert.equal(await run("performance.timeOrigin"), navigation);
+        assert.equal((await readBack()).setup.id, saved.id, "an ambiguous response opens the same setup");
+        await shot(`home-enable-personal-chats-lost-response-${width}`);
+        await click("dialog", "Close setup");
         await click("main", "Sign out");
         await until(emailReady);
         delete service.edge.HOME_PLUGIN_CONNECT;
