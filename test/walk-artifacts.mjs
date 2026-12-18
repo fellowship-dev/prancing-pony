@@ -3,7 +3,7 @@ import { createSocket } from "node:dgram";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join, resolve } from "node:path";
-import { LOCAL_NAMES, openChrome, pageAt } from "./browser.mjs";
+import { BrowserCommandTimeout, LOCAL_NAMES, openChrome, pageAt, withBrowserCommandDeadline } from "./browser.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
 if (!args.page || !args.inn || !args.room || !args["key-file"]) {
@@ -21,7 +21,12 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const results = [];
 const skipped = [];
 const skip = (size, name, why) => { skipped.push({ size, name, why }); console.log(`skip ${size} ${name}: ${why}`); };
-const check = (size, name, pass, detail = "") => { results.push({ size, name, pass: !!pass, detail }); console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`); };
+let activeCheck = "browser setup";
+const check = (size, name, pass, detail = "") => {
+  results.push({ size, name, pass: !!pass, detail });
+  console.log(`${pass ? "ok  " : "FAIL"} ${size} ${name}${detail ? " — " + detail : ""}`);
+  activeCheck = `${size}: after “${name}”`;
+};
 
 const info = await (await fetch(innBase + "/api/info", { headers: AGENT })).json();
 const innId = JSON.parse(info.manifest).inn;
@@ -80,9 +85,10 @@ const withBom = (text) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer
 
 const served = await pageAt(args.page);
 const minted = [];
-const { cdp, close, port: chromePort } = await openChrome((message) => {
+const { cdp: send, close, port: chromePort } = await openChrome((message) => {
   if (message.method === "Network.requestWillBeSent") minted.push({ address: message.params.request.url, method: message.params.request.method });
 });
+const cdp = withBrowserCommandDeadline(send, 20_000, () => activeCheck);
 const run = async (expression) => {
   const result = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw new Error("in page: " + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
@@ -90,10 +96,17 @@ const run = async (expression) => {
 };
 const until = async (expression, what, ms = 15000) => {
   const end = Date.now() + ms;
-  while (Date.now() < end) { try { if (await run(expression)) return; } catch {} await sleep(200); }
+  while (Date.now() < end) {
+    try { if (await run(expression)) return; }
+    catch (error) { if (error instanceof BrowserCommandTimeout) throw error; }
+    await sleep(200);
+  }
   throw new Error("timed out waiting for: " + what);
 };
-const soon = async (expression, ms = 6000) => { try { await until(expression, "", ms); return true; } catch { return false; } };
+const soon = async (expression, ms = 6000) => {
+  try { await until(expression, "", ms); return true; }
+  catch (error) { if (error instanceof BrowserCommandTimeout) throw error; return false; }
+};
 const tabs = async () => (await fetch(`http://127.0.0.1:${chromePort}/json`)).json();
 const askTab = (tab, expression) => new Promise((done) => {
   const socket = new WebSocket(tab.webSocketDebuggerUrl);
@@ -103,10 +116,6 @@ const askTab = (tab, expression) => new Promise((done) => {
   socket.onerror = () => { clearTimeout(timer); done(null); };
 });
 const shot = async (name) => { const { data } = await cdp("Page.captureScreenshot", { format: "png" }); writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64")); };
-await cdp("Page.enable");
-await cdp("Runtime.enable");
-await cdp("Network.enable");
-
 const SIGNED_IN = `localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, 'walk-artifacts')`;
 const cardWith = (mark) => `[...document.querySelectorAll('#log .body')].reverse().find((b) => b.textContent.includes(${JSON.stringify(mark)}))?.querySelector('.artifact')`;
 const WINDOW = "(() => { const box = document.getElementById('sheet'), frame = box.querySelector('iframe'), r = box.getBoundingClientRect(); return { shown: !box.hidden && box.dataset.kind === 'artifact', state: box.dataset.state || '', full: !!box.dataset.full, spin: !!box.querySelector('.view .spin'), src: frame ? frame.src : '', sandbox: frame ? frame.getAttribute('sandbox') : null, allow: frame ? frame.getAttribute('allow') : null, referrer: frame ? frame.referrerPolicy : '', bar: (box.querySelector('.bar') || {}).textContent || '', barShown: !!box.querySelector('.bar') && box.querySelector('.bar').getClientRects().length > 0, safe: (box.querySelector('.safe') || {}).textContent || '', older: box.querySelector('.older') && !box.querySelector('.older').hidden ? box.querySelector('.older').textContent : '', ask: box.querySelector('.ask') && !box.querySelector('.ask').hidden ? box.querySelector('.ask').textContent : '', blocked: box.querySelector('.blocked') && !box.querySelector('.blocked').hidden ? box.querySelector('.blocked').textContent : '', gone: (box.querySelector('.gone') || {}).textContent || '', w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight, backEntry: !!(history.state && history.state.artifact) }; })()";
@@ -123,15 +132,21 @@ const noted = (text) => `document.getElementById('log').textContent.split(${JSON
 const VIEW_ANSWERED = (how) => `(() => { const real = window.fetch; window.fetch = async (asked, how = {}) => { if (!String(asked).endsWith('/api/files/view')) return real(asked, how); window.fetch = real; ${how} }; })()`;
 const pick = (text) => run(`(() => { const row = ${rowNamed(text)}; if (row) row.click(); return !!row; })()`);
 const sayCard = async (what, url) => { await say(`${what} ${url} (test line)`); await until(`!!${cardWith(what)}`, "the card for " + what); };
-const lateLink = { url: await leave("walk-late.html", QUIET("late")) };
-lateLink.view = await viewOf(lateLink.url);
-lateLink.at = Date.now();
-await cdp("Page.navigate", { url: lateLink.view });
-await until("document.readyState === 'complete'", "the late artifact in a tab of its own");
-lateLink.shownFirst = await run("document.title");
-
 try {
+  await cdp("Page.enable");
+  await cdp("Runtime.enable");
+  await cdp("Network.enable");
+
+  activeCheck = "open an expiring artifact in its own tab";
+  const lateLink = { url: await leave("walk-late.html", QUIET("late")) };
+  lateLink.view = await viewOf(lateLink.url);
+  lateLink.at = Date.now();
+  await cdp("Page.navigate", { url: lateLink.view });
+  await until("document.readyState === 'complete'", "the late artifact in a tab of its own");
+  lateLink.shownFirst = await run("document.title");
+
   for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }, { name: "phone", width: 390, height: 844, mobile: true }]) {
+    activeCheck = `${size.name}: open the room`;
     await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: size.mobile });
     await cdp("Emulation.setTouchEmulationEnabled", { enabled: size.mobile });
     await cdp("Page.navigate", { url: served.address });
@@ -152,7 +167,8 @@ try {
     await shot(`${size.name}-1-card`);
     await run("window.walkSeen = 0; visualViewport.addEventListener('resize', () => { walkSeen = innerHeight; })");
     for (const tall of [size.height - 336, size.height]) {
-      await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: tall, deviceScaleFactor: 2, mobile: size.mobile });
+      activeCheck = `${size.name}: open the room`;
+    await cdp("Emulation.setDeviceMetricsOverride", { width: size.width, height: tall, deviceScaleFactor: 2, mobile: size.mobile });
       await until(`walkSeen === ${tall}`, "the page seeing the screen " + tall + " tall");
     }
 
@@ -181,6 +197,8 @@ try {
     check(size.name, "Escape closes the window: the frame is gone, so the page stops running, and the back entry it added is taken away", !closed.shown && closed.src === "" && !(await run("!!document.querySelector('#sheet iframe')")) && !closed.backEntry, JSON.stringify(closed));
     const again = await opened(secondMark);
     check(size.name, "opening the card again asks the inn for a new view link, never the one that has run out", again.src.startsWith(artifactAt + "/v/") && again.src !== open.src && views() === viewsBefore + 2, JSON.stringify({ views: views() - viewsBefore, same: again.src === open.src }));
+    const frameEscape = "Escape pressed with the focus inside the page still closes the window: the inn's script tells the room { escape: true }";
+    activeCheck = `${size.name}: ${frameEscape}`;
     const box = await run("(() => { const r = document.querySelector('#sheet iframe').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
     await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", clickCount: 1 });
     await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 });
@@ -188,7 +206,7 @@ try {
     await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     const escapedFromFrame = await soon("document.getElementById('sheet').hidden", 3000);
-    check(size.name, "Escape pressed with the focus inside the page still closes the window: the inn's script tells the room { escape: true }", inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
+    check(size.name, frameEscape, inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
     if (!escapedFromFrame) await escape();
     await sleep(300);
     await opened(secondMark);
@@ -458,7 +476,9 @@ try {
   check("desktop", "on an inn that names no artifact address the card says Download to view, and a tap saves the file under its name instead of opening a window", saved.hint === "Download to view" && !!saved.saved && /\.html$/.test(saved.saved.name) && saved.saved.from === "blob" && !saved.window, JSON.stringify(saved));
 } catch (error) {
   check("walk", "the artifacts walk completed", false, error.message);
-  try { await shot("failed"); } catch {}
+  if (!(error instanceof BrowserCommandTimeout)) {
+    try { await shot("failed"); } catch {}
+  }
 }
 
 writeFileSync(join(out, "results.json"), JSON.stringify({ page: served.address, inn: innBase, artifacts: artifactAt, room, at: new Date().toISOString(), results, skipped }, null, 2));
