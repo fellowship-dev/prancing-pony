@@ -849,9 +849,9 @@ try {
         assert.equal(await run('!!document.querySelector("dialog[open]")'), false);
         await showNavigation();
         await click("#rooms", "Pony welcome");
-        await until(`!!${pick("main", "Open My Agents")}`);
+        await until(`!!${pick(".home-welcome", "Open My Agents")}`);
         assert.doesNotMatch(await run('document.querySelector(".home-welcome").textContent'), /Connect an agent to get started/);
-        await click("main", "Open My Agents");
+        await click(".home-welcome", "Open My Agents");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
         await click(".home-agents", "Connect an agent");
         await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Choose"');
