@@ -24,6 +24,7 @@ export interface OwnedAgent {
   chatId?: string;
   canReconnect?: boolean;
   reconnectFromOriginalBrowser?: boolean;
+  connectionAction?: "sign-in" | "enable-chats" | "separate-chat";
   managementStatus?: string;
   canDisconnect?: boolean;
   grants: readonly AgentGrant[];
@@ -55,6 +56,8 @@ export type AgentSetup =
     };
 
 export function disconnectedAgentHelp(agent: OwnedAgent): string {
+  if (agent.connectionAction === "enable-chats" || agent.connectionAction === "separate-chat")
+    return `${agent.name} doesn’t have access to Personal chats. Open My Agents to review chat access.`;
   if (agent.canReconnect) return `Reconnect ${agent.name} from My Agents to chat again.`;
   if (agent.reconnectFromOriginalBrowser) return `Open My Agents in the browser where you approved ${runtimeNames[agent.runtime]}, then choose Reconnect to Personal chats.`;
   return `The ${runtimeNames[agent.runtime]} sign-in for ${agent.name} has ended. You can still read existing chats.`;
@@ -83,9 +86,10 @@ export interface HomeAgentsProps {
   onResume(target: AttemptTarget): void | Promise<void>;
   onOpenChat(chatId: string): void;
   onReconnect(target: GrantTarget): void | Promise<void>;
+  onStartChatAccess?(agent: OwnedAgent): void | Promise<void>;
   onDisconnect(target: GrantTarget): void | Promise<void>;
   onAddSecondRuntime(target: AttemptTarget): void;
-  nameEditor?: { name: string; change(name: string): void; start(): Promise<void> };
+  nameEditor?: { name: string; hint?: string; change(name: string): void; start(): Promise<void> };
   approvalInRuntime?: boolean;
   guidedSetup?: boolean;
   managementOnly?: boolean;
@@ -104,7 +108,7 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, focusRef }: HomeAgentsProps & {
+function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, focusRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
 }) {
   return (
@@ -145,6 +149,12 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                     );
                   })}
                 </ul>
+                {onStartChatAccess && agent.connectionAction && <AsyncAction
+                  label={agent.connectionAction === "sign-in" ? "Sign in again"
+                    : agent.connectionAction === "enable-chats" ? "Set up Personal chats" : "Connect separately for Personal chats"}
+                  failure="Couldn’t start Personal chats setup. Refresh My Agents and try again."
+                  run={() => onStartChatAccess(agent)}
+                />}
               </li>
             );
           })}

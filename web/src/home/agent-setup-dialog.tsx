@@ -135,6 +135,7 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
           available={actions.availableRuntimes ?? ["codex", "claude-code", "other"]} />
       </> : step === 1 ? <>
         {actions.nameEditor && <div class="agent-setup-form">
+          {actions.nameEditor.hint && <p>{actions.nameEditor.hint}</p>}
           <label for="agent-setup-name">Agent name</label>
           <input id="agent-setup-name" class="field" maxLength={60} value={actions.nameEditor.name}
             onInput={(event) => actions.nameEditor?.change(event.currentTarget.value)} />

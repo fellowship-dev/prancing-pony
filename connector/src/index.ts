@@ -623,6 +623,7 @@ export default {
           if (!verified.ok) return verified;
           const browser = cookieFrom(request) || randomHex(32);
           const setup = await current(env).startHome(await sha256(browser), await verified.json());
+          if (!setup) return json({ error: "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
           return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, { "set-cookie": cookieHeader(browser) });
         }
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
@@ -642,7 +643,9 @@ export default {
           const expired = phase !== "denied" && !state?.live &&
             (expires <= now || (phase === "approval" && !await store.signInWaiting(pending, now)) ||
              (phase === "approved" && !await store.homeCodePending(installation, now)));
+          const restoring = setup.previousInstallation && inventory.agents.find((row) => row.installation === setup.previousInstallation);
           return json({ setup: {
+            ...(restoring ? { restoreAgentId: restoring.id } : {}),
             id: await sha256(installation), runtime, name, expiresAt: expires, appName,
             phase: expired ? "expired" : phase, endpoint: url.origin + "/mcp",
             agentId: state?.live ? agent?.id : undefined,
@@ -653,12 +656,13 @@ export default {
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           if (!inventory.agents.length) return json({ agents: [] });
           const states = await current(env).homeInstallationStates(inventory.agents.map(({ installation }) => installation), await browserHash(request));
-          return json({ agents: inventory.agents.map(({ installation, grants, managementOnly, ...agent }, index) => {
+          return json({ agents: inventory.agents.map(({ installation, grants, managementOnly, hasChatGrant, ...agent }, index) => {
             const { live, inThisBrowser } = states[index];
             const scoped = live ? grants : grants.map((grant) => ({ ...grant, status: "disconnected" }));
             const disconnected = !managementOnly && scoped.some(({ status }) => status === "disconnected");
-            return { ...agent, grants: scoped, canReconnect: disconnected && inThisBrowser,
-              ...(disconnected && live && !inThisBrowser ? { reconnectFromOriginalBrowser: true } : {}) };
+            return { ...agent, grants: scoped, ...(managementOnly ? { canDisconnect: false } : {}), canReconnect: disconnected && inThisBrowser,
+              ...(disconnected && live && !inThisBrowser ? { reconnectFromOriginalBrowser: true } : {}),
+              ...(!live ? { connectionAction: managementOnly ? "separate-chat" : hasChatGrant === false ? "enable-chats" : "sign-in" } : {}) };
           }) });
         }
         if (url.pathname === "/api/home/agents/prepare" || url.pathname === "/api/home/agents/approve") {

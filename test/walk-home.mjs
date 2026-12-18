@@ -887,6 +887,11 @@ try {
           await until('document.querySelector(".home-agent-list")?.textContent.includes("has ended")');
           assert.equal(await run('!!document.querySelector("dialog[open]")'), false);
           assert.equal(await run(`!!${pick(".home-agent-list", "Reconnect to Personal chats")}`), false);
+          await click(".home-agent-list", "Sign in again");
+          await until('document.querySelector("dialog[open] .home-open-codex") !== null');
+          assert.equal(await run('document.querySelector("dialog[open] input") === null'), true);
+          await shot(`home-expired-sign-in-${width}`);
+          await click("dialog", "Close setup");
         } finally {
           installed.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", expires, installation);
         }

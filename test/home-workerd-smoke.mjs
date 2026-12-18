@@ -184,6 +184,8 @@ try {
   assert.equal(roster.status, 200, "a returning account with no chat-eligible agent still has a valid roster");
   assert.deepEqual(await roster.json(), { members: [{ nick: own }] });
   const management = agents.find(({ name }) => name === "Management agent");
+  assert.equal(management.connectionAction, "separate-chat");
+  assert.equal(agents.find(({ name }) => name === "Returning agent").connectionAction, "enable-chats");
   for (const candidate of ["agent-disconnected", "agent-foreign", management.id]) {
     const dm = await probe("dm?" + new URLSearchParams({ agent: candidate }), 5000, headers);
     assert.equal(dm.status, 404, "a chat-ineligible installation cannot be added to a DM");

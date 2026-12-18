@@ -1030,6 +1030,36 @@ export class Directory extends DurableObject {
     });
   }
 
+  restoreHomeAgent(accountId: string, ownerHash: string, previous: string, installation: string, clientId: string, resource: string, expires: number): boolean {
+    if (this.env.HOME_STORAGE !== "true" || expires <= Date.now() || previous === installation) return false;
+    return this.ctx.storage.transactionSync(() => {
+      const owner = this.checkKey(ownerHash);
+      const enrolled = this.sql.exec("SELECT holder FROM home_holders WHERE account_id = ? AND key_hash = ?", accountId, ownerHash).toArray()[0];
+      if (!owner || enrolled?.holder !== owner.label || !this.mayAddAgentsUnderItsWing(owner) ||
+          this.hasLinkedHomeSeat(previous) || this.hasLinkedHomeSeat(installation)) return false;
+      const restored = this.homeAgentFor(installation);
+      if (restored) return restored.accountId === accountId && this.isUnderTheWingOf(owner.label, restored.holder);
+      const agent = this.homeAgentFor(previous);
+      if (!agent || agent.accountId !== accountId) return false;
+      const current = this.grantOf(agent.holder);
+      if (current) {
+        if (!this.isUnderTheWingOf(owner.label, agent.holder) || current.resource !== resource) return false;
+        this.endGrantTokens(agent.holder);
+        this.sql.exec("UPDATE oauth_grants SET client_id = ? WHERE label = ?", clientId, agent.holder);
+      } else {
+        // Management-only registrations reserve an agent ID but issue no room key.
+        if (this.admitAnAgentWithItsOwnName({ name: agent.holder, proposed: [], rooms: [] }).label !== agent.holder) return false;
+        if (!this.openGrant({ label: agent.holder, clientId, under: owner.label, resource })) throw new Error("Could not approve Personal chats.");
+      }
+      const accessHash = hashNobodyHolds();
+      if (!this.issueGrantTokens({ label: agent.holder, accessHash, refreshHash: hashNobodyHolds(),
+        accessExpiresAt: expires, refreshExpiresAt: expires })) throw new Error("Could not activate Personal chats.");
+      this.sql.exec("UPDATE home_agents SET installation = ?, key_hash = ?, first_call_at = NULL WHERE installation = ?",
+        installation, accessHash, previous);
+      return true;
+    });
+  }
+
   registerHomeAgent(accountId: string, installation: string, holder: string, name: string, runtime: string, uniqueName = false): boolean {
     if (this.env.HOME_STORAGE !== "true") return false;
     return this.ctx.storage.transactionSync(() => {

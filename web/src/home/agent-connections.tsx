@@ -21,6 +21,7 @@ type Setup = {
   expiresAt: number;
   appName: string;
   agentId?: string;
+  restoreAgentId?: string;
 };
 
 type Room = { name: string; visibility: string; dm?: { names: string[] } };
@@ -60,6 +61,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   const [runtime, setRuntime] = useState<AgentRuntime>("codex");
   const [excludeRuntime, setExcludeRuntime] = useState<AgentRuntime>();
   const [name, setName] = useState("");
+  const [separate, setSeparate] = useState(false);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [history, setHistory] = useState<Exchange | null>(null);
@@ -144,26 +146,39 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
 
   function picker(exclude?: AgentRuntime) {
     leaveSetup();
+    setSeparate(false);
     setExcludeRuntime(exclude);
     setView("picker");
   }
 
-  async function start(chosen: AgentRuntime, agentName: string) {
+  async function start(chosen: AgentRuntime, agentName: string, restoreAgentId?: string) {
     if (starting.current) return;
     if (!agentName.trim()) throw new Error("Enter an agent name");
     const request = signal();
     starting.current = true;
     try {
-      const result = await homeRequest<Pick<Setup, "id" | "endpoint" | "expiresAt">>("agents/start", request, { runtime: chosen, name: agentName });
+      const result = await homeRequest<Pick<Setup, "id" | "endpoint" | "expiresAt">>("agents/start", request,
+        restoreAgentId ? { agentId: restoreAgentId } : { runtime: chosen, name: agentName });
       if (request.aborted) return;
       installInstructions(chosen, result.endpoint);
       expected.current = result.id;
-      setSetup({ ...result, phase: "install", runtime: chosen, name: agentName.trim(), appName: "" });
+      setSetup({ ...result, phase: "install", runtime: chosen, name: agentName.trim(), appName: "", ...(restoreAgentId ? { restoreAgentId } : {}) });
       setHistory(null);
       setView("resume");
       refresh();
     } finally {
       starting.current = false;
+    }
+  }
+
+  async function startChatAccess(agent: OwnedAgent) {
+    if (agent.connectionAction === "separate-chat") {
+      setRuntime(agent.runtime);
+      setName(agent.name);
+      setSeparate(true);
+      setView("name");
+    } else {
+      await start(agent.runtime, agent.name, agent.id);
     }
   }
 
@@ -234,7 +249,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     if (!request.aborted) refresh();
   }
 
-  const resume = async () => { if (setup) await start(setup.runtime, setup.name); };
+  const resume = async () => { if (setup) await start(setup.runtime, setup.name, setup.restoreAgentId); };
   return <>
     {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}
     {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}
@@ -257,7 +272,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       onCloseSetup={() => { leaveSetup(); setView("list"); }}
       onCopy={(value) => navigator.clipboard.writeText(value)}
       onResume={resume} onOpenChat={onChat}
-      onReconnect={prepare} onDisconnect={async (target) => {
+      onReconnect={prepare} onStartChatAccess={startChatAccess} onDisconnect={async (target) => {
         const owned = (agents ?? knownAgents)?.find(({ id }) => id === target.agentId);
         if (!owned?.grants.some(({ id, workspace }) => id === target.grantId && workspace.id === target.workspaceId)) {
           throw new Error("This connection is unavailable");
@@ -267,7 +282,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         if (!request.aborted) refresh();
       }}
       onAddSecondRuntime={() => picker(setup?.runtime)}
-      {...(view === "name" ? { nameEditor: { name, change: setName, start: () => start(runtime, name) } } : {})}
+      {...(view === "name" ? { nameEditor: { name, change: setName, ...(separate ? { hint: "This creates a separate connection for Personal chats. The existing management connection keeps its current access." } : {}), start: () => start(runtime, name) } } : {})}
       {...(view === "resume" && setup?.phase === "install" ? { retryStart: resume } : {})}
       {...(connected && !prompt && (!chatId || history?.chatId === chatId) ? { sendHello } : {})}
       chatReady={!!prompt}

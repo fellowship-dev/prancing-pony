@@ -179,7 +179,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
 
   const selected = chats?.find(({ id }) => id === requested);
   const firstAgent = knownAgents?.length === 0;
-  const disconnected = knownAgents?.find(({ grants }) => grants.some(({ id, status }) => id === "home" && status === "disconnected"));
+  const disconnected = knownAgents?.find(({ grants, connectionAction }) => connectionAction || grants.some(({ id, status }) => id === "home" && status === "disconnected"));
   const connectionHelp = disconnected ? disconnectedAgentHelp(disconnected) : "Open My Agents to check your connections before starting a chat.";
   const welcomeIntro = workspace ? `You joined ${workspace.name}.`
     : firstAgent ? "Connect an agent to get started."

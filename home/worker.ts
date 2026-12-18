@@ -59,6 +59,7 @@ interface HomeAgentInventory {
   name: string;
   runtime: string;
   managementOnly?: true;
+  hasChatGrant?: boolean;
   firstCallAt: number | null;
   firstReplyAt: number | null;
   grants: { id: string; workspace: { id: string; name: string }; status: string; permissions: string[] }[];
@@ -94,6 +95,7 @@ export interface HomeAgentStart {
   accountId: string;
   name: string;
   runtime: string;
+  previousInstallation?: string;
 }
 
 function agentDetails({ name, runtime }: Record<string, unknown>) {
@@ -186,6 +188,12 @@ export class HomeBrowserService extends WorkerEntrypoint {
     const env: HomeEnv = this.env;
     if (!enabled(env)) return false;
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).activateAgent(start, installation);
+  }
+
+  async restoreAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env)) return false;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).restoreAgent(start, installation);
   }
 
   async releaseSeatLink(accountId: string, installation: string): Promise<void> {
@@ -369,6 +377,15 @@ export class HomeAccountDirectory extends DurableObject {
       installation.clientId, homeResource(env), installation.expires, true);
   }
 
+  async restoreAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!this.#accounts || !enabled(env) || !start.previousInstallation || installation.expires <= Date.now()) return false;
+    const store = directory(env);
+    const owner = await store.provisionHomeHolder(start.accountId);
+    return !!owner && store.restoreHomeAgent(start.accountId, owner.keyHash, start.previousInstallation, installation.id,
+      installation.clientId, homeResource(env), installation.expires);
+  }
+
   async installedAgent(installation: string, call?: { name: string; args: Record<string, unknown> }) {
     const env: HomeEnv = this.env;
     if (!this.#accounts || !enabled(env)) return null;
@@ -433,9 +450,9 @@ export class HomeAccountDirectory extends DurableObject {
     const store = directory(this.env);
     const rows = await store.homeAgentsFor(session.accountId);
     const agents: HomeAgentInventory[] = await Promise.all(rows.map(async ({ installation, holder, name, runtime, keyHash, firstCallAt, firstReplyAt }) => {
-      const active = keyHash && await store.checkKey(keyHash);
+      const [active, chatGrant] = await Promise.all([keyHash && store.checkKey(keyHash), store.grantOf(holder)]);
       const status = !active ? "disconnected" : firstCallAt === null ? "waiting-for-check-in" : "connected";
-      return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, grants: [{ id: "home", workspace, status, permissions }] };
+      return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, hasChatGrant: !!chatGrant, grants: [{ id: "home", workspace, status, permissions }] };
     }));
     const linked: LinkedHomeSeat[] = await store.linkedHomeSeats(session.accountId);
     for (const { installation, id, name, runtime, disconnectedAt } of linked) {
@@ -461,7 +478,15 @@ export class HomeAccountDirectory extends DurableObject {
     if (url.pathname === "/api/home/agents/start" && request.method === "POST" && !url.search) {
       const session = await this.#accounts.authenticate(request);
       if (!session) return answer(401, { error: "Sign in to your account." });
-      const details = agentDetails(await fieldsOf(request));
+      const fields = await fieldsOf(request);
+      if ("agentId" in fields) {
+        if (Object.keys(fields).length !== 1 || typeof fields.agentId !== "string") return missing();
+        const existing = (await directory(env).homeAgentsFor(session.accountId)).find(({ holder }) => holder === fields.agentId);
+        return existing ? answer(200, {
+          accountId: session.accountId, name: existing.name, runtime: existing.runtime, previousInstallation: existing.installation,
+        }) : missing();
+      }
+      const details = agentDetails(fields);
       return details ? answer(200, { accountId: session.accountId, ...details })
         : answer(400, { error: "Choose an agent name and runtime." });
     }

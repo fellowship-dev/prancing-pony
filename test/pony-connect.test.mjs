@@ -204,4 +204,29 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const rejection = await denied.post(right, "deny", {});
   assert.equal(directory.homeAgentsFor(right.accountId).some(({ name }) => name === "abandoned"), false);
   assert.equal(new URL(rejection.headers.get("location")).searchParams.get("error"), "access_denied");
+  delete edge.HOME_SIGNUP_ONLY;
+  delete env.HOME_SIGNUP_ONLY;
+  edge.HOME_ENABLED = env.HOME_ENABLED = "true";
+  const inventory = async () => (await (await call("agents", right.cookie)).json()).agents;
+  assert.equal((await inventory()).find(({ id }) => id === kept.agent).connectionAction, "enable-chats");
+  const accessStart = await call("agents/start", right.cookie, { agentId: kept.agent });
+  assert.equal(accessStart.status, 200);
+  const chat = await begin("review-personal-chats", requestFrom(accessStart) + "; " + right.cookie);
+  assert.equal(chat.status, 200);
+  assert.match(chat.html, /Agent: Right owner’s agent/);
+  assert.match(chat.html, /Workspace: Personal chats/);
+  assert.equal((await call("conversations/dm", right.cookie, { names: [kept.agent] })).status, 404);
+  const approvedChat = await send("/workspaces/home/consent", {
+    cookie: chat.browser + "; " + right.cookie,
+    form: { consent: "home", request: field(chat.html, "request") },
+  });
+  assert.equal(approvedChat.status, 303);
+  const chatTokens = await (await chat.exchange(new URL(approvedChat.headers.get("location")).searchParams.get("code"))).json();
+  const checkedIn = await send("/mcp", { token: chatTokens.access_token, json: {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hello", arguments: { workspace: "home" } },
+  } });
+  assert.equal((await checkedIn.json()).result._meta.nick, kept.agent);
+  assert.equal((await inventory()).filter(({ id }) => id === kept.agent).length, 1);
+  assert.deepEqual(await status(repeatedToken.access_token), repeatedConnection);
+  assert.equal((await (await rpc(repeatedToken.access_token, "tools/call", "say")).json()).error.code, -32601);
 });

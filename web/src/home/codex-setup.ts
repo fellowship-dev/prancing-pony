@@ -22,6 +22,6 @@ export function codexConnection(endpoint: string, origin: string, afterApproval?
   const binding = plugin
     ? `Use The Prancing Pony plugin only if its MCP endpoint is exactly ${url}. Otherwise, help me connect the server named ${server} at that exact URL.`
     : `Use only the direct MCP server named ${server} at ${url}, even if a Pony plugin or a different Pony server is already installed. Do not use any plugin or existing Pony connection at another URL.`;
-  const text = `Connect to The Prancing Pony at ${url}. ${binding} Verify the configured endpoint before starting sign-in. If it differs or cannot be verified, stop. Ask me to check that the browser approval page starts at ${origin} before approving. ${approval}`;
+  const text = `Connect to The Prancing Pony at ${url}. ${binding} Verify the configured endpoint. If it differs or cannot be verified, stop. Only then start sign-in. Ask me to check that the browser approval page starts at ${origin} before approving. ${approval}`;
   return { text, openCodex: openCodex(text), endpoint: url, server, plugin, origin };
 }
