@@ -169,11 +169,11 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false) {
     assert.deepEqual(await second("receive", reply), { text: agentText, sender: 1 });
   });
 
-  await t.test("the removed device retains old state and cannot decrypt the next epoch", async () => {
+  await t.test("the removed device retains old state and cannot decrypt the next epoch", async (removalTest) => {
     const removed = await owner("remove", 2, "second-browser");
     const removal = await viaRelay(removed.commit);
     assert.equal(removed.welcome, null);
-    if (useOpenMls) await t.test("withholding removal exposes stale sends to the removed device", async () => {
+    if (useOpenMls) await removalTest.test("withholding removal exposes stale sends to the removed device", async () => {
       const stale = await viaRelay(await agent("send", staleText));
       // Withholding the commit leaves both devices in the preceding epoch.
       assert.deepEqual(await second("receive", stale), { text: staleText, sender: 1 });
