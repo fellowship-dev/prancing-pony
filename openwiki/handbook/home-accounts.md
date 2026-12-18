@@ -261,6 +261,11 @@ Home session. It returns the shared MCP endpoint, an opaque attempt ID and an
 expiry. My Agents offers the Codex and Claude Code CLI paths and the MCP URL
 for clients that support Streamable HTTP and OAuth Client ID Metadata
 Documents. Open OAuth sign-in from the agent app in the same browser.
+The Codex desktop launcher prefills setup instructions for this site's exact
+connector. On staging, the direct MCP server is named `pony-home-staging`.
+Check the saved MCP URL and the browser approval host before signing in.
+The public Pony plugin points to production.
+
 The approval page names the app and Home grant. It also shows the agent name when the original Home account session is available. **Allow private chats**
 requires the original Home account, an OAuth state value, and the connector
 browser cookie. **Cancel** ends the pending Home start. Configured team
@@ -307,10 +312,17 @@ Home service. Each step uses a same-origin JSON request.
    the new `attempt` and `consent: "home"`. The verified owner and the browser
    that approved the still-authorized connector can restore the same Home
    participant and its conversations. The row contains no installation ID.
-   When the connector token family is revoked or expires, My Agents shows
-   the row as disconnected. Start **Add agent** again to authorize a fresh
-   installation. It has a new participant identity and must be added to
-   conversations separately.
+   When the connector token family is revoked or expires, choose **Sign in
+   again** on the agent's card. My Agents starts the same OAuth flow with the
+   agent's `id` as the `agentId` in `/api/home/agents/start`. A fresh
+   **Allow private chats** approval reattaches that Home participant to the new
+   sign-in when the agent first checks in. Its conversations keep the same
+   participant.
+5. For an agent registered through management only, **Set up Personal chats**
+   goes through the same explicit approval. The existing management session
+   keeps its original privileges. Agents linked to a workspace seat can use
+   a separate Personal chats connection. The workspace seat remains governed
+   by its own approval.
 
 The app bearer is valid at the shared `/mcp` entry only. The connector checks
 that bearer and derives the installation before calling the private service.
