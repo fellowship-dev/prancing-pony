@@ -19,17 +19,24 @@ async function listen(server, t) {
   return "http://127.0.0.1:" + server.address().port;
 }
 
-async function browserDevice(browser, origin, id, suite) {
+async function browserDevice(browser, origin, id, suite, configuration = {}) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto(origin + "/?" + new URLSearchParams({ id, suite }));
+  const params = new URLSearchParams({ id, suite });
+  if (configuration.publicKey) params.set("checkpointKey", configuration.publicKey);
+  if (configuration.mode) params.set("mode", configuration.mode);
+  await page.goto(origin + "/?" + params);
   await page.waitForFunction(() => !!globalThis.device, undefined, { timeout: 5000 });
   return (method, ...args) =>
     page.evaluate(({ method, args }) => globalThis.device[method](...args), { method, args });
 }
 
-function agentDevice(t, suite) {
-  const child = fork(new URL("./agent.mjs", import.meta.url), [suite]);
+function localCheckpointArgument({ publicKey, mode }) {
+  return mode === "unguarded-control" ? ["--unguarded-control"] : publicKey ? [publicKey] : [];
+}
+
+function agentDevice(t, suite, configuration = {}) {
+  const child = fork(new URL("./agent.mjs", import.meta.url), [suite, ...localCheckpointArgument(configuration)]);
   t.after(() => child.kill());
   return async (method, ...args) => {
     // Commands run serially in this fixture, so each response belongs to the only pending call.
@@ -51,13 +58,13 @@ function agentDevice(t, suite) {
   };
 }
 
-function openMlsDevice(t, checkpoint) {
-  const child = spawn("./openmls-peer/target/debug/pony-openmls-proof", checkpoint ? [checkpoint.publicKey] : [], {
+function openMlsDevice(t, configuration = {}) {
+  const child = spawn("./openmls-peer/target/debug/pony-openmls-proof", localCheckpointArgument(configuration), {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   t.after(() => child.kill());
-  async function call(method, ...args) {
+  return async (method, ...args) => {
     await new Promise((resolve, reject) => {
       child.stdin.write(JSON.stringify({ method, args }) + "\n", (error) =>
         error ? reject(error) : resolve());
@@ -67,9 +74,13 @@ function openMlsDevice(t, checkpoint) {
     const { value, error } = JSON.parse(reply.value);
     if (error) throw new Error(error);
     return value;
-  }
+  };
+}
+
+function withCheckpoint(call, checkpoint) {
+  if (!checkpoint) return call;
   return async (method, ...args) => {
-    if (method !== "send" || !checkpoint) return call(method, ...args);
+    if (method !== "send") return call(method, ...args);
     const nonce = await call("beginSend");
     const url = new URL("/checkpoint", checkpoint.origin);
     url.searchParams.set("nonce", nonce);
@@ -78,19 +89,22 @@ function openMlsDevice(t, checkpoint) {
       const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
       if (response.ok) signed = await response.json();
     } catch {
-      // The native gate also handles failed transport, missing responses and malformed JSON.
+      // Each endpoint fails closed when the transport cannot supply a usable response.
     }
     return call("send", args[0], signed);
   };
 }
 
+const unguardedControl = { mode: "unguarded-control" };
 const classical = "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519";
 const experimental = "MLS_256_XWING_AES256GCM_SHA256_MLDSA65";
 
 async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCheckpoint = false) {
   const directory = await mkdtemp(join(tmpdir(), "pony-mls-proof-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const relayUrl = await listen(relay(directory), t);
+  const authority = useCheckpoint ? membershipAuthority() : null;
+  const checkpoint = authority && { publicKey: authority.publicKey, origin: await listen(authority.server, t) };
+  const relayUrl = await listen(relay(directory, authority?.currentCheckpoint), t);
   const bundle = await build({
     entryPoints: ["browser.mjs"], bundle: true, write: false, format: "esm", platform: "browser",
   });
@@ -104,12 +118,12 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
 
-  const owner = await browserDevice(browser, origin, "owner-browser", suite);
-  const second = await browserDevice(browser, origin, "second-browser", suite);
+  const configuration = checkpoint ?? unguardedControl;
+  const owner = withCheckpoint(await browserDevice(browser, origin, "owner-browser", suite, configuration), checkpoint);
+  const second = withCheckpoint(await browserDevice(browser, origin, "second-browser", suite, configuration), checkpoint);
   const outsider = await browserDevice(browser, origin, "agent-runtime", suite);
-  const authority = useCheckpoint ? membershipAuthority() : null;
-  const checkpoint = authority && { publicKey: authority.publicKey, origin: await listen(authority.server, t) };
-  const agent = useOpenMls ? openMlsDevice(t, checkpoint) : agentDevice(t, suite);
+  const newAgent = (options) => useOpenMls ? openMlsDevice(t, options) : agentDevice(t, suite, options);
+  const agent = withCheckpoint(newAgent(configuration), checkpoint);
   for (const device of [owner, second, agent]) {
     assert.equal(await device("suiteId"), expectedSuiteId);
   }
@@ -154,6 +168,7 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
   const agentWelcome = await viaRelay(first.welcome);
   await assert.rejects(outsider("join", agentWelcome, group));
   await agent("join", agentWelcome, group);
+  if (authority) authority.publish(await owner("membershipCheckpoint"));
 
   const oldText = "pony-fixture-before-device-add-4991";
   const ownerText = "pony-fixture-browser-to-agent-9317";
@@ -161,9 +176,14 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
   const staleText = "pony-fixture-withheld-removal-5352";
   const freshText = "pony-fixture-updated-native-sender-9368";
   const afterText = "pony-fixture-after-device-removal-7542";
-  if (authority) await t.test("a browser without a verification key emits no frame", async () => {
+  if (authority) await t.test("browser and agent without a verification key emit no frame", async () => {
+    const browserWithoutKey = await browserDevice(browser, origin, "without-checkpoint", suite);
+    const agentWithoutKey = newAgent();
+    await browserWithoutKey("create", group);
     const before = (await readdir(directory)).length;
-    await assert.rejects(async () => viaRelay(await owner("send", staleText)), /Checkpoint verification key required/);
+    for (const sender of [browserWithoutKey, agentWithoutKey]) {
+      await assert.rejects(async () => viaRelay(await sender("send", staleText)), /Checkpoint verification key required/);
+    }
     assert.equal((await readdir(directory)).length, before);
   });
   const oldFrame = await viaRelay(await owner("send", oldText));
@@ -193,7 +213,9 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
   });
 
   await t.test("the removed device retains old state and cannot decrypt the next epoch", async (removalTest) => {
-    const inFlight = authority ? await owner("send", staleText) : null;
+    const inFlight = authority ? [
+      await owner("send", staleText), await agent("send", staleText),
+    ] : [];
     const removed = await owner("remove", 2, "second-browser");
     const removal = await viaRelay(removed.commit);
     assert.equal(removed.welcome, null);
@@ -202,24 +224,32 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
       assert.ok(oldSigned, "The authority issued the previous accepted checkpoint");
       authority.publish(await owner("membershipCheckpoint"));
       const before = (await readdir(directory)).length;
-      const attempt = async () => viaRelay(await agent("send", staleText));
-      await assert.rejects(attempt(), /Checkpoint membership mismatch/);
+      async function refuse(senders, reason) {
+        for (const sender of senders) {
+          await assert.rejects(async () => viaRelay(await sender("send", staleText)), reason);
+        }
+        assert.equal((await readdir(directory)).length, before);
+      }
+      await refuse([second, agent], /Checkpoint membership mismatch/);
       authority.replay(oldSigned);
-      await assert.rejects(attempt(), /Checkpoint challenge mismatch/);
+      await refuse([owner, second, agent], /Checkpoint challenge mismatch/);
       authority.replay({ ...oldSigned, payload: oldSigned.payload + " " });
-      await assert.rejects(attempt(), /Checkpoint signature invalid/);
+      await refuse([owner, second, agent], /Checkpoint signature invalid/);
       authority.replay(null);
       authority.setAvailable(false);
-      await assert.rejects(attempt(), /Checkpoint unavailable/);
+      await refuse([owner, second, agent], /Checkpoint unavailable/);
       authority.setAvailable(true);
       assert.equal((await readdir(directory)).length, before);
     });
     if (authority) await removalTest.test("removal between encryption and append refuses the old epoch", async () => {
       const before = (await readdir(directory)).length;
-      const response = await fetch(relayUrl + "/frames/" + (frameId + 1), {
-        method: "POST", body: Buffer.from(inFlight, "base64"),
-      });
-      assert.equal(response.status, 409);
+      for (const frame of inFlight) {
+        const response = await fetch(relayUrl + "/frames/" + (frameId + 1), {
+          method: "POST", body: Buffer.from(frame, "base64"),
+        });
+        assert.equal(response.status, 409);
+        assert.equal(await response.text(), "Stale application epoch");
+      }
       assert.equal((await readdir(directory)).length, before);
     });
     if (useOpenMls && !authority) await removalTest.test("withholding removal exposes stale sends to the removed device", async () => {
@@ -241,7 +271,7 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
     // Leave its state intact for the first attempt, then also try processing the commit.
     const after = await viaRelay(await owner("send", afterText));
     assert.deepEqual(await agent("receive", after), { text: afterText, sender: 0 });
-    if (useOpenMls) {
+    if (useOpenMls || authority) {
       const fresh = await viaRelay(await agent("send", freshText));
       assert.deepEqual(await owner("receive", fresh, { currentEpochOnly: true }), { text: freshText, sender: 1 });
       await assert.rejects(second("receive", fresh));
@@ -269,14 +299,17 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
   });
 }
 
-test("classical MLS browser and agent exchange", { timeout: 45_000 }, (t) =>
+test("unguarded control: classical MLS browser and agent exchange", { timeout: 45_000 }, (t) =>
   exerciseChat(t, classical, 1));
 
-test("experimental hybrid post-quantum MLS browser and agent exchange", { timeout: 45_000 }, (t) =>
+test("unguarded control: experimental hybrid post-quantum MLS exchange", { timeout: 45_000 }, (t) =>
   exerciseChat(t, experimental, 0xf017));
 
-test("RFC 9420 suite 1 interop with a native OpenMLS agent", { timeout: 45_000 }, (t) =>
+test("unguarded control: RFC 9420 suite 1 interop with native OpenMLS", { timeout: 45_000 }, (t) =>
   exerciseChat(t, classical, 1, true));
 
-test("native OpenMLS send gate with an independent membership authority", { timeout: 45_000 }, (t) =>
+test("guarded browser and native OpenMLS with an independent membership authority", { timeout: 45_000 }, (t) =>
   exerciseChat(t, classical, 1, true, true));
+
+test("guarded browser and JavaScript agent with an independent membership authority", { timeout: 45_000 }, (t) =>
+  exerciseChat(t, classical, 1, false, true));

@@ -10,6 +10,7 @@ export function membershipAuthority() {
   return {
     publicKey: Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString("base64"),
     publish(checkpoint) { current = checkpoint; },
+    currentCheckpoint() { return current; },
     lastResponse() { return last; },
     replay(response) { replay = response; },
     setAvailable(value) { available = value; },

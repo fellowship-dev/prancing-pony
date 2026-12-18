@@ -20,6 +20,7 @@ struct Peer {
     group: Option<MlsGroup>,
     sponsor_key: Option<Vec<u8>>,
     checkpoint_key: Option<Vec<u8>>,
+    unguarded_control: bool,
     pending_challenge: Option<(String, Instant)>,
 }
 
@@ -36,7 +37,7 @@ fn message(value: &Value) -> Result<MlsMessageIn> {
 }
 
 impl Peer {
-    fn new(checkpoint_key: Option<Vec<u8>>) -> Result<Self> {
+    fn new(checkpoint_key: Option<Vec<u8>>, unguarded_control: bool) -> Result<Self> {
         let provider = OpenMlsRustCrypto::default();
         let signer = SignatureKeyPair::new(SUITE.signature_algorithm())?;
         let credential = CredentialWithKey {
@@ -51,14 +52,16 @@ impl Peer {
             group: None,
             sponsor_key: None,
             checkpoint_key,
+            unguarded_control,
             pending_challenge: None,
         })
     }
 
     fn verify_checkpoint(&mut self, envelope: &Value) -> Result<()> {
-        let Some(key) = &self.checkpoint_key else {
+        if self.unguarded_control {
             return Ok(());
-        };
+        }
+        let key = self.checkpoint_key.as_ref().ok_or("Checkpoint verification key required")?;
         let (nonce, issued) = self.pending_challenge.take().ok_or("Checkpoint challenge required")?;
         if issued.elapsed() > Duration::from_secs(2) {
             return Err("Checkpoint challenge expired".into());
@@ -93,6 +96,7 @@ impl Peer {
         let args = &command["args"];
         match argument(&command["method"])? {
             "beginSend" => {
+                self.checkpoint_key.as_ref().ok_or("Checkpoint verification key required")?;
                 let nonce = STANDARD.encode(self.provider.rand().random_array::<32>()?);
                 self.pending_challenge = Some((nonce.clone(), Instant::now()));
                 Ok(json!(nonce))
@@ -154,10 +158,12 @@ impl Peer {
 }
 
 fn main() -> Result<()> {
-    let checkpoint_key = std::env::args().nth(1)
+    let setting = std::env::args().nth(1);
+    let unguarded_control = setting.as_deref() == Some("--unguarded-control");
+    let checkpoint_key = setting.filter(|_| !unguarded_control)
         .map(|key| STANDARD.decode(key))
         .transpose()?;
-    let mut peer = Peer::new(checkpoint_key)?;
+    let mut peer = Peer::new(checkpoint_key, unguarded_control)?;
     let mut stdout = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let reply = match peer.call(serde_json::from_str(&line?)?) {

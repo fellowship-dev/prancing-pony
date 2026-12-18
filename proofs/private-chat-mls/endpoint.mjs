@@ -4,6 +4,7 @@ import {
   getCiphersuiteImpl, getGroupMembers, getLeafNodeAt, joinGroup, mlsMessageDecoder, mlsMessageEncoder,
   processKeyPackage, processMessage, protocolVersions, wireformats, zeroOutUint8Array,
 } from "ts-mls";
+import { checkpointGate } from "./checkpoint-client.mjs";
 
 const encodeText = new TextEncoder();
 const decodeText = new TextDecoder();
@@ -14,7 +15,8 @@ function decodeFrame(wire, expected) {
   return frame;
 }
 
-export async function endpoint(identity, suite) {
+export async function endpoint(identity, suite, checkpoint = {}) {
+  const gate = await checkpointGate(checkpoint);
   const cipherSuite = await getCiphersuiteImpl(suite);
   const keys = await generateKeyPackage({
     cipherSuite,
@@ -49,12 +51,15 @@ export async function endpoint(identity, suite) {
     };
   }
 
+  function membershipCheckpoint() {
+    const { groupId, epoch } = state.groupContext;
+    const roster = getGroupMembers(state).map((leaf) => bytesToBase64(leaf.signaturePublicKey)).sort();
+    return { group: bytesToBase64(groupId), epoch: String(epoch), roster };
+  }
+
   return {
-    membershipCheckpoint() {
-      const { groupId, epoch } = state.groupContext;
-      const roster = getGroupMembers(state).map((leaf) => bytesToBase64(leaf.signaturePublicKey)).sort();
-      return { group: bytesToBase64(groupId), epoch: String(epoch), roster };
-    },
+    membershipCheckpoint,
+    beginSend: gate.beginSend,
     suiteId() {
       return keys.publicPackage.cipherSuite;
     },
@@ -95,7 +100,8 @@ export async function endpoint(identity, suite) {
       if (!leaf || decodeText.decode(leaf.credential.identity) !== expectedIdentity) throw new Error("Wrong leaf");
       return commit([{ proposalType: defaultProposalTypes.remove, remove: { removed: leafIndex } }]);
     },
-    async send(text) {
+    async send(text, envelope) {
+      await gate.verify(envelope, membershipCheckpoint);
       const result = await createApplicationMessage({ context, state, message: encodeText.encode(text) });
       adopt(result);
       return bytesToBase64(encode(mlsMessageEncoder, result.message));
