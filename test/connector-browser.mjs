@@ -515,7 +515,8 @@ try {
       stillAMember = true;
       await tabClick("Remove from my account");
       await tabShows(mainSays("Remove East test inn from your account?"), name + " says what removing does");
-      await tabShows("document.activeElement?.textContent === 'Remove East test inn from your account?'", name + " moves the cursor to the removal question");
+      await tabShows("document.activeElement?.textContent === 'Remove East test inn from your account? You stay a member there. Adding it back needs a new invitation.'",
+        name + " moves the cursor to the removal question");
       await tabClick("Keep it");
       await tabShows("document.activeElement?.textContent === 'Remove from my account'", name + " returns the cursor to the row");
       await tabClick("Remove from my account");
