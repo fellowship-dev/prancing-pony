@@ -182,7 +182,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
     <main>
       <header class="head">
         <button type="button" class="icon" id="roomsBtn" aria-label="Menu" aria-expanded={listOpen} aria-controls="rooms" onClick={() => setListOpen(!listOpen)}>☰</button>
-        <h2 ref={heading} tabIndex={-1}>{title}</h2>
+        {signupOnly ? <span class="personal-section-title">{title}</span> : <h2 ref={heading} tabIndex={-1}>{title}</h2>}
         {section === "agents" && !pluginConnect && <button type="button" class="quiet" onClick={() => openSection("chats")}>Back to Chats</button>}
         {profile && <span class="personal-profile">
           {profile.hasPicture && <img src="/api/home/account/avatar" alt="" width="28" height="28" />}

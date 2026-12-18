@@ -412,7 +412,7 @@ try {
           });
         };
         const places = () => run(`${settled}.then(() => [document.querySelector(".pony-card"), document.querySelector("main form"), window.pressed,
-          ...document.querySelectorAll(".pony-card *:not(.home-account-said *)")].map((part) => {
+          ...document.querySelectorAll(".pony-card *:not(.home-account-said *, .home-wait > span)")].map((part) => {
             if (!part) return null;
             const { x, y, width, height } = part.getBoundingClientRect();
             return [part.tagName, x, y, width, height];

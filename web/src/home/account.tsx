@@ -19,8 +19,6 @@ interface SignedInHome {
   pluginConnect: boolean;
   signupOnly: boolean;
   workspaceLink: boolean;
-  pluginConnect: boolean;
-  signupOnly: boolean;
   signOut(): void;
   signingOut: boolean;
   signOutError: string;

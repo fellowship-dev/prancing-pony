@@ -53,6 +53,7 @@
 .home-account div.home-account-unseen[role] { margin: 0; }
 .home-account-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .home-wait { display: inline-grid; grid-template-columns: minmax(0, 1fr); align-content: center; align-items: stretch; text-align: center; white-space: normal; }
+.home-account .home-wait.home-account-leave { display: grid; width: max-content; max-width: 100%; }
 .home-wait > span, .home-wait::after { grid-area: 1 / 1; }
 .home-wait::after { content: attr(data-reserve); visibility: hidden; }
 .home-wait[data-kind="primary"]:is(:hover, :active) { transform: none; }
