@@ -885,7 +885,7 @@ try {
         await shot(`home-canonical-${width}`);
         await showNavigation();
         await click("#rooms", "New chat");
-        await until('document.querySelector(".home-new-chat")?.innerText.includes("Connect an agent to start a private chat.")');
+        await until(`!!${pick(".home-new-chat", "Open My Agents")}`);
         assert.equal(await run('!!document.querySelector(".home-new-chat input[type=checkbox]")'), false);
         await click(".home-new-chat", "Cancel");
         await until(ready);

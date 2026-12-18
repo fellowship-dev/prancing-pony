@@ -230,8 +230,15 @@ try {
   assert.deepEqual(privateHomeRequests, [], "signup-only entry and navigation do not boot private chat APIs");
   async function captureOnboarding(state, variant, width, height) {
     await cdp("Page.bringToFront");
-    await onScreen("!document.querySelector('dialog[open]') || getComputedStyle(document.querySelector('dialog[open]')).opacity === '1'",
-      "capture after the setup transition completes");
+    if (state !== "agents") {
+      await onScreen("document.querySelector('dialog[open]')?.getBoundingClientRect().height > 0", "the setup dialog is laid out");
+      const dark = await call("matchMedia('(prefers-color-scheme: dark)').matches");
+      await cdp("Emulation.setEmulatedMedia", { features: [
+        { name: "prefers-color-scheme", value: dark ? "dark" : "light" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ] });
+      await onScreen("getComputedStyle(document.querySelector('.home-agent-dialog-content')).animationName === 'none'", "setup pane motion is disabled under reduced motion");
+    }
     const image = await cdp("Page.captureScreenshot");
     writeFileSync(`release/onboarding-${state}-${variant}-${width}x${height}.png`, Buffer.from(image.data, "base64"));
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
