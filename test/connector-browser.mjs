@@ -520,7 +520,7 @@ try {
       await onScreen("document.querySelector('dialog').textContent.includes('is connected to Codex.')", "the modal notices the same installation checking in");
       assert.deepEqual(checkedIn.rooms, []);
       assert.deepEqual(checkedIn.actions, []);
-      assert.doesNotMatch(await call("document.querySelector('dialog').textContent"), /Open chat|Send a hello/);
+      assert.doesNotMatch(await call("document.querySelector('dialog').textContent"), /Open chat|Send a hello|Copy setup prompt/);
     } finally {
       retryTab.tab.leave();
       await cdp("Target.closeTarget", { targetId: retryTab.target });

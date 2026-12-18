@@ -5,7 +5,7 @@
 .personal-profile > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-app main > .head h2 { display: block; flex: 0 1 auto; min-width: 6ch; }
 @media (max-width: 760px) {
-  .home-app main > .head h2 { white-space: normal; overflow-wrap: anywhere; font-size: var(--text-md); }
+  .home-app main > .head h2 { flex: none; max-width: 52%; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-md); }
   .home-app .personal-profile { flex: 0 5 auto; }
 }
 .home-agent-heading h1 { margin: 0 0 var(--space-1); font-family: var(--font-display); }

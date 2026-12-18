@@ -66,9 +66,9 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
     : view === "picker" ? { view, workspace }
     : {
         view: "setup", workspace, runtime: view.runtime,
-        instructions: view.runtime === "codex"
+        ...(!progress ? { instructions: view.runtime === "codex"
           ? { text: instructions, kind: "prompt", validation: "documented", ...(openCodex ? { openCodex } : {}) }
-          : { text: endpoint, validation: "verified" },
+          : { text: endpoint, validation: "verified" } } : {}),
         progress: attempt && progress ? { phase: progress.phase, attempt }
           : { phase: "install", ...(view.runtime === "other" ? { note: "" } : {}) },
       };
