@@ -1,10 +1,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AccountReady, Brand } from "./account-ready.tsx";
+import { AccountReady, Brand, unavailable } from "./account-ready.tsx";
 import { Said, WaitButton, WaitSaid } from "./wait-button.tsx";
 
 const pendingKey = "pony.home.challenge";
-const unavailable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
 const refusedCode = "That code didn’t work. Type the code from the newest email, or ask for a new one.";
 const spamNote = "Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.";
 const SITE = "https://prancingpony.chat";

@@ -8,6 +8,8 @@ import { startWorkspaceUrl } from "./home.tsx";
 import { Said, WaitButton, WaitSaid } from "./wait-button.tsx";
 import { AccountWorkspaces } from "./workspaces.tsx";
 
+export const unavailable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
+
 export function Brand() {
   return <p class="home-brand"><img src="/pony-horseshoe.svg" alt="" width="56" height="56" />The Prancing Pony</p>;
 }
@@ -55,7 +57,7 @@ function SignedInCard({ created, workspaceLink, busy, error, signOut }: Omit<Acc
       <p>If someone sent you an invitation link, open it to join their workspace.</p>
       <p class="home-account-note">Chatting with your own agents from this account isn’t open yet.</p>
       <WaitButton says="Sign out" look="quiet home-account-leave" waiting={busy} onPress={signOut} />
-      <Said longest="We couldn’t sign you out. Try again." error={error} />
+      <Said longest={unavailable} error={error} />
       <WaitSaid waiting={busy} />
     </section>
   </main>;

@@ -127,6 +127,7 @@ try {
     body,
   }), service.edge);
   let walkNetwork = "203.0.113.9";
+  let dropNextAccountAnswer = false;
   const built = at("connector/site");
   service.edge.HOME_ASSETS = assetsFrom(built);
   const canonical = await servePage(join(built, "home.html"), async (request, response) => {
@@ -135,6 +136,12 @@ try {
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
     if (request.url.startsWith(accountPath)) await held;
+    if (request.url.startsWith(accountPath) && dropNextAccountAnswer) {
+      dropNextAccountAnswer = false;
+      response.writeHead(302, { location: "/" });
+      response.end();
+      return true;
+    }
     headers.set("cf-connecting-ip", walkNetwork);
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -406,6 +413,10 @@ try {
               && said.left >= card.left && said.right <= card.right && said.top >= 0 && said.bottom <= innerHeight && said.left >= 0 && said.right <= innerWidth;
           })()`), true, words + " shows under its field, inside the card and the screen, at " + width);
         };
+        const slotIs = (role, live) => run(`(() => {
+          const slot = document.querySelector("main .home-account-said");
+          return slot.getAttribute("role") === ${JSON.stringify(role)} && slot.getAttribute("aria-live") === ${JSON.stringify(live)};
+        })()`);
         const slotSays = (words) => until(`!document.querySelector("main .home-account-error") && document.querySelector("main .home-account-said").textContent === ${JSON.stringify(words)}`);
         const spamNote = "Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.";
         const pressSteady = async (label, waits, picture) => {
@@ -433,6 +444,7 @@ try {
         ]);
         assert.doesNotMatch(await shown(), /\bHome\b/);
         await slotSays("We’ll email you a six-digit code.");
+        assert.equal(await slotIs(null, "off"), true, "the help text is not announced as news");
         await fits();
         await shot(`home-sign-in-${width}`);
         await fill("input[type=email]", email);
@@ -440,6 +452,7 @@ try {
         mock.refuseNextCode(400, refusedEmail);
         const beforeEmail = await pressSteady("Email me a code", "One moment…", "home-sign-in-waiting");
         await saidInPlace(refusedEmail);
+        assert.equal(await slotIs("alert", null), true, "an error is an alert");
         assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "true");
         assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-said");
         sameBoxes(await places(), beforeEmail, "a refused email moves nothing at " + width);
@@ -500,6 +513,7 @@ try {
         const beforeNewCode = await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-3"`);
         await slotSays("New code sent. The older one no longer works.");
+        assert.equal(await slotIs(null, "polite"), true, "a notice is announced politely");
         assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after its answer");
         assert.equal(await run("window.pressed.textContent"), "Send a new code");
         sameBoxes(await places(), beforeNewCode, "a new code moves nothing at " + width);
@@ -596,6 +610,20 @@ try {
         assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
         await fits();
         await shot(`home-signup-new-${width}`);
+        const unreachable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
+        await run("window.pressed = null");
+        const readyCard = await places();
+        await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
+        const readyCardAtDouble = await places();
+        dropNextAccountAnswer = true;
+        await click("main", "Sign out");
+        await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(unreachable)}`);
+        assert.equal(await slotIs("alert", null), true);
+        sameBoxes(await places(), readyCardAtDouble, "a failed sign-out moves nothing at twice the size, at " + width);
+        await shot(`home-sign-out-failed-double-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+        sameBoxes(await places(), readyCard, "a failed sign-out moves nothing at " + width);
+        await shot(`home-sign-out-failed-${width}`);
         await pressSteady("Sign out", "One moment…");
         await until(emailReady);
         await fill("input[type=email]", address);
