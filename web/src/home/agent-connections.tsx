@@ -221,8 +221,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   const connected = linked?.grants.some(({ id, status }) => id === workspace.id && status === "connected");
   const chatId = linked?.chatId;
   const exchange = connected && history?.chatId === chatId ? history : null;
-  const prompt = exchange?.prompt;
-  const reply = exchange?.reply;
+  const { prompt, reply } = exchange ?? {};
   const attempt = setup && { id: setup.id, runtime: setup.runtime, agent: { id: linked?.id ?? setup.id, name: setup.name },
     appName: setup.appName, workspaceId: workspace.id, permissions };
 
