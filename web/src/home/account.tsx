@@ -1,10 +1,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AccountReady, Brand } from "./account-ready.tsx";
-import { WaitButton, WaitSaid } from "./wait-button.tsx";
+import { AccountReady, Brand, unavailable } from "./account-ready.tsx";
+import { Said, WaitButton, WaitSaid } from "./wait-button.tsx";
 
 const pendingKey = "pony.home.challenge";
-const unavailable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
+const refusedCode = "That code didn’t work. Type the code from the newest email, or ask for a new one.";
+const spamNote = "Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.";
 const SITE = "https://prancingpony.chat";
 
 interface Pending {
@@ -210,11 +211,12 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     onSignedOut?.();
   });
 
-  const enterEmail = () => {
+  const changeCard = (toEmail: boolean) => {
     if (running.current) return;
     setError("");
     setNotice("");
-    setAskEmail(true);
+    setFieldInvalid(false);
+    setAskEmail(toEmail);
   };
 
   if (session?.signupOnly && !accountOnly) {
@@ -222,13 +224,10 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   }
   if (session) return children({ accountId: session.accountId, signOut, signingOut: busy, signOutError: error });
 
-  const messages = (
-    <div class="home-account-said" ref={said}>
-      <div role="status">{session === null && notice}</div>
-      <div class="home-account-error" id="home-account-error" role="alert">{error}</div>
-      <WaitSaid waiting={session === null && busy} />
-    </div>
-  );
+  const messages = (help: string, longest: string) => <>
+    <Said help={help} longest={longest} error={error} notice={session === null ? notice : ""} mark={said} />
+    <WaitSaid waiting={session === null && busy} />
+  </>;
 
   return (
     <main class="home-account">
@@ -253,12 +252,11 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <label for="home-sign-in-code">Six-digit code</label>
             <input id="home-sign-in-code" class="field" ref={field} type="text" inputMode="numeric" autocomplete="one-time-code"
               pattern="[0-9]{6}" maxLength={6} required readOnly={busy} disabled={expired}
-              aria-invalid={fieldInvalid} aria-describedby="home-account-hint home-account-error" />
-            {messages}
+              aria-invalid={fieldInvalid} aria-describedby="home-account-hint home-account-said" />
+            {messages(spamNote, refusedCode)}
             <WaitButton says="Continue" look="primary" submits waiting={doing === "verify"} blocked={busy || expired} />
-            <p class="home-account-note">Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.</p>
             <WaitButton says="Send a new code" look="quiet" waiting={doing === "code"} blocked={busy} onPress={() => void send(pending.email)} />
-            <button type="button" class="quiet" disabled={busy} onClick={enterEmail}>Use a different email</button>
+            <button type="button" class="quiet" disabled={busy} onClick={() => changeCard(true)}>Use a different email</button>
           </form>
         ) : (
           <form key="email" method="post" aria-busy={busy} onSubmit={(event) => {
@@ -266,25 +264,19 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             if (field.current) void send(field.current.value.trim());
           }}>
             <h1>Sign in or create a free account</h1>
-            <p>{pending ? "We’ll email you a new code." : "We’ll email you a six-digit code."}</p>
             <label for="home-sign-in-email">Email address</label>
             <input id="home-sign-in-email" class="field" ref={field} type="email" autocomplete="email"
               autocapitalize="off" spellcheck={false} required readOnly={busy}
-              aria-invalid={fieldInvalid} aria-describedby="home-account-error" />
-            {messages}
+              aria-invalid={fieldInvalid} aria-describedby="home-account-said" />
+            {messages(pending ? "We’ll email you a new code." : "We’ll email you a six-digit code.", unavailable)}
             <WaitButton says="Email me a code" look="primary" submits waiting={doing === "code"} blocked={busy} />
-            {pending && !expired && <button type="button" class="quiet" disabled={busy} onClick={() => {
-              if (running.current) return;
-              setError("");
-              setNotice("");
-              setAskEmail(false);
-            }}>I already have a code</button>}
+            {pending && !expired && <button type="button" class="quiet" disabled={busy} onClick={() => changeCard(false)}>I already have a code</button>}
             <p class="home-account-note">
               The <a href={SITE + "/terms"}>terms</a> and <a href={SITE + "/privacy"}>privacy policy</a> apply. <a href={SITE}>About The Prancing Pony</a>
             </p>
           </form>
         )}
-        {(session === undefined || stuck) && messages}
+        {(session === undefined || stuck) && messages("", unavailable)}
       </section>
     </main>
   );

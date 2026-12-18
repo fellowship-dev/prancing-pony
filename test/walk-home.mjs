@@ -127,6 +127,7 @@ try {
     body,
   }), service.edge);
   let walkNetwork = "203.0.113.9";
+  let dropNextAccountAnswer = false;
   const built = at("connector/site");
   service.edge.HOME_ASSETS = assetsFrom(built);
   const canonical = await servePage(join(built, "home.html"), async (request, response) => {
@@ -135,6 +136,12 @@ try {
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
     if (request.url.startsWith(accountPath)) await held;
+    if (request.url.startsWith(accountPath) && dropNextAccountAnswer) {
+      dropNextAccountAnswer = false;
+      response.writeHead(302, { location: "/" });
+      response.end();
+      return true;
+    }
     headers.set("cf-connecting-ip", walkNetwork);
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -381,7 +388,17 @@ try {
         const shown = () => run('document.querySelector("main").innerText');
         const pendingId = 'JSON.parse(sessionStorage.getItem("pony.home.challenge") || "{}").id';
         const fits = async () => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
-        const places = () => run(`document.fonts.ready.then(() => [document.querySelector(".doorCard"), document.querySelector("main form"), window.pressed,
+        const settled = `Promise.all([document.fonts.ready, document.readyState === "complete" || new Promise((done) => addEventListener("load", done, { once: true }))])
+          .then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))`;
+        const sameBoxes = (now, before, message) => {
+          assert.equal(now.length, before.length, message);
+          now.forEach((box, at) => {
+            if (!box || !before[at]) return assert.equal(box, before[at], message);
+            assert.equal(box[0], before[at][0], message);
+            for (const side of [1, 2, 3, 4]) assert.ok(Math.abs(box[side] - before[at][side]) <= 0.5, `${message}: ${box} was ${before[at]}`);
+          });
+        };
+        const places = () => run(`${settled}.then(() => [document.querySelector(".doorCard"), document.querySelector("main form"), window.pressed,
           ...document.querySelectorAll(".doorCard *:not(.home-account-said *)")].map((part) => {
             if (!part) return null;
             const { x, y, width, height } = part.getBoundingClientRect();
@@ -389,13 +406,19 @@ try {
           }))`);
         const pressedIs = (state) => `document.activeElement === window.pressed && window.pressed.isConnected && (window.pressed.getAttribute("aria-disabled") === "true") === ${state}`;
         const saidInPlace = async (words) => {
-          await until(`document.querySelector("main [role=alert]").textContent === ${JSON.stringify(words)}`);
+          await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(words)}`);
           assert.equal(await run(`(() => {
-            const [said, card, field] = ["main [role=alert]", ".doorCard", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
+            const [said, card, field] = ["main .home-account-error span", ".doorCard", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
             return said.height > 0 && said.top >= field.bottom && said.top - field.bottom < 24 && said.bottom <= card.bottom
               && said.left >= card.left && said.right <= card.right && said.top >= 0 && said.bottom <= innerHeight && said.left >= 0 && said.right <= innerWidth;
           })()`), true, words + " shows under its field, inside the card and the screen, at " + width);
         };
+        const slotIs = (role, live) => run(`(() => {
+          const slot = document.querySelector("main .home-account-said");
+          return slot.getAttribute("role") === ${JSON.stringify(role)} && slot.getAttribute("aria-live") === ${JSON.stringify(live)};
+        })()`);
+        const slotSays = (words) => until(`!document.querySelector("main .home-account-error") && document.querySelector("main .home-account-said").textContent === ${JSON.stringify(words)}`);
+        const spamNote = "Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.";
         const pressSteady = async (label, waits, picture) => {
           const answer = holdAnswers();
           await run(`(window.pressed = ${pick("main", label)}).scrollIntoView({ block: "nearest" })`);
@@ -403,7 +426,7 @@ try {
           await click("main", label);
           await until(pressedIs(true));
           assert.equal(await run("window.pressed.textContent"), waits);
-          assert.deepEqual(await places(), before, label + " waits in place at " + width);
+          sameBoxes(await places(), before, label + " waits in place at " + width);
           await run("window.pressed.click(); document.querySelector('main form')?.requestSubmit(); true");
           await key("Enter", 13);
           assert.equal(await run("window.pressed.textContent"), waits);
@@ -420,6 +443,8 @@ try {
           ["About The Prancing Pony", "https://prancingpony.chat/"],
         ]);
         assert.doesNotMatch(await shown(), /\bHome\b/);
+        await slotSays("We’ll email you a six-digit code.");
+        assert.equal(await slotIs(null, "off"), true, "the help text is not announced as news");
         await fits();
         await shot(`home-sign-in-${width}`);
         await fill("input[type=email]", email);
@@ -427,12 +452,19 @@ try {
         mock.refuseNextCode(400, refusedEmail);
         const beforeEmail = await pressSteady("Email me a code", "One moment…", "home-sign-in-waiting");
         await saidInPlace(refusedEmail);
+        assert.equal(await slotIs("alert", null), true, "an error is an alert");
         assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "true");
-        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-error");
-        assert.deepEqual(await places(), beforeEmail, "a refused email moves nothing at " + width);
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-said");
+        sameBoxes(await places(), beforeEmail, "a refused email moves nothing at " + width);
         await fits();
         await shot(`home-email-refused-${width}`);
-        await pressSteady("Email me a code", "One moment…");
+        const answerEmail = holdAnswers();
+        await click("main", "Email me a code");
+        await slotSays("We’ll email you a six-digit code.");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "false");
+        const cleared = await places();
+        answerEmail();
+        sameBoxes(cleared, beforeEmail, "the help text comes back and nothing moves at " + width);
         await until('document.querySelector("main").innerText.includes("That code has run out. Ask for a new one.")');
         await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-2"`);
@@ -442,31 +474,49 @@ try {
         assert.match(await shown(), /We sent a six-digit code to rowan@example\.test\. It works for 10 minutes\./);
         assert.match(await shown(), /Look in your spam folder\. If you asked more than once, use the newest email\./);
         assert.doesNotMatch(await shown(), /\bHome\b/);
+        await slotSays(spamNote);
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-describedby")'), "home-account-hint home-account-said");
         await fits();
         await shot(`home-enter-code-${width}`);
         await fill("input[autocomplete=one-time-code]", "654321");
         const beforeCode = await pressSteady("Continue", "One moment…", "home-enter-code-waiting");
         await saidInPlace("That code didn’t work. Type the code from the newest email, or ask for a new one.");
-        assert.deepEqual(await places(), beforeCode, "a refused code moves nothing at " + width);
+        sameBoxes(await places(), beforeCode, "a refused code moves nothing at " + width);
         assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "true");
         assert.equal(await run('document.querySelector("#home-sign-in-code").value'), "");
         assert.equal(await run('document.activeElement === document.querySelector("#home-sign-in-code")'), true);
         await fits();
         await shot(`home-wrong-code-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
+        await run("window.pressed = null");
+        await frame();
+        const longestAtDouble = await places();
+        await click("main", "Use a different email");
+        await until(emailReady);
+        await slotSays("We’ll email you a new code.");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "false", "a refused code leaves the email field unmarked");
+        await click("main", "I already have a code");
+        await until(codeReady);
+        await slotSays(spamNote);
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "false");
+        sameBoxes(await places(), longestAtDouble, "the longest message and the help text take the same room at twice the size, at " + width);
+        await shot(`home-enter-code-double-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+        await frame();
         const tooMany = "Too many codes for now. Wait a few minutes, then ask for a new one.";
         mock.refuseNextCode(429, tooMany);
         const beforeRefusal = await pressSteady("Send a new code", "One moment…");
         await saidInPlace(tooMany);
         assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after a refusal");
-        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "false");
-        assert.deepEqual(await places(), beforeRefusal, "a refused new code moves nothing at " + width);
+        sameBoxes(await places(), beforeRefusal, "a refused new code moves nothing at " + width);
         await shot(`home-new-code-refused-${width}`);
         const beforeNewCode = await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-3"`);
-        await until('document.querySelector("main div[role=status]").textContent === "New code sent. The older one no longer works."');
+        await slotSays("New code sent. The older one no longer works.");
+        assert.equal(await slotIs(null, "polite"), true, "a notice is announced politely");
         assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after its answer");
         assert.equal(await run("window.pressed.textContent"), "Send a new code");
-        assert.deepEqual(await places(), beforeNewCode, "a new code moves nothing at " + width);
+        sameBoxes(await places(), beforeNewCode, "a new code moves nothing at " + width);
         await shot(`home-new-code-${width}`);
         await fill("input[autocomplete=one-time-code]", code);
         await run(`(() => {
@@ -482,7 +532,7 @@ try {
         await load("?account", '!!document.querySelector("#inns button")');
         await click("main", "Sign out");
         await until(emailReady);
-        await until('document.querySelector("main div[role=status]").textContent === "You’re signed out."');
+        await slotSays("You’re signed out.");
         assert.deepEqual(mock.requests.map(({ action, method, body }) => [action, method, body]), [
           ["session", "GET", ""],
           ["code", "POST", { email }],
@@ -506,7 +556,7 @@ try {
         await until(codeReady);
         await fill("input[autocomplete=one-time-code]", code);
         await click("main", "Continue");
-        await until('document.querySelector("[role=alert]").textContent.includes("That sign-in didn’t finish. Ask for a new code.")');
+        await until('document.querySelector("main .home-account-error")?.textContent === "That sign-in didn’t finish. Ask for a new code."');
         assert.equal(await run(emailReady), true);
         assert.equal(await run('!!document.querySelector("#inns button")'), false);
         assert.deepEqual(await storage(), []);
@@ -529,10 +579,10 @@ try {
           await until(`performance.timeOrigin !== ${prior} && (${ready})`);
         };
         const title = (words) => `document.querySelector("main h1")?.textContent === ${JSON.stringify(words)}`;
-        const cardLook = () => run(`(() => {
+        const cardLook = () => run(`${settled}.then(() => {
           const card = getComputedStyle(document.querySelector(".doorCard")), page = getComputedStyle(document.querySelector("main"));
           return [card.backgroundColor, card.borderRadius, page.backgroundColor, getComputedStyle(document.querySelector("main h1")).fontFamily].join(" | ");
-        })()`);
+        })`);
         const follow = (words) => run(`[...document.querySelectorAll("main a")].find(link => link.textContent === ${JSON.stringify(words)}).click()`);
         await go("/", `location.pathname === "/home" && ${emailReady}`);
         const look = await cardLook();
@@ -560,6 +610,23 @@ try {
         assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
         await fits();
         await shot(`home-signup-new-${width}`);
+        const unreachable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
+        await run("window.pressed = null");
+        const readyCard = await places();
+        await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
+        const leaveInView = () => run(`${pick("main", "Sign out")}.scrollIntoView({ block: "nearest" })`);
+        await leaveInView();
+        const readyCardAtDouble = await places();
+        dropNextAccountAnswer = true;
+        await click("main", "Sign out");
+        await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(unreachable)}`);
+        assert.equal(await slotIs("alert", null), true);
+        await leaveInView();
+        sameBoxes(await places(), readyCardAtDouble, "a failed sign-out moves nothing at twice the size, at " + width);
+        await shot(`home-sign-out-failed-double-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+        sameBoxes(await places(), readyCard, "a failed sign-out moves nothing at " + width);
+        await shot(`home-sign-out-failed-${width}`);
         await pressSteady("Sign out", "One moment…");
         await until(emailReady);
         await fill("input[type=email]", address);
