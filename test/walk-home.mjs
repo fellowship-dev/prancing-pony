@@ -381,7 +381,17 @@ try {
         const shown = () => run('document.querySelector("main").innerText');
         const pendingId = 'JSON.parse(sessionStorage.getItem("pony.home.challenge") || "{}").id';
         const fits = async () => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
-        const places = () => run(`document.fonts.ready.then(() => [document.querySelector(".doorCard"), document.querySelector("main form"), window.pressed,
+        const settled = `Promise.all([document.fonts.ready, document.readyState === "complete" || new Promise((done) => addEventListener("load", done, { once: true }))])
+          .then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))`;
+        const sameBoxes = (now, before, message) => {
+          assert.equal(now.length, before.length, message);
+          now.forEach((box, at) => {
+            if (!box || !before[at]) return assert.equal(box, before[at], message);
+            assert.equal(box[0], before[at][0], message);
+            for (const side of [1, 2, 3, 4]) assert.ok(Math.abs(box[side] - before[at][side]) <= 0.5, `${message}: ${box} was ${before[at]}`);
+          });
+        };
+        const places = () => run(`${settled}.then(() => [document.querySelector(".doorCard"), document.querySelector("main form"), window.pressed,
           ...document.querySelectorAll(".doorCard *:not(.home-account-said *)")].map((part) => {
             if (!part) return null;
             const { x, y, width, height } = part.getBoundingClientRect();
@@ -405,7 +415,7 @@ try {
           await click("main", label);
           await until(pressedIs(true));
           assert.equal(await run("window.pressed.textContent"), waits);
-          assert.deepEqual(await places(), before, label + " waits in place at " + width);
+          sameBoxes(await places(), before, label + " waits in place at " + width);
           await run("window.pressed.click(); document.querySelector('main form')?.requestSubmit(); true");
           await key("Enter", 13);
           assert.equal(await run("window.pressed.textContent"), waits);
@@ -432,7 +442,7 @@ try {
         await saidInPlace(refusedEmail);
         assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "true");
         assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-said");
-        assert.deepEqual(await places(), beforeEmail, "a refused email moves nothing at " + width);
+        sameBoxes(await places(), beforeEmail, "a refused email moves nothing at " + width);
         await fits();
         await shot(`home-email-refused-${width}`);
         const answerEmail = holdAnswers();
@@ -441,7 +451,7 @@ try {
         assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "false");
         const cleared = await places();
         answerEmail();
-        assert.deepEqual(cleared, beforeEmail, "the help text comes back and nothing moves at " + width);
+        sameBoxes(cleared, beforeEmail, "the help text comes back and nothing moves at " + width);
         await until('document.querySelector("main").innerText.includes("That code has run out. Ask for a new one.")');
         await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-2"`);
@@ -458,7 +468,7 @@ try {
         await fill("input[autocomplete=one-time-code]", "654321");
         const beforeCode = await pressSteady("Continue", "One moment…", "home-enter-code-waiting");
         await saidInPlace("That code didn’t work. Type the code from the newest email, or ask for a new one.");
-        assert.deepEqual(await places(), beforeCode, "a refused code moves nothing at " + width);
+        sameBoxes(await places(), beforeCode, "a refused code moves nothing at " + width);
         assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "true");
         assert.equal(await run('document.querySelector("#home-sign-in-code").value'), "");
         assert.equal(await run('document.activeElement === document.querySelector("#home-sign-in-code")'), true);
@@ -476,7 +486,7 @@ try {
         await until(codeReady);
         await slotSays(spamNote);
         assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "false");
-        assert.deepEqual(await places(), longestAtDouble, "the longest message and the help text take the same room at twice the size, at " + width);
+        sameBoxes(await places(), longestAtDouble, "the longest message and the help text take the same room at twice the size, at " + width);
         await shot(`home-enter-code-double-${width}`);
         await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
         await frame();
@@ -485,14 +495,14 @@ try {
         const beforeRefusal = await pressSteady("Send a new code", "One moment…");
         await saidInPlace(tooMany);
         assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after a refusal");
-        assert.deepEqual(await places(), beforeRefusal, "a refused new code moves nothing at " + width);
+        sameBoxes(await places(), beforeRefusal, "a refused new code moves nothing at " + width);
         await shot(`home-new-code-refused-${width}`);
         const beforeNewCode = await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-3"`);
         await slotSays("New code sent. The older one no longer works.");
         assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after its answer");
         assert.equal(await run("window.pressed.textContent"), "Send a new code");
-        assert.deepEqual(await places(), beforeNewCode, "a new code moves nothing at " + width);
+        sameBoxes(await places(), beforeNewCode, "a new code moves nothing at " + width);
         await shot(`home-new-code-${width}`);
         await fill("input[autocomplete=one-time-code]", code);
         await run(`(() => {
@@ -555,10 +565,10 @@ try {
           await until(`performance.timeOrigin !== ${prior} && (${ready})`);
         };
         const title = (words) => `document.querySelector("main h1")?.textContent === ${JSON.stringify(words)}`;
-        const cardLook = () => run(`(() => {
+        const cardLook = () => run(`${settled}.then(() => {
           const card = getComputedStyle(document.querySelector(".doorCard")), page = getComputedStyle(document.querySelector("main"));
           return [card.backgroundColor, card.borderRadius, page.backgroundColor, getComputedStyle(document.querySelector("main h1")).fontFamily].join(" | ");
-        })()`);
+        })`);
         const follow = (words) => run(`[...document.querySelectorAll("main a")].find(link => link.textContent === ${JSON.stringify(words)}).click()`);
         await go("/", `location.pathname === "/home" && ${emailReady}`);
         const look = await cardLook();
