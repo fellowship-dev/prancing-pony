@@ -7,6 +7,8 @@ import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 export const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
 const MINUTE = 60 * 1000;
+// Older connectors must never treat an unfinished recovery as a new agent setup.
+const recoveryKey = (id: string) => id + ":recovery";
 export const INSTALLATION_SECONDS = 365 * 24 * 60 * 60;
 
 type HomeStart = HomeAgentStart & { installation: string };
@@ -305,9 +307,10 @@ export class ConnectorDirectory extends Directory {
     if (start.previousInstallation && this.liveHomeInstallation(start.previousInstallation)) return null;
     return this.ctx.storage.transactionSync(() => {
       const now = Date.now();
-      const existing: HomeSetupRow | undefined = this.sql.exec(
-        "SELECT * FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser = ?", browser,
-      ).toArray()[0];
+      const starts: HomeSetupRow[] = this.sql.exec(
+        "SELECT * FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser IN (?, ?) ORDER BY expires DESC", browser, recoveryKey(browser),
+      ).toArray();
+      const [existing] = starts;
       const resumable = existing && existing.expires > now && !this.grantOf(existing.installation) && (
         existing.phase === "install" ||
         (existing.phase === "approval" && this.signInWaiting(existing.request, now)) ||
@@ -315,28 +318,29 @@ export class ConnectorDirectory extends Directory {
       );
       if (existing && resumable && existing.accountId === start.accountId && existing.name === start.name &&
           existing.runtime === start.runtime && (existing.previousInstallation || "") === (start.previousInstallation || "")) return existing;
-      if (existing) {
-        if (this.liveHomeInstallation(existing.installation)) {
-          this.sql.exec("DELETE FROM connector_home_starts WHERE installation = ?", existing.installation);
+      for (const prior of starts) {
+        if (this.liveHomeInstallation(prior.installation)) {
+          this.sql.exec("DELETE FROM connector_home_starts WHERE installation = ?", prior.installation);
         } else {
-          this.clearHomeStart(existing.installation);
+          this.clearHomeStart(prior.installation);
         }
       }
       const expires = now + 10 * MINUTE;
       this.sql.exec("DELETE FROM connector_home_starts WHERE expires <= ?", now - INSTALLATION_SECONDS * 1000);
       this.sql.exec("DELETE FROM connector_home_activation WHERE expires <= ?", now);
       this.sql.exec(`DELETE FROM connector_home_recoveries WHERE installation NOT IN
-        (SELECT installation FROM connector_home_starts UNION SELECT installation FROM connector_home_activation)`);
+        (SELECT installation FROM connector_home_starts) AND NOT EXISTS (
+          SELECT 1 FROM connector_home_activation WHERE installation = connector_home_recoveries.installation || ':recovery')`);
       const installation = "app-" + randomHex(10);
       this.sql.exec(`INSERT INTO connector_home_starts (browser, installation, accountId, name, runtime, request, expires)
-        VALUES (?, ?, ?, ?, ?, '', ?)`, browser, installation, start.accountId, start.name, start.runtime, expires);
+        VALUES (?, ?, ?, ?, ?, '', ?)`, start.previousInstallation ? recoveryKey(browser) : browser, installation, start.accountId, start.name, start.runtime, expires);
       if (start.previousInstallation) this.sql.exec("INSERT INTO connector_home_recoveries VALUES (?, ?)", installation, start.previousInstallation);
       return { ...start, installation, expires, request: "", appName: "", phase: "install" };
     });
   }
 
   homeSetup(browser: string, accountId: string): HomeSetupRow | undefined {
-    if (browser) return this.sql.exec("SELECT * FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser = ? AND accountId = ?", browser, accountId).toArray()[0];
+    if (browser) return this.sql.exec("SELECT * FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser IN (?, ?) AND accountId = ? ORDER BY expires DESC", browser, recoveryKey(browser), accountId).toArray()[0];
   }
 
   homeCodePending(installation: string, now: number): boolean {
@@ -347,11 +351,11 @@ export class ConnectorDirectory extends Directory {
     return this.ctx.storage.transactionSync(() => {
       const now = Date.now();
       const start: HomeSetupRow | undefined = this.sql.exec(
-        "SELECT * FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser = ? AND expires > ? AND phase != 'denied'", browser, now,
+        "SELECT * FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser IN (?, ?) AND expires > ? AND phase != 'denied' ORDER BY expires DESC", browser, recoveryKey(browser), now,
       ).toArray()[0];
       if (!start || this.grantOf(start.installation)) return;
       if (start.phase === "approved" && this.homeCodePending(start.installation, now)) return;
-      this.sql.exec("UPDATE connector_home_starts SET request = ?, appName = ?, phase = 'approval' WHERE browser = ?", request, appName, browser);
+      this.sql.exec("UPDATE connector_home_starts SET request = ?, appName = ?, phase = 'approval' WHERE installation = ?", request, appName, start.installation);
       return start;
     });
   }
@@ -362,8 +366,8 @@ export class ConnectorDirectory extends Directory {
     return this.ctx.storage.transactionSync(() => {
       const now = Date.now();
       const start: HomeStart | undefined = this.sql.exec(
-        "SELECT installation, accountId, name, runtime, previousInstallation FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser = ? AND request = ? AND accountId = ? AND expires > ? AND phase = 'approval'",
-        browser, requestHash, accountId, now,
+        "SELECT installation, accountId, name, runtime, previousInstallation FROM connector_home_starts LEFT JOIN connector_home_recoveries USING (installation) WHERE browser IN (?, ?) AND request = ? AND accountId = ? AND expires > ? AND phase = 'approval'",
+        browser, recoveryKey(browser), requestHash, accountId, now,
       ).toArray()[0];
       const request = start && this.signInWaiting(requestHash, now);
       if (!request || request.resource !== mcpDoorAt(this.env.CONNECTOR_ORIGIN)) return null;
@@ -379,7 +383,7 @@ export class ConnectorDirectory extends Directory {
       this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
       this.sentBackWithACode(request, installation, codeHash, now);
       this.sql.exec("UPDATE connector_home_starts SET request = '', phase = 'approved' WHERE installation = ?", installation);
-      this.sql.exec("INSERT OR REPLACE INTO connector_home_activation VALUES (?, ?, ?, ?, ?, ?)", installation,
+      this.sql.exec("INSERT OR REPLACE INTO connector_home_activation VALUES (?, ?, ?, ?, ?, ?)", start.previousInstallation ? recoveryKey(installation) : installation,
         browser, accountId, start.name, start.runtime, now + 10 * MINUTE);
       return addressToGoBackTo(back, issuer, { code });
     });
@@ -387,17 +391,22 @@ export class ConnectorDirectory extends Directory {
 
   private clearHomeStart(installation: string): void {
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
-    this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
+    this.sql.exec("DELETE FROM connector_home_activation WHERE installation IN (?, ?)", installation, recoveryKey(installation));
     this.sql.exec("DELETE FROM connector_home_starts WHERE installation = ?", installation);
+  }
+
+  private pendingHomeActivation(installation: string, now: number): (HomeAgentStart & { browser: string }) | undefined {
+    return this.sql.exec(`SELECT accountId, name, runtime, browser, previousInstallation
+      FROM connector_home_activation LEFT JOIN connector_home_recoveries AS recovery ON recovery.installation = ?
+      WHERE connector_home_activation.installation IN (?, ?) AND expires > ?`,
+      installation, installation, recoveryKey(installation), now).toArray()[0];
   }
 
   private tradeCode(asked: Exchange) {
     return this.ctx.storage.transactionSync(() => {
       const now = Date.now();
       const refusal = this.exchangeCodeWithAdmission({ ...asked, now }, (installation) => {
-        const pending = this.sql.exec(
-          "SELECT browser FROM connector_home_activation WHERE installation = ? AND expires > ?", installation, now,
-        ).toArray()[0];
+        const pending = this.pendingHomeActivation(installation, now);
         const connection = this.agentConnection(installation);
         if (!(pending && homeBinding(this.env)) && !(connection && pluginHomeBinding(this.env))) return;
         if (this.grantOf(installation)) return;
@@ -408,7 +417,7 @@ export class ConnectorDirectory extends Directory {
         const expires = now + INSTALLATION_SECONDS * 1000;
         this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, pending?.browser ?? connection?.browser,
           new URL(asked.clientId).hostname, expires);
-        this.sql.exec("UPDATE connector_home_activation SET expires = ? WHERE installation = ?", expires, installation);
+        this.sql.exec("UPDATE connector_home_activation SET expires = ? WHERE installation IN (?, ?)", expires, installation, recoveryKey(installation));
       });
       return refusal;
     });
@@ -418,10 +427,7 @@ export class ConnectorDirectory extends Directory {
     const home = homeBinding(this.env);
     if (!home) return;
     await this.lock(installation + ":home-consent", async () => {
-      const pending: HomeStart | undefined = this.sql.exec(
-        "SELECT installation, accountId, name, runtime, previousInstallation FROM connector_home_activation LEFT JOIN connector_home_recoveries USING (installation) WHERE installation = ? AND expires > ?",
-        installation, Date.now(),
-      ).toArray()[0];
+      const pending = this.pendingHomeActivation(installation, Date.now());
       if (!pending) return;
       const grant = this.liveHomeInstallation(installation);
       if (!grant) return;
@@ -434,7 +440,7 @@ export class ConnectorDirectory extends Directory {
             ? await home.restoreAgent(pending, installationGrant)
             : await home.activateAgent(pending, installationGrant);
           if (activated) {
-            this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
+            this.sql.exec("DELETE FROM connector_home_activation WHERE installation IN (?, ?)", installation, recoveryKey(installation));
           }
         };
         if (pending.previousInstallation) await this.lock(pending.previousInstallation + ":home-consent", activate);
@@ -479,9 +485,7 @@ export class ConnectorDirectory extends Directory {
     return this.lock(installation + ":home-consent", async () => {
       const home = homeBinding(this.env);
       const kept = this.homeInstallation(browser, installation);
-      if (!home || !kept || this.sql.exec(
-        "SELECT 1 FROM connector_home_activation WHERE installation = ?", installation,
-      ).toArray()[0]) return null;
+      if (!home || !kept || this.pendingHomeActivation(installation, Date.now())) return null;
       const response = await home.manageAgent(request, kept);
       if (this.homeInstallation(browser, installation)) return response;
       await this.clearLinkedHomeInstallation(installation);
@@ -495,7 +499,7 @@ export class ConnectorDirectory extends Directory {
     if (!installation) return this.tradeCode(asked);
     return this.lock(installation + ":home-consent", async () => {
       const untraded = this.unexpiredCode(asked.codeHash, asked.now ?? Date.now())?.code_challenge;
-      const pending = untraded && this.sql.exec("SELECT 1 FROM connector_home_activation WHERE installation = ?", installation).toArray()[0];
+      const pending = untraded && this.pendingHomeActivation(installation, Date.now());
       if (pending && !await homeBinding(this.env)?.chatEnabled().catch(() => false)) {
         return { oauthError: "invalid_grant", description: "Agent setup is unavailable." };
       }
@@ -518,7 +522,7 @@ export class ConnectorDirectory extends Directory {
   }
 
   private async clearLinkedHomeInstallation(installation: string): Promise<void> {
-    this.sql.exec("DELETE FROM connector_home_activation WHERE installation = ?", installation);
+    this.sql.exec("DELETE FROM connector_home_activation WHERE installation IN (?, ?)", installation, recoveryKey(installation));
     try {
       const plugin = this.agentConnection(installation);
       await (homeBinding(this.env) ?? pluginHomeBinding(this.env))?.endInstallation(
@@ -586,7 +590,7 @@ export class ConnectorDirectory extends Directory {
         : !this.signInWaiting(request, now) || !this.sql.exec("SELECT 1 FROM connector_requests WHERE request = ? AND browser = ? AND expires > ?", request, browser, now).toArray()[0]) return null;
       if (request) {
         this.sql.exec("DELETE FROM connector_agent_signins WHERE request = ? AND approved = 0", request);
-        const start = this.sql.exec("SELECT installation FROM connector_home_starts WHERE browser = ? AND request = ?", browser, request).toArray()[0];
+        const start = this.sql.exec("SELECT installation FROM connector_home_starts WHERE browser IN (?, ?) AND request = ?", browser, recoveryKey(browser), request).toArray()[0];
         if (start) this.clearHomeStart(start.installation);
       }
       this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND request = ? AND workspace = ?)", now, installation, request, route.id);

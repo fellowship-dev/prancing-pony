@@ -60,7 +60,7 @@ export function disconnectedAgentHelp(agent: OwnedAgent): string {
     return `${agent.name} doesn’t have access to Personal chats. Open My Agents to review chat access.`;
   if (agent.canReconnect) return `Reconnect ${agent.name} from My Agents to chat again.`;
   if (agent.reconnectFromOriginalBrowser) return `Open My Agents in the browser where you approved ${runtimeNames[agent.runtime]}, then choose Reconnect to Personal chats.`;
-  return `The ${runtimeNames[agent.runtime]} sign-in for ${agent.name} has ended. You can still read existing chats.`;
+  return `The ${runtimeNames[agent.runtime]} sign-in for ${agent.name} has ended. Choose Sign in again in My Agents to reconnect it.`;
 }
 
 interface AttemptTarget {

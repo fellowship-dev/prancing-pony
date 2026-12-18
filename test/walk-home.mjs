@@ -793,14 +793,43 @@ try {
           return result;
         };
         await tool("list_workspaces");
-        await until('document.querySelector("main").innerText.includes("Approval saved. Return to Codex to finish connecting.")');
+        const account = await service.signIn(firstAddress);
+        const [{ installation: initialInstallation }] = service.directory.homeAgentsFor(account.accountId);
+        const installs = service.edge.DIRECTORY.get("directory").sql;
+        const initialExpiry = installs.exec("SELECT expires FROM connector_installations WHERE installation = ?", initialInstallation).toArray()[0].expires;
+        assert.deepEqual((await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms, []);
+        installs.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", initialInstallation);
+        try {
+          const ended = "sign-in for Walk agent " + width + " has ended.";
+          const advice = "Choose Sign in again in My Agents to reconnect it.";
+          await visit("?pane=chats", ready);
+          await showNavigation();
+          await click("#rooms", "Pony welcome");
+          await until(`document.querySelector(".home-welcome")?.textContent.includes(${JSON.stringify(ended)})`);
+          assert.match(await run('document.querySelector(".home-welcome").textContent'), new RegExp(advice));
+          assert.doesNotMatch(await run('document.querySelector(".home-welcome").textContent'), /existing chats/i);
+          await shot(`home-expired-empty-welcome-${width}`);
+          await showNavigation();
+          await click("#rooms", "New chat");
+          await until(`document.querySelector(".home-new-chat").textContent.includes(${JSON.stringify(ended)})`);
+          assert.match(await run('document.querySelector(".home-new-chat").textContent'), new RegExp(advice));
+          assert.doesNotMatch(await run('document.querySelector(".home-new-chat").textContent'), /existing chats/i);
+          await shot(`home-expired-empty-picker-${width}`);
+          await click(".home-new-chat", "Open My Agents");
+          await until(`!!${pick(".home-agent-list", "Sign in again")}`);
+          assert.match(await run('document.querySelector(".home-agent-list").textContent'), new RegExp(advice));
+          assert.doesNotMatch(await run('document.querySelector(".home-agent-list").textContent'), /existing chats/i);
+          await shot(`home-expired-empty-card-${width}`);
+        } finally {
+          installs.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", initialExpiry, initialInstallation);
+        }
+        await visit("?pane=agents", 'document.querySelector("main").innerText.includes("Approval saved. Return to Codex to finish connecting.")');
         assert.equal(await run('document.querySelector("main").innerText.includes("Send a hello")'), false);
         await tool("hello", { workspace: "home" });
         await until(`!!${pick(".home-agents", "Send a hello")}`);
         await act(".home-agents", "Send a hello");
         await until('document.querySelector("main").innerText.includes("Waiting for your agent to reply")');
 
-        const account = await service.signIn(firstAddress);
         const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms;
         const [question] = (await (await service.call("conversations/read", account.cookie, { room: agentRoom, peek: true })).json()).messages;
         const reply = "Hello from the fixture agent";
