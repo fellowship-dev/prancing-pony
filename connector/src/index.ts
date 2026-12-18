@@ -648,7 +648,7 @@ export default {
             ...(restoring ? { restoreAgentId: restoring.id } : {}),
             id: await sha256(installation), runtime, name, expiresAt: expires, appName,
             phase: expired ? "expired" : phase, endpoint: url.origin + "/mcp",
-            agentId: state?.live ? agent?.id : undefined,
+            agentId: state?.live || expired ? agent?.id : undefined,
           } });
         }
         if (url.pathname === "/api/home/agents" && request.method === "GET" && !url.search) {

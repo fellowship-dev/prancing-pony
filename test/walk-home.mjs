@@ -223,7 +223,7 @@ try {
           if (await run(expression)) return;
           await new Promise((done) => setTimeout(done, 50));
         }
-        const shown = await run('document.body?.innerText.slice(0, 160) || ""');
+        const shown = await run('document.body?.innerText.slice(0, 800) || ""');
         throw new Error("Home walk did not render: " + expression + ". Page: " + shown);
       };
       const load = async (query = "", ready = '!!document.querySelector("#inns button")') => {
@@ -817,6 +817,7 @@ try {
           await shot(`home-expired-empty-picker-${width}`);
           await click(".home-new-chat", "Open My Agents");
           await until(`!!${pick(".home-agent-list", "Sign in again")}`);
+          assert.doesNotMatch(await run('document.querySelector("main").textContent'), /Resume setup for Walk agent/);
           assert.match(await run('document.querySelector(".home-agent-list").textContent'), new RegExp(advice));
           assert.doesNotMatch(await run('document.querySelector(".home-agent-list").textContent'), /existing chats/i);
           await shot(`home-expired-empty-card-${width}`);
@@ -916,6 +917,8 @@ try {
           await until('document.querySelector(".home-agent-list")?.textContent.includes("has ended")');
           assert.equal(await run('!!document.querySelector("dialog[open]")'), false);
           assert.equal(await run(`!!${pick(".home-agent-list", "Reconnect to Personal chats")}`), false);
+          await until(`!!${pick(".home-agent-list", "Sign in again")} &&
+            !document.querySelector(".home-pane").getAnimations().some(animation => animation.playState === "running")`);
           await click(".home-agent-list", "Sign in again");
           await until('document.querySelector("dialog[open] .home-open-codex") !== null');
           assert.equal(await run('document.querySelector("dialog[open] input") === null'), true);

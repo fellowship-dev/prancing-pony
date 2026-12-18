@@ -216,6 +216,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     }
   }
 
+  const expiredAgentSetup = setup?.phase === "expired" && !!(setup.agentId || setup.restoreAgentId);
   const linked = setup?.agentId ? agents?.find(({ id }) => id === setup.agentId) : undefined;
   const connected = linked?.grants.some(({ id, status }) => id === workspace.id && status === "connected");
   const chatId = linked?.chatId;
@@ -228,7 +229,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   let displayed: AgentSetup = { view: "list" };
   if (view === "picker") displayed = { view, workspace, ...(excludeRuntime ? { anotherRuntime: true, excludeRuntime } : {}) };
   if (view === "name") displayed = { view: "setup", workspace, runtime, progress: { phase: "install" } };
-  if (view === "resume" && setup && attempt) {
+  if (view === "resume" && setup && attempt && !expiredAgentSetup) {
     const note = Date.now() >= setup.expiresAt - 9 * minute
       ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
       : "Waiting for the agent app to request approval in this browser.";
@@ -262,7 +263,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   return <>
     {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}
     {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}
-    {view === "list" && setup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
+    {view === "list" && setup && !expiredAgentSetup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
     {view === "list" && reconnect && <section class="home-content home-agent-card" aria-label="Reconnect to Personal chats">
       <h3>Reconnect to Personal chats</h3>
       <p>Agent: {reconnect.name}</p><p>App: {reconnect.appName}</p><p>Workspace: Personal chats</p>
