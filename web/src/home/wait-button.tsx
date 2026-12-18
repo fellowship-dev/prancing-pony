@@ -10,12 +10,13 @@ interface WaitButtonProps {
   waiting: boolean;
   blocked?: boolean;
   onPress?(): void;
+  buttonRef?: Ref<HTMLButtonElement> | undefined;
 }
 
 const ONE_MOMENT = "One moment…";
 
-export function WaitButton({ says, waits = ONE_MOMENT, kind, wide, className, submits, waiting, blocked, onPress }: WaitButtonProps) {
-  return <button type={submits ? "submit" : "button"} class={className ? "pony-button home-wait " + className : "pony-button home-wait"}
+export function WaitButton({ says, waits = ONE_MOMENT, kind, wide, className, submits, waiting, blocked, onPress, buttonRef }: WaitButtonProps) {
+  return <button ref={buttonRef} type={submits ? "submit" : "button"} class={className ? "pony-button home-wait " + className : "pony-button home-wait"}
     data-kind={kind} data-wide={wide ? "" : undefined} disabled={blocked && !waiting}
     aria-disabled={waiting || undefined} data-reserve={waiting ? says : waits} onClick={(event) => {
       if (waiting) event.preventDefault();

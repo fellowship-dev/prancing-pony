@@ -211,6 +211,9 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   const chatId = linked?.chatId;
   const recoveryAgentId = setup && recoveryRemaining > 0 && !connected &&
     (setup.phase === "install" || setup.phase === "approval" || setup.phase === "approved") ? setup.restoreAgentId : undefined;
+  const expiredRecovery = !!setup?.restoreAgentId && (setup.phase === "expired" ||
+    (!setup.agentId && setup.phase !== "denied" && recoveryRemaining <= 0));
+  const cardRecoveryId = recoveryAgentId ?? (expiredRecovery ? setup?.restoreAgentId : undefined);
   const exchange = connected && history?.chatId === chatId ? history : null;
   const { prompt, reply } = exchange ?? {};
   const attempt = setup && { id: setup.id, runtime: setup.runtime, agent: { id: linked?.id ?? setup.id, name: setup.name },
@@ -222,7 +225,6 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   if (view === "resume" && setup && attempt && (!expiredAgentSetup || openRecovery)) {
     const note = waitingForSignIn(setup, resumedRecovery);
     const expiresIn = recoveryAgentId ? remainingSetupMessage(recoveryRemaining) : undefined;
-    const expiredRecovery = !!setup.restoreAgentId && (setup.phase === "expired" || (setup.phase === "install" && recoveryRemaining <= 0));
     const instructions = expiredRecovery ? undefined : chatSetupInstructions(setup);
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(setup.restoreAgentId ? { existingAgent: { id: setup.restoreAgentId, name: setup.name } } : {}),
@@ -276,7 +278,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       onCloseSetup={() => { leaveSetup(); setView("list"); }}
       onCopy={(value) => navigator.clipboard.writeText(value)}
       onResume={restart} onOpenChat={onChat}
-      {...(recoveryAgentId ? { pendingRecovery: { agentId: recoveryAgentId, resume: resumeRecovery } } : {})}
+      {...(cardRecoveryId ? { cardRecovery: { agentId: cardRecoveryId, expired: expiredRecovery, run: expiredRecovery ? restart : resumeRecovery } } : {})}
       onReconnect={prepare} onStartChatAccess={startChatAccess} onDisconnect={async (target) => {
         const owned = (agents ?? knownAgents)?.find(({ id }) => id === target.agentId);
         if (!owned?.grants.some(({ id, workspace }) => id === target.grantId && workspace.id === target.workspaceId)) {

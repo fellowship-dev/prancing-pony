@@ -1102,17 +1102,48 @@ try {
         assert.deepEqual(await run('fetch("/api/home/agents").then(response => response.json()).then(({ agents }) => agents.map(({ id, grants }) => ({ id, grants })))'),
           [{ id: returningId, grants: [] }]);
         await shot(`home-enable-personal-chats-lost-response-${width}`);
-        await run(`(() => {
+        const expireRecovery = () => run(`(() => {
           Date.now = () => ${restarted.expiresAt} + 1;
           document.dispatchEvent(new Event("visibilitychange"));
           return true;
         })()`);
+        const restoreRecoveryClock = () => run("window.restoreFixtureClock(); document.dispatchEvent(new Event('visibilitychange')); true");
+        await expireRecovery();
         await until(`!!${pick("dialog", "Start a new setup")}`);
         assert.match(await run('document.querySelector("dialog").textContent'), /This setup has expired. Start a new setup, then open Codex/);
         assert.equal(await run(existingDialog), false);
         assert.equal(existingStarts.length, startsBefore + 2, "expiry does not start another setup");
         await shot(`home-recovery-expired-${width}`);
-        await run("window.restoreFixtureClock(); true");
+        await restoreRecoveryClock();
+        await until(existingDialog);
+        await click("dialog", "Close setup");
+        await until(`document.activeElement === ${resumeAction}`);
+        const expiredAction = pick(".home-agent-list .home-agent-card", "Start a new setup");
+        await run("window.focusedRecoveryAction = document.activeElement; true");
+        await expireRecovery();
+        await until(`!!${expiredAction}`);
+        assert.equal(await run(`document.activeElement === window.focusedRecoveryAction && document.activeElement === ${expiredAction}`), true);
+        assert.equal(await run('document.querySelector(".home-agent-card [role=status]").textContent'), "This setup has expired.");
+        assert.equal(await run(enableChats), false);
+        await shot(`home-recovery-expired-card-${width}`);
+
+        await restoreRecoveryClock();
+        await until(`!!${resumeAction}`);
+        const addAgent = pick(".home-agent-inventory", "Connect an agent");
+        await run(`${addAgent}.focus(); true`);
+        await expireRecovery();
+        await until(`!!${expiredAction}`);
+        assert.equal(await run(`document.activeElement === ${addAgent}`), true, "expiry leaves focus elsewhere alone");
+        assert.equal(existingStarts.length, startsBefore + 2, "closed expiry does not start setup");
+        await click(".home-agent-list .home-agent-card", "Start a new setup");
+        await restoreRecoveryClock();
+        await until(existingDialog);
+        const { setup: afterExpiry } = await readBack();
+        assert.notEqual(afterExpiry.id, restarted.id);
+        assert.equal(afterExpiry.restoreAgentId, returningId);
+        assert.equal(existingStarts.length, startsBefore + 3, "the explicit action starts exactly one replacement");
+        assert.deepEqual(await run('fetch("/api/home/agents").then(response => response.json()).then(({ agents }) => agents.map(({ id, grants }) => ({ id, grants })))'),
+          [{ id: returningId, grants: [] }]);
         await click("dialog", "Close setup");
         await click("main", "Sign out");
         await until(emailReady);
