@@ -284,6 +284,8 @@ try {
     await onScreen("document.querySelector('dialog[open] img.runtime-custom')?.naturalWidth === 576", "the shared picker loads the Custom runtime artwork");
     assert.equal(await call("document.querySelector('dialog[open] #agent-guided-title').textContent"), "Where does your agent run?");
     assert.equal(await call(`new Set([...document.querySelectorAll('dialog .runtime-card')].map(card => card.offsetHeight)).size`), 1, "runtime tiles share a height");
+    assert.equal(await call(`[...document.querySelectorAll('dialog .runtime-card')].every(card =>
+      card.offsetHeight <= 120 && card.getBoundingClientRect().bottom <= innerHeight)`), true, "all runtime tiles fit on the picker without scrolling");
     await captureOnboarding("choose", "chat", width, height);
     await click("dialog button", "Codex");
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
