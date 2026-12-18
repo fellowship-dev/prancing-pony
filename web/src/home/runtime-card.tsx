@@ -4,10 +4,10 @@ export type AgentRuntime = "codex" | "claude-code" | "other";
 export const runtimeNames = { codex: "Codex", "claude-code": "Claude Code", other: "Custom runtime" } as const;
 
 const runtimes = [
-  { id: "codex", name: runtimeNames.codex, publisher: "OpenAI" },
-  { id: "claude-code", name: runtimeNames["claude-code"], publisher: "Anthropic" },
-  { name: "Dots", publisher: "OpenAI" },
-  { name: "Duet", publisher: "Anthropic" },
+  { id: "codex", name: runtimeNames.codex, publisher: "OpenAI", mark: "codex" },
+  { id: "claude-code", name: runtimeNames["claude-code"], publisher: "Anthropic", mark: "claude-code" },
+  { name: "Dots", publisher: "OpenAI", mark: "dots" },
+  { name: "Duet", publisher: "Anthropic", mark: "duet" },
   { id: "other", name: runtimeNames.other, publisher: "Use your own app", image: "/app/custom-runtime.webp" },
 ] as const;
 
@@ -23,6 +23,7 @@ export function RuntimePicker({ available, excluded, onChoose, buttonRef }: {
       if (id && id === excluded) return null;
       const enabled = id !== undefined && available.includes(id);
       const content = <>
+        {"mark" in card && <img class="runtime-mark" src={`/app/runtime-marks/${card.mark}.png`} alt="" width="44" height="44" />}
         {"image" in card && <img class="runtime-custom" src={card.image} alt="" width="576" height="384" />}
         <strong>{card.name}</strong>
         <small>{enabled ? card.publisher : "Setup unavailable"}</small>

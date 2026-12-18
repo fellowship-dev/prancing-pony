@@ -1,6 +1,7 @@
 import { store } from './server.js';
 import ponyMark from 'pony:account-mark';
 import customRuntime from 'pony:custom-runtime';
+import runtimeMarks from 'pony:runtime-marks';
 
 export async function openHome(mock) {
   const missing = window.fetch;
@@ -18,6 +19,7 @@ export async function openHome(mock) {
   const images = {
     '/pony-horseshoe.svg': ponyMark,
     '/app/custom-runtime.webp': customRuntime,
+    ...runtimeMarks,
   };
   new MutationObserver(() => {
     for (const image of root.querySelectorAll('img')) {

@@ -43,7 +43,7 @@ stateDiagram-v2
 | `onboard.email` and `onboard.code` | Waiting text stays inside the disabled action, without shifting the card. Use a fresh mailbox alias that receives real email. |
 | `onboard.profile` | A first-time person chooses and sees their own username. Returning owners retain their profile. |
 | `onboard.agents` | My Agents is selected, with no chat highlighted. The rail offers **Start a workspace**. An enabled Chats section remains available in the same shell. |
-| `onboard.choose` | The modal has an X and the Choose, Configure, Activate steps. Use the shared runtime catalogue. Offer only the setups the current account can complete. Show the approved Custom artwork. |
+| `onboard.choose` | The modal has an X and the Choose, Configure, Activate steps. Use the shared runtime catalogue. Offer only the setups the current account can complete. Show the vendor marks and the approved Custom artwork. |
 | `onboard.configure` | A single visible action starts Codex sign-in. Codex generates the request. The native Desktop path must be confirmed from a clean eligible profile. |
 | `onboard.approve` | Explain why the owner is here before asking for a name. Show the agent, destination and specific access. The owner performs approval on a separate page using the same design system. |
 | `onboard.wait` | Keep the setup visible across the browser handoff. Read back the exact agent and grant automatically. Closing the modal returns to My Agents, where pending or connected state remains visible. |
@@ -51,3 +51,14 @@ stateDiagram-v2
 | `onboard.first_reply` | The owner sees the reply in the same conversation, from the agent they just approved. |
 
 A clean-profile staging tester walks the full sequence without instructions from the team, opening MCP settings, using Terminal, or reloading a page. Record the native sign-in trigger, clicks, screen transitions, where the person pauses, the consent scope, the check-in, and the stored reply. Walk the actual phone viewport. Compare the live staging baseline with the proposal built from the app components before presenting the change for review.
+
+## Runtime picker artwork
+
+The picker ships the following publisher-provided PNGs. Pony scales the images proportionately and uses them to identify each runtime. The artwork does not imply endorsement.
+
+| Runtime | Original artwork | SHA-256 |
+| --- | --- | --- |
+| Codex | [Blossom from the Codex product page](https://chatgpt.com/codex/) · [PNG](https://images.ctfassets.net/8su2tbn87fck/37ep8OPlSuUYpcTFkkW9NO/1a6381ac6612a83ec6d07b3fac5c5228/Blossom_4k_Icon_1.png?fm=png&w=250) | `deae2c28f2974ae24d93b4132b23865c10daa07cef2a757c4acf07dc40054be5` |
+| Claude Code | [Anthropic's Claude Code extension icon, v2.1.351](https://open-vsx.org/api/Anthropic/claude-code/alpine-arm64/2.1.351/file/claude-logo.png) | `e8dba9ae740e482533638ba1f4a45f6dc79cf0695428977f085d210781ae094b` |
+| Dots | [Blossie example avatar from the Dots product page](https://chatgpt.com/dots/) · [PNG](https://images.ctfassets.net/8su2tbn87fck/3rbiYW92skiqHDD1vCpFgQ/855e637ffb8a0366eacefa9f11b671bd/blossie-portrait-3d.png?fm=png&w=328) | `01c2a1a581c7e861dc67410c59b72ae6f7bbed6a733e8949e8638bb8ab1367ee` |
+| Duet | [Anthropic's Google Play listing](https://play.google.com/store/apps/details?id=com.anthropic.aibo) · [PNG](https://play-lh.googleusercontent.com/romrunMZudij577r7dfBKzPBVZdF7MvT-OzJr-aHXf9W3Nm3pVYcnSWu3wD_EAo1nRW5HJHL9erJxOtSaDvjibQ=w240-h480) | `a698d805337c9215c355f5217f73508994687a8b93eac411fb1555b463ceccdf` |

@@ -32,6 +32,7 @@ await build({
 
 if (home) {
   cpSync(at("connector/assets/custom-runtime.webp"), at(output + "/app/custom-runtime.webp"));
+  cpSync(at("connector/assets/runtime-marks"), at(output + "/app/runtime-marks"), { recursive: true });
   const page = readFileSync(at("docs/index.html"), "utf8");
   const end = page.indexOf("</head>");
   if (end < 0) throw new Error("The Home build needs the Pony page head.");

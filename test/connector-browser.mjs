@@ -281,6 +281,22 @@ try {
       ["Codex", "Claude Code", "Dots", "Duet", "Custom runtime"]);
     assert.deepEqual(await call(`[...document.querySelectorAll("dialog[open] .pony-card.runtime-pending strong")].map((label) => label.textContent)`),
       ["Dots", "Duet"]);
+    await onScreen(`(() => {
+      const marks = [...document.querySelectorAll('dialog[open] img.runtime-mark')];
+      return marks.length === 4 && marks.every(mark => mark.naturalWidth > 0);
+    })()`, "the shared picker loads all four vendor marks");
+    assert.deepEqual(await call(`[...document.querySelectorAll('dialog[open] img.runtime-mark')].map(mark => [
+      mark.parentElement.querySelector('strong').textContent,
+      new URL(mark.src).pathname,
+      mark.naturalWidth,
+      mark.naturalHeight,
+      mark.alt,
+    ])`), [
+      ["Codex", "/app/runtime-marks/codex.png", 250, 250, ""],
+      ["Claude Code", "/app/runtime-marks/claude-code.png", 256, 256, ""],
+      ["Dots", "/app/runtime-marks/dots.png", 328, 328, ""],
+      ["Duet", "/app/runtime-marks/duet.png", 240, 240, ""],
+    ]);
     await onScreen("document.querySelector('dialog[open] img.runtime-custom')?.naturalWidth === 576", "the shared picker loads the Custom runtime artwork");
     assert.equal(await call("document.querySelector('dialog[open] #agent-guided-title').textContent"), "Where does your agent run?");
     assert.equal(await call(`new Set([...document.querySelectorAll('dialog .runtime-card')].map(card => card.offsetHeight)).size`), 1, "runtime tiles share a height");
