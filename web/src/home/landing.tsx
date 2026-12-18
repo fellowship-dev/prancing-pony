@@ -1,8 +1,8 @@
 import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { HomeRequestError, homeRequest } from "./api.ts";
 import { AgentConnections } from "./agent-connections.tsx";
-import { runtimeNames, type OwnedAgent } from "./agents.tsx";
+import { disconnectedAgentHelp, runtimeNames, type OwnedAgent } from "./agents.tsx";
 import { HomeAccountGate, accountUnavailable } from "./account.tsx";
 import { PonyProfileSetup, ResumeAgentConnect } from "./agent-profile.tsx";
 import { ManagementAgents, clearManagementSetup } from "./management-agents.tsx";
@@ -28,11 +28,12 @@ async function homeAgents(signal: AbortSignal): Promise<OwnedAgent[]> {
   return agents;
 }
 
-async function loadParticipants(signal: AbortSignal): Promise<HomeParticipant[]> {
+async function loadParticipants(signal: AbortSignal, update: (agents: OwnedAgent[]) => void): Promise<HomeParticipant[]> {
   const [{ members }, agents] = await Promise.all([
     homeRequest<{ members: { nick: string }[] }>("conversations/workspace_members", signal, {}),
     homeAgents(signal),
   ]);
+  if (!signal.aborted) update(agents);
   const eligible = new Set(members.map(({ nick }) => nick));
   return agents.filter(({ id, grants }) => eligible.has(id) &&
       grants.some(({ id: grant, status }) => grant === "home" && status === "connected"))
@@ -94,6 +95,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
 }) {
   const [chats, setChats] = useState<HomeChat[] | null>(null);
   const [knownAgents, setKnownAgents] = useState<OwnedAgent[] | null>(null);
+  const chatParticipants = useCallback((signal: AbortSignal) => loadParticipants(signal, setKnownAgents), []);
   const [speakerNames, setSpeakerNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -177,11 +179,13 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
 
   const selected = chats?.find(({ id }) => id === requested);
   const firstAgent = knownAgents?.length === 0;
+  const disconnected = knownAgents?.find(({ grants }) => grants.some(({ id, status }) => id === "home" && status === "disconnected"));
+  const connectionHelp = disconnected ? disconnectedAgentHelp(disconnected) : "Open My Agents to check your connections before starting a chat.";
   const welcomeIntro = workspace ? `You joined ${workspace.name}.`
     : firstAgent ? "Connect an agent to get started."
     : !knownAgents ? "Open My Agents to see your connections."
     : knownAgents.some(({ grants }) => grants.some(({ id, status }) => id === "home" && status === "connected"))
-      ? "Start a new chat to talk to your agent." : "Open My Agents to check your connections before starting a chat.";
+      ? "Start a new chat to talk to your agent." : connectionHelp;
   const accountOnly = signupOnly && !pluginConnect;
   const title = accountOnly ? "Account" : section === "friends" ? "Friends" : section === "agents" ? "My Agents" : draft ? "New chat" : selected?.name ?? "Chats";
   return <div id="app" class="home-app">
@@ -213,8 +217,9 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
       </div> : signOutError && <p class="home-content" role="alert">{signOutError}</p>}
       {signupOnly && !workspaceLink && askedWorkspace() &&
         <p class="home-content" role="status">Invitations can’t be opened from this account. Open the link the workspace sent you.</p>}
-      {!signupOnly && <NewChat active={draft} loadParticipants={loadParticipants} openGroup={openGroup} sendMessage={sendMessage}
-        onConnect={() => openSection("agents", "picker")} onCancel={() => {
+      {!signupOnly && <NewChat active={draft} loadParticipants={chatParticipants} openGroup={openGroup} sendMessage={sendMessage}
+        {...(!firstAgent ? { emptyState: { detail: connectionHelp, action: "Open My Agents" } } : {})}
+        onConnect={() => openSection("agents", firstAgent ? "picker" : "list")} onCancel={() => {
           openSection("chats");
           heading.current?.focus();
         }} onSent={(chat) => {

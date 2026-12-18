@@ -23,6 +23,7 @@ export interface OwnedAgent {
   runtime: AgentRuntime;
   chatId?: string;
   canReconnect?: boolean;
+  reconnectFromOriginalBrowser?: boolean;
   managementStatus?: string;
   canDisconnect?: boolean;
   grants: readonly AgentGrant[];
@@ -52,6 +53,12 @@ export type AgentSetup =
       instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt"; openCodex?: string; endpoint?: string };
       progress: AgentProgress;
     };
+
+export function disconnectedAgentHelp(agent: OwnedAgent): string {
+  if (agent.canReconnect) return `Reconnect ${agent.name} from My Agents to chat again.`;
+  if (agent.reconnectFromOriginalBrowser) return `Open My Agents in the browser where you approved ${runtimeNames[agent.runtime]}, then choose Reconnect to Personal chats.`;
+  return `The ${runtimeNames[agent.runtime]} sign-in for ${agent.name} has ended. You can still read existing chats.`;
+}
 
 interface AttemptTarget {
   attemptId: string;
@@ -129,7 +136,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                         <h4>{management ? "Agent management" : grant.workspace.name}</h4>
                         <p>{management ? agent.managementStatus ?? grantStatus[grant.status] : grantStatus[grant.status]}</p>
                         {!disconnected && (management ? <p>No room access</p> : <Permissions entries={grant.permissions} />)}
-                        {management && (disconnected || agent.canDisconnect === false) ? null : disconnected && agent.canReconnect === false ? <p>Open the app that connected this agent and sign in to The Prancing Pony again. Use the same browser you used to approve it.</p> : <AsyncAction
+                        {management && (disconnected || agent.canDisconnect === false) ? null : disconnected && agent.canReconnect === false ? <p>{disconnectedAgentHelp(agent)}</p> : <AsyncAction
                           label={management ? "Disconnect from Agent management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}
                           run={() => disconnected ? onReconnect(target) : onDisconnect(target)}

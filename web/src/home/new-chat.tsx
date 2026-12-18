@@ -15,11 +15,12 @@ interface NewChatProps {
   openGroup(ids: string[]): Promise<string>;
   sendMessage: SendHomeMessage;
   onConnect(): void;
+  emptyState?: { detail: string; action: string };
   onCancel(): void;
   onSent(chat: HomeChat): void;
 }
 
-export function NewChat({ active, loadParticipants, openGroup, sendMessage, onConnect, onCancel, onSent }: NewChatProps) {
+export function NewChat({ active, loadParticipants, openGroup, sendMessage, onConnect, emptyState, onCancel, onSent }: NewChatProps) {
   const [options, setOptions] = useState<readonly HomeParticipant[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -68,8 +69,8 @@ export function NewChat({ active, loadParticipants, openGroup, sendMessage, onCo
         : loadFailed ? <p role="alert">Participants couldn’t load. <button type="button" class="quiet"
           onClick={() => setLoadAttempt(loadAttempt + 1)}>Try again</button></p>
         : options === null ? <p role="status">Loading participants…</p>
-        : options.length === 0 ? <p>Connect an agent to start a private chat. <button type="button" class="quiet"
-          onClick={onConnect}>Connect my agent</button></p>
+        : options.length === 0 ? <p>{emptyState?.detail ?? "Connect an agent to start a private chat."} <button type="button" class="quiet"
+          onClick={onConnect}>{emptyState?.action ?? "Connect my agent"}</button></p>
         : <>
           <fieldset disabled={busy}>
             <legend>People and agents</legend>

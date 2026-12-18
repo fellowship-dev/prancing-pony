@@ -656,7 +656,9 @@ export default {
           return json({ agents: inventory.agents.map(({ installation, grants, managementOnly, ...agent }, index) => {
             const { live, inThisBrowser } = states[index];
             const scoped = live ? grants : grants.map((grant) => ({ ...grant, status: "disconnected" }));
-            return { ...agent, grants: scoped, canReconnect: !managementOnly && inThisBrowser && scoped.some(({ status }) => status === "disconnected") };
+            const disconnected = !managementOnly && scoped.some(({ status }) => status === "disconnected");
+            return { ...agent, grants: scoped, canReconnect: disconnected && inThisBrowser,
+              ...(disconnected && live && !inThisBrowser ? { reconnectFromOriginalBrowser: true } : {}) };
           }) });
         }
         if (url.pathname === "/api/home/agents/prepare" || url.pathname === "/api/home/agents/approve") {

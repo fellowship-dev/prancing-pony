@@ -619,7 +619,7 @@ try {
         await click("main", "Continue");
         const signedUp = title("You’re signed in");
         await until(signedUp);
-        assert.equal(await run('!!document.querySelector("nav#inns a[aria-label=\"Start a workspace\"]")'), true);
+        assert.equal(await run('document.querySelector("nav#inns a.inn")?.getAttribute("aria-label")'), "Start a workspace");
         await fits();
         await shot(`home-signup-new-${width}`);
         const unreachable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
@@ -839,6 +839,15 @@ try {
         await click(".home-agent-list", "Disconnect from Personal chats");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
         await showNavigation();
+        await click("#rooms", "New chat");
+        await until(`!!${pick(".home-new-chat", "Open My Agents")}`);
+        assert.equal(await run(`!!${pick(".home-new-chat", "Connect my agent")}`), false);
+        assert.match(await run('document.querySelector(".home-new-chat").innerText'), /Reconnect Walk agent/);
+        await shot(`home-disconnected-picker-${width}`);
+        await click(".home-new-chat", "Open My Agents");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
+        assert.equal(await run('!!document.querySelector("dialog[open]")'), false);
+        await showNavigation();
         await click("#rooms", "Pony welcome");
         await until(`!!${pick("main", "Open My Agents")}`);
         assert.doesNotMatch(await run('document.querySelector(".home-welcome").textContent'), /Connect an agent to get started/);
@@ -852,6 +861,24 @@ try {
         await until(`!!${pick(".home-agent-card.home-content", "Allow private chats")}`);
         await click(".home-agent-card.home-content", "Allow private chats");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');
+        const [{ installation }] = service.directory.homeAgentsFor(account.accountId);
+        const installed = service.edge.DIRECTORY.get("directory").sql;
+        const [{ expires }] = installed.exec("SELECT expires FROM connector_installations WHERE installation = ?", installation).toArray();
+        installed.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", installation);
+        try {
+          await visit("?pane=chats", ready);
+          await showNavigation();
+          await click("#rooms", "New chat");
+          await until('document.querySelector(".home-new-chat").innerText.includes("sign-in for Walk agent ' + width + ' has ended")');
+          assert.equal(await run(`!!${pick(".home-new-chat", "Connect my agent")}`), false);
+          await shot(`home-expired-picker-${width}`);
+          await click(".home-new-chat", "Open My Agents");
+          await until('document.querySelector(".home-agent-list")?.textContent.includes("has ended")');
+          assert.equal(await run('!!document.querySelector("dialog[open]")'), false);
+          assert.equal(await run(`!!${pick(".home-agent-list", "Reconnect to Personal chats")}`), false);
+        } finally {
+          installed.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", expires, installation);
+        }
         delete service.edge.HOME_PLUGIN_CONNECT;
         await visit("", ready);
         await until(ready);
