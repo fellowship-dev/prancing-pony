@@ -8,7 +8,8 @@ import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, s
 import { HttpError, sha256 } from "../../src/records.ts";
 import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
-import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
+import { accountWorkspaces, WORKSPACE_LINKS } from "./workspace-links.ts";
+import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -566,7 +567,7 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
 }
 
 export default {
-  async fetch(request: Request, env: ConnectorEnv): Promise<Response> {
+  async fetch(request: Request, env: ConnectorEnv, background?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
@@ -584,6 +585,9 @@ export default {
       const home = account ? homeAccountBinding(env) : homeBinding(env);
       if (!home) return json({ error: "not found" }, 404);
       if (url.pathname === "/api/home/invite") return continueHomeInvite(request, env, url);
+      if ((url.pathname === WORKSPACE_LINKS || url.pathname.startsWith(WORKSPACE_LINKS + "/")) && workspaceLinkBinding(env)) {
+        return accountWorkspaces(request, env, url, background);
+      }
       const headers = new Headers();
       for (const name of ["cookie", "origin", "sec-fetch-site", "content-type", "upgrade"]) {
         const value = request.headers.get(name);
@@ -594,7 +598,10 @@ export default {
         if (account) {
           const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
           if (env.HOME_SIGNUP_ONLY !== "true" || !response.ok || url.pathname !== "/api/home/account/session") return response;
-          return json({ ...await response.json(), signupOnly: true, ...(pluginHomeBinding(env) ? { pluginConnect: true } : {}) });
+          return json({
+            ...await response.json(), signupOnly: true, ...(pluginHomeBinding(env) ? { pluginConnect: true } : {}),
+            ...(workspaceLinkBinding(env) ? { workspaceLink: true } : {}),
+          });
         }
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);

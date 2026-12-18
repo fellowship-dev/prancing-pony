@@ -1,5 +1,5 @@
 export class HomeRequestError extends Error {
-  constructor(readonly status: number) { super("The Prancing Pony couldn’t load. Try again."); }
+  constructor(readonly status: number, readonly reason = "") { super("The Prancing Pony couldn’t load. Try again."); }
 }
 
 export async function homeRequest<T>(path: string, signal: AbortSignal | undefined, input?: object): Promise<T> {
@@ -12,6 +12,9 @@ export async function homeRequest<T>(path: string, signal: AbortSignal | undefin
     ...(input ? { headers: { "content-type": "application/json" }, body: JSON.stringify(input) } : {}),
     signal: signal ?? null,
   });
-  if (!response.ok) throw new HomeRequestError(response.status);
+  if (!response.ok) {
+    const refusal = await response.json().catch(() => null);
+    throw new HomeRequestError(response.status, typeof refusal?.reason === "string" ? refusal.reason : "");
+  }
   return response.json();
 }

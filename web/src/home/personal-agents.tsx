@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { PonyProfileSetup } from "./agent-profile.tsx";
 import { homeRequest } from "./api.ts";
 import { HomeRailButton, HomeSidebar, type HomeSection } from "./home.tsx";
+import { AccountWorkspaces } from "./workspaces.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
 const setup = {
@@ -33,7 +34,7 @@ export function resetPersonalAgentView() {
 type Profile = { handle: string; hasPicture: boolean };
 type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
 
-export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): void; busy: boolean; signOutError: string }) {
+export function PersonalAgents({ signOut, busy, signOutError, workspaceLink }: { signOut(): void; busy: boolean; signOutError: string; workspaceLink: boolean }) {
   const [connections, setConnections] = useState<Connection[]>();
   const [revision, setRevision] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
@@ -41,7 +42,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
   const [section, setSection] = useState<HomeSection>("agents");
   const [view, setView] = useState(viewFromHistory);
   const [menuOpen, setMenuOpen] = useState(false);
-  const inviteUnavailable = new URLSearchParams(location.search).has("workspace");
+  const inviteUnavailable = !workspaceLink && new URLSearchParams(location.search).has("workspace");
   const [copyStatus, setCopyStatus] = useState("");
   const viewHeading = useRef<HTMLHeadingElement>(null);
   const connectButton = useRef<HTMLButtonElement>(null);
@@ -199,6 +200,7 @@ export function PersonalAgents({ signOut, busy, signOutError }: { signOut(): voi
               <p role="status">{copyStatus}</p>
             </div>}
           </section>}
+          {workspaceLink && profile && <AccountWorkspaces handle={profile.handle} listed={view === "list"} />}
         </div>}
     </main>
   </div>;

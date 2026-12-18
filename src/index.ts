@@ -9,18 +9,20 @@ import { innKey, logFault, sha256 } from "./records.ts";
 import { CATCHES_UP } from "./room.ts";
 import { ANSWERS, HOLDER, KEY_HASH, NICK, toldToTheRoom } from "./room-socket.ts";
 import { watchOf } from "./watch.ts";
-import type { HomeSeatLinkTarget, HomeSeatProof } from "./directory.ts";
+import type { HomeLinkAnswer, HomeMember, HomeSeatLinkTarget, HomeSeatProof } from "./directory.ts";
 import { randomHex, formOf, saidOnceIn, discoveryDocument, isASignInPath, isOpenToPagesElsewhere, signInDoor, signInIsOn } from "./oauth.ts";
 
 export { Directory } from "./directory.ts";
 export { Room } from "./room.ts";
 export { NameWatch } from "./watch.ts";
 
+const OPAQUE = /^[0-9a-f]{64}$/;
+
 export class WorkspaceHomeInvites extends WorkerEntrypoint {
   fetch(): Response { return new Response(null, { status: 404, headers: NEVER_KEPT }); }
 
   async consume(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<boolean> {
-    if (!/^[0-9a-f]{64}$/.test(receipt)) return false;
+    if (!OPAQUE.test(receipt)) return false;
     return this.#check(await sha256(receipt), attemptHash, homeOrigin, workspaceOrigin, false);
   }
 
@@ -28,11 +30,40 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
     return this.#check(receiptHash, attemptHash, homeOrigin, workspaceOrigin, true);
   }
 
-  async #check(receiptHash: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string, alreadyBound: boolean): Promise<boolean> {
+  async reviewAccountLink(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || !OPAQUE.test(receipt) || !OPAQUE.test(attemptHash)) return null;
+    return this.#directory().reviewHomeAccountLink(await sha256(receipt), attemptHash, workspaceOrigin);
+  }
+
+  async linkAccount(receipt: string, attemptHash: string, accountHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || ![receipt, attemptHash, accountHash].every((value) => OPAQUE.test(value))) return null;
+    return this.#directory().linkHomeAccount(await sha256(receipt), attemptHash, accountHash, workspaceOrigin);
+  }
+
+  async accountLink(holder: string, accountHash: string, homeOrigin: string): Promise<{ member: HomeMember | null } | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash)) return null;
+    return { member: await this.#directory().homeAccountLink(holder, accountHash) };
+  }
+
+  async unlinkAccount(holder: string, accountHash: string, homeOrigin: string, keepHandoff = false, linkedNoLaterThan?: number): Promise<{ removed: boolean } | null> {
+    if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash) ||
+        (linkedNoLaterThan !== undefined && !Number.isSafeInteger(linkedNoLaterThan))) return null;
+    return { removed: await this.#directory().unlinkHomeAccount(holder, accountHash, keepHandoff === true, linkedNoLaterThan) };
+  }
+
+  #directory() {
     const env: Env = this.env;
-    if (env.HOME_STORAGE === "true" || !env.HOME_INVITE_ORIGIN || env.HOME_INVITE_ORIGIN !== homeOrigin ||
-        !/^[0-9a-f]{64}$/.test(receiptHash) || !/^[0-9a-f]{64}$/.test(attemptHash)) return false;
-    return directory(env).consumeHomeInviteReceipt(receiptHash, attemptHash, workspaceOrigin, alreadyBound);
+    return directory(env);
+  }
+
+  #servesAccountsAt(homeOrigin: string): boolean {
+    const env: Env = this.env;
+    return env.HOME_STORAGE !== "true" && !!env.HOME_INVITE_ORIGIN && env.HOME_INVITE_ORIGIN === homeOrigin;
+  }
+
+  async #check(receiptHash: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string, alreadyBound: boolean): Promise<boolean> {
+    if (!this.#servesAccountsAt(homeOrigin) || !OPAQUE.test(receiptHash) || !OPAQUE.test(attemptHash)) return false;
+    return this.#directory().consumeHomeInviteReceipt(receiptHash, attemptHash, workspaceOrigin, alreadyBound);
   }
 }
 

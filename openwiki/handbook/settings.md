@@ -55,6 +55,16 @@ workspace opened for someone else with `bin/workspace.mjs` starts with
 `PINTS` `true` and `DM_DEFAULT` `open`, and takes a `FILES` bucket only when
 one is named: see [Hosting workspaces](hosting-workspaces.md).
 
+The account service is two other Workers, the connector
+(`connector/wrangler.jsonc`) and the account Worker (`home/wrangler.jsonc`).
+Their settings are described in [Home account ingress](home-accounts.md).
+One of them is added here because it changes what a workspace's members
+can do:
+
+| Worker | Setting | What it does | If unset |
+|---|---|---|---|
+| Connector and account Worker, both | `HOME_WORKSPACE_LINK` | The exact text `true` lets a person who joined a hosted workspace by invitation [add that workspace to their account](home-accounts.md#add-a-workspace-to-an-account) with one confirmation, see it listed after signing in again, and remove it. Works in sign-up-only mode; opens no chat. The workspace needs `HOME_INVITE_ORIGIN` and the connector a `home_invite_binding` for it | The account keeps no workspace; the four routes under `/api/home/account/workspaces` answer 404 as any unknown account path does |
+
 What the inn is bound to, in `wrangler.jsonc`:
 
 | Binding | Kind | What it is for | If absent |
