@@ -879,6 +879,7 @@ try {
         assert.equal(await run('document.querySelector(".home-agent-heading h1")?.textContent'), "Your agents");
         await click("dialog", "Close setup");
         await click(".home-agent-list", "Reconnect to Personal chats");
+        await until(`!!${pick(".home-agent-card.home-content", "Allow private chats")}`);
         await click(".home-agent-card.home-content", "Allow private chats");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');
         delete service.edge.HOME_PLUGIN_CONNECT;

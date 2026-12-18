@@ -167,7 +167,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
 
   async function prepare(target: Target) {
     validateGrant(target);
-    const agent = agents?.find(({ id }) => id === target.agentId);
+    const agent = (agents ?? knownAgents)?.find(({ id }) => id === target.agentId);
     if (!agent?.canReconnect) throw new Error("This app session is unavailable");
     const request = signal();
     const prepared = await homeRequest<Reconnect>("agents/prepare", request, { id: agent.id });
