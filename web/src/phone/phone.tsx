@@ -5,7 +5,7 @@ import { Glyph } from "../glyph.tsx";
 import { myAgentsUrl } from "../home/home.tsx";
 import { store } from "../inns.ts";
 import { notifyChosen } from "../notify.ts";
-import type { Shape } from "../shapes.ts";
+import { glyphOf, type Shape } from "../shapes.ts";
 import { phoneVersion } from "./switch.ts";
 import { mountYou } from "./you.tsx";
 
@@ -78,7 +78,9 @@ function withBackArrow(button: HTMLElement | null) {
   const bars = button?.querySelector("svg");
   if (!bars) return;
   bars.classList.add("bars");
-  bars.insertAdjacentHTML("afterend", '<svg class="back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>');
+  const back = glyphOf("back");
+  back.classList.add("back");
+  bars.after(back);
 }
 
 function made(tag: "nav" | "section" | "div", id: string, label: string) {
