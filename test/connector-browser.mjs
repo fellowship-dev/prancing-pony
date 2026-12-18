@@ -221,6 +221,7 @@ try {
   writeFileSync("release/pony-first-agent-entry-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
   assert.deepEqual(privateHomeRequests, [], "signup-only entry and navigation do not boot private chat APIs");
   async function captureOnboarding(state, variant, width, height) {
+    await cdp("Page.bringToFront");
     await onScreen("!document.querySelector('dialog[open]') || getComputedStyle(document.querySelector('dialog[open]')).opacity === '1'",
       "capture after the setup transition completes");
     const image = await cdp("Page.captureScreenshot");
@@ -510,7 +511,6 @@ try {
       for (let count = 0; count < 100 && await retryTab.read('document.querySelector("main button[data-kind=primary]")?.textContent') !== "Approve connection"; count++) await wait(50);
       await retryTab.read('document.querySelector("main button[data-kind=primary]").click()');
       await onScreen("document.querySelector('dialog').textContent.includes('is connected to Codex.')", "the modal notices the same installation checking in");
-      await captureOnboarding("activate", "management", width, height);
       assert.deepEqual(checkedIn.rooms, []);
       assert.deepEqual(checkedIn.actions, []);
       assert.doesNotMatch(await call("document.querySelector('dialog').textContent"), /Open chat|Send a hello/);
@@ -518,6 +518,7 @@ try {
       retryTab.tab.leave();
       await cdp("Target.closeTarget", { targetId: retryTab.target });
     }
+    await captureOnboarding("activate", "management", width, height);
     await click("dialog button", "Close setup");
     await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "closing setup returns focus to My Agents");
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
