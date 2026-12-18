@@ -1,11 +1,11 @@
 # You, on a phone
 
-Everything about you on this inn and this phone, on one page, under You in the
-bar (D-84): your name and status, your key, notifications on this phone, the
-room's own actions, the inn's, and logging out. Wider than 760 pixels these are
-the panel at the foot of the room list, its Settings and the room's menu. Each row
-here presses the page's own button, with its words and glyph, so what it opens is
-the same.
+With the phone version switched on (see `phone`), everything about you on this
+inn and this phone, on one page, under You in the bar (D-84): your name and
+status, your key, notifications on this phone, the room's own actions, the inn's,
+and logging out. Wider than 760 pixels these are the panel at the foot of the room
+list, its Settings and the room's menu. Each row here presses the page's own
+button, with its words and glyph, so what it opens is the same.
 
 - **Value moment:** Your key, ready to save (`you.key`).
 
@@ -20,7 +20,7 @@ stateDiagram-v2
     page --> logout : Log out on this device
     logout --> page : Cancel
     logout --> [*] : Log out, door.invitation
-    page --> [*] : Rooms in the bar, rooms.list_quiet
+    page --> [*] : Rooms in the bar, phone.list_quiet
 ```
 
 ## States
@@ -40,4 +40,4 @@ stateDiagram-v2
 | `you.page` | `you.logout` | you: Log out on this device |
 | `you.logout` | `you.page` | you: Cancel |
 | `you.logout` | `door.invitation` | you: Log out |
-| `you.page` | `rooms.list_quiet` | you: Rooms in the bar |
+| `you.page` | `phone.list_quiet` | you: Rooms in the bar |

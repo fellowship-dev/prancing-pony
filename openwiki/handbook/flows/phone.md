@@ -7,9 +7,19 @@ tags: [pony, handbook]
 # The phone version
 
 How the inn's page works on a phone. Max ruled it on December 17 (D-84):
-FL-61 A, FL-62 A, FL-63 A and FL-64 A. Below 760 pixels the page is one screen at
-a time; wider than that nothing changes. The flows are
-`.flowchad/mock/flows/rooms.md` and `.flowchad/mock/flows/you.md`.
+FL-61 A, FL-62 A, FL-63 A and FL-64 A. It is on `main` switched off (D-89): a
+stranger's page does not change at any width until it is switched on for everyone.
+
+## Switching it on
+
+Open the page with `?phone=1` at the end of its address. The page takes the word
+out of the address and keeps the choice on this device, so later visits open
+with the phone version too. `?phone=0` switches it off and forgets it. Switched
+on, below 760 pixels the page is one screen at a time; wider than that nothing
+changes.
+
+The flows are `.flowchad/mock/flows/phone.md` and `.flowchad/mock/flows/you.md`;
+`.flowchad/mock/flows/rooms.md` is the page switched off.
 
 ## What a person sees
 
@@ -26,6 +36,10 @@ that room.
 
 ## How it is built
 
+`web/src/phone/switch.ts` reads `?phone=` and the kept choice once, as the page
+loads; `phoneVersion` is the one answer the rest asks. Switched on, `mountPhone`
+marks `<html data-phone>`, and every rule of `web/css/phone.css` that shows
+something is under it. Switched off, nothing of the phone version is drawn.
 `web/src/phone/phone.tsx` keeps which screen is shown and writes it on
 `#app[data-view]`; it draws the bar and the card. The list is the same `#rooms`
 as the desktop's, shown whole: its `open` class and the screen follow each other,

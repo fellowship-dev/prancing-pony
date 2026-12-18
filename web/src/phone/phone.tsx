@@ -4,6 +4,7 @@ import { Glyph } from "../glyph.tsx";
 import { myAgentsUrl } from "../home/home.tsx";
 import { store } from "../inns.ts";
 import type { Shape } from "../shapes.ts";
+import { phoneVersion } from "./switch.ts";
 import { mountYou } from "./you.tsx";
 
 export type View = "rooms" | "room" | "you";
@@ -17,7 +18,7 @@ let answer: OnThePhone = { syncShade: () => {}, refreshRooms: () => {} };
 export const answerOnThePhone = (given: OnThePhone) => { answer = given; };
 
 const narrow = matchMedia("(max-width: 760px)");
-export const onPhone = () => narrow.matches;
+export const onPhone = () => phoneVersion && narrow.matches;
 
 export const view = signal<View>("room");
 export const showView = (to: View) => { view.value = to; };
@@ -97,7 +98,8 @@ function follow(app: HTMLElement, list: HTMLElement) {
 
 export function mountPhone(app: HTMLElement) {
   const list = document.getElementById("rooms");
-  if (!list) return;
+  if (!phoneVersion || !list) return;
+  document.documentElement.dataset.phone = "1";
   const tabs = made("nav", "tabs", "Sections"), you = made("section", "youPage", "You");
   app.after(you, tabs);
   const scroll = list.querySelector(".scroll");

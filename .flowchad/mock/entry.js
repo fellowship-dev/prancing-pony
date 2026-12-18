@@ -22,7 +22,7 @@ soon(() => (store.door ? !$('gate').hidden : $('log').querySelector('.msg')), ()
   }
   // In the room, as on a phone where a room is a screen of its own: reply to a line.
   // (openRoom forgets a reply, so this waits for the room to be open and drawn.) A page
-  // that names its screen (the phone version, D-84) opens on the room list, so there the
+  // that names its screen (the phone version switched on, D-84, D-89) opens on the room list, so there the
   // reply waits for the room to be opened from it, by the screen's steps.
   if (store.replying) {
     const reply = () => setTimeout(() => window.ponyWalk.replyTo(store.replying), 300);
