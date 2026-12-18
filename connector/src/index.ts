@@ -605,6 +605,7 @@ export default {
       }
       try {
         const forwarded = new Request(request, { headers });
+        const inventoryRequest = () => new Request(url, { method: request.method, headers });
         if (account) {
           const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
           if (!response.ok || url.pathname !== "/api/home/account/session") return response;
@@ -634,7 +635,7 @@ export default {
           const setup = await store.homeSetup(await browserHash(request), accountId);
           if (!setup) return json({ setup: null });
           const { installation, runtime, name, expires, appName, request: pending, phase } = setup;
-          const inventory = await home.agentInventory(forwarded);
+          const inventory = await home.agentInventory(inventoryRequest());
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           const agent = inventory.agents.find((row) => row.installation === installation);
           const [state] = await store.homeInstallationStates([installation], "");
@@ -649,7 +650,7 @@ export default {
           } });
         }
         if (url.pathname === "/api/home/agents" && request.method === "GET" && !url.search) {
-          const inventory = await home.agentInventory(forwarded);
+          const inventory = await home.agentInventory(inventoryRequest());
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           if (!inventory.agents.length) return json({ agents: [] });
           const states = await current(env).homeInstallationStates(inventory.agents.map(({ installation }) => installation), await browserHash(request));
@@ -665,7 +666,7 @@ export default {
           let selected = installation;
           if (id !== undefined) {
             if (typeof id !== "string" || installation !== undefined) return homeAgentError(404);
-            const inventory = await home.agentInventory(forwarded);
+            const inventory = await home.agentInventory(inventoryRequest());
             if (inventory.status !== 200) return homeAgentError(inventory.status);
             selected = inventory.agents.find((agent) => agent.id === id && !agent.managementOnly)?.installation;
           }
@@ -674,7 +675,7 @@ export default {
         }
         if (request.method === "POST" && !url.search &&
             (url.pathname === "/api/home/conversations/dm" || url.pathname === "/api/home/conversations/workspace_members")) {
-          const inventory = await home.agentInventory(forwarded);
+          const inventory = await home.agentInventory(inventoryRequest());
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           const installations = inventory.agents.filter(({ managementOnly }) => !managementOnly).map(({ installation }) => installation);
           const states = installations.length ? await current(env).homeInstallationStates(installations, "") : [];

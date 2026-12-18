@@ -70,14 +70,15 @@ try {
   await writeFile(join(fixture, "probe.js"), `
     export default {
       async fetch(request, env) {
-        const path = new URL(request.url).pathname.slice(1);
+        const url = new URL(request.url);
+        const path = url.pathname.slice(1);
         if (path === "ready") return new Response(null, { status: 204 });
         if (path === "seed") {
           await env.HOME_SEEDS.seed();
           return new Response(null, { status: 204 });
         }
         const conversation = new Map([
-          ["hello", {}], ["workspace_members", {}], ["dm", { names: ["agent-disconnected", "agent-foreign"] }],
+          ["hello", {}], ["workspace_members", {}], ["dm", { names: [url.searchParams.get("agent")] }],
         ]);
         if (conversation.has(path)) {
           const headers = new Headers({ origin: ${JSON.stringify(origin)}, "content-type": "application/json" });
@@ -182,8 +183,11 @@ try {
   const roster = await probe("workspace_members", 5000, headers);
   assert.equal(roster.status, 200, "a returning account with no chat-eligible agent still has a valid roster");
   assert.deepEqual(await roster.json(), { members: [{ nick: own }] });
-  const dm = await probe("dm", 5000, headers);
-  assert.equal(dm.status, 404, "the disconnected and foreign agents cannot be added to a DM");
+  const management = agents.find(({ name }) => name === "Management agent");
+  for (const candidate of ["agent-disconnected", "agent-foreign", management.id]) {
+    const dm = await probe("dm?" + new URLSearchParams({ agent: candidate }), 5000, headers);
+    assert.equal(dm.status, 404, "a chat-ineligible installation cannot be added to a DM");
+  }
   console.log("Home RPC keeps disconnected and management-only agents out of a returning account’s roster and rejects a foreign DM participant.");
 } finally {
   if (wrangler?.pid) {
