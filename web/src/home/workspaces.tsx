@@ -20,7 +20,7 @@ interface KeptWorkspace {
   href: string | null;
   holder: string;
   as: string;
-  status: "member" | "left" | "unavailable";
+  status: "member" | "left" | "unlinked" | "unavailable";
 }
 
 type Refusal = "silent" | "used" | "gone" | "unreached";
@@ -160,6 +160,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   }, (error) => {
     const away = error instanceof HomeRequestError && error.status === 503;
     setUnreached(away);
+    if (away) setRevision((previous) => previous + 1);
     setProblem(away ? `We couldn’t reach ${row.name}, so it is still on your account.` : "We couldn’t remove this workspace. Try again.");
   });
 
@@ -199,6 +200,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
       <h2>Your workspaces</h2>
       <ul>{list.map((row) => <li key={rowKey(row)} data-row={rowKey(row)}>
         <p>{row.status === "left" ? <>You are no longer a member of <strong>{row.name}</strong>.</>
+          : row.status === "unlinked" ? <><strong>{row.name}</strong> has already taken this account off its side. You are still a member there. Remove it here to finish.</>
           : <>{row.status === "unavailable" ? "We couldn’t check this workspace right now. " : ""}You joined <strong>{row.name}</strong> as <strong>{row.as}</strong>.</>}</p>
         {removing === rowKey(row) ? <div class="account-workspace-actions">
           <p ref={removal} tabIndex={-1}>Remove {row.name} from your account?{row.status === "left" ? "" : " You stay a member there. Adding it back needs a new invitation."}</p>

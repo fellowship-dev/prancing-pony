@@ -462,8 +462,12 @@ What the page says when it cannot add the workspace:
 
 Each has **Close this message**. A listed workspace whose seat has ended
 reads "You are no longer a member of The Taproom." A workspace that does
-not answer, or no longer serves this account origin, reads "We couldn’t
-check this workspace right now."
+not answer within three seconds, or no longer serves this account origin,
+reads "We couldn’t check this workspace right now." A workspace that has
+dropped its side of the link while the person is still a member (it
+answered a removal too late to be believed) reads "The Taproom has already
+taken this account off its side. You are still a member there. Remove it
+here to finish."
 
 Removing always ends with the workspace off the account:
 
@@ -498,7 +502,7 @@ browser sends it, `Sec-Fetch-Site: same-origin`.
 
 | Method and path under `/api/home/account/workspaces` | Request and result |
 | --- | --- |
-| `GET` (the bare path) | `{workspaces: [{workspace, name, href, holder, as, status}]}`. `status` is `member`, `left` or `unavailable`, asked of the workspace on every read. `href` is null when the workspace is no longer configured. |
+| `GET` (the bare path) | `{workspaces: [{workspace, name, href, holder, as, status}]}`. `status` is `member`, `left`, `unlinked` or `unavailable`, asked of the workspace on every read with three seconds to answer. `href` is null when the workspace is no longer configured. |
 | `POST /review` | `{origin, receipt, attempt}`, the three values the workspace's tab handed over. `200 {workspace, name, href, holder, as, linked}` names the workspace and the person's username there; `linked` is true when this account already added it with these values. Keeps nothing and binds nothing. |
 | `POST /add` | The same body. Binds the handoff value to this account, keeps the membership on both sides and answers as `/review`. The same account repeating the same body gets the same answer. |
 | `POST /remove` | `{workspace, holder}` and optionally `anyway: true`. Asks the workspace to drop its row and the handoff value, then removes the account's row: `200 {removed: true}`. A workspace that is not configured, or does not serve this origin, is removed at once with `reason: "gone"`. A configured workspace that does not answer gets 503 with `reason: "unreached"` and nothing is removed, unless `anyway` is true: then the account's row goes, the answer carries `pending: true`, and the connector tells the workspace later. The seat, its key and its lines stay. |
@@ -553,6 +557,12 @@ own account, and nobody is left to tidy up after them.
   expired note would leave a row at the workspace that still looks live to
   it. Notes for a workspace that is not configured wait, at the cost of one
   row each, and are delivered if it is configured again.
+- A note is cleared only by the answer to its own delivery: the clearing
+  names the note's time, so a late answer to an older note leaves a newer
+  note for the same seat in place.
+- If an add is cut off (the session ends) after the workspace stamped an
+  existing row anew, the note for that seat is moved to that new time, so
+  it still removes the row.
 - A note only removes the link it was written for. It carries the time it
   was written and the workspace drops a row only if it was linked no later
   than that. Adding the same seat to the same account again clears the
