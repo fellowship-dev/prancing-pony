@@ -614,11 +614,14 @@ try {
         await run("window.pressed = null");
         const readyCard = await places();
         await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
+        const leaveInView = () => run(`${pick("main", "Sign out")}.scrollIntoView({ block: "nearest" })`);
+        await leaveInView();
         const readyCardAtDouble = await places();
         dropNextAccountAnswer = true;
         await click("main", "Sign out");
         await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(unreachable)}`);
         assert.equal(await slotIs("alert", null), true);
+        await leaveInView();
         sameBoxes(await places(), readyCardAtDouble, "a failed sign-out moves nothing at twice the size, at " + width);
         await shot(`home-sign-out-failed-double-${width}`);
         await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
