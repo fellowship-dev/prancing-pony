@@ -8,7 +8,8 @@ import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, s
 import { HttpError, sha256 } from "../../src/records.ts";
 import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
-import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaces } from "./workspaces.ts";
+import { accountWorkspaces, WORKSPACE_LINKS } from "./workspace-links.ts";
+import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -23,6 +24,7 @@ const AGENT_CONNECTIONS = "/workspaces/agents";
 const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
+const OPENAI_APPS_CHALLENGE_PATH = "/.well-known/openai-apps-challenge";
 
 type ToolInput = { required?: string[]; properties?: Record<string, object> };
 
@@ -569,11 +571,16 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
 }
 
 export default {
-  async fetch(request: Request, env: ConnectorEnv): Promise<Response> {
+  async fetch(request: Request, env: ConnectorEnv, background?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    if (request.method === "GET" && url.pathname === OPENAI_APPS_CHALLENGE_PATH && !url.search && env.OPENAI_APPS_CHALLENGE) {
+      return new Response(env.OPENAI_APPS_CHALLENGE, {
+        headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" },
+      });
+    }
     if (url.pathname === SEAT_LINK && ["GET", "POST"].includes(request.method)) return seatLinkDoor(request, env, url);
     if (url.pathname === "/" && !url.search && signUpOpen(env) && ["GET", "HEAD"].includes(request.method)) return redirect(ACCOUNT);
     if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);
@@ -582,6 +589,9 @@ export default {
       const home = account ? homeAccountBinding(env) : homeBinding(env);
       if (!home) return json({ error: "not found" }, 404);
       if (url.pathname === "/api/home/invite") return continueHomeInvite(request, env, url);
+      if ((url.pathname === WORKSPACE_LINKS || url.pathname.startsWith(WORKSPACE_LINKS + "/")) && workspaceLinkBinding(env)) {
+        return accountWorkspaces(request, env, url, background);
+      }
       const headers = new Headers();
       for (const name of ["cookie", "origin", "sec-fetch-site", "content-type", "upgrade"]) {
         const value = request.headers.get(name);
@@ -594,8 +604,12 @@ export default {
           if (!response.ok || url.pathname !== "/api/home/account/session") return response;
           const signupOnly = env.HOME_SIGNUP_ONLY === "true";
           const pluginConnect = !!pluginHomeBinding(env);
+          const workspaceLink = signupOnly && !!workspaceLinkBinding(env);
           if (!signupOnly && !pluginConnect) return response;
-          return json({ ...await response.json(), ...(signupOnly ? { signupOnly } : {}), ...(pluginConnect ? { pluginConnect } : {}) });
+          return json({
+            ...await response.json(), ...(signupOnly ? { signupOnly } : {}),
+            ...(pluginConnect ? { pluginConnect } : {}), ...(workspaceLink ? { workspaceLink } : {}),
+          });
         }
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);

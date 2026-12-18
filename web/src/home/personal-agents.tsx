@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { stagingCodexLink } from "./codex-setup.ts";
 import { RuntimePicker } from "./runtime-card.tsx";
+import { AccountWorkspaces } from "./workspaces.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
 const setup = {
@@ -31,7 +32,7 @@ export function resetPersonalAgentView() {
 
 type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
 
-export function PersonalAgents() {
+export function PersonalAgents({ workspaceHandle }: { workspaceHandle: string | undefined }) {
   const [connections, setConnections] = useState<Connection[]>();
   const [revision, setRevision] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
@@ -142,5 +143,6 @@ export function PersonalAgents() {
         <p role="status">{copyStatus}</p>
       </div>}
     </section>}
+    {workspaceHandle && <AccountWorkspaces handle={workspaceHandle} listed={view === "list"} />}
   </div>;
 }

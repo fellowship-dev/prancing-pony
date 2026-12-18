@@ -45,7 +45,8 @@
 
   <main>
     <div id="homeInvite" hidden>
-      <button type="button" class="primary" id="openInviteHome">Continue to The Prancing Pony</button>
+      <button type="button" class="primary" id="openInviteHome" aria-describedby="homeInviteWhat">Continue to The Prancing Pony</button>
+      <p id="homeInviteWhat">Adds this workspace to your Prancing Pony account. Opens in a new tab.</p>
     </div>
     <div class="head">
       <button class="icon" id="roomsBtn" aria-label="Rooms"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -816,15 +817,28 @@ function drawPeople() {
     ...workspaceMembers.filter((person) => !roomNames.has(person.nick)).map((person) => ({ ...person, away: true }))];
   const removed = removedNames(), mayRemove = !guest && moderates();
   listed = new Set(everyone.map((person) => bareName(person.nick)));
-  const rows = everyone.map((person) => {
-    const row = el("div", "row" + (person.away ? " away" : ""));
+  const personOf = (agent) => agent.under || agent.managed_by, byName = new Map(everyone.map((person) => [person.nick, person]));
+  const placeOf = (person) => !roomNames.has(person.nick) ? 2 : person.away ? 1 : 0;
+  const agentsOf = new Map();
+  const apart = everyone.filter((agent) => {
+    const person = byName.get(personOf(agent));
+    if (!person || person === agent || personOf(person) || placeOf(person) > placeOf(agent) || removed.has(bareName(person.nick))) return true;
+    agentsOf.set(person.nick, [...(agentsOf.get(person.nick) || []), agent]);
+    return false;
+  });
+  const rowOf = (person, under) => {
+    const theirs = !!under, elsewhere = theirs && placeOf(under) === 0 && placeOf(person) > 0;
+    const row = el("div", "row" + (person.away && !elsewhere ? " away" : ""));
     const mine = person.nick === me.nick, plain = bareName(person.nick), gone = !!person.away && removed.has(plain);
     const tags = person.tags || people.value.tags[person.nick] || (person.nick.startsWith("@") ? ["innkeeper"] : []);
     const shownAs = person.display || people.value.display[person.nick];
     const name = el("span", "name", shownAs ? null : plain + (mine ? " (you)" : ""));
     if (shownAs) name.append(el("span", "display", shownAs), el("span", "handle", "@" + plain), mine ? " (you)" : "");
     for (const tag of tags) name.append(el("span", "pill", String(tag).slice(0, 16)));
-    if (person.agent) name.append(el("span", "pill", person.agent === "unclaimed" ? "Unclaimed agent" : "Agent · " + person.managed_by));
+    if (theirs) name.append(el("span", "pill", "Agent"));
+    else if (personOf(person)) name.append(el("span", "pill", "Agent · " + personOf(person)));
+    else if (person.agent) name.append(el("span", "pill", "Unclaimed agent"));
+    if (elsewhere) name.append(el("span", "pill", "Not here now"));
     if (gone) name.append(el("span", "pill", "removed"));
     if (person.status) name.append(el("span", "doing", String(person.status).slice(0, 80)));
     if (!mine && !gone && keepsFriends && !noPersons.has(plain)) offerPerson(name, plain);
@@ -836,10 +850,19 @@ function drawPeople() {
       row.append(remove);
     }
     return row;
-  });
-  if (everyone.length > inRoom.length) rows.splice(inRoom.length, 0, el("div", "label", "Other workspace members"));
-  const firstAway = inRoom.findIndex((person) => person.away);
-  if (firstAway >= 0) rows.splice(firstAway, 0, el("div", "label", "Not here now"));
+  };
+  const rows = [];
+  let place = 0;
+  for (const person of apart) {
+    if (placeOf(person) !== place) { place = placeOf(person); rows.push(el("div", "label", place === 1 ? "Not here now" : "Other workspace members")); }
+    rows.push(rowOf(person, null));
+    const theirs = agentsOf.get(person.nick);
+    if (!theirs) continue;
+    const group = el("div", "theirs");
+    group.setAttribute("role", "group"); group.setAttribute("aria-label", "Agents of " + bareName(person.nick));
+    group.append(...theirs.map((agent) => rowOf(agent, person)));
+    rows.push(group);
+  }
   $("peopleList").replaceChildren(...rows);
   if (!everyone.length) $("peopleList").append(el("div", "note", "Nobody has been here yet."));
 }

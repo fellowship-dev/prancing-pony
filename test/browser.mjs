@@ -29,16 +29,8 @@ export async function pageAt(page) {
   return servePage(page);
 }
 
-export async function openChrome(heard = () => {}) {
-  const profile = mkdtempSync(join(tmpdir(), "pony-chrome-"));
-  const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-  const port = await new Promise((done, fail) => {
-    let seen = "";
-    chrome.stderr.on("data", (chunk) => { seen += chunk; const hit = seen.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//); if (hit) done(hit[1]); });
-    setTimeout(() => fail(new Error("Chrome did not start")), 20000);
-  });
-  const target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
+async function talkTo(address, heard = () => {}) {
+  const socket = new WebSocket(address);
   await new Promise((done) => (socket.onopen = done));
   let nextId = 0;
   const waiting = new Map();
@@ -53,6 +45,19 @@ export async function openChrome(heard = () => {}) {
     waiting.set(id, (message) => (message.error ? fail(new Error(method + ": " + message.error.message)) : done(message.result)));
     socket.send(JSON.stringify({ id, method, params }));
   });
+  return { cdp, socket };
+}
+
+export async function openChrome(heard = () => {}, flags = []) {
+  const profile = mkdtempSync(join(tmpdir(), "pony-chrome-"));
+  const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", ...flags, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  const port = await new Promise((done, fail) => {
+    let seen = "";
+    chrome.stderr.on("data", (chunk) => { seen += chunk; const hit = seen.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//); if (hit) done(hit[1]); });
+    setTimeout(() => fail(new Error("Chrome did not start")), 20000);
+  });
+  const target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
+  const { cdp, socket } = await talkTo(target.webSocketDebuggerUrl, heard);
   const close = async () => {
     socket.close();
     chrome.kill();
@@ -60,4 +65,16 @@ export async function openChrome(heard = () => {}) {
     rmSync(profile, { recursive: true, force: true });
   };
   return { cdp, close, port };
+}
+
+export async function tabOpenedAt(port, isTheTab) {
+  for (let tries = 0; tries < 100; tries++) {
+    const found = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((target) => target.type === "page" && isTheTab(target.url));
+    if (found) {
+      const { cdp, socket } = await talkTo(found.webSocketDebuggerUrl);
+      return { cdp, leave: () => socket.close() };
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  throw new Error("The tab did not open");
 }

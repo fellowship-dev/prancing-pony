@@ -180,6 +180,16 @@ export interface HomeSeatProof {
   expires: number;
 }
 
+export interface HomeMember {
+  holder: string;
+  name: string;
+}
+
+export type HomeLinkRefusal = "used" | "gone";
+export type HomeLinkAnswer = { member: HomeMember; linked: boolean; created?: boolean; linkedAt?: number } | { refused: HomeLinkRefusal };
+
+type HomeInviteReceipt = { issuance_hash: string; holder: string; attempt_hash: string | null };
+
 export interface LinkedHomeSeat {
   installation: string;
   id: string;
@@ -264,6 +274,9 @@ export class Directory extends DurableObject {
       origin TEXT NOT NULL, expires_at INTEGER NOT NULL, attempt_hash TEXT UNIQUE
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS home_invite_receipt_expiry ON home_invite_receipts (expires_at)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS home_account_links (
+      holder TEXT PRIMARY KEY, issuance_hash TEXT NOT NULL, account_hash TEXT NOT NULL, linked_at INTEGER NOT NULL
+    )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
@@ -1230,9 +1243,9 @@ export class Directory extends DurableObject {
     });
   }
 
-  workspaceMembers(): { nick: string; agent?: "unclaimed" | "claimed"; managed_by?: string }[] {
+  workspaceMembers(): { nick: string; agent?: "unclaimed" | "claimed"; managed_by?: string; under?: string }[] {
     return this.sql.exec(`
-      SELECT nicks.nick, nicks.holder, agent_managers.person, agent_managers.agent
+      SELECT nicks.nick, nicks.holder, agent_managers.person, agent_managers.agent, oauth_grants.under
       FROM nicks
       LEFT JOIN keys ON keys.label = nicks.holder
       LEFT JOIN room_keys ON room_keys.label = nicks.holder
@@ -1246,10 +1259,19 @@ export class Directory extends DurableObject {
         AND (keys.label IS NOT NULL OR nicks.holder = ?)
         AND (oauth_grants.label IS NULL OR (oauth_grants.access_expires_at > ?
           AND (oauth_grants.under IN (?, ?) OR (sponsor.label IS NOT NULL AND former.holder IS NULL))))
-      ORDER BY nicks.nick`, INNKEEPER_HOLDER, Date.now(), UNDER_NOBODY, INNKEEPER_HOLDER).toArray().map(({ nick, holder, person, agent }) => ({
-        nick: holder === INNKEEPER_HOLDER ? "@" + nick : nick,
-        ...(person && this.keyIsAlive(person) && this.holderOf(person) === person ? { agent: "claimed", managed_by: person } : agent ? { agent: "unclaimed" } : {}),
-      }));
+      ORDER BY nicks.nick`, INNKEEPER_HOLDER, Date.now(), UNDER_NOBODY, INNKEEPER_HOLDER).toArray().map(({ nick, holder, person, agent, under }) => {
+        const keyHolder = under === holder ? null : this.nameOfThePersonWhoseKeyIs(under), manager = this.nameOfThePersonWhoseKeyIs(person);
+        return {
+          nick: holder === INNKEEPER_HOLDER ? "@" + nick : nick,
+          ...(keyHolder ? { under: keyHolder } : {}),
+          ...(manager ? { agent: "claimed" as const, managed_by: manager } : agent ? { agent: "unclaimed" as const } : {}),
+        };
+      });
+  }
+
+  nameOfThePersonWhoseKeyIs(label: string | null): string | null {
+    if (!label || label === UNDER_NOBODY || label === INNKEEPER_HOLDER || !this.keyIsAlive(label)) return null;
+    return this.namesOf(label)[0] ?? null;
   }
 
   lookAtInvitation({ hash, from, most, now = Date.now(), paired = false }: { hash: string; from: string; most: number; now?: number; paired?: boolean }): InvitationSeen | Refusable {
@@ -1328,22 +1350,88 @@ export class Directory extends DurableObject {
     return expiresAt;
   }
 
+  private personHoldingKey(issuanceHash: string, holder: string): KeyFound | null {
+    const current = this.checkKey(issuanceHash);
+    if (!current || current.label !== holder || current.only || current.oauth ||
+        this.whyTheyAreNoPersonOfTheInn(holder) ||
+        this.sql.exec("SELECT 1 FROM agent_managers WHERE agent = ?", holder).toArray().length) return null;
+    return current;
+  }
+
+  private homeInviteReceipt(receiptHash: string, attemptHash: string, origin: string): HomeInviteReceipt | HomeLinkRefusal {
+    const receipt: HomeInviteReceipt | undefined = this.sql.exec(
+      "SELECT issuance_hash, holder, attempt_hash FROM home_invite_receipts WHERE receipt_hash = ? AND origin = ? AND expires_at > ?",
+      receiptHash, origin, Date.now(),
+    ).toArray()[0];
+    const current = receipt && this.personHoldingKey(receipt.issuance_hash, receipt.holder);
+    if (!receipt || !current || current.rooms.length) return "gone";
+    return receipt.attempt_hash !== null && receipt.attempt_hash !== attemptHash ? "used" : receipt;
+  }
+
+  private bindHomeInviteReceipt(receiptHash: string, attemptHash: string): boolean {
+    return this.sql.exec(
+      "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ?", attemptHash, receiptHash,
+    ).rowsWritten === 1;
+  }
+
+  private homeMember(holder: string): HomeMember {
+    return { holder, name: this.namesOf(holder)[0] ?? holder };
+  }
+
   consumeHomeInviteReceipt(receiptHash: string, attemptHash: string, origin: string, alreadyBound = false): boolean {
     return this.ctx.storage.transactionSync(() => {
-      const receipt = this.sql.exec(
-        "SELECT issuance_hash, holder, attempt_hash FROM home_invite_receipts WHERE receipt_hash = ? AND origin = ? AND expires_at > ?",
-        receiptHash, origin, Date.now(),
-      ).toArray()[0];
-      if (!receipt || (receipt.attempt_hash !== null && receipt.attempt_hash !== attemptHash)) return false;
-      const current = this.checkKey(receipt.issuance_hash);
-      if (!current || current.label !== receipt.holder || current.only || current.oauth || current.rooms.length ||
-          this.whyTheyAreNoPersonOfTheInn(receipt.holder) ||
-          this.sql.exec("SELECT 1 FROM agent_managers WHERE agent = ?", receipt.holder).toArray().length) return false;
+      const receipt = this.homeInviteReceipt(receiptHash, attemptHash, origin);
+      if (typeof receipt === "string") return false;
       if (receipt.attempt_hash === attemptHash) return true;
       if (alreadyBound) return false;
-      return this.sql.exec(
-        "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ?", attemptHash, receiptHash,
-      ).rowsWritten === 1;
+      return this.bindHomeInviteReceipt(receiptHash, attemptHash);
+    });
+  }
+
+  reviewHomeAccountLink(receiptHash: string, attemptHash: string, origin: string): HomeLinkAnswer {
+    const receipt = this.homeInviteReceipt(receiptHash, attemptHash, origin);
+    if (typeof receipt === "string") return { refused: receipt };
+    const linked: boolean = receipt.attempt_hash !== null && this.sql.exec(
+      "SELECT 1 FROM home_account_links WHERE holder = ? AND issuance_hash = ?", receipt.holder, receipt.issuance_hash,
+    ).toArray().length > 0;
+    return { member: this.homeMember(receipt.holder), linked };
+  }
+
+  linkHomeAccount(receiptHash: string, attemptHash: string, accountHash: string, origin: string): HomeLinkAnswer {
+    return this.ctx.storage.transactionSync(() => {
+      const receipt = this.homeInviteReceipt(receiptHash, attemptHash, origin);
+      if (typeof receipt === "string") return { refused: receipt };
+      const { holder, issuance_hash: issuanceHash } = receipt;
+      const kept: { account_hash: string } | undefined = this.sql.exec("SELECT account_hash FROM home_account_links WHERE holder = ?", holder).toArray()[0];
+      const fresh = receipt.attempt_hash === null;
+      if (fresh && !this.bindHomeInviteReceipt(receiptHash, attemptHash)) return { refused: "gone" };
+      if (!fresh && kept && kept.account_hash !== accountHash) return { refused: "used" };
+      const linkedAt = Date.now();
+      this.sql.exec("INSERT OR REPLACE INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, linkedAt);
+      return { member: this.homeMember(holder), linked: true, created: fresh || !kept, linkedAt };
+    });
+  }
+
+  homeAccountLink(holder: string, accountHash: string): HomeMember | null {
+    const link: { issuance_hash: string } | undefined = this.sql.exec(
+      "SELECT issuance_hash FROM home_account_links WHERE holder = ? AND account_hash = ?", holder, accountHash,
+    ).toArray()[0];
+    return link && this.personHoldingKey(link.issuance_hash, holder) ? this.homeMember(holder) : null;
+  }
+
+  homeAccountLinkState(holder: string, accountHash: string): { member: HomeMember | null; unlinked: boolean } {
+    const member = this.homeAccountLink(holder, accountHash);
+    const kept: boolean = this.sql.exec("SELECT 1 FROM home_account_links WHERE holder = ? AND account_hash = ?", holder, accountHash).toArray().length > 0;
+    return { member, unlinked: !member && !kept && this.keyIsAlive(holder) && !this.whyTheyAreNoPersonOfTheInn(holder) };
+  }
+
+  unlinkHomeAccount(holder: string, accountHash: string, keepHandoff = false, linkedNoLaterThan = Number.MAX_SAFE_INTEGER): boolean {
+    return this.ctx.storage.transactionSync(() => {
+      const removed: boolean = this.sql.exec(
+        "DELETE FROM home_account_links WHERE holder = ? AND account_hash = ? AND linked_at <= ?", holder, accountHash, linkedNoLaterThan,
+      ).rowsWritten > 0;
+      if (removed && !keepHandoff) this.sql.exec("DELETE FROM home_invite_receipts WHERE holder = ?", holder);
+      return removed;
     });
   }
 
@@ -1914,6 +2002,7 @@ export class Directory extends DurableObject {
     const linked = this.seatLinkOf(label);
     if (linked) this.forgetSeatLink(linked);
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
+    this.sql.exec("DELETE FROM home_account_links WHERE holder = ?", label);
     this.endAgentsUnderTheWingOf(label);
     this.rememberTheLabelOfAKeyStillHeld(label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;

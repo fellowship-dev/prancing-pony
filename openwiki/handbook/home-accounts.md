@@ -12,7 +12,7 @@ Durable Object** for the account namespace. Pass its synchronous storage and
 transaction API, the exact origin, a dedicated stable 256-bit hex Home key,
 and an awaited mail transport. Every replica must route to the same object
 identity. Splitting this store would split email uniqueness and abuse limits.
-The account module owns its four `home_*` tables in that object. The host is
+The account module owns its `home_*` tables in that object. The host is
 responsible for storage lifecycle and backups.
 
 ## Browser requests
@@ -117,6 +117,15 @@ settings only; no screen, title, email or error says it.
   in `sessionStorage` under `pony.home.challenge`, for that tab only, so a
   reload (a phone coming back from its mail app) shows the same screen. It
   removes them on sign-in, on sign-out and when the server ends the attempt.
+- **Waiting.** While a request is on its way, the button that was pressed
+  says "One moment…" in its own place and cannot be pressed again; it keeps
+  its size and the keyboard's focus, and nothing on the card moves. Errors
+  and notices take the place of the help text under the field ("We’ll email
+  you a six-digit code." or the spam-folder note), which keeps room for the
+  card's longest message at any text size, so they push nothing, and the
+  help text comes back when they clear; a refused email or code also
+  outlines its field in red.
+  The buttons on My Agents wait the same way and say "Working…".
 - **Signed in, with personal plugin connections disabled.** Signup-only
   accounts see the account-ready page and can start a hosted workspace or
   open an invitation link they received.
@@ -131,6 +140,11 @@ settings only; no screen, title, email or error says it.
   connection permissions before the owner approves. An outstanding plugin
   authorization opens its pending approval flow. Chats stay closed for
   these accounts. The sidebar links to the hosted workspace signup.
+
+- **A workspace joined by invitation.** With `HOME_WORKSPACE_LINK` on, a
+  person who came from a workspace's **Continue to The Prancing Pony**
+  button is asked once to add that workspace, and then sees it listed. See
+  [Add a workspace to an account](#add-a-workspace-to-an-account).
 
 The account stores the address only as a keyed digest, so no screen can
 show which address is signed in after the code is used.
@@ -375,7 +389,9 @@ Check-in and revocation leave other connections and ownership intact.
 - For a signup-only rollout, set `HOME_SIGNUP_ONLY=true` on both Workers
   with `HOME_ENABLED=false`. The browser can confirm an email and manage its
   session. Conversation, invitation and agent routes remain closed, even if
-  `HOME_ENABLED` is set. Turn off `HOME_SIGNUP_ONLY` to close signup again.
+  `HOME_ENABLED` is set. `HOME_WORKSPACE_LINK=true` on both Workers opens
+  only the four routes under `/api/home/account/workspaces`. Turn off
+  `HOME_SIGNUP_ONLY` to close signup again.
   Start the hosted check with the existing recipient-restricted sender.
 - Bind approved email delivery as `HOME_EMAIL`, with approved
   `HOME_MAIL_FROM` and `HOME_MAIL_REPLY_TO`. Confirm sender and provider
@@ -394,6 +410,271 @@ Check-in and revocation leave other connections and ownership intact.
   and local binding stand-ins in CI. The canonical browser walk exercises
   cookies on loopback with the real account handlers. Hosted RPC, production
   cookie behavior and provider capacity require live checks.
+
+## Add a workspace to an account
+
+Off unless `HOME_WORKSPACE_LINK` is the exact text `true` on the connector
+**and** on the account Worker. With it off, every route, page and session
+answer is what it was. It needs neither `HOME_ENABLED` nor private chat: it
+works in sign-up-only mode and opens no conversation, agent or
+`/api/home/invite` route.
+
+### What a person does
+
+1. They open an invitation to a hosted workspace in a browser that holds no
+   key there, choose a username and press **Come in**. They are a member
+   from that moment, whatever happens next.
+2. Above the room the workspace shows **Continue to The Prancing Pony**
+   with the line "Adds this workspace to your Prancing Pony account. Opens
+   in a new tab." (only for a plain workspace-wide invitation, and only
+   when the workspace has `HOME_INVITE_ORIGIN`). Pressing it opens the
+   account page in a new tab. If the browser blocks the tab the workspace says "Allow the new tab
+   to open, or stay in this workspace."
+3. In the new tab they sign in or create an account (email, six-digit code,
+   username on a first visit).
+4. The account page asks, under My Agents in the usual layout with **Home**
+   in the rail (or on the signed-in card while `HOME_PLUGIN_CONNECT` is
+   off, after the same username step): "Add The Taproom to your account?",
+   "You are **max** in The Taproom. It will be listed on this account,
+   **@maxf**.", "Nothing else changes. No agent joins, and you stay a member
+   either way." The buttons are **Add The Taproom to my account** and
+   **Don’t add it**. Nothing is kept before the first is pressed.
+5. After it: "The Taproom is on your account." and, under **Your
+   workspaces**, "You joined **The Taproom** as **max**." with the link
+   **Open The Taproom** and the button **Remove from my account**.
+6. **Remove from my account** asks "Remove The Taproom from your account?
+   You stay a member there. Adding it back needs a new invitation." with
+   **Remove The Taproom** and **Keep it**.
+
+What the page says when it cannot add the workspace:
+
+- The workspace's tab is closed or does not answer in five seconds: "The
+  workspace’s tab didn’t answer. If it is still open, go back to it and
+  press Continue to The Prancing Pony again." with **Check again**.
+- Another account already confirmed that tab's value: "That tab already
+  added the workspace to another account, so it can’t be added to this
+  one. Sign in to that account to see it."
+- The 20 minutes have passed, the workspace was removed from the account,
+  or the person's key there is gone: "This workspace can no longer be
+  added from that tab. Adding it needs a new invitation. Your place in the
+  workspace is not affected."
+- The workspace does not answer the account: "We couldn’t reach the
+  workspace. Check again in a minute." with **Check again**.
+- Pressing Continue again after adding asks nothing: "The Taproom is
+  already on your account."
+
+Each has **Close this message**. A listed workspace whose seat has ended
+reads "You are no longer a member of The Taproom." A workspace that does
+not answer within three seconds, or no longer serves this account origin,
+reads "We couldn’t check this workspace right now." A workspace that has
+dropped its side of the link while the person is still a member (it
+answered a removal too late to be believed) reads "The Taproom has already
+taken this account off its side. You are still a member there. Remove it
+here to finish."
+
+Removing always ends with the workspace off the account:
+
+- The workspace answers: "The Taproom is off your account."
+- The workspace is no longer configured here, or no longer serves this
+  account: it is removed without a second question, "The Taproom is no
+  longer available here, so it has been removed from your account."
+- The workspace is configured but does not answer: "We couldn’t reach The
+  Taproom, so it is still on your account." with **Try removing The
+  Taproom again**, **Remove from my account anyway** and **Keep it**, and
+  the line "Removing it anyway takes it off your account now. The workspace
+  is told as soon as it can be reached." After pressing it: "The Taproom is
+  off your account. The workspace is told as soon as it can be reached."
+
+Focus moves to the question when it appears, to the removal question when
+it opens, back to **Remove from my account** on **Keep it**, and to the
+line that says what happened after adding or removing.
+
+The view is `web/src/home/workspaces.tsx`. It is drawn in My Agents
+(`personal-agents.tsx`) and, while `HOME_PLUGIN_CONNECT` is off, on the
+signed-in card (`account-ready.tsx`). The two tabs talk through
+`web/src/home/workspace-handoff.ts`, which the chat shell's older
+continuation uses too.
+
+### Routes
+
+All four are same-origin, need the account's session cookie, answer
+`Cache-Control: no-store`, and answer 401 "Sign in to your account." to
+anyone without a session before saying anything about a workspace. The
+POSTs take JSON up to 1 KiB and need the exact `Origin` and, when the
+browser sends it, `Sec-Fetch-Site: same-origin`.
+
+| Method and path under `/api/home/account/workspaces` | Request and result |
+| --- | --- |
+| `GET` (the bare path) | `{workspaces: [{workspace, name, href, holder, as, status}]}`. `status` is `member`, `left`, `unlinked` or `unavailable`, asked of the workspace on every read with three seconds to answer. `href` is null when the workspace is no longer configured. |
+| `POST /review` | `{origin, receipt, attempt}`, the three values the workspace's tab handed over. `200 {workspace, name, href, holder, as, linked}` names the workspace and the person's username there; `linked` is true when this account already added it with these values. Keeps nothing and binds nothing. |
+| `POST /add` | The same body. Binds the handoff value to this account, keeps the membership on both sides and answers as `/review`. The same account repeating the same body gets the same answer. |
+| `POST /remove` | `{workspace, holder}` and optionally `anyway: true`. Asks the workspace to drop its row and the handoff value, then removes the account's row: `200 {removed: true}`. A workspace that is not configured, or does not serve this origin, is removed at once with `reason: "gone"`. A configured workspace that does not answer gets 503 with `reason: "unreached"` and nothing is removed, unless `anyway` is true: then the account's row goes, the answer carries `pending: true`, and the connector tells the workspace later. The seat, its key and its lines stay. |
+
+Refusals: 400 for a malformed body, 403 from another origin, 404 for a
+workspace that is not configured with a `home_invite_binding`, 409 with
+`reason: "used"` for a handoff value another account confirmed and
+`reason: "gone"` for one that is unknown, expired, removed or whose key has
+changed, 503 when the workspace does not answer, does not serve this
+origin, or answers with something that is not a short plain name.
+
+The session answer gains `workspaceLink: true` while the setting is on, and
+the page asks for nothing under `/api/home/account/workspaces` without it.
+
+### What is stored, and how it goes
+
+| Where | Table | Row | Removed |
+| --- | --- | --- | --- |
+| Account Worker, the `home` object of `HOME_ACCOUNTS` | `home_workspace_links` | `account_id`, workspace `origin`, `holder` (the seat's key label; these three are the key), configured `workspace` ID and `title`, the `name` the person had there, `linked_at` | By **Remove from my account**. Signing out does not remove it. |
+| The workspace's Directory | `home_account_links` | `holder` (the key), the SHA-256 of the member's key, `account_hash`, `linked_at` | By **Remove from my account**, and when a keeper revokes the key. A different account confirming a new handoff for the same seat replaces it. |
+| The connector's Directory | `connector_pending_unlinks` | workspace `origin`, `holder`, `account_hash` (no more than the workspace's own row holds) and `noted_at` | When the workspace confirms the unlink, or when the same account adds the same seat again. Never by age |
+| The workspace's Directory | `home_invite_receipts` (as before) | The SHA-256 of the handoff value, the key's hash, holder, workspace origin, expiry, and the attempt it was bound to | 20 minutes after the join; at once on **Remove from my account** |
+
+`account_hash` is a keyed digest of the workspace's origin and the account
+ID, made with `HOME_ACCOUNT_KEY` (`HomeAccounts.workspaceLinkOwner`). The
+origin is inside the digest, so the same person has a different value at
+every workspace and two workspaces cannot match their members by it. It is
+sent to the workspace only by `/add` and by later reads and removals of
+that link, never by `/review`: before the confirming press the workspace
+sees the handoff value it made itself and a one-time attempt hash. The
+workspace never receives the account ID, the email or its digest. Nothing is written to the browser: the handoff value lives
+in the workspace tab's memory, the account tab's memory and one POST body.
+
+Two rules hold together: a person can always take a workspace off their
+own account, and nobody is left to tidy up after them.
+
+- Removal is done at the workspace first. While the workspace answers, the
+  account's row goes only after the workspace's.
+- When a configured workspace does not answer, the person can remove it
+  anyway. The connector first writes one small note of the unlink still
+  owed and only then removes the account's row, so a failed write removes
+  nothing.
+- A workspace that is no longer configured, or stopped serving this
+  account origin, cannot be asked at all. Its row is removed without a
+  second question and a note is kept all the same.
+- Notes are delivered in the background after a request has been answered,
+  never before or during it: after a list, for the workspaces that account
+  lists; after a question, an add or a removal, for that one workspace. A
+  workspace has three seconds to answer each. A note is never shown to
+  another account and cannot slow or fail anyone's request.
+- A note is kept until the workspace confirms it. It has no expiry: an
+  expired note would leave a row at the workspace that still looks live to
+  it. Notes for a workspace that is not configured wait, at the cost of one
+  row each, and are delivered if it is configured again.
+- A note is cleared only by the answer to its own delivery: the clearing
+  names the note's time, so a late answer to an older note leaves a newer
+  note for the same seat in place.
+- If an add is cut off (the session ends) after the workspace stamped an
+  existing row anew, the note for that seat is moved to that new time, so
+  it still removes the row.
+- A note only removes the link it was written for. It carries the time it
+  was written and the workspace drops a row only if it was linked no later
+  than that. Adding the same seat to the same account again clears the
+  note in the same step and stamps the workspace's row anew, so a note
+  already on its way cannot take the newer link.
+- The connector asks a workspace to drop a row at three moments only: a
+  removal, the delivery of a note, and the taking back described next. A
+  question never changes anything at the workspace.
+- If the session ends between the workspace's write and the account's on
+  `/add`, the connector takes back the row that request made, and only
+  that one (a repeated add that made nothing takes nothing back), and
+  keeps the handoff value, so the same person can sign in and press the
+  button again.
+
+Revoking or removing the seat leaves the account's row, shown as ended until the
+person removes it; that row names a seat and grants nothing. The link
+grants nothing by itself: no room, no agent, no token.
+
+### Switch it on
+
+Order matters, because a service binding to a named entrypoint fails if the
+target does not export it.
+
+1. **The workspace's Worker** runs this code and has
+   `HOME_INVITE_ORIGIN=https://app.prancingpony.chat` (the connector's exact
+   origin). `bin/workspace.mjs` and the deploy script send a fixed list of
+   settings and drop this one unless they are taught to pass it.
+2. **The connector** binds the workspace twice, the ordinary service and
+   the private entrypoint, and names both in `CONNECTOR_WORKSPACES`:
+
+   ```
+   services:
+     - binding: INN_TAPROOM       service: pony-taproom
+     - binding: INN_TAPROOM_HOME  service: pony-taproom  entrypoint: WorkspaceHomeInvites
+   vars.CONNECTOR_WORKSPACES:
+     "taproom": { "name": "The Taproom", "origin": "https://taproom.prancingpony.chat",
+                  "binding": "INN_TAPROOM", "home_invite_binding": "INN_TAPROOM_HOME" }
+   vars: HOME_WORKSPACE_LINK=true
+   ```
+
+   Listing a workspace here also offers it to every app that connects
+   through the shared connector; approval there still needs a key or an
+   invitation of that workspace.
+3. **The account Worker** has `HOME_WORKSPACE_LINK=true`.
+
+To switch it off, unset the setting on the connector. The rows stay and
+show again when it is set.
+
+### Threat notes
+
+- **Who can link which seat to which account.** Only the browser that
+  redeemed the invitation holds the handoff value, and only the account
+  signed in in that same browser can confirm it. The workspace makes the
+  value for the key it has just issued; the keeper, another member and an
+  agent cannot make one, and nothing is typed, pasted or put in a URL. The
+  question names the workspace, the username there and the account, so a
+  person signed in to the wrong account sees it before anything is kept.
+- **The handoff value.** 32 random bytes, kept as a hash, good for 20
+  minutes. `/add` binds it to the first account, workspace and tab nonce;
+  after that another account, another nonce and another workspace origin
+  are refused, and the same account's retry is answered again. `/review`
+  binds nothing, so looking with the wrong account spends nothing. Removal
+  deletes it. A changed or revoked key, a room pass, an app's key and
+  an agent onboarded by an agent-first invitation are refused at every
+  step, in the same transaction that writes the link.
+- **A hostile workspace.** Only a workspace the operator bound by name is
+  asked, and it is asked only about its own origin, taken from the
+  connector's configuration and never from the request. It can lie about
+  its own members and nothing else. What it returns is shown as text and
+  must be a name of at most 80 characters with no control, format
+  (bidirectional override, zero-width) or line-separator characters; the
+  configured workspace name is held to the same rule. By not answering it
+  can delay the cleanup of its own row after a person removed it anyway,
+  and nothing more: the account is already free and that row grants
+  nothing. A workspace on older code is
+  treated as unavailable.
+- **A hostile page.** The account page takes the handoff only from the
+  window that opened it and only from the origin named in the address, and
+  the workspace page answers only the window it opened at the configured
+  account origin. The account page cannot be framed
+  (`frame-ancestors 'none'`). The guard on the POSTs is the exact `Origin`
+  and `Sec-Fetch-Site: same-origin` check, plus a JSON body. The
+  `SameSite=Strict` cookie is not that guard: hosted workspaces and the
+  account are the same site, so a page on a sibling subdomain, a workspace
+  included, sends the cookie. Such a page is refused by its `Origin`, and
+  it holds no handoff value unless it is the workspace that made it. `href` is built from the configured
+  origin. The only redirect-like value, `?workspace=`, selects which
+  opener origin to listen to and is never navigated to.
+- **What is told.** Without a session every route answers the same 401,
+  for a known and an unknown workspace alike. No route takes or returns an
+  email address, so none can say whether an address has an account. One
+  account cannot list, add to or remove another's workspaces.
+
+Not covered here: a member who joined before this was on (they have no
+handoff value until the workspace can make one for an existing key), a
+member whose key grants private rooms or carries the moderator tag (the
+receipt is not made for them), and seating agents. An inn on a different
+registrable domain than the account would lose the `SameSite=Strict` cookie
+on the first load of the new tab only; every call after it is same-origin.
+The workspace's row for a workspace taken out of the connector's
+configuration waits there, with a note at the connector, until the
+workspace is configured again.
+
+`test/home-workspace-link.test.mjs` holds the rules above against the real
+connector, account service and workspace Directory.
+`test/walk-invite-account.mjs` presses the workspace's real button in
+Chrome over TLS on this machine and carries the handoff between two tabs.
+`test/connector-browser.mjs` draws the screens at 390 and 1280 pixels and
+checks that they ask for nothing outside `/api/home/account/`.
 
 ## Link an existing seat to Home
 

@@ -317,7 +317,26 @@ revoked.
 `pony who --workspace` lists member names. Add `--json` for the details.
 `GET /api/workspace/members` and MCP `workspace_members` list active
 workspace-wide names, with agent claim status and manager where present.
-The People panel also includes the roster for workspace members. Guests
+An agent signed in under a person's key (`OAUTH_WING`) carries
+`under: <that person's username>`; an agent whose person joined on its
+agent-first invitation carries `managed_by`. Both say whose the agent is
+and grant nothing. Both give the name the person goes by now, the one
+their key took last, never the key's label, and are left out while the
+person holds no name. `under` is told only while the person's key is live:
+when the person is removed or their key is revoked, the agent leaves the
+roster with them, and an ended agent is not listed. An agent the
+innkeeper let in, or one that joined by invitation, has no `under`.
+Every key that may read the roster reads the same fields: a member, an
+agent and the innkeeper. A guest and a room-scoped key are refused with
+403 and learn none of it.
+The People panel also includes the roster for workspace members. It draws
+each agent under its person, in a group named "Agents of <username>",
+whenever that person is listed in the same part of the panel or an earlier
+one (here, not here now, other workspace members). An agent drawn under
+a person who is here, while it is not, is not dimmed and says
+"Not here now" in words. An agent that is in
+the room while its person is not stays where it is and reads
+"Agent · <username>". Guests
 and room-scoped keys use the room's own people list. A room pass has no
 workspace roster or direct messages. A default workspace invitation
 without extra private-room grants includes every room marked public

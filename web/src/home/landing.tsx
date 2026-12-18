@@ -10,6 +10,8 @@ import { ChatHistory, type Line } from "./chat-history.tsx";
 import { HomeRailButton, HomeSidebar, PonyWelcome, StartWorkspaceRailLink, type HomeChat, type HomeSection } from "./home.tsx";
 import { useInvitedWorkspace } from "./workspace-invitation.ts";
 import { NewChat, type HomeParticipant } from "./new-chat.tsx";
+import { askedWorkspace } from "./workspace-handoff.ts";
+import { WaitButton } from "./wait-button.tsx";
 
 const welcome = { id: "welcome", name: "Pony welcome" };
 const unavailable = "The Prancing Pony couldn’t load. Try again.";
@@ -80,12 +82,13 @@ async function readMessages(room: string, signal: AbortSignal): Promise<Line[]> 
   return messages;
 }
 
-function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signupOnly, profile }: {
+function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signupOnly, workspaceLink, profile }: {
   signOut(): void;
   signingOut: boolean;
   signOutError: string;
   pluginConnect: boolean;
   signupOnly: boolean;
+  workspaceLink: boolean;
   profile?: { handle: string; hasPicture: boolean };
 }) {
   const [chats, setChats] = useState<HomeChat[] | null>(null);
@@ -185,10 +188,10 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
           {profile.hasPicture && <img src="/api/home/account/avatar" alt="" width="28" height="28" />}
           @{profile.handle}
         </span>}
-        <button type="button" class="quiet home-sign-out" disabled={signingOut} onClick={signOut}>Sign out</button>
+        <WaitButton says="Sign out" kind="ghost" className="home-sign-out" waiting={signingOut} onPress={signOut} />
       </header>
       {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
-      {signupOnly && new URLSearchParams(location.search).has("workspace") &&
+      {signupOnly && !workspaceLink && askedWorkspace() &&
         <p class="home-content" role="status">Invitations can’t be opened from this account. Open the link the workspace sent you.</p>}
       {!signupOnly && <NewChat active={draft} loadParticipants={loadParticipants} openGroup={openGroup} sendMessage={sendMessage}
         onConnect={() => openSection("agents", "picker")} onCancel={() => {
@@ -203,7 +206,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
             heading.current?.focus();
           }
         }} />}
-      {section === "agents" ? signupOnly ? <PersonalAgents key={agentEntryVersion} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
+      {section === "agents" ? signupOnly ? <PersonalAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />

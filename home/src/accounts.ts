@@ -5,7 +5,7 @@ import { SENDER_NAME } from "../../start/src/mail.ts";
 import { keyed, sameText, sixDigits } from "../../start/src/secrets.ts";
 import { networkOf } from "../../start/src/visitor.ts";
 import { HomeStore, PROOF_MS, SESSION_MS } from "./store.ts";
-import type { HomeInviteSelection, HomePrincipal, HomeProfile, HomeStorage } from "./store.ts";
+import type { HomeInviteSelection, HomePrincipal, HomeProfile, HomeStorage, HomeWorkspaceLink } from "./store.ts";
 
 const COOKIE = "__Host-pony-home";
 const PREFIX = "/api/home/account/";
@@ -209,6 +209,40 @@ export class HomeAccounts {
     if (!this.atHome(request, !!selection)) return null;
     const browser = browserOf(request);
     return browser ? this.store.inviteSelection(await this.hash("browser", browser), Date.now(), selection) : null;
+  }
+
+  async workspaceLinkOwner(request: Request, origin: string): Promise<{ accountId: string; accountHash: string } | null> {
+    const principal = await this.authenticate(request);
+    if (!principal) return null;
+    return { accountId: principal.accountId, accountHash: await this.hash("workspace-link", origin + ":" + principal.accountId) };
+  }
+
+  async workspaceAccountHashes(request: Request, origins: string[]): Promise<Record<string, string> | null> {
+    const principal = await this.authenticate(request);
+    if (!principal) return null;
+    const hashes: Record<string, string> = {};
+    for (const origin of origins.slice(0, 50)) hashes[origin] = await this.hash("workspace-link", origin + ":" + principal.accountId);
+    return hashes;
+  }
+
+  async keepWorkspaceLink(request: Request, link: HomeWorkspaceLink): Promise<boolean> {
+    const principal = await this.authenticate(request);
+    if (!principal) return false;
+    this.store.keepWorkspaceLink(principal.accountId, link, Date.now());
+    return true;
+  }
+
+  async workspaceLinks(request: Request): Promise<(HomeWorkspaceLink & { accountHash: string })[] | null> {
+    const principal = await this.authenticate(request);
+    if (!principal) return null;
+    return Promise.all(this.store.workspaceLinks(principal.accountId).map(async (link) => ({
+      ...link, accountHash: await this.hash("workspace-link", link.origin + ":" + principal.accountId),
+    })));
+  }
+
+  async removeWorkspaceLink(request: Request, origin: string, holder: string): Promise<boolean> {
+    const principal = await this.authenticate(request);
+    return !!principal && this.store.removeWorkspaceLink(principal.accountId, origin, holder);
   }
 
   private async send(request: Request, trustedNetwork: string, now: () => number): Promise<Response> {

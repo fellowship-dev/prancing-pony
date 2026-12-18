@@ -1,23 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
 import { homeRequest } from "./api.ts";
+import { askedWorkspace, forgetAskedWorkspace, receiveHandoff, workspaceTab } from "./workspace-handoff.ts";
 
 interface InvitedWorkspace {
   workspace: string;
   name: string;
   href: string;
-}
-
-function inviteOpener() {
-  const origin = new URLSearchParams(location.search).get("workspace");
-  const opener = window.opener as Window | null;
-  if (!opener || opener.closed || !origin) return null;
-  try {
-    const url = new URL(origin);
-    if (url.protocol === "https:" && url.origin === origin && origin !== location.origin) return { opener, origin };
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 export function useInvitedWorkspace(attempt: number, enabled: boolean) {
@@ -26,16 +14,12 @@ export function useInvitedWorkspace(attempt: number, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const active = new AbortController();
-    const source = inviteOpener();
+    const source = workspaceTab();
     function keepSelection(selected: InvitedWorkspace | null) {
       if (active.signal.aborted) return;
-      const url = new URL(location.href);
-      const origin = url.searchParams.get("workspace");
+      const origin = askedWorkspace();
       const matched = selected && (!origin || selected.href === origin + "/") ? selected : null;
-      if (matched && origin) {
-        url.searchParams.delete("workspace");
-        history.replaceState(history.state, "", url);
-      }
+      if (matched && origin) forgetAskedWorkspace();
       setWorkspace(matched);
       setInviteFailed(!!origin && !matched);
     }
@@ -45,16 +29,7 @@ export function useInvitedWorkspace(attempt: number, enabled: boolean) {
         .catch(() => keepSelection(null));
       return () => active.abort();
     }
-    const { opener, origin } = source;
-    let received = false;
-
-    async function onInvite(event: MessageEvent) {
-      if (received || event.origin !== origin || event.source !== opener || event.data?.type !== "pony-home-invite") return;
-      const { receipt, attempt } = event.data;
-      if (typeof receipt !== "string" || typeof attempt !== "string" ||
-          !/^[0-9a-f]{64}$/.test(receipt) || !/^[0-9a-f]{64}$/.test(attempt)) return;
-      received = true;
-      window.clearTimeout(waiting);
+    const stop = receiveHandoff(source, async ({ origin, receipt, attempt }) => {
       setInviteFailed(false);
       try {
         const selected = await homeRequest<InvitedWorkspace>("invite", active.signal, { origin, receipt, attempt });
@@ -64,16 +39,8 @@ export function useInvitedWorkspace(attempt: number, enabled: boolean) {
       } catch {
         if (!active.signal.aborted) setInviteFailed(true);
       }
-    }
-
-    const waiting = window.setTimeout(() => setInviteFailed(true), 5000);
-    window.addEventListener("message", onInvite);
-    try { opener.postMessage({ type: "pony-home-ready" }, origin); } catch { setInviteFailed(true); }
-    return () => {
-      active.abort();
-      window.clearTimeout(waiting);
-      window.removeEventListener("message", onInvite);
-    };
+    }, () => setInviteFailed(true));
+    return () => { active.abort(); stop(); };
   }, [attempt, enabled]);
   return { workspace, inviteFailed };
 }

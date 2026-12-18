@@ -9,13 +9,14 @@ import { sha256 } from "../src/records.ts";
 import { assetsFrom, makeEnv, namespace, OWNER, serverOn } from "./inn.mjs";
 import { WorkspaceHomeInvites } from "../src/index.ts";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
-import { openChrome, servePage } from "./browser.mjs";
+import { openChrome, servePage, tabOpenedAt } from "./browser.mjs";
 
 const networkFetch = globalThis.fetch;
-const { CLAUDE_CODE, ON_THIS_COMPUTER, pkce } = await import("./sign-in.mjs");
-const metadataFetch = globalThis.fetch;
-globalThis.fetch = (address, options) => String(address) === CLAUDE_CODE
-  ? metadataFetch(address, options)
+const { pkce } = await import("./sign-in.mjs");
+const { codexClient, codexMetadata, codexCallback } = await import("./fixtures/codex-cimd.mjs");
+const callback = codexCallback("127.0.0.1", 53124);
+globalThis.fetch = (address, options) => String(address) === codexClient
+  ? Promise.resolve(Response.json(codexMetadata))
   : networkFetch(address, options);
 
 const accountPath = "/api/home/account/";
@@ -23,12 +24,20 @@ const email = "rowan@example.test";
 const code = "012345";
 const account = "fixture-account";
 
+let held = Promise.resolve();
+const holdAnswers = () => {
+  let answer;
+  held = new Promise((free) => { answer = free; });
+  return answer;
+};
+
 function accountFixture() {
   let signedIn = false;
   let issued = 0;
   let active = 0;
   let needsRestart = true;
   let revokeOnVerify = false;
+  let refusal = null;
   const requests = [];
   async function route(request, response) {
     if (!request.url.startsWith(accountPath)) return false;
@@ -40,11 +49,15 @@ function accountFixture() {
     active++;
     try {
       assert.equal(active, 1, "account mutations are serialized");
+      await held;
       let status = 200;
       let result = { accountId: account };
       if (action === "session" && !signedIn) {
         status = 401;
         result = {};
+      } else if (action === "code" && refusal) {
+        [status, result] = refusal;
+        refusal = null;
       } else if (action === "code" && issued === 2 && needsRestart) {
         needsRestart = false;
         status = 401;
@@ -73,7 +86,8 @@ function accountFixture() {
   return {
     route, requests,
     revokeNextVerification() { revokeOnVerify = true; },
-    reset() { signedIn = false; issued = 0; needsRestart = true; revokeOnVerify = false; requests.length = 0; },
+    refuseNextCode(status, error) { refusal = [status, { error }]; },
+    reset() { signedIn = false; issued = 0; needsRestart = true; revokeOnVerify = false; refusal = null; requests.length = 0; },
   };
 }
 
@@ -114,13 +128,27 @@ try {
     body,
   }), service.edge);
   let walkNetwork = "203.0.113.9";
+  let dropNextAccountAnswer = false;
+  let callbackLocation;
   const built = at("connector/site");
   service.edge.HOME_ASSETS = assetsFrom(built);
   const canonical = await servePage(join(built, "home.html"), async (request, response) => {
     // Loopback HTTP for Chrome. The Worker and account objects still see their configured HTTPS origin.
+    if (request.url === "/walk-callback") {
+      response.writeHead(200, { "content-type": "text/plain" });
+      response.end("Authorization returned to the fixture app.");
+      return true;
+    }
     const headers = new Headers(request.headers);
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
+    if (request.url.startsWith(accountPath)) await held;
+    if (request.url.startsWith(accountPath) && dropNextAccountAnswer) {
+      dropNextAccountAnswer = false;
+      response.writeHead(302, { location: "/" });
+      response.end();
+      return true;
+    }
     headers.set("cf-connecting-ip", walkNetwork);
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -129,12 +157,18 @@ try {
       headers,
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     }), service.edge);
-    response.writeHead(result.status, Object.fromEntries(result.headers));
+    const replyHeaders = new Headers(result.headers);
+    const redirect = replyHeaders.get("location");
+    if (request.url === "/workspaces/home/consent" && result.status === 303 && redirect?.startsWith(callback + "?")) {
+      callbackLocation = new URL(redirect);
+      replyHeaders.set("location", "/walk-callback");
+    }
+    response.writeHead(result.status, Object.fromEntries(replyHeaders));
     response.end(Buffer.from(await result.arrayBuffer()));
     return true;
   });
   try {
-    const { cdp, close } = await openChrome();
+    const { cdp, close, port } = await openChrome();
     try {
       await cdp("Page.enable");
       const run = async (expression) => {
@@ -186,9 +220,9 @@ try {
         await cdp("Page.navigate", { url: page.address + query });
         await until(`performance.timeOrigin !== ${prior} && location.search === ${JSON.stringify(query)} && (${ready})`);
       };
-      const shot = async (name) => {
-        await run("document.fonts.ready.then(() => true)");
-        const { data } = await cdp("Page.captureScreenshot", { format: "png" });
+      const shot = async (name, tab = cdp) => {
+        await tab("Runtime.evaluate", { expression: "document.fonts.ready.then(() => true)", awaitPromise: true });
+        const { data } = await tab("Page.captureScreenshot", { format: "png" });
         writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
       };
 
@@ -367,6 +401,52 @@ try {
         const shown = () => run('document.querySelector("main").innerText');
         const pendingId = 'JSON.parse(sessionStorage.getItem("pony.home.challenge") || "{}").id';
         const fits = async () => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true);
+        const settled = `Promise.all([document.fonts.ready, document.readyState === "complete" || new Promise((done) => addEventListener("load", done, { once: true }))])
+          .then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))`;
+        const sameBoxes = (now, before, message) => {
+          assert.equal(now.length, before.length, message);
+          now.forEach((box, at) => {
+            if (!box || !before[at]) return assert.equal(box, before[at], message);
+            assert.equal(box[0], before[at][0], message);
+            for (const side of [1, 2, 3, 4]) assert.ok(Math.abs(box[side] - before[at][side]) <= 0.5, `${message}: ${box} was ${before[at]}`);
+          });
+        };
+        const places = () => run(`${settled}.then(() => [document.querySelector(".pony-card"), document.querySelector("main form"), window.pressed,
+          ...document.querySelectorAll(".pony-card *:not(.home-account-said *)")].map((part) => {
+            if (!part) return null;
+            const { x, y, width, height } = part.getBoundingClientRect();
+            return [part.tagName, x, y, width, height];
+          }))`);
+        const pressedIs = (state) => `document.activeElement === window.pressed && window.pressed.isConnected && (window.pressed.getAttribute("aria-disabled") === "true") === ${state}`;
+        const saidInPlace = async (words) => {
+          await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(words)}`);
+          assert.equal(await run(`(() => {
+            const [said, card, field] = ["main .home-account-error span", ".pony-card", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
+            return said.height > 0 && said.top >= field.bottom && said.top - field.bottom < 24 && said.bottom <= card.bottom
+              && said.left >= card.left && said.right <= card.right && said.top >= 0 && said.bottom <= innerHeight && said.left >= 0 && said.right <= innerWidth;
+          })()`), true, words + " shows under its field, inside the card and the screen, at " + width);
+        };
+        const slotIs = (role, live) => run(`(() => {
+          const slot = document.querySelector("main .home-account-said");
+          return slot.getAttribute("role") === ${JSON.stringify(role)} && slot.getAttribute("aria-live") === ${JSON.stringify(live)};
+        })()`);
+        const slotSays = (words) => until(`!document.querySelector("main .home-account-error") && document.querySelector("main .home-account-said").textContent === ${JSON.stringify(words)}`);
+        const spamNote = "Nothing yet? Look in your spam folder. If you asked more than once, use the newest email.";
+        const pressSteady = async (label, waits, picture) => {
+          const answer = holdAnswers();
+          await run(`(window.pressed = ${pick("main", label)}).scrollIntoView({ block: "nearest" })`);
+          const before = await places();
+          await click("main", label);
+          await until(pressedIs(true));
+          assert.equal(await run("window.pressed.textContent"), waits);
+          sameBoxes(await places(), before, label + " waits in place at " + width);
+          await run("window.pressed.click(); document.querySelector('main form')?.requestSubmit(); true");
+          await key("Enter", 13);
+          assert.equal(await run("window.pressed.textContent"), waits);
+          if (picture) await shot(`${picture}-${width}`);
+          answer();
+          return before;
+        };
         await load("?account", emailReady);
         assert.equal(await run('document.querySelector("main h1").textContent'), "Sign in or create a free account");
         assert.match(await shown(), /^The Prancing Pony\n/);
@@ -376,12 +456,30 @@ try {
           ["About The Prancing Pony", "https://prancingpony.chat/"],
         ]);
         assert.doesNotMatch(await shown(), /\bHome\b/);
+        await slotSays("We’ll email you a six-digit code.");
+        assert.equal(await slotIs(null, "off"), true, "the help text is not announced as news");
         await fits();
         await shot(`home-sign-in-${width}`);
         await fill("input[type=email]", email);
+        const refusedEmail = "That email address can’t be used here. Check it and try again.";
+        mock.refuseNextCode(400, refusedEmail);
+        const beforeEmail = await pressSteady("Email me a code", "One moment…", "home-sign-in-waiting");
+        await saidInPlace(refusedEmail);
+        assert.equal(await slotIs("alert", null), true, "an error is an alert");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "true");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-describedby")'), "home-account-said");
+        sameBoxes(await places(), beforeEmail, "a refused email moves nothing at " + width);
+        await fits();
+        await shot(`home-email-refused-${width}`);
+        const answerEmail = holdAnswers();
         await click("main", "Email me a code");
+        await slotSays("We’ll email you a six-digit code.");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "false");
+        const cleared = await places();
+        answerEmail();
+        sameBoxes(cleared, beforeEmail, "the help text comes back and nothing moves at " + width);
         await until('document.querySelector("main").innerText.includes("That code has run out. Ask for a new one.")');
-        await click("main", "Send a new code");
+        await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-2"`);
         assert.deepEqual((await storage()).map(kept => Object.keys(JSON.parse(kept)).sort()), [["email", "expiresAt", "id"]]);
         await load("?account", codeReady);
@@ -389,19 +487,50 @@ try {
         assert.match(await shown(), /We sent a six-digit code to rowan@example\.test\. It works for 10 minutes\./);
         assert.match(await shown(), /Look in your spam folder\. If you asked more than once, use the newest email\./);
         assert.doesNotMatch(await shown(), /\bHome\b/);
+        await slotSays(spamNote);
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-describedby")'), "home-account-hint home-account-said");
         await fits();
         await shot(`home-enter-code-${width}`);
         await fill("input[autocomplete=one-time-code]", "654321");
-        await click("main", "Continue");
-        await until('document.querySelector("[role=alert]").textContent.includes("That code didn’t work. Type the code from the newest email")');
+        const beforeCode = await pressSteady("Continue", "One moment…", "home-enter-code-waiting");
+        await saidInPlace("That code didn’t work. Type the code from the newest email, or ask for a new one.");
+        sameBoxes(await places(), beforeCode, "a refused code moves nothing at " + width);
         assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "true");
         assert.equal(await run('document.querySelector("#home-sign-in-code").value'), "");
         assert.equal(await run('document.activeElement === document.querySelector("#home-sign-in-code")'), true);
         await fits();
         await shot(`home-wrong-code-${width}`);
-        await click("main", "Send a new code");
+        await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
+        await run("window.pressed = null");
+        await frame();
+        const longestAtDouble = await places();
+        await click("main", "Use a different email");
+        await until(emailReady);
+        await slotSays("We’ll email you a new code.");
+        assert.equal(await run('document.querySelector("#home-sign-in-email").getAttribute("aria-invalid")'), "false", "a refused code leaves the email field unmarked");
+        await click("main", "I already have a code");
+        await until(codeReady);
+        await slotSays(spamNote);
+        assert.equal(await run('document.querySelector("#home-sign-in-code").getAttribute("aria-invalid")'), "false");
+        sameBoxes(await places(), longestAtDouble, "the longest message and the help text take the same room at twice the size, at " + width);
+        await shot(`home-enter-code-double-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+        await frame();
+        const tooMany = "Too many codes for now. Wait a few minutes, then ask for a new one.";
+        mock.refuseNextCode(429, tooMany);
+        const beforeRefusal = await pressSteady("Send a new code", "One moment…");
+        await saidInPlace(tooMany);
+        assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after a refusal");
+        sameBoxes(await places(), beforeRefusal, "a refused new code moves nothing at " + width);
+        await shot(`home-new-code-refused-${width}`);
+        const beforeNewCode = await pressSteady("Send a new code", "One moment…");
         await until(`${codeReady} && ${pendingId} === "fixture-challenge-3"`);
-        await until('document.querySelector("main div[role=status]").textContent === "New code sent. The older one no longer works."');
+        await slotSays("New code sent. The older one no longer works.");
+        assert.equal(await slotIs(null, "polite"), true, "a notice is announced politely");
+        assert.equal(await run(pressedIs(false)), true, "Send a new code keeps focus after its answer");
+        assert.equal(await run("window.pressed.textContent"), "Send a new code");
+        sameBoxes(await places(), beforeNewCode, "a new code moves nothing at " + width);
+        await shot(`home-new-code-${width}`);
         await fill("input[autocomplete=one-time-code]", code);
         await run(`(() => {
           const form = document.querySelector("main form");
@@ -416,13 +545,15 @@ try {
         await load("?account", '!!document.querySelector("#inns button")');
         await click("main", "Sign out");
         await until(emailReady);
-        await until('document.querySelector("main div[role=status]").textContent === "You’re signed out."');
+        await slotSays("You’re signed out.");
         assert.deepEqual(mock.requests.map(({ action, method, body }) => [action, method, body]), [
           ["session", "GET", ""],
           ["code", "POST", { email }],
           ["code", "POST", { email }],
+          ["code", "POST", { email }],
           ["session", "GET", ""],
           ["verify", "POST", { challengeId: "fixture-challenge-2", code: "654321" }],
+          ["code", "POST", { email }],
           ["code", "POST", { email }],
           ["logout", "POST", ""],
           ["code", "POST", { email }],
@@ -438,7 +569,7 @@ try {
         await until(codeReady);
         await fill("input[autocomplete=one-time-code]", code);
         await click("main", "Continue");
-        await until('document.querySelector("[role=alert]").textContent.includes("That sign-in didn’t finish. Ask for a new code.")');
+        await until('document.querySelector("main .home-account-error")?.textContent === "That sign-in didn’t finish. Ask for a new code."');
         assert.equal(await run(emailReady), true);
         assert.equal(await run('!!document.querySelector("#inns button")'), false);
         assert.deepEqual(await storage(), []);
@@ -461,10 +592,10 @@ try {
           await until(`performance.timeOrigin !== ${prior} && (${ready})`);
         };
         const title = (words) => `document.querySelector("main h1")?.textContent === ${JSON.stringify(words)}`;
-        const cardLook = () => run(`(() => {
+        const cardLook = () => run(`${settled}.then(() => {
           const card = getComputedStyle(document.querySelector(".pony-card")), page = getComputedStyle(document.querySelector("main"));
           return [card.backgroundColor, card.borderRadius, page.backgroundColor, getComputedStyle(document.querySelector("main h1")).fontFamily].join(" | ");
-        })()`);
+        })`);
         const follow = (words) => run(`[...document.querySelectorAll("main a")].find(link => link.textContent === ${JSON.stringify(words)}).click()`);
         await go("/", `location.pathname === "/home" && ${emailReady}`);
         const look = await cardLook();
@@ -492,7 +623,24 @@ try {
         assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
         await fits();
         await shot(`home-signup-new-${width}`);
+        const unreachable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
+        await run("window.pressed = null");
+        const readyCard = await places();
+        await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
+        const leaveInView = () => run(`${pick("main", "Sign out")}.scrollIntoView({ block: "nearest" })`);
+        await leaveInView();
+        const readyCardAtDouble = await places();
+        dropNextAccountAnswer = true;
         await click("main", "Sign out");
+        await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(unreachable)}`);
+        assert.equal(await slotIs("alert", null), true);
+        await leaveInView();
+        sameBoxes(await places(), readyCardAtDouble, "a failed sign-out moves nothing at twice the size, at " + width);
+        await shot(`home-sign-out-failed-double-${width}`);
+        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+        sameBoxes(await places(), readyCard, "a failed sign-out moves nothing at " + width);
+        await shot(`home-sign-out-failed-${width}`);
+        await pressSteady("Sign out", "One moment…");
         await until(emailReady);
         await fill("input[type=email]", address);
         await click("main", "Email me a code");
@@ -564,45 +712,90 @@ try {
         await visit("", ready);
         assert.equal(await run(invitedWelcome), false);
         delete service.edge.CONNECTOR_WORKSPACES.team;
+        await click("main", "Sign out");
+        await until(emailReady);
         service.edge.HOME_PLUGIN_CONNECT = "true";
-        await visit("", title("Your profile"));
+        const firstAddress = `first-agent-${width}@example.test`;
+        const actions = [];
+        const started = performance.now();
+        const act = async (scope, label) => {
+          await click(scope, label);
+          actions.push(label);
+        };
+        await fill("input[type=email]", firstAddress);
+        await act("main", "Email me a code");
+        await until(codeReady);
+        const firstCode = /\b\d{6}\b/.exec(service.letters.findLast(({ to }) => to === firstAddress).text)[0];
+        await fill("input[autocomplete=one-time-code]", firstCode);
+        await act("main", "Continue");
+        await until(title("Your profile"));
+        await shot(`home-first-profile-${width}`);
         await fill("#pony-profile-handle", "walk-" + width);
-        await click("main", "Save profile");
+        await act("main", "Save profile");
         await until('document.querySelector("#rooms [aria-current]")?.textContent === "My Agents"');
-        await click(".home-agents", "Connect an agent");
+        await until(`!!${pick(".home-agents", "Connect an agent")}`);
+        await shot(`home-first-agents-${width}`);
+        await act(".home-agents", "Connect an agent");
         await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Choose"');
-        await click(".home-agents", "Claude Code");
+        await shot(`home-first-picker-${width}`);
+        await act(".home-agents", "Codex");
         await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Configure"');
         await run('document.querySelector(".home-agent-setup input").value = ""; true');
         await fill(".home-agent-setup input", "Walk agent " + width);
-        await click(".home-agents", "Continue to setup");
+        await act(".home-agents", "Continue to setup");
         const waiting = 'document.querySelector("main").innerText.includes("Waiting for the agent app")';
         await until(waiting);
-        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /^claude mcp add --transport http pony-home /);
+        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /^codex mcp add pony-home --url /);
         await visit("?pane=agents", waiting);
+        await shot(`home-first-resumed-${width}`);
 
-        // Use a reference OAuth client with fixture metadata and an in-process connector.
         const keys = pkce();
-        const authorization = await provider("/oauth/authorize?" + new URLSearchParams({
-          client_id: CLAUDE_CODE, redirect_uri: ON_THIS_COMPUTER, state: "walk-" + width,
+        const authorizationUrl = new URL("/oauth/authorize", canonical.address);
+        authorizationUrl.search = new URLSearchParams({
+          client_id: codexClient, redirect_uri: callback, state: "walk-" + width,
           code_challenge_method: "S256", code_challenge: keys.challenge, response_type: "code", resource: origin + "/mcp",
-        }));
-        assert.equal(authorization.status, 200);
-        const approval = await authorization.text();
-        assert.match(approval, new RegExp("Agent: Walk agent " + width));
-        assert.match(approval, /Workspace: Personal chats/);
-        assert.doesNotMatch(approval, />Cancel</);
-        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Activate"');
-        await until('document.querySelector("dialog[open]").innerText.includes("Review access in the browser tab opened by Claude Code.")');
-        assert.match(approval, /Claude Code \(claude.ai\)/);
-        const consent = await provider("/workspaces/home/consent", {
-          body: new URLSearchParams({ request: approval.match(/name="request" value="([a-f0-9]{64})"/)[1], consent: "home" }),
         });
-        assert.equal(consent.status, 303);
-        const authCode = new URL(consent.headers.get("location")).searchParams.get("code");
+        callbackLocation = undefined;
+        const target = await cdp("Target.createTarget", { url: authorizationUrl.href });
+        const approve = await tabOpenedAt(port, (address) => address === authorizationUrl.href);
+        let authCode;
+        try {
+          await approve.cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+          const review = async (expression) => (await approve.cdp("Runtime.evaluate", {
+            expression, returnByValue: true, awaitPromise: true,
+          })).result.value;
+          for (let attempt = 0; attempt < 100 && !await review('document.querySelector("button[data-kind=primary]")?.textContent === "Allow private chats"'); attempt++) {
+            await new Promise((done) => setTimeout(done, 50));
+          }
+          const approval = await review("document.querySelector('main')?.innerText");
+          assert.match(approval, new RegExp("Agent: Walk agent " + width));
+          assert.match(approval, /Workspace: Personal chats/);
+          assert.match(approval, /Codex \(chatgpt.com\).*read and reply in private conversations it joins/);
+          await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Activate"');
+          await shot(`home-first-consent-${width}`, approve.cdp);
+          const point = await review(`(() => {
+            const button = document.querySelector("button[data-kind=primary]");
+            button.scrollIntoView({ block: "center" });
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return { x: x + width / 2, y: y + height / 2 };
+          })()`);
+          for (const type of ["mousePressed", "mouseReleased"]) {
+            await approve.cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+          }
+          actions.push("Allow private chats");
+          for (let attempt = 0; attempt < 100 && !callbackLocation; attempt++) {
+            await new Promise((done) => setTimeout(done, 50));
+          }
+          assert.equal(callbackLocation?.searchParams.get("state"), "walk-" + width);
+          authCode = callbackLocation?.searchParams.get("code");
+          assert.ok(authCode, "the fixture app received the authorization code");
+        } finally {
+          approve.leave();
+          await cdp("Target.closeTarget", { targetId: target.targetId });
+        }
         const exchange = await provider("/oauth/token", { body: new URLSearchParams({
-          grant_type: "authorization_code", client_id: CLAUDE_CODE, code: authCode,
-          code_verifier: keys.verifier, redirect_uri: ON_THIS_COMPUTER, resource: origin + "/mcp",
+          grant_type: "authorization_code", client_id: codexClient, code: authCode,
+          code_verifier: keys.verifier, redirect_uri: callback, resource: origin + "/mcp",
         }) });
         assert.equal(exchange.status, 200);
         const { access_token: token } = await exchange.json();
@@ -615,14 +808,14 @@ try {
           return result;
         };
         await tool("list_workspaces");
-        await until('document.querySelector("main").innerText.includes("Approval saved. Return to Claude Code to finish connecting.")');
+        await until('document.querySelector("main").innerText.includes("Approval saved. Return to Codex to finish connecting.")');
         assert.equal(await run('document.querySelector("main").innerText.includes("Send a hello")'), false);
         await tool("hello", { workspace: "home" });
         await until(`!!${pick(".home-agents", "Send a hello")}`);
-        await click(".home-agents", "Send a hello");
+        await act(".home-agents", "Send a hello");
         await until('document.querySelector("main").innerText.includes("Waiting for your agent to reply")');
 
-        const account = await service.signIn(address);
+        const account = await service.signIn(firstAddress);
         const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms;
         const [question] = (await (await service.call("conversations/read", account.cookie, { room: agentRoom, peek: true })).json()).messages;
         const reply = "Hello from the fixture agent";
@@ -631,15 +824,25 @@ try {
         assert.equal(await run(`!!${pick(".home-agents", "Connect a second runtime")}`), true);
         await shot(`home-agent-reply-${width}`);
         await click(".home-agents", "Connect a second runtime");
-        assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), true);
-        assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), false);
+        assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), true);
+        assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), false);
         await run(`document.querySelector('dialog button[aria-label="Close setup"]').click(); true`);
         await until('!document.querySelector("dialog[open]")');
         await click("main", "Resume setup for Walk agent " + width);
         await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
-        await click(".home-agent-setup", "Open chat");
+        await act(".home-agent-setup", "Open chat");
         await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
         assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
+        const replyVisible = `document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`;
+        await visit("?chat=" + agentRoom, replyVisible);
+        assert.equal(await run(replyVisible), true);
+        await shot(`home-first-reply-reloaded-${width}`);
+        writeFileSync(join(out, `home-first-reply-${width}.json`), JSON.stringify({
+          viewport: { width, height }, submittedFields: ["Email address", "Six-digit code", "Username", "Agent name"],
+          actions, elapsedMsIncludingFixtureWaits: Math.round(performance.now() - started),
+          consent: "Read and reply in private conversations it joins", persistedAfterReload: true,
+          recovery: ["Setup resumed after reloading", "Setup reopened from My Agents"],
+        }, null, 2) + "\n");
         await showNavigation();
         await click("#rooms", "My Agents");
         await until(`document.querySelector(".home-agent-list")?.textContent.includes("Walk agent ${width}")`);
@@ -649,7 +852,7 @@ try {
         await showNavigation();
         await click("#rooms", "New chat");
         await until('document.querySelectorAll(".home-new-chat input[type=checkbox]").length === 1');
-        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width + " Claude Code"));
+        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width + " Codex"));
         await click(".home-new-chat", "Cancel");
         await showNavigation();
         await click("#rooms", "My Agents");

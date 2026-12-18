@@ -1,4 +1,5 @@
 import { useRef, useState } from "preact/hooks";
+import { WaitButton, WaitSaid } from "./wait-button.tsx";
 
 export function AsyncAction({ label, failure, run, primary, attemptId }: {
   label: string;
@@ -29,10 +30,8 @@ export function AsyncAction({ label, failure, run, primary, attemptId }: {
 
   return (
     <>
-      <button type="button" class="pony-button" data-kind={primary ? "primary" : undefined} aria-disabled={pending || undefined} onClick={invoke}>
-        {label}
-      </button>
-      {pending && <p role="status">Working…</p>}
+      <WaitButton says={label} waits="Working…" kind={primary ? "primary" : undefined} waiting={pending} onPress={() => void invoke()} />
+      <WaitSaid waiting={pending} says="Working…" />
       {failureKey === actionKey && <p role="alert">{failure}</p>}
     </>
   );

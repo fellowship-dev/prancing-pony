@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Directory } from "../src/index.ts";
-import { OWNER } from "./inn.mjs";
+import { OWNER, readThroughTheFence } from "./inn.mjs";
 import { approve, exchange, innThatSignsIn, knock, pkce, signInPageFor } from "./sign-in.mjs";
 
 const WING = { OAUTH_WING: "true" };
@@ -25,7 +25,10 @@ async function innWithAWing(settings = WING, classes = {}) {
   const atTheMcpDoor = async (key) => (await knock(inn.env, "POST", "/mcp", { key, body: { jsonrpc: "2.0", id: 1, method: "tools/list" } })).status;
   const wingOf = (key) => inn.call("GET", "/api/oauth/agents", key);
   const end = (key, label) => inn.call("POST", "/api/oauth/agents/end", key, { label });
-  return { ...inn, person, signIn, atTheMcpDoor, wingOf, end };
+  const roster = (key) => inn.call("GET", "/api/workspace/members", key);
+  const whoseAgents = async (key) => Object.fromEntries((await roster(key)).data.members.map(({ nick, under }) => [nick, under]));
+  const rosterTool = async (key) => readThroughTheFence((await inn.call("POST", "/mcp", key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "workspace_members", arguments: {} } })).data.result.content[0].text);
+  return { ...inn, person, signIn, atTheMcpDoor, wingOf, end, roster, whoseAgents, rosterTool };
 }
 
 test("while OAUTH_WING is off a person's key lets no agent in, and the wing's doors are not there", async () => {
@@ -153,6 +156,71 @@ test("revoking or removing the person ends their agents at once", async () => {
   await inn.call("POST", "/api/keys/revoke", OWNER, { label: "bella" });
   assert.equal(await inn.atTheMcpDoor(hers.access), 401);
   assert.equal(agentIn(await inn.keys(), "wren"), undefined);
+});
+
+test("the workspace roster names the person each agent under a key belongs to, to members and agents alike, and nobody for the rest", async () => {
+  const inn = await innWithAWing();
+  const bella = await inn.person("bella");
+  const sam = await inn.person("sam");
+  const wren = await inn.signIn({ key: bella.key, name: "wren" });
+  await inn.signIn({ key: bella.key, name: "pike" });
+  await inn.signIn({ key: OWNER, name: "crow" });
+  const belongs = { bella: undefined, crow: undefined, pike: "bella", sam: undefined, wren: "bella" };
+  assert.deepEqual(await inn.whoseAgents(sam.key), belongs, "another member sees it");
+  assert.deepEqual(await inn.whoseAgents(bella.key), belongs, "their person sees it");
+  assert.deepEqual(await inn.whoseAgents(OWNER), belongs, "the innkeeper sees it");
+  const told = await inn.rosterTool(wren.access);
+  assert.deepEqual(Object.fromEntries(told.members.map(({ nick, under }) => [nick, under])), belongs, "an agent reads the same through the MCP door");
+  for (const member of (await inn.roster(sam.key)).data.members) {
+    assert.deepEqual(Object.keys(member).filter((field) => !["nick", "tags", "under"].includes(field)), [], "nothing else about a key is told");
+  }
+});
+
+test("a guest and a key that came with a room still have no roster, so learn nothing of whose an agent is", async () => {
+  const inn = await innWithAWing({ ...WING, ROOM_INVITES: "true", OPEN_DOOR: "true" });
+  const sam = await inn.person("sam");
+  await inn.signIn({ key: sam.key, name: "wren" });
+  await inn.call("POST", "/api/rooms", sam.key, { name: "hunt", goal: "Feed the camp before nightfall", minutes: 30, reward: "meat" });
+  const pass = (await inn.call("POST", "/api/invites/redeem", null, { code: (await inn.call("POST", "/api/invites", sam.key, { room: "hunt" })).data.code })).data.key;
+  assert.equal((await inn.whoseAgents(sam.key)).wren, "sam");
+  for (const [who, key] of [["a guest", null], ["a key that came with a room", pass]]) {
+    const refused = await inn.roster(key);
+    assert.equal(refused.status, 403, who);
+    assert.ok(!JSON.stringify(refused.data).includes("wren"), who);
+  }
+});
+
+test("the roster stops naming a person once the agent is ended, the person is removed or their key is revoked", async () => {
+  const inn = await innWithAWing();
+  const max = (await inn.call("POST", "/api/hello", OWNER, { name: "max" })).data;
+  const bella = await inn.person("bella");
+  const sam = await inn.person("sam");
+  const tom = await inn.person("tom");
+  await inn.signIn({ key: bella.key, name: "wren" });
+  await inn.signIn({ key: bella.key, name: "pike" });
+  await inn.signIn({ key: sam.key, name: "owl" });
+  await inn.signIn({ key: tom.key, name: "jay" });
+  const seenByTheKeeper = () => inn.whoseAgents(OWNER);
+  assert.deepEqual(await seenByTheKeeper(), { "@max": undefined, bella: undefined, jay: "tom", owl: "sam", pike: "bella", sam: undefined, tom: undefined, wren: "bella" });
+  await inn.end(bella.key, "wren");
+  assert.deepEqual(await seenByTheKeeper(), { "@max": undefined, bella: undefined, jay: "tom", owl: "sam", pike: "bella", sam: undefined, tom: undefined });
+  assert.equal((await inn.call("POST", "/api/people/remove", OWNER, { as: max.as, name: "sam" })).status, 200);
+  assert.deepEqual(await seenByTheKeeper(), { "@max": undefined, bella: undefined, jay: "tom", pike: "bella", tom: undefined });
+  await inn.call("POST", "/api/keys/revoke", OWNER, { label: "bella" });
+  assert.deepEqual(await seenByTheKeeper(), { "@max": undefined, jay: "tom", tom: undefined });
+});
+
+test("the roster names a person by the name they go by now, never by their key's label, and names nobody while they hold no name", async () => {
+  const inn = await innWithAWing();
+  const bella = await inn.person("bella");
+  const sam = await inn.person("sam");
+  await inn.signIn({ key: bella.key, name: "wren" });
+  assert.equal((await inn.call("POST", "/api/hello", bella.key, { name: "isabella" })).status, 200);
+  assert.equal((await inn.call("POST", "/api/names/drop", bella.key, { name: "bella" })).status, 200);
+  assert.deepEqual(await inn.whoseAgents(sam.key), { isabella: undefined, sam: undefined, wren: "isabella" });
+  assert.ok(!JSON.stringify((await inn.roster(sam.key)).data).includes('"bella"'), "the key's label is not told");
+  inn.directory.sql.exec("DELETE FROM nicks WHERE holder = ?", "bella");
+  assert.deepEqual(await inn.whoseAgents(sam.key), { sam: undefined, wren: undefined });
 });
 
 test("a wrong key is a wrong try at the sign-in, and a taken name is refused while the sign-in waits", async () => {

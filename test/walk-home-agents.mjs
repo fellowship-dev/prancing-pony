@@ -140,12 +140,13 @@ try {
         await action("disconnect:rowan:birch:birch-grant");
         const grant = (name) => `[...document.querySelectorAll(".home-agent-grant")].find(row => row.querySelector("h4").textContent === ${JSON.stringify(name)})`;
         await until(`${grant("Birch")}.querySelector("button").getAttribute("aria-disabled") === "true"`);
-        await focused("Disconnect from Birch");
+        await focused("Working…");
         await enter();
         await click("Add agent");
         await click("Close setup");
         await until(`${grant("Birch")}.querySelector("button").getAttribute("aria-disabled") === "true"`);
-        await click("Disconnect from Birch");
+        await click("Working…");
+        assert.equal(await run(`${grant("Birch")}.querySelector("p[role=status]")`), null, "no line is added under a waiting button");
         assert.equal(await run('document.querySelector("output").dataset.disconnectCalls'), "1");
         assert.equal(await run(`${grant("Personal chats")}.querySelector("button").getAttribute("aria-disabled")`), null);
         await click("Reject fixture disconnect", "aside");
