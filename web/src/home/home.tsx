@@ -20,6 +20,7 @@ interface HomeSidebarProps {
   onChat?(id: string): void;
   onNewChat?(): void;
   workspaceInRail?: boolean;
+  accountOnly?: boolean;
 }
 
 export function HomeRailButton({ active, onOpen, label = "The Prancing Pony" }: { active: boolean; onOpen(): void; label?: string }) {
@@ -54,12 +55,12 @@ function HomeRow({ name, shape, current, unread, onOpen }: HomeRowProps) {
   );
 }
 
-export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat, workspaceInRail }: HomeSidebarProps) {
+export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat, workspaceInRail, accountOnly }: HomeSidebarProps) {
   return (
     <div class="scroll">
-      <HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
-      <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} />
-      <h2 class="label home-chats-heading">Chats</h2>
+      {!accountOnly && <><HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
+      <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} /></>}
+      {(onChat || onNewChat) && <h2 class="label home-chats-heading">Chats</h2>}
       {onNewChat && <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />}
       {onChat && chats?.length === 0 && <p class="label">No chats yet</p>}
       {!onChat && !workspaceInRail && <a class="home-start-workspace" href={startWorkspaceUrl}>Start a workspace</a>}

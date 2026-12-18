@@ -465,12 +465,13 @@ try {
     await onScreen(inStep("Choose"), "open the dialog again");
     await click("dialog button", "Codex");
     await onScreen(inStep("Configure"), "the Codex selection gives the agent a setup prompt");
-    assert.match(await call("document.querySelector('dialog code').textContent"), /start Pony sign-in/i);
+    assert.match(await call("document.querySelector('dialog code').textContent"), /start sign-in/i);
     await onScreen("document.activeElement?.id === 'agent-guided-title'", "opening setup moves focus to its heading");
     writeFileSync("release/pony-codex-setup-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
     await cdp("Page.reload");
     await onScreen(inStep("Configure"), "a reload keeps the selected runtime");
     await call("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } })");
+    await call("document.querySelector('dialog details').open = true");
     await click("dialog button", "Copy setup prompt");
     await onScreen("document.querySelector('dialog [role=status]')?.textContent === 'Copied.'", "clipboard success is visible");
     assert.equal(await call("window.copiedPrompt"), await call("document.querySelector('dialog code').textContent"));
@@ -492,6 +493,7 @@ try {
     };
     const deniedTab = await launchManagementSignIn("denied");
     try {
+      await cdp("Page.bringToFront");
       await onScreen(inStep("Activate"), "the modal notices the scoped browser approval without a refresh");
       const request = await deniedTab.read("new URL(location.href).searchParams.get('request')");
       const { cookies } = await deniedTab.tab.cdp("Network.getCookies", { urls: [local] });
@@ -510,6 +512,7 @@ try {
     await onScreen(inStep("Configure"), "retry returns to Codex setup instead of reusing the refusal");
     const retryTab = await launchManagementSignIn("retry");
     try {
+      await cdp("Page.bringToFront");
       await onScreen(inStep("Activate"), "the new request advances Activate");
       const select = "document.querySelector('.home-connect-existing button.field')";
       for (let count = 0; count < 100 && !await retryTab.read(`!!${select}`); count++) await wait(50);

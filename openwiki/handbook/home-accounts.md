@@ -491,7 +491,7 @@ line that says what happened after adding or removing.
 
 The view is `web/src/home/workspaces.tsx`. It is drawn in My Agents
 (`management-agents.tsx`) and, while `HOME_PLUGIN_CONNECT` is off, on the
-signed-in card (`account-ready.tsx`). The two tabs talk through
+account pane in the same Home shell (`landing.tsx`). The two tabs talk through
 `web/src/home/workspace-handoff.ts`, which the chat shell's older
 continuation uses too.
 

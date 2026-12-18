@@ -39,9 +39,10 @@ function CopySetup({ runtime, instructions, onCopy }: {
     <>
       {instructions.openCodex && <>
         <a class="pony-button home-open-codex" data-kind="primary" href={instructions.openCodex}>Open Codex to connect</a>
-        <p>Continue in Codex, then review access when your browser opens.</p>
+        <p>Press Send in Codex, approve access in your browser, then return to this Pony tab.</p>
         <details><summary>Trouble signing in?</summary>{copyControls}
-          <p>For an installed plugin, open Codex Settings, then MCP servers, From plugins, and Authenticate for The Prancing Pony (Staging).</p>
+          {instructions.endpoint && <p>For Codex CLI, run <code>codex mcp add pony-home --url {instructions.endpoint}</code>, then <code>codex mcp login pony-home</code> if needed.</p>}
+          <p>For an installed plugin, open Codex Settings → MCP servers → From plugins → The Prancing Pony → Authenticate.</p>
         </details>
       </>}
       {!instructions.openCodex && <>
@@ -85,7 +86,7 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
       {actions.chatReady ? "Waiting for your agent to reply…" : "Your agent is ready to chat."}
     </p>
     {actions.sendHello && <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />}
-    {actions.chatReady && <p>Ask your agent to read its private chat and reply to your hello.</p>}
+    {actions.chatReady && <p>If a reply hasn’t arrived, return to your agent app and ask it to read Personal chats and reply to your hello.</p>}
   </>;
   if (progress.phase === "approved") return <p role="status">Approval saved. Return to {runtime} to finish connecting.</p>;
   const readyToApprove = progress.phase === "approval";
@@ -126,7 +127,7 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
       </ol>
       <button type="button" class="pony-button home-agent-dialog-close" data-kind="icon" aria-label="Close setup" onClick={actions.onCloseSetup}><Glyph shape="cross" /></button>
     </header>
-    <div class="pony-dialog__body home-agent-dialog-content">
+    <div class="pony-dialog__body home-agent-dialog-content" key={step}>
       <h3 class="pony-dialog__title" id="agent-guided-title" ref={heading} tabIndex={-1}>{title}</h3>
       {setup.view === "picker" ? <>
         <p>Choose the app you use to run your agent.</p>

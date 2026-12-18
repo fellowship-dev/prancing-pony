@@ -1,11 +1,10 @@
 import { useEffect, useState } from "preact/hooks";
 import { HomeAgents, type AgentAttempt, type AgentSetup, type OwnedAgent } from "./agents.tsx";
-import { stagingCodexLink } from "./codex-setup.ts";
+import { codexConnectPrompt, openCodex } from "./codex-setup.ts";
 import { AccountWorkspaces } from "./workspaces.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
 const workspace = { id: "home", name: "Pony account" };
-const instructions = "Open The Prancing Pony plugin in Codex. If needed, install it from Plugins. Start Pony sign-in and ask me to review and approve the connection in my browser.";
 
 type Progress = { id: string; app: string; name: string; phase: "approval" | "approved" | "denied" | "expired" | "managed" };
 type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
@@ -26,7 +25,12 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   useEffect(() => {
     const active = new AbortController();
     let timer: number | undefined;
+    let reading = false;
+    const stopAt = Date.now() + 10 * 60_000;
     async function refresh() {
+      if (reading || active.signal.aborted || document.hidden) return;
+      reading = true;
+      let waiting = codex;
       try {
         const response = await fetch(connectionEndpoint, {
           headers: { Accept: "application/json" }, credentials: "same-origin",
@@ -35,17 +39,22 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
         if (!response.ok) throw new Error();
         const found = await response.json() as Inventory;
         if (active.signal.aborted) return;
+        const phase = found.setup?.id !== (codex ? view.previous : "") ? found.setup?.phase : undefined;
+        waiting = codex && phase !== "managed" && phase !== "expired" && phase !== "denied";
         setInventory(found);
         setUnavailable(false);
       } catch {
         if (!active.signal.aborted) setUnavailable(true);
       } finally {
-        if (codex && !active.signal.aborted) timer = window.setTimeout(refresh, 2000);
+        reading = false;
+        if (waiting && !active.signal.aborted && !document.hidden && Date.now() < stopAt) timer = window.setTimeout(refresh, 2000);
       }
     }
+    const onReturn = () => { window.clearTimeout(timer); void refresh(); };
+    document.addEventListener("visibilitychange", onReturn);
     void refresh();
-    return () => { active.abort(); window.clearTimeout(timer); };
-  }, [codex, revision]);
+    return () => { active.abort(); window.clearTimeout(timer); document.removeEventListener("visibilitychange", onReturn); };
+  }, [codex, revision, typeof view === "object" ? view.previous : undefined]);
 
   function show(next: View) {
     if (next === "list") clearManagementSetup();
@@ -57,7 +66,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   const progress = codex && current && current.id !== view.previous ? current : null;
   const tryCodex = () => show({ runtime: "codex", previous: current?.id ?? "" });
   const endpoint = location.origin + "/mcp";
-  const openCodex = stagingCodexLink(endpoint, instructions);
+  const instructions = codexConnectPrompt(endpoint);
   const attempt: AgentAttempt | undefined = progress ? {
     id: progress.id, runtime: "codex", workspaceId: workspace.id,
     agent: { id: progress.id, name: progress.name }, appName: progress.app, permissions: [],
@@ -67,7 +76,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
     : {
         view: "setup", workspace, runtime: view.runtime,
         ...(!progress ? { instructions: view.runtime === "codex"
-          ? { text: instructions, kind: "prompt", validation: "documented", ...(openCodex ? { openCodex } : {}) }
+          ? { text: instructions, kind: "prompt", validation: "documented", openCodex: openCodex(instructions), endpoint }
           : { text: endpoint, validation: "verified" } } : {}),
         progress: attempt && progress ? { phase: progress.phase, attempt }
           : { phase: "install", ...(view.runtime === "other" ? { note: "" } : {}) },

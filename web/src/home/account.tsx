@@ -1,7 +1,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AccountReady, Brand, unavailable } from "./account-ready.tsx";
+
 import { Said, WaitButton, WaitSaid } from "./wait-button.tsx";
+
+export const accountUnavailable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
+
+function Brand() {
+  return <p class="home-brand"><img src="/pony-horseshoe.svg" alt="" width="56" height="56" />The Prancing Pony</p>;
+}
 
 const pendingKey = "pony.home.challenge";
 const refusedCode = "That code didn’t work. Type the code from the newest email, or ask for a new one.";
@@ -27,7 +33,6 @@ interface SignedInHome {
 interface HomeAccountGateProps {
   children(session: SignedInHome): ComponentChildren;
   onSignedOut?(): void;
-  accountOnly?: boolean;
 }
 
 function savedPending(next?: Pending | null): Pending | null {
@@ -59,10 +64,10 @@ function accountRequest(action: "session" | "code" | "verify" | "logout", body?:
 async function readSession() {
   const response = await accountRequest("session");
   if (response.status === 401) return null;
-  if (response.status !== 200) throw new Error(unavailable);
+  if (response.status !== 200) throw new Error(accountUnavailable);
   const result = await response.json().catch(() => null);
   const accountId = result?.accountId;
-  if (typeof accountId !== "string" || !accountId) throw new Error(unavailable);
+  if (typeof accountId !== "string" || !accountId) throw new Error(accountUnavailable);
   return { accountId: accountId as string, signupOnly: result?.signupOnly === true, pluginConnect: result?.pluginConnect === true,
     workspaceLink: result?.workspaceLink === true };
 }
@@ -78,7 +83,7 @@ async function requestError(response: Response, fallback: string): Promise<Error
   return new Error(typeof body?.error === "string" ? body.error : fallback);
 }
 
-export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAccountGateProps) {
+export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps) {
   const [session, setSession] = useState<Awaited<ReturnType<typeof readSession>> | undefined>(undefined);
   const [pending, setPending] = useState(() => savedPending());
   const [expired, setExpired] = useState(false);
@@ -87,7 +92,6 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
   const [error, setError] = useState("");
   const [fieldInvalid, setFieldInvalid] = useState(false);
   const [notice, setNotice] = useState("");
-  const [created, setCreated] = useState(false);
   const [stuck, setStuck] = useState(false);
   const running = useRef(false);
   const field = useRef<HTMLInputElement>(null);
@@ -110,7 +114,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     try {
       await task();
     } catch (problem) {
-      setError(problem instanceof TypeError || !(problem instanceof Error) ? unavailable : problem.message);
+      setError(problem instanceof TypeError || !(problem instanceof Error) ? accountUnavailable : problem.message);
     } finally {
       running.current = false;
       setDoing("");
@@ -163,7 +167,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     let response = await accountRequest("code", { email: address });
     if (response.status === 401) {
       const result = await response.json().catch(() => null);
-      if (result?.restart !== true) throw new Error(unavailable);
+      if (result?.restart !== true) throw new Error(accountUnavailable);
       await logout();
       response = await accountRequest("code", { email: address }).catch((problem) => {
         startOver();
@@ -177,7 +181,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     }
     const result = await response.json().catch(() => null);
     if (typeof result?.challengeId !== "string" || !result.challengeId || !Number.isFinite(result.expiresAt) || result.expiresAt <= 0) {
-      throw new Error(unavailable);
+      throw new Error(accountUnavailable);
     }
     if (showCode && field.current) field.current.value = "";
     changePending({ id: result.challengeId, email: address, expiresAt: result.expiresAt });
@@ -200,8 +204,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
       }
       throw await requestError(response, "We couldn’t check that code. Try again.");
     }
-    const answered = await response.json().catch(() => null);
-    setCreated(answered?.created === true);
+    void response.body?.cancel();
     await finishSignIn();
   });
 
@@ -222,9 +225,6 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
     setAskEmail(toEmail);
   };
 
-  if (session?.signupOnly && !session.pluginConnect && !accountOnly) {
-    return <AccountReady created={created} workspaceLink={session.workspaceLink} busy={busy} error={error} signOut={signOut} />;
-  }
   if (session) return children({ accountId: session.accountId, pluginConnect: session.pluginConnect, signupOnly: session.signupOnly, workspaceLink: session.workspaceLink, signOut, signingOut: busy, signOutError: error });
 
   const messages = (help: string, longest: string) => <>
@@ -271,7 +271,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             <input id="home-sign-in-email" class="field" ref={field} type="email" autocomplete="email"
               autocapitalize="off" spellcheck={false} required readOnly={busy}
               aria-invalid={fieldInvalid} aria-describedby="home-account-said" />
-            {messages(pending ? "We’ll email you a new code." : "We’ll email you a six-digit code.", unavailable)}
+            {messages(pending ? "We’ll email you a new code." : "We’ll email you a six-digit code.", accountUnavailable)}
             <WaitButton says="Email me a code" kind="primary" wide submits waiting={doing === "code"} blocked={busy} />
             {pending && !expired && <button type="button" class="pony-button" data-kind="ghost" disabled={busy} onClick={() => changeCard(false)}>I already have a code</button>}
             <p class="home-account-note">
@@ -279,7 +279,7 @@ export function HomeAccountGate({ children, onSignedOut, accountOnly }: HomeAcco
             </p>
           </form>
         )}
-        {(session === undefined || stuck) && messages("", unavailable)}
+        {(session === undefined || stuck) && messages("", accountUnavailable)}
       </section>
     </main>
   );

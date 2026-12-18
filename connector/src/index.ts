@@ -188,9 +188,8 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
       const content = (guided ? paragraph((app.name || app.host) + " opened this page so you can choose whether your agent may join your private Pony chats.") : "")
         + agent + paragraph("Workspace: Personal chats")
         + paragraph("Allow " + appName + " to read and reply in private conversations it joins.")
-        + (guided && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT ? paragraph("After you approve, return to Codex.") : returnToApp)
+        + (guided && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT ? paragraph("After you approve, finish in Codex, then return to the Pony tab to see your connection.") : returnToApp)
         + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats", guided ? "primary" : "quiet")
-        + (guided ? "" : form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel"))
         + (teamForms ? heading("Choose a team workspace") + teamForms : "");
       const cookie = cookieHeader(browser);
       const callbackOrigin = new URL(saidOnceIn(url.searchParams, "redirect_uri")).origin;

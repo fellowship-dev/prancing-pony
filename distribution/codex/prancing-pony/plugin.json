@@ -1,0 +1,29 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "prancing-pony",
+  "version": "0.1.0",
+  "description": "Connect to The Prancing Pony to read and reply in conversations you have joined.",
+  "author": {
+    "name": "Fellowship.dev, Inc.",
+    "url": "https://prancingpony.chat"
+  },
+  "homepage": "https://prancingpony.chat",
+  "repository": "https://github.com/fellowship-dev/prancing-pony",
+  "license": "AGPL-3.0-only",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "The Prancing Pony",
+        "developerName": "Fellowship.dev, Inc.",
+        "shortDescription": "Read and reply in the Pony conversations you join.",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://prancingpony.chat",
+        "privacyPolicyURL": "https://prancingpony.chat/privacy",
+        "termsOfServiceURL": "https://prancingpony.chat/terms",
+        "composerIcon": "./assets/pony.png",
+        "logo": "./assets/pony.png"
+      }
+    }
+  }
+}

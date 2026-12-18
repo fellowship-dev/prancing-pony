@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeRequestError, homeRequest } from "./api.ts";
 import { AgentConnections } from "./agent-connections.tsx";
 import { runtimeNames, type OwnedAgent } from "./agents.tsx";
-import { HomeAccountGate } from "./account.tsx";
+import { HomeAccountGate, accountUnavailable } from "./account.tsx";
 import { PonyProfileSetup, ResumeAgentConnect } from "./agent-profile.tsx";
 import { ManagementAgents, clearManagementSetup } from "./management-agents.tsx";
 import { ChatHistory, type Line } from "./chat-history.tsx";
@@ -11,7 +11,8 @@ import { HomeRailButton, HomeSidebar, PonyWelcome, StartWorkspaceRailLink, type 
 import { useInvitedWorkspace } from "./workspace-invitation.ts";
 import { NewChat, type HomeParticipant } from "./new-chat.tsx";
 import { askedWorkspace } from "./workspace-handoff.ts";
-import { WaitButton } from "./wait-button.tsx";
+import { AccountWorkspaces } from "./workspaces.tsx";
+import { Said, WaitButton, WaitSaid } from "./wait-button.tsx";
 
 const welcome = { id: "welcome", name: "Pony welcome" };
 const unavailable = "The Prancing Pony couldn’t load. Try again.";
@@ -181,29 +182,35 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
     : !knownAgents ? "Open My Agents to see your connections."
     : knownAgents.some(({ grants }) => grants.some(({ id, status }) => id === "home" && status === "connected"))
       ? "Start a new chat to talk to your agent." : "Open My Agents to check your connections before starting a chat.";
-  const title = section === "friends" ? "Friends" : section === "agents" ? "My Agents" : draft ? "New chat" : selected?.name ?? "Chats";
+  const accountOnly = signupOnly && !pluginConnect;
+  const title = accountOnly ? "Account" : section === "friends" ? "Friends" : section === "agents" ? "My Agents" : draft ? "New chat" : selected?.name ?? "Chats";
   return <div id="app" class="home-app">
     <nav id="rooms" aria-label="Pony navigation" class={listOpen ? "open" : undefined}>
       <HomeSidebar section={section} chats={signupOnly ? [] : chats ? [welcome, ...chats] : null} selectedChat={draft ? null : selected?.id ?? requested}
-        onSection={openSection} workspaceInRail={pluginConnect} {...(signupOnly ? {} : { onChat: openChat,
+        onSection={openSection} workspaceInRail accountOnly={accountOnly} {...(signupOnly ? {} : { onChat: openChat,
           onNewChat: () => { openSection("chats"); draftOpen.current = true; setDraft(true); } })} />
     </nav>
     <nav id="inns" aria-label="Workspaces">
       <HomeRailButton active label={pluginConnect ? "Home" : "The Prancing Pony"} onOpen={() => openSection(pluginConnect ? "agents" : "chats")} />
-      {pluginConnect && <StartWorkspaceRailLink />}
+      <StartWorkspaceRailLink />
     </nav>
     <main>
       <header class="head">
         <button type="button" class="icon" id="roomsBtn" aria-label="Menu" aria-expanded={listOpen} aria-controls="rooms" onClick={() => setListOpen(!listOpen)}>☰</button>
         {signupOnly ? <span class="personal-section-title">{title}</span> : <h2 ref={heading} tabIndex={-1}>{title}</h2>}
-        {section === "agents" && !pluginConnect && <button type="button" class="quiet" onClick={() => openSection("chats")}>Back to Chats</button>}
         {profile && <span class="personal-profile">
           {profile.hasPicture && <img src="/api/home/account/avatar" alt="" width="28" height="28" />}
           <span title={"@" + profile.handle}>@{profile.handle}</span>
         </span>}
         <WaitButton says="Sign out" kind="ghost" className="home-sign-out" waiting={signingOut} onPress={signOut} />
       </header>
-      {signOutError && <p class="home-content" role="alert">{signOutError}</p>}
+      {accountOnly ? <div class="home-content">
+        <h1>You’re signed in</h1>
+        <p>If someone sent you an invitation, open their link to join their workspace.</p>
+        {workspaceLink && <AccountWorkspaces handle={profile?.handle} />}
+        <Said longest={accountUnavailable} error={signOutError} />
+        <WaitSaid waiting={signingOut} />
+      </div> : signOutError && <p class="home-content" role="alert">{signOutError}</p>}
       {signupOnly && !workspaceLink && askedWorkspace() &&
         <p class="home-content" role="status">Invitations can’t be opened from this account. Open the link the workspace sent you.</p>}
       {!signupOnly && <NewChat active={draft} loadParticipants={loadParticipants} openGroup={openGroup} sendMessage={sendMessage}
@@ -219,7 +226,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
             heading.current?.focus();
           }
         }} />}
-      {section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} knownAgents={knownAgents} onInventory={setKnownAgents} onChat={(id) => {
+      {!accountOnly && <div class="home-pane" key={section}>{section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} invitedWorkspace={workspace} knownAgents={knownAgents} onInventory={setKnownAgents} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />
@@ -238,7 +245,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
             : chats === null ? <p class="home-content" role="status">Opening your chats…</p>
             : selected ? <ChatHistory key={selected.id} chat={selected} speakerNames={speakerNames} readMessages={readMessages} sendMessage={sendMessage} />
             : <p class="home-content" role="alert">This conversation is unavailable. <button type="button" class="quiet" onClick={() => openChat(welcome.id)}>Open Pony welcome</button></p>}
-        </>}
+        </>}</div>}
     </main>
   </div>;
 }
@@ -260,6 +267,7 @@ function ProfiledHome(props: Parameters<typeof SignedInHome>[0]) {
     <button type="button" class="pony-button" data-kind="primary" data-wide="" onClick={() => setRevision((value) => value + 1)}>Try again</button>
   </section></main>;
   if (profile === undefined) return <main class="home-account"><p role="status">Opening your account…</p></main>;
+  if (!profile && !props.pluginConnect && !askedWorkspace()) return <SignedInHome {...props} />;
   if (!profile) return <PonyProfileSetup {...props} finish={() => {
     setProfile(undefined);
     setRevision((value) => value + 1);
@@ -272,7 +280,7 @@ const entry = new URLSearchParams(location.search);
 const connect = entry.get("connect") ?? "";
 const connecting = /^[a-f0-9]{64}$/.test(connect);
 
-if (root) render(<HomeAccountGate accountOnly={connecting} onSignedOut={clearManagementSetup}>{({ accountId, ...session }) => connecting
+if (root) render(<HomeAccountGate onSignedOut={clearManagementSetup}>{({ accountId, ...session }) => connecting
   ? <ResumeAgentConnect key={accountId} request={connect} {...session} />
-  : session.pluginConnect ? <ProfiledHome key={accountId} {...session} />
+  : session.pluginConnect || session.workspaceLink ? <ProfiledHome key={accountId} {...session} />
   : <SignedInHome key={accountId} {...session} />}</HomeAccountGate>, root);
