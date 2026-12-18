@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
+import { membershipAuthority } from "./checkpoint.mjs";
 import { relay } from "./relay.mjs";
 
 async function listen(server, t) {
@@ -50,13 +51,13 @@ function agentDevice(t, suite) {
   };
 }
 
-function openMlsDevice(t) {
-  const child = spawn("./openmls-peer/target/debug/pony-openmls-proof", {
+function openMlsDevice(t, checkpoint) {
+  const child = spawn("./openmls-peer/target/debug/pony-openmls-proof", checkpoint ? [checkpoint.publicKey] : [], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   t.after(() => child.kill());
-  return async (method, ...args) => {
+  async function call(method, ...args) {
     await new Promise((resolve, reject) => {
       child.stdin.write(JSON.stringify({ method, args }) + "\n", (error) =>
         error ? reject(error) : resolve());
@@ -66,13 +67,21 @@ function openMlsDevice(t) {
     const { value, error } = JSON.parse(reply.value);
     if (error) throw new Error(error);
     return value;
+  }
+  return async (method, ...args) => {
+    if (method !== "send" || !checkpoint) return call(method, ...args);
+    const nonce = await call("beginSend");
+    const url = new URL("/checkpoint", checkpoint.origin);
+    url.searchParams.set("nonce", nonce);
+    const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+    return call("send", args[0], response.ok ? await response.json() : null);
   };
 }
 
 const classical = "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519";
 const experimental = "MLS_256_XWING_AES256GCM_SHA256_MLDSA65";
 
-async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false) {
+async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCheckpoint = false) {
   const directory = await mkdtemp(join(tmpdir(), "pony-mls-proof-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const relayUrl = await listen(relay(directory), t);
@@ -92,7 +101,9 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false) {
   const owner = await browserDevice(browser, origin, "owner-browser", suite);
   const second = await browserDevice(browser, origin, "second-browser", suite);
   const outsider = await browserDevice(browser, origin, "agent-runtime", suite);
-  const agent = useOpenMls ? openMlsDevice(t) : agentDevice(t, suite);
+  const authority = useCheckpoint ? membershipAuthority() : null;
+  const checkpoint = authority && { publicKey: authority.publicKey, origin: await listen(authority.server, t) };
+  const agent = useOpenMls ? openMlsDevice(t, checkpoint) : agentDevice(t, suite);
   for (const device of [owner, second, agent]) {
     assert.equal(await device("suiteId"), expectedSuiteId);
   }
@@ -150,6 +161,7 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false) {
   const added = await owner("add", await viaRelay(await second("keyPackage")));
   assert.equal(await agent("receive", await viaRelay(added.commit)), null);
   await second("join", await viaRelay(added.welcome), group);
+  if (authority) authority.publish(await owner("membershipCheckpoint"));
   await t.test("a newly admitted device cannot decrypt an earlier epoch", async () => {
     await assert.rejects(second("receive", oldFrame));
   });
@@ -173,7 +185,22 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false) {
     const removed = await owner("remove", 2, "second-browser");
     const removal = await viaRelay(removed.commit);
     assert.equal(removed.welcome, null);
-    if (useOpenMls) await removalTest.test("withholding removal exposes stale sends to the removed device", async () => {
+    if (authority) await removalTest.test("the sender refuses stale, replayed and unavailable membership before relay write", async () => {
+      const oldSigned = authority.lastResponse();
+      assert.ok(oldSigned, "The authority issued the previous accepted checkpoint");
+      authority.publish(await owner("membershipCheckpoint"));
+      const before = (await readdir(directory)).length;
+      const attempt = async () => viaRelay(await agent("send", staleText));
+      await assert.rejects(attempt(), /Checkpoint membership mismatch/);
+      authority.replay(oldSigned);
+      await assert.rejects(attempt(), /Checkpoint challenge mismatch/);
+      authority.replay(null);
+      authority.setAvailable(false);
+      await assert.rejects(attempt(), /Checkpoint unavailable/);
+      authority.setAvailable(true);
+      assert.equal((await readdir(directory)).length, before);
+    });
+    if (useOpenMls && !authority) await removalTest.test("withholding removal exposes stale sends to the removed device", async () => {
       const stale = await viaRelay(await agent("send", staleText));
       // Withholding the commit leaves both devices in the preceding epoch.
       assert.deepEqual(await second("receive", stale), { text: staleText, sender: 1 });
@@ -220,3 +247,6 @@ test("experimental hybrid post-quantum MLS browser and agent exchange", { timeou
 
 test("RFC 9420 suite 1 interop with a native OpenMLS agent", { timeout: 45_000 }, (t) =>
   exerciseChat(t, classical, 1, true));
+
+test("native OpenMLS send gate with an independent membership authority", { timeout: 45_000 }, (t) =>
+  exerciseChat(t, classical, 1, true, true));

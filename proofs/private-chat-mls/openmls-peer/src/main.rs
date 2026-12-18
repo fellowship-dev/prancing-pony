@@ -53,6 +53,7 @@ impl Peer {
     fn call(&mut self, command: Value) -> Result<Value> {
         let args = &command["args"];
         match argument(&command["method"])? {
+            "beginSend" => Ok(json!(STANDARD.encode(self.provider.rand().random_array::<32>()?))),
             "suiteId" => Ok(json!(u16::from(SUITE))),
             "publicIdentity" => Ok(json!([ID, STANDARD.encode(self.signer.to_public_vec())])),
             "pin" => {

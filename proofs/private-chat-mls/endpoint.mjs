@@ -50,6 +50,10 @@ export async function endpoint(identity, suite) {
   }
 
   return {
+    membershipCheckpoint() {
+      const { groupId, epoch, treeHash } = state.groupContext;
+      return { group: bytesToBase64(groupId), epoch: String(epoch), tree: bytesToBase64(treeHash) };
+    },
     suiteId() {
       return keys.publicPackage.cipherSuite;
     },
