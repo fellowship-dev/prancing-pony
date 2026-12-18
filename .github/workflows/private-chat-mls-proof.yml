@@ -25,10 +25,5 @@ jobs:
           node-version: 24
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: google-chrome --version
-      - run: cargo build --manifest-path openmls-peer/Cargo.toml
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: openmls-cargo-lock
-          path: proofs/private-chat-mls/openmls-peer/Cargo.lock
+      - run: cargo build --locked --manifest-path openmls-peer/Cargo.toml
       - run: npm test
