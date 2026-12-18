@@ -162,6 +162,7 @@ try {
     agentInventory: (request) => edge.HOME_BROWSER.agentInventory(toHome(request)),
     connectOwner: (request, installation) => edge.HOME_BROWSER.connectOwner(toHome(request), installation),
     retainConnectAgent: (binding) => edge.HOME_BROWSER.retainConnectAgent(binding),
+    releaseSeatLink: (account, installation) => edge.HOME_BROWSER.releaseSeatLink(account, installation),
     workspaceAccountHashes: (request, origins) => edge.HOME_BROWSER.workspaceAccountHashes(toHome(request), origins),
     workspaceLinkAttempt: (request, ...rest) => edge.HOME_BROWSER.workspaceLinkAttempt(toHome(request), ...rest),
     keepWorkspaceLink: (request, link) => edge.HOME_BROWSER.keepWorkspaceLink(toHome(request), link),
@@ -512,7 +513,7 @@ try {
       await captureOnboarding("activate", "management", width, height);
       assert.deepEqual(checkedIn.rooms, []);
       assert.deepEqual(checkedIn.actions, []);
-      assert.equal(await call("!!document.querySelector('dialog button:not([aria-label])')") && await call("document.querySelector('dialog').textContent.includes('Open chat')"), false);
+      assert.doesNotMatch(await call("document.querySelector('dialog').textContent"), /Open chat|Send a hello/);
     } finally {
       retryTab.tab.leave();
       await cdp("Target.closeTarget", { targetId: retryTab.target });

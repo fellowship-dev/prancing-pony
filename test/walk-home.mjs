@@ -130,6 +130,7 @@ try {
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
   let callbackLocation;
+  let consentPolicy;
   const loopback = createServer((request, response) => {
     const received = new URL(request.url, callback);
     if (received.pathname !== "/callback") { response.writeHead(404).end(); return; }
@@ -161,6 +162,7 @@ try {
       headers,
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     }), service.edge);
+    if (request.url.startsWith("/oauth/authorize?")) consentPolicy = result.headers.get("content-security-policy");
     response.writeHead(result.status, Object.fromEntries(result.headers));
     response.end(Buffer.from(await result.arrayBuffer()));
     return true;
@@ -754,6 +756,7 @@ try {
           code_challenge_method: "S256", code_challenge: keys.challenge, response_type: "code", resource: origin + "/mcp",
         });
         callbackLocation = undefined;
+        consentPolicy = undefined;
         const target = await cdp("Target.createTarget", { url: authorizationUrl.href });
         const approve = await tabOpenedAt(port, (address) => address === authorizationUrl.href);
         let authCode;
@@ -788,6 +791,8 @@ try {
           authCode = callbackLocation?.searchParams.get("code");
           assert.ok(authCode, "the fixture app received the authorization code through the unmodified form redirect");
           assert.equal(callbackLocation.searchParams.get("iss"), origin);
+          assert.equal(consentPolicy.split("; ").find((directive) => directive.startsWith("form-action ")),
+            "form-action 'self' " + new URL(callback).origin);
         } finally {
           approve.leave();
           await cdp("Target.closeTarget", { targetId: target.targetId });
