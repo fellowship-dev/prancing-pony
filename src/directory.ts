@@ -186,7 +186,7 @@ export interface HomeMember {
 }
 
 export type HomeLinkRefusal = "used" | "gone";
-export type HomeLinkAnswer = { member: HomeMember; linked: boolean; created?: boolean } | { refused: HomeLinkRefusal };
+export type HomeLinkAnswer = { member: HomeMember; linked: boolean; created?: boolean; linkedAt?: number } | { refused: HomeLinkRefusal };
 
 type HomeInviteReceipt = { issuance_hash: string; holder: string; attempt_hash: string | null };
 
@@ -1406,8 +1406,9 @@ export class Directory extends DurableObject {
       const fresh = receipt.attempt_hash === null;
       if (fresh && !this.bindHomeInviteReceipt(receiptHash, attemptHash)) return { refused: "gone" };
       if (!fresh && kept && kept.account_hash !== accountHash) return { refused: "used" };
-      this.sql.exec("INSERT OR REPLACE INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, Date.now());
-      return { member: this.homeMember(holder), linked: true, created: fresh || !kept };
+      const linkedAt = Date.now();
+      this.sql.exec("INSERT OR REPLACE INTO home_account_links VALUES (?, ?, ?, ?)", holder, issuanceHash, accountHash, linkedAt);
+      return { member: this.homeMember(holder), linked: true, created: fresh || !kept, linkedAt };
     });
   }
 
@@ -1416,6 +1417,12 @@ export class Directory extends DurableObject {
       "SELECT issuance_hash FROM home_account_links WHERE holder = ? AND account_hash = ?", holder, accountHash,
     ).toArray()[0];
     return link && this.personHoldingKey(link.issuance_hash, holder) ? this.homeMember(holder) : null;
+  }
+
+  homeAccountLinkState(holder: string, accountHash: string): { member: HomeMember | null; unlinked: boolean } {
+    const member = this.homeAccountLink(holder, accountHash);
+    const kept: boolean = this.sql.exec("SELECT 1 FROM home_account_links WHERE holder = ? AND account_hash = ?", holder, accountHash).toArray().length > 0;
+    return { member, unlinked: !member && !kept && this.keyIsAlive(holder) && !this.whyTheyAreNoPersonOfTheInn(holder) };
   }
 
   unlinkHomeAccount(holder: string, accountHash: string, keepHandoff = false, linkedNoLaterThan = Number.MAX_SAFE_INTEGER): boolean {

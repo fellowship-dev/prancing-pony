@@ -40,9 +40,9 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
     return this.#directory().linkHomeAccount(await sha256(receipt), attemptHash, accountHash, workspaceOrigin);
   }
 
-  async accountLink(holder: string, accountHash: string, homeOrigin: string): Promise<{ member: HomeMember | null } | null> {
+  async accountLink(holder: string, accountHash: string, homeOrigin: string): Promise<{ member: HomeMember | null; unlinked?: boolean } | null> {
     if (!this.#servesAccountsAt(homeOrigin) || typeof holder !== "string" || !OPAQUE.test(accountHash)) return null;
-    return { member: await this.#directory().homeAccountLink(holder, accountHash) };
+    return this.#directory().homeAccountLinkState(holder, accountHash);
   }
 
   async unlinkAccount(holder: string, accountHash: string, homeOrigin: string, keepHandoff = false, linkedNoLaterThan?: number): Promise<{ removed: boolean } | null> {

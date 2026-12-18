@@ -48,11 +48,17 @@ export interface PendingUnlink {
   notedAt: number;
 }
 
+type PendingSeat = Omit<PendingUnlink, "notedAt">;
+
 export class ConnectorDirectory extends Directory {
   private tails = new Map<string, Promise<unknown>>();
 
   keepPendingUnlink({ origin, holder, accountHash, notedAt }: PendingUnlink): void {
-    this.sql.exec("INSERT OR REPLACE INTO connector_pending_unlinks VALUES (?, ?, ?, ?)", origin, holder, accountHash, notedAt);
+    this.sql.exec(
+      `INSERT INTO connector_pending_unlinks VALUES (?, ?, ?, ?)
+       ON CONFLICT(origin, holder, account_hash) DO UPDATE SET noted_at = MAX(noted_at, excluded.noted_at)`,
+      origin, holder, accountHash, notedAt,
+    );
   }
 
   pendingUnlinks(origins: string[]): PendingUnlink[] {
@@ -62,7 +68,15 @@ export class ConnectorDirectory extends Directory {
       .map(({ origin, holder, account_hash: accountHash, noted_at: notedAt }) => ({ origin, holder, accountHash, notedAt }));
   }
 
-  clearPendingUnlink({ origin, holder, accountHash }: Omit<PendingUnlink, "notedAt">): void {
+  delayPendingUnlink({ origin, holder, accountHash }: PendingSeat, notedAt: number): void {
+    this.sql.exec("UPDATE connector_pending_unlinks SET noted_at = MAX(noted_at, ?) WHERE origin = ? AND holder = ? AND account_hash = ?", notedAt, origin, holder, accountHash);
+  }
+
+  clearDeliveredUnlink({ origin, holder, accountHash, notedAt }: PendingUnlink): void {
+    this.sql.exec("DELETE FROM connector_pending_unlinks WHERE origin = ? AND holder = ? AND account_hash = ? AND noted_at = ?", origin, holder, accountHash, notedAt);
+  }
+
+  forgetPendingUnlink({ origin, holder, accountHash }: PendingSeat): void {
     this.sql.exec("DELETE FROM connector_pending_unlinks WHERE origin = ? AND holder = ? AND account_hash = ?", origin, holder, accountHash);
   }
 

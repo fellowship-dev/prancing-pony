@@ -41,18 +41,24 @@ type Seat = { origin: string; holder: string; accountHash: string };
 
 const WORKSPACE_ANSWERS_WITHIN_MS = 3000;
 
-async function unlinkAt(workspace: Workspace, { holder, accountHash }: Seat, homeOrigin: string, keepHandoff = false, linkedNoLaterThan?: number): Promise<"done" | "not-serving" | "unreached"> {
+async function answeredInTime<Answer>(asked: () => Promise<Answer>): Promise<Answer | "late"> {
   let waiting: ReturnType<typeof setTimeout> | undefined;
   try {
-    const answer = await Promise.race([
-      workspace.invites!.unlinkAccount(holder, accountHash, homeOrigin, keepHandoff, linkedNoLaterThan),
+    return await Promise.race([
+      asked(),
       new Promise<"late">((late) => { waiting = setTimeout(() => late("late"), WORKSPACE_ANSWERS_WITHIN_MS); }),
     ]);
+  } finally {
+    clearTimeout(waiting);
+  }
+}
+
+async function unlinkAt(workspace: Workspace, { holder, accountHash }: Seat, homeOrigin: string, keepHandoff = false, linkedNoLaterThan?: number): Promise<"done" | "not-serving" | "unreached"> {
+  try {
+    const answer = await answeredInTime(() => workspace.invites!.unlinkAccount(holder, accountHash, homeOrigin, keepHandoff, linkedNoLaterThan));
     return answer === "late" ? "unreached" : answer ? "done" : "not-serving";
   } catch {
     return "unreached";
-  } finally {
-    clearTimeout(waiting);
   }
 }
 
@@ -67,7 +73,7 @@ function deliverPendingUnlinksLater(background: Background, env: ConnectorEnv, h
     for (const note of notes) {
       const workspace = routes.find(({ origin }) => origin === note.origin);
       if (!workspace || away.has(note.origin)) continue;
-      if (await unlinkAt(workspace, note, homeOrigin, false, note.notedAt) === "done") await store.clearPendingUnlink(note);
+      if (await unlinkAt(workspace, note, homeOrigin, false, note.notedAt) === "done") await store.clearDeliveredUnlink(note);
       else away.add(note.origin);
     }
   })().catch(() => undefined);
@@ -98,9 +104,10 @@ async function review(request: Request, env: ConnectorEnv, url: URL, keep: boole
     const link = { workspace: id, title: name, origin: workspaceOrigin, holder: member.holder, name: member.name };
     if (!await home.keepWorkspaceLink(identity, link)) {
       if (answer.created === true) await unlinkAt(selected, seat, url.origin, true);
+      else await pendingStore(env).delayPendingUnlink(seat, Math.max(Date.now(), Number.isSafeInteger(answer.linkedAt) ? answer.linkedAt! : 0));
       return json({ error: SIGN_IN }, 401);
     }
-    await pendingStore(env).clearPendingUnlink(seat);
+    await pendingStore(env).forgetPendingUnlink(seat);
   }
   const onTheAccount = keep || !!(await home.workspaceLinks(identity))?.some((one) => one.origin === workspaceOrigin && one.holder === member.holder);
   deliverPendingUnlinksLater(background, env, url.origin, [workspaceOrigin]);
@@ -116,9 +123,10 @@ async function list(request: Request, env: ConnectorEnv, url: URL, background: B
     const row = { workspace, name: selected?.name ?? title, href: selected ? origin + "/" : null, holder };
     if (!selected?.invites) return { ...row, as: name, status: "unavailable" };
     try {
-      const answer = await selected.invites.accountLink(holder, accountHash, url.origin);
-      if (!answer) return { ...row, as: name, status: "unavailable" };
-      return answer.member && shown(answer.member.name) ? { ...row, as: answer.member.name, status: "member" } : { ...row, as: name, status: "left" };
+      const answer = await answeredInTime(() => selected.invites!.accountLink(holder, accountHash, url.origin));
+      if (!answer || answer === "late") return { ...row, as: name, status: "unavailable" };
+      if (answer.member && shown(answer.member.name)) return { ...row, as: answer.member.name, status: "member" };
+      return { ...row, as: name, status: answer.unlinked === true ? "unlinked" : "left" };
     } catch {
       return { ...row, as: name, status: "unavailable" };
     }
@@ -150,9 +158,10 @@ async function remove(request: Request, env: ConnectorEnv, url: URL, background:
   const told = selected?.invites ? await unlinkAt(selected, link, url.origin) : "not-configured";
   if (told === "unreached" && anyway !== true) return json({ error: UNREACHED, reason: "unreached" }, 503);
   const seat = { origin: link.origin, holder: link.holder, accountHash: link.accountHash };
-  if (told !== "done") await pendingStore(env).keepPendingUnlink({ ...seat, notedAt: Date.now() });
+  const note = { ...seat, notedAt: Date.now() };
+  if (told !== "done") await pendingStore(env).keepPendingUnlink(note);
   if (!await home.removeWorkspaceLink(identity, link.origin, link.holder)) {
-    if (told !== "done") await pendingStore(env).clearPendingUnlink(seat);
+    if (told !== "done") await pendingStore(env).clearDeliveredUnlink(note);
     return missing();
   }
   deliverPendingUnlinksLater(background, env, url.origin, [link.origin]);

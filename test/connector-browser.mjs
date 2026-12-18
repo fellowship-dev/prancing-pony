@@ -505,10 +505,18 @@ try {
       await tabShows(mainSays("You are no longer a member of East test inn."), name + " says when the membership has ended");
       assert.equal(await inTab("!!document.querySelector('.account-workspaces a')"), false);
       await picture("pony-workspace-ended");
+      env.INN_EAST_HOME.accountLink = async () => ({ member: null, unlinked: true });
+      await opened.cdp("Page.reload");
+      await tabShows(mainSays("East test inn has already taken this account off its side. You are still a member there. Remove it here to finish."),
+        name + " says when the workspace finished an unlink the account was told had failed");
+      assert.equal(await inTab("document.documentElement.scrollWidth <= innerWidth"), true);
+      await picture("pony-workspace-unlinked");
+      env.INN_EAST_HOME.accountLink = async () => ({ member: stillAMember ? seat : null });
       stillAMember = true;
       await tabClick("Remove from my account");
       await tabShows(mainSays("Remove East test inn from your account?"), name + " says what removing does");
-      await tabShows("document.activeElement?.textContent === 'Remove East test inn from your account?'", name + " moves the cursor to the removal question");
+      await tabShows("document.activeElement?.textContent === 'Remove East test inn from your account? You stay a member there. Adding it back needs a new invitation.'",
+        name + " moves the cursor to the removal question");
       await tabClick("Keep it");
       await tabShows("document.activeElement?.textContent === 'Remove from my account'", name + " returns the cursor to the row");
       await tabClick("Remove from my account");

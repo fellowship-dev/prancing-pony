@@ -353,6 +353,109 @@ test("an account that removed its only workspace still gets the workspace told, 
   assert.deepEqual(world.innLinks(), []);
 });
 
+test("a linked workspace that hangs does not keep the list from loading", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  assert.equal((await world.add(alice.cookie, (await world.join("alice")).receipt, A)).status, 200);
+  world.edge.INN_TEAM_HOME = { consume() {}, accountLink: () => new Promise(() => {}), unlinkAccount: () => new Promise(() => {}) };
+  const started = Date.now();
+  assert.deepEqual(await world.listed(alice.cookie), [{ ...member, status: "unavailable" }]);
+  assert.ok(Date.now() - started < 5000, "the list answers after the three seconds a workspace is given");
+  const refused = await world.remove(alice.cookie, "team", "alice");
+  assert.deepEqual([refused.status, (await refused.json()).reason], [503, "unreached"]);
+  assert.equal((await world.remove(alice.cookie, "team", "alice", true)).status, 200, "so the person reaches Remove from my account anyway");
+  assert.deepEqual(await world.listed(alice.cookie), []);
+  await world.settle();
+});
+
+test("an add cut off after remove anyway does not leave the workspace's row behind", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  const { receipt } = await world.join("alice");
+  assert.equal((await world.add(alice.cookie, receipt, A)).status, 200);
+  world.edge.INN_TEAM_HOME = DOWN;
+  assert.equal((await world.remove(alice.cookie, "team", "alice", true)).status, 200);
+  await world.settle();
+  world.edge.INN_TEAM_HOME = world.workspaceInvites;
+  const [before] = world.store.pendingUnlinks([teamOrigin]);
+
+  await new Promise((done) => setTimeout(done, 5));
+  const service = world.edge.HOME_BROWSER;
+  world.edge.HOME_BROWSER = new Proxy(service, { get(target, name) {
+    if (name === "keepWorkspaceLink") return async () => false;
+    return typeof target[name] === "function" ? target[name].bind(target) : target[name];
+  } });
+  assert.equal((await world.add(alice.cookie, receipt, A)).status, 401, "the session ends after the workspace stamped its row anew");
+  world.edge.HOME_BROWSER = service;
+  await world.settle();
+  const [after] = world.store.pendingUnlinks([teamOrigin]);
+  assert.ok(after.notedAt > before.notedAt, "the note is moved past the row's new time");
+  assert.deepEqual(world.innLinks().map(({ holder }) => holder), ["alice"]);
+
+  assert.deepEqual(await world.listed(alice.cookie), []);
+  await world.settle();
+  assert.deepEqual(world.waiting(), []);
+  assert.deepEqual(world.innLinks(), [], "the workspace's row goes with the note, not left behind");
+});
+
+test("a slow workspace that unlinks after the refusal is shown for what it is, not as a membership that ended", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  const { key, receipt } = await world.join("alice");
+  assert.equal((await world.add(alice.cookie, receipt, A)).status, 200);
+  let finished;
+  const slow = new Promise((done) => { finished = done; });
+  world.edge.INN_TEAM_HOME = {
+    consume() {},
+    accountLink: (...args) => world.workspaceInvites.accountLink(...args),
+    unlinkAccount: (...args) => new Promise((answer) => setTimeout(async () => { answer(await world.workspaceInvites.unlinkAccount(...args)); finished(); }, 3300)),
+  };
+  const refused = await world.remove(alice.cookie, "team", "alice");
+  assert.deepEqual([refused.status, (await refused.json()).reason], [503, "unreached"]);
+  await slow;
+  world.edge.INN_TEAM_HOME = world.workspaceInvites;
+  assert.deepEqual(world.innLinks(), [], "the workspace finished the unlink after the refusal");
+  assert.deepEqual(await world.listed(alice.cookie), [{ ...member, status: "unlinked" }], "still a member, so not shown as left");
+  assert.equal((await world.teamCall("GET", "/api/names", key)).status, 200);
+  const removed = await world.remove(alice.cookie, "team", "alice");
+  assert.deepEqual([removed.status, await removed.json()], [200, { removed: true }]);
+  assert.deepEqual(await world.listed(alice.cookie), []);
+  await world.settle();
+  assert.deepEqual(world.waiting(), []);
+});
+
+test("a late answer to an older note never clears a newer note for the same seat", async () => {
+  const world = fixture();
+  const alice = await world.signIn("alice@example.test");
+  assert.equal((await world.add(alice.cookie, (await world.join("alice")).receipt, A)).status, 200);
+  world.edge.INN_TEAM_HOME = DOWN;
+  assert.equal((await world.remove(alice.cookie, "team", "alice", true)).status, 200);
+  await world.settle();
+  const [older] = world.store.pendingUnlinks([teamOrigin]);
+
+  const sent = [];
+  let answerOlder;
+  world.edge.INN_TEAM_HOME = { consume() {}, unlinkAccount: (...args) => {
+    sent.push(args[4]);
+    if (sent.length === 1) return new Promise((answer) => { answerOlder = answer; });
+    return world.workspaceInvites.unlinkAccount(...args);
+  } };
+  assert.deepEqual(await world.listed(alice.cookie), []);
+  for (let turn = 0; turn < 40 && !answerOlder; turn++) await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(sent, [older.notedAt], "the older note's unlink is in flight");
+  const newer = { ...older, notedAt: older.notedAt + 60_000 };
+  world.store.keepPendingUnlink(newer);
+  answerOlder({ removed: true });
+  await world.settle();
+  assert.deepEqual(world.store.pendingUnlinks([teamOrigin]), [newer], "the older note's answer leaves the newer note");
+
+  assert.deepEqual(await world.listed(alice.cookie), []);
+  await world.settle();
+  assert.deepEqual(sent, [older.notedAt, newer.notedAt], "the newer unlink is sent");
+  assert.deepEqual(world.store.pendingUnlinks([teamOrigin]), [], "and cleared by its own answer");
+  assert.deepEqual(world.innLinks(), []);
+});
+
 test("adding a workspace again before the workspace heard of its removal keeps the new link", async () => {
   const world = fixture();
   const alice = await world.signIn("alice@example.test");
