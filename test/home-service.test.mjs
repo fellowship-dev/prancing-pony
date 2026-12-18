@@ -504,7 +504,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal((await restore(ownerBrowser, newIdentity._meta.nick)).status, 409, "live installations cannot be replaced");
   assert.equal(expiredRow.connectionAction, "sign-in");
   assert.equal((await restore(ownerBrowser, expiredRow.id)).status, 200);
-  const declinedRestore = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "decline-restoration");
+  const declinedRestore = await begin(browser + "; " + alice.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "decline-restoration");
   assert.equal(new URL((await consent(declinedRestore, browser, alice, "deny")).headers.get("location")).searchParams.get("error"), "access_denied");
   assert.equal(directory.homeAgentFor(secondInstallation).holder, expiredRow.id);
   assert.equal((await restore(ownerBrowser, expiredRow.id)).status, 200);
