@@ -109,7 +109,7 @@ const { cdp, close, port } = await openChrome(async (message, tell) => {
   if (homeHosts.includes(address.origin)) {
     const fixture = request.method === "GET" && fixtureHomeCookie
       ? await nativeFetch(local + address.pathname + address.search, {
-          headers: { cookie: fixtureHomeCookie }, redirect: "manual",
+          headers: { cookie: fixtureHomeCookie, accept: request.headers.Accept ?? "*/*" }, redirect: "manual",
         }).catch(() => null)
       : null;
     tell("Fetch.fulfillRequest", {
@@ -730,8 +730,8 @@ try {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 761 });
     for (const [host, name] of [[stagingHome, "stage"], [productionHome, "production"]]) {
       await cdp("Page.navigate", { url: host + "/home?pane=agents" });
-      await onScreen(`location.origin === ${JSON.stringify(host)} && document.querySelector(".home-agent-inventory h1") !== null`,
-        name + " fixture opens My Agents");
+      await onScreen(`location.origin === ${JSON.stringify(host)} && document.querySelector(".home-agent-inventory > button")?.disabled === false`,
+        name + " fixture loads My Agents inventory");
       assert.deepEqual(await call(`[...document.querySelectorAll('a')].filter(a => a.href === ${JSON.stringify(productionStart)})
         .map(a => [a.closest("nav")?.id, a.getAttribute("aria-label")])`),
         name === "production" ? [["inns", "Start a workspace"]] : []);
