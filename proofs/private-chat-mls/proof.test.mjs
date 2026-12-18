@@ -180,6 +180,7 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
     const browserWithoutKey = await browserDevice(browser, origin, "without-checkpoint", suite);
     const agentWithoutKey = newAgent();
     await browserWithoutKey("create", group);
+    if (!useOpenMls) await agentWithoutKey("create", group);
     const before = (await readdir(directory)).length;
     for (const sender of [browserWithoutKey, agentWithoutKey]) {
       await assert.rejects(async () => viaRelay(await sender("send", staleText)), /Checkpoint verification key required/);
@@ -241,7 +242,7 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
       authority.setAvailable(true);
       assert.equal((await readdir(directory)).length, before);
     });
-    if (authority) await removalTest.test("removal between encryption and append refuses the old epoch", async () => {
+    if (authority) await removalTest.test("removal between encryption and append refuses the old epoch", async (raceTest) => {
       const before = (await readdir(directory)).length;
       for (const frame of inFlight) {
         const response = await fetch(relayUrl + "/frames/" + (frameId + 1), {
@@ -251,6 +252,11 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
         assert.equal(await response.text(), "Stale application epoch");
       }
       assert.equal((await readdir(directory)).length, before);
+      await raceTest.test("negative control: bypassing append can still expose in-flight ciphertext", async () => {
+        for (const [sender, frame] of inFlight.entries()) {
+          assert.deepEqual(await second("receive", frame), { text: staleText, sender });
+        }
+      });
     });
     if (useOpenMls && !authority) await removalTest.test("withholding removal exposes stale sends to the removed device", async () => {
       const stale = await viaRelay(await agent("send", staleText));
@@ -313,3 +319,6 @@ test("guarded browser and native OpenMLS with an independent membership authorit
 
 test("guarded browser and JavaScript agent with an independent membership authority", { timeout: 45_000 }, (t) =>
   exerciseChat(t, classical, 1, false, true));
+
+test("guarded browser and JavaScript agent on the experimental hybrid suite", { timeout: 45_000 }, (t) =>
+  exerciseChat(t, experimental, 0xf017, false, true));
