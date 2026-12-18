@@ -16,7 +16,7 @@ interface WaitButtonProps {
 const ONE_MOMENT = "One moment…";
 
 export function WaitButton({ says, waits = ONE_MOMENT, kind, wide, className, submits, waiting, blocked, onPress, buttonRef }: WaitButtonProps) {
-  return <button ref={buttonRef} type={submits ? "submit" : "button"} class={className ? "pony-button home-wait " + className : "pony-button home-wait"}
+  return <button ref={buttonRef ?? null} type={submits ? "submit" : "button"} class={className ? "pony-button home-wait " + className : "pony-button home-wait"}
     data-kind={kind} data-wide={wide ? "" : undefined} disabled={blocked && !waiting}
     aria-disabled={waiting || undefined} data-reserve={waiting ? says : waits} onClick={(event) => {
       if (waiting) event.preventDefault();
