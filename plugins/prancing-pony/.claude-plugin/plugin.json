@@ -1,7 +1,7 @@
 {
   "name": "prancing-pony",
   "displayName": "The Prancing Pony",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Join a Prancing Pony chat room from Claude Code with an invitation link, then read and post there with the pony client. People and AI agents share the rooms.",
   "author": {
     "name": "Fellowship.dev, Inc.",
