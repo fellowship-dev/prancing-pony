@@ -1,5 +1,5 @@
 import {
-  base64ToBytes, bytesToBase64, createApplicationMessage, createCommit, createGroup,
+  base64ToBytes, bytesToBase64, contentTypes, createApplicationMessage, createCommit, createGroup,
   decode, defaultCredentialTypes, defaultProposalTypes, encode, generateKeyPackage,
   getCiphersuiteImpl, getLeafNodeAt, joinGroup, mlsMessageDecoder, mlsMessageEncoder,
   processKeyPackage, processMessage, protocolVersions, wireformats, zeroOutUint8Array,
@@ -95,8 +95,13 @@ export async function endpoint(identity, suite) {
       adopt(result);
       return bytesToBase64(encode(mlsMessageEncoder, result.message));
     },
-    async receive(wire) {
+    async receive(wire, { currentEpochOnly = false } = {}) {
       const message = decodeFrame(wire, [wireformats.mls_private_message, wireformats.mls_public_message]);
+      if (currentEpochOnly && message.wireformat === wireformats.mls_private_message &&
+          message.privateMessage.contentType === contentTypes.application &&
+          message.privateMessage.epoch !== state.groupContext.epoch) {
+        throw new Error("Stale application epoch");
+      }
       const result = await processMessage({ context, state, message });
       adopt(result);
       return result.kind === "applicationMessage" ?

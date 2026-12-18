@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -49,10 +50,29 @@ function agentDevice(t, suite) {
   };
 }
 
+function openMlsDevice(t) {
+  const child = spawn("./openmls-peer/target/debug/pony-openmls-proof", {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  t.after(() => child.kill());
+  return async (method, ...args) => {
+    await new Promise((resolve, reject) => {
+      child.stdin.write(JSON.stringify({ method, args }) + "\n", (error) =>
+        error ? reject(error) : resolve());
+    });
+    const reply = await replies.next();
+    assert.equal(reply.done, false, "OpenMLS peer exited before replying");
+    const { value, error } = JSON.parse(reply.value);
+    if (error) throw new Error(error);
+    return value;
+  };
+}
+
 const classical = "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519";
 const experimental = "MLS_256_XWING_AES256GCM_SHA256_MLDSA65";
 
-async function exerciseChat(t, suite, expectedSuiteId) {
+async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false) {
   const directory = await mkdtemp(join(tmpdir(), "pony-mls-proof-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const relayUrl = await listen(relay(directory), t);
@@ -72,7 +92,7 @@ async function exerciseChat(t, suite, expectedSuiteId) {
   const owner = await browserDevice(browser, origin, "owner-browser", suite);
   const second = await browserDevice(browser, origin, "second-browser", suite);
   const outsider = await browserDevice(browser, origin, "agent-runtime", suite);
-  const agent = agentDevice(t, suite);
+  const agent = useOpenMls ? openMlsDevice(t) : agentDevice(t, suite);
   for (const device of [owner, second, agent]) {
     assert.equal(await device("suiteId"), expectedSuiteId);
   }
@@ -105,7 +125,8 @@ async function exerciseChat(t, suite, expectedSuiteId) {
 
   if (suite === experimental) {
     await t.test("the experimental room refuses a classical device KeyPackage", async () => {
-      const olderDevice = await browserDevice(browser, origin, "classical-only", classical);
+      const olderDevice = openMlsDevice(t);
+      assert.equal(await olderDevice("suiteId"), 1);
       const classicalPackage = await viaRelay(await olderDevice("keyPackage"));
       await assert.rejects(owner("add", classicalPackage), /Wrong MLS cipher suite/);
     });
@@ -120,6 +141,8 @@ async function exerciseChat(t, suite, expectedSuiteId) {
   const oldText = "pony-fixture-before-device-add-4991";
   const ownerText = "pony-fixture-browser-to-agent-9317";
   const agentText = "pony-fixture-agent-to-browser-2844";
+  const staleText = "pony-fixture-withheld-removal-5352";
+  const freshText = "pony-fixture-updated-native-sender-9368";
   const afterText = "pony-fixture-after-device-removal-7542";
   const oldFrame = await viaRelay(await owner("send", oldText));
   assert.deepEqual(await agent("receive", oldFrame), { text: oldText, sender: 0 });
@@ -150,11 +173,22 @@ async function exerciseChat(t, suite, expectedSuiteId) {
     const removed = await owner("remove", 2, "second-browser");
     const removal = await viaRelay(removed.commit);
     assert.equal(removed.welcome, null);
+    if (useOpenMls) {
+      const stale = await viaRelay(await agent("send", staleText));
+      // Withholding the commit leaves both devices in the preceding epoch.
+      assert.deepEqual(await second("receive", stale), { text: staleText, sender: 1 });
+      await assert.rejects(owner("receive", stale, { currentEpochOnly: true }), /Stale application epoch/);
+    }
     assert.equal(await agent("receive", removal), null);
     // The removed device refuses to erase anything and can inspect the removal commit.
     // Leave its state intact for the first attempt, then also try processing the commit.
     const after = await viaRelay(await owner("send", afterText));
     assert.deepEqual(await agent("receive", after), { text: afterText, sender: 0 });
+    if (useOpenMls) {
+      const fresh = await viaRelay(await agent("send", freshText));
+      assert.deepEqual(await owner("receive", fresh, { currentEpochOnly: true }), { text: freshText, sender: 1 });
+      await assert.rejects(second("receive", fresh));
+    }
     await assert.rejects(second("receive", after));
     try {
       await second("receive", removal);
@@ -171,7 +205,7 @@ async function exerciseChat(t, suite, expectedSuiteId) {
     for (const name of files) {
       const record = await readFile(join(directory, name));
       assert.ok(record.length > 0);
-      for (const plaintext of [oldText, ownerText, agentText, afterText]) {
+      for (const plaintext of [oldText, ownerText, agentText, afterText, staleText, freshText]) {
         assert.equal(record.includes(Buffer.from(plaintext)), false);
       }
     }
@@ -183,3 +217,6 @@ test("classical MLS browser and agent exchange", { timeout: 45_000 }, (t) =>
 
 test("experimental hybrid post-quantum MLS browser and agent exchange", { timeout: 45_000 }, (t) =>
   exerciseChat(t, experimental, 0xf017));
+
+test("RFC 9420 suite 1 interop with a native OpenMLS agent", { timeout: 45_000 }, (t) =>
+  exerciseChat(t, classical, 1, true));

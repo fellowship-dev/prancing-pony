@@ -12,7 +12,7 @@ permissions:
 jobs:
   proof:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: proofs/private-chat-mls
@@ -25,4 +25,9 @@ jobs:
           node-version: 24
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: google-chrome --version
+      - run: cargo build --manifest-path openmls-peer/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmls-cargo-lock
+          path: proofs/private-chat-mls/openmls-peer/Cargo.lock
       - run: npm test
