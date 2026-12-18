@@ -264,8 +264,8 @@ try {
     await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "management uses the shared Configure step");
     assert.equal(await call("!!document.querySelector('#agent-setup-name')"), false);
     assert.deepEqual(privateHomeRequests, [], "management chooses and configures without any private API");
-    await click("dialog button", "Close setup");
     await captureOnboarding("configure", "management", width, height);
+    await click("dialog button", "Close setup");
 
     delete env.HOME_SIGNUP_ONLY;
     env.HOME_ENABLED = "true";

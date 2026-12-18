@@ -5,10 +5,15 @@ import { codexConnectPrompt, openCodex } from "../web/src/home/codex-setup.ts";
 
 test("Pony has one portable Codex identity with the canonical mark and the connector's OAuth discovery", () => {
   const root = new URL("../distribution/codex/prancing-pony/", import.meta.url);
+  const catalog = JSON.parse(readFileSync(new URL("../.agents/plugins/marketplace.json", import.meta.url)));
+  assert.equal(catalog.name, "fellowship-pony");
+  assert.equal(catalog.plugins.length, 1);
+  assert.equal(new URL(catalog.plugins[0].source.path + "/", new URL("../", import.meta.url)).href, root.href);
   const manifest = JSON.parse(readFileSync(new URL("plugin.json", root)));
   const mcp = JSON.parse(readFileSync(new URL("mcp.json", root))).mcpServers;
   const display = manifest.extensions["com.openai"].interface;
   assert.equal(manifest.name, "prancing-pony");
+  assert.equal(catalog.plugins[0].name, manifest.name);
   assert.equal(display.displayName, "The Prancing Pony");
   assert.deepEqual(readFileSync(new URL(display.composerIcon, root)),
     readFileSync(new URL("../plugins/prancing-pony/.claude-plugin/icon.png", import.meta.url)));
