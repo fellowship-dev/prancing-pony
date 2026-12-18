@@ -74,6 +74,13 @@ function PushAsk() {
   );
 }
 
+function withBackArrow(button: HTMLElement | null) {
+  const bars = button?.querySelector("svg");
+  if (!bars) return;
+  bars.classList.add("bars");
+  bars.insertAdjacentHTML("afterend", '<svg class="back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>');
+}
+
 function made(tag: "nav" | "section" | "div", id: string, label: string) {
   const one = document.createElement(tag);
   one.id = id;
@@ -104,6 +111,7 @@ export function mountPhone(app: HTMLElement) {
   const list = document.getElementById("rooms");
   if (!phoneVersion || !list) return;
   document.documentElement.dataset.phone = "1";
+  withBackArrow(document.getElementById("roomsBtn"));
   const tabs = made("nav", "tabs", "Sections"), you = made("section", "youPage", "You");
   app.after(you, tabs);
   const scroll = list.querySelector(".scroll");

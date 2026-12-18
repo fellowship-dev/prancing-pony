@@ -1,4 +1,5 @@
-#tabs, #youPage, #pushAsk, #roomsBtn .back { display: none; }
+#tabs, #youPage, #pushAsk { display: none; }
+[data-phone] #roomsBtn .back { display: none; }
 @media (max-width: 760px) {
   [data-phone] #app[data-view] #rooms, [data-phone] #app[data-view] #inns { width: 100%; transition: none; }
   [data-phone] #app[data-view] #rooms { padding-bottom: calc(var(--row-h) + var(--space-2) + env(safe-area-inset-bottom)); }
