@@ -215,6 +215,14 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
       await assert.rejects(owner("receive", stale, { currentEpochOnly: true }), /Stale application epoch/);
     });
     assert.equal(await agent("receive", removal), null);
+    if (authority) await removalTest.test("a signed checkpoint with the current epoch and wrong roster cannot authorize a send", async () => {
+      const current = await owner("membershipCheckpoint");
+      const before = (await readdir(directory)).length;
+      authority.publish({ ...current, roster: [] });
+      await assert.rejects(async () => viaRelay(await agent("send", staleText)), /Checkpoint membership mismatch/);
+      assert.equal((await readdir(directory)).length, before);
+      authority.publish(current);
+    });
     // The removed device refuses to erase anything and can inspect the removal commit.
     // Leave its state intact for the first attempt, then also try processing the commit.
     const after = await viaRelay(await owner("send", afterText));
