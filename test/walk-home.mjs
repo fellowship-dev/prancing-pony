@@ -867,6 +867,17 @@ try {
         await showNavigation();
         await click("#rooms", "My Agents");
         await click(".home-agent-list", "Disconnect from Personal chats");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
+        await showNavigation();
+        await click("#rooms", "Pony welcome");
+        await until(`!!${pick("main", "Open My Agents")}`);
+        assert.doesNotMatch(await run('document.querySelector(".home-welcome").textContent'), /Connect an agent to get started/);
+        await click("main", "Open My Agents");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
+        await click(".home-agents", "Connect an agent");
+        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Choose"');
+        assert.equal(await run('document.querySelector(".home-agent-heading h1")?.textContent'), "Your agents");
+        await click("dialog", "Close setup");
         await click(".home-agent-list", "Reconnect to Personal chats");
         await click(".home-agent-card.home-content", "Allow private chats");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');

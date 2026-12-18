@@ -92,6 +92,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
   profile?: { handle: string; hasPicture: boolean };
 }) {
   const [chats, setChats] = useState<HomeChat[] | null>(null);
+  const [knownAgents, setKnownAgents] = useState<OwnedAgent[] | null>(null);
   const [speakerNames, setSpeakerNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -114,14 +115,15 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
       if (typeof nick !== "string" || !nick) throw new Error(unavailable);
       const [{ rooms }, agents] = await Promise.all([
         homeRequest<{ rooms: Room[] }>("conversations/list_rooms", load.signal, {}),
-        homeAgents(load.signal).catch(() => []),
+        homeAgents(load.signal).catch(() => null),
       ]);
-      const names = new Map(agents.map(({ id, name }) => [id, name]));
+      const names = new Map((agents ?? []).map(({ id, name }) => [id, name]));
       const conversations = rooms.filter(({ visibility, dm }) => visibility === "private" && dm?.names.includes(nick))
         .map(({ name, dm }) => ({ id: name, name: dm?.names.filter((person) => person !== nick)
           .map((person) => names.get(person) ?? person).join(", ") || "Private chat" }));
       if (!load.signal.aborted) {
         names.set(nick, profile?.handle ? "@" + profile.handle : "You");
+        if (agents) setKnownAgents(agents);
         setSpeakerNames(names);
         setChats(conversations);
       }
@@ -173,6 +175,12 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
   }
 
   const selected = chats?.find(({ id }) => id === requested);
+  const firstAgent = knownAgents?.length === 0;
+  const welcomeIntro = workspace ? `You joined ${workspace.name}.`
+    : firstAgent ? "Connect an agent to get started."
+    : !knownAgents ? "Open My Agents to see your connections."
+    : knownAgents.some(({ grants }) => grants.some(({ id, status }) => id === "home" && status === "connected"))
+      ? "Start a new chat to talk to your agent." : "Open My Agents to check your connections before starting a chat.";
   const title = section === "friends" ? "Friends" : section === "agents" ? "My Agents" : draft ? "New chat" : selected?.name ?? "Chats";
   return <div id="app" class="home-app">
     <nav id="rooms" aria-label="Pony navigation" class={listOpen ? "open" : undefined}>
@@ -211,7 +219,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
             heading.current?.focus();
           }
         }} />}
-      {section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} onChat={(id) => {
+      {section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} guidedSetup={pluginConnect} invitedWorkspace={workspace} knownAgents={knownAgents} onInventory={setKnownAgents} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />
@@ -223,8 +231,8 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
           }}>Try again</button></p>}
           {inviteFailed && <p class="home-content" role="alert">The workspace invitation couldn’t open. <button type="button" class="quiet" onClick={() => setInviteAttempt(inviteAttempt + 1)}>Try again</button></p>}
           {failed || (chats && requested === welcome.id)
-            ? <PonyWelcome intro={workspace ? `You joined ${workspace.name}. Connect an agent when you’re ready.` : "Connect an agent to get started."}
-                onConnect={() => openSection("agents", "picker")}>
+            ? <PonyWelcome intro={welcomeIntro} action={firstAgent ? "Connect my agent" : "Open My Agents"}
+                onConnect={() => openSection("agents", firstAgent ? "picker" : "list")}>
                 {workspace && <p><a href={workspace.href} target="_blank" rel="noopener noreferrer">Open {workspace.name}</a></p>}
               </PonyWelcome>
             : chats === null ? <p class="home-content" role="status">Opening your chats…</p>

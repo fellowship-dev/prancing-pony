@@ -8,6 +8,8 @@ assert.equal(process.env.GITHUB_ACTIONS, "true", "Run the Home smoke on a GitHub
 
 const origin = "https://home.example.test";
 const session = origin + "/api/home/account/session";
+const conversations = origin + "/api/home/conversations/";
+const returningCookie = "__Host-pony-home=" + "cd".repeat(32);
 const entrypoint = "HomeBrowserService";
 const port = 18787;
 const connector = JSON.parse(await readFile("connector/wrangler.jsonc", "utf8"));
@@ -31,11 +33,62 @@ function localConfig(config, folder) {
 let wrangler;
 let launchError;
 try {
+  await writeFile(join(fixture, "seed-home.ts"), `
+    import { WorkerEntrypoint } from "cloudflare:workers";
+    import { HomeAccountDirectory as Accounts } from ${JSON.stringify(resolve("home/worker.ts"))};
+    import { HomeStore } from ${JSON.stringify(resolve("home/src/store.ts"))};
+    import { keyed } from ${JSON.stringify(resolve("start/src/secrets.ts"))};
+    export { default, HomeBrowserService, Directory, Room } from ${JSON.stringify(resolve("home/worker.ts"))};
+
+    export class HomeAccountDirectory extends Accounts {
+      async seedReturningSession() {
+        const store = new HomeStore(this.ctx.storage);
+        const now = Date.now();
+        const returning = "00000000-0000-4000-8000-000000000001";
+        const browser = await keyed(this.env.HOME_ACCOUNT_KEY, "pony-home:browser:" + "cd".repeat(32));
+        store.issue("fixture-attempt", true, "fixture-challenge", "fixture-email", "fixture-code", "fixture-address", "fixture-network", now);
+        store.markSent("fixture-attempt", "fixture-challenge", now);
+        const result = store.redeem("fixture-attempt", "fixture-challenge", browser, returning, now, (value) => value === "fixture-code");
+        if (result.accountId !== returning) throw new Error("The fixture session did not seed");
+        const storeDirectory = this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
+        if (!await storeDirectory.registerHomeAgent(returning, "app-disconnected", "agent-disconnected", "Returning agent", "codex")) throw new Error("The disconnected agent did not seed");
+        if (!await storeDirectory.registerHomeAgent("00000000-0000-4000-8000-000000000002", "app-foreign", "agent-foreign", "Foreign agent", "codex")) throw new Error("The foreign agent did not seed");
+        const linked = await storeDirectory.confirmHomeSeatLink("fixture-seat-attempt", {
+          accountId: returning, installation: "app-management", clientId: "https://fixture.example/client", runtime: "codex",
+        }, { inn: "fixture-inn", holder: "fixture-seat", name: "Management agent", approvedAt: now, expires: now + 60000 }, now + 60000);
+        if (!linked) throw new Error("The management-only agent did not seed");
+      }
+    }
+
+    export class FixtureHomeSeeds extends WorkerEntrypoint {
+      seed() {
+        const accounts = this.env.HOME_ACCOUNTS;
+        return accounts.get(accounts.idFromName("home")).seedReturningSession();
+      }
+    }
+  `);
   await writeFile(join(fixture, "probe.js"), `
     export default {
-      fetch(request, env) {
+      async fetch(request, env) {
         const path = new URL(request.url).pathname.slice(1);
         if (path === "ready") return new Response(null, { status: 204 });
+        if (path === "seed") {
+          await env.HOME_SEEDS.seed();
+          return new Response(null, { status: 204 });
+        }
+        const conversation = new Map([
+          ["hello", {}], ["workspace_members", {}], ["dm", { names: ["agent-disconnected", "agent-foreign"] }],
+        ]);
+        if (conversation.has(path)) {
+          const headers = new Headers({ origin: ${JSON.stringify(origin)}, "content-type": "application/json" });
+          if (request.headers.has("cookie")) headers.set("cookie", request.headers.get("cookie"));
+          return env.CONNECTOR.fetch(new Request(${JSON.stringify(conversations)} + path, {
+            method: "POST", headers, body: JSON.stringify(conversation.get(path)),
+          }));
+        }
+        if (path === "agents") return env.CONNECTOR.fetch(new Request(${JSON.stringify(origin + "/api/home/agents")}, {
+          headers: { cookie: request.headers.get("cookie") ?? "" },
+        }));
         if (!["CONNECTOR", "HOME_DEFAULT", "HOME_NAMED"].includes(path)) return new Response(null, { status: 404 });
         const headers = new Headers();
         if (request.headers.has("cookie")) headers.set("cookie", request.headers.get("cookie"));
@@ -51,6 +104,7 @@ try {
       binding("CONNECTOR", connector.name),
       binding("HOME_DEFAULT", home.name),
       binding("HOME_NAMED", home.name, entrypoint),
+      binding("HOME_SEEDS", home.name, "FixtureHomeSeeds"),
     ],
   });
   await save("connector.json", {
@@ -60,6 +114,7 @@ try {
   });
   await save("home.json", {
     ...localConfig(home, "home"),
+    main: "seed-home.ts",
     vars: {
       HOME_ENABLED: "true",
       HOME_STORAGE: "true",
@@ -112,7 +167,23 @@ try {
   await expect("CONNECTOR", 401, "Sign in to your account.", { cookie: "__Host-pony-home=" + "ab".repeat(32) });
   await expect("HOME_DEFAULT", 404, "not found");
   await expect("HOME_NAMED", 404, "not found");
-  console.log("Home RPC and SQLite session lookup answered 401. Both Home HTTP handlers answered 404.");
+  assert.equal((await probe("seed", 5000)).status, 204);
+  const headers = { cookie: returningCookie };
+  const hello = await probe("hello", 5000, headers);
+  assert.equal(hello.status, 200);
+  const own = (await hello.json()).nick;
+  const inventory = await probe("agents", 5000, headers);
+  assert.equal(inventory.status, 200);
+  const { agents } = await inventory.json();
+  assert.deepEqual(agents.map(({ name, grants }) => [name, grants[0].id, grants[0].status]).sort(), [
+    ["Management agent", "home-management", "disconnected"], ["Returning agent", "home", "disconnected"],
+  ]);
+  const roster = await probe("workspace_members", 5000, headers);
+  assert.equal(roster.status, 200, "a returning account with no chat-eligible agent still has a valid roster");
+  assert.deepEqual(await roster.json(), { members: [{ nick: own }] });
+  const dm = await probe("dm", 5000, headers);
+  assert.equal(dm.status, 404, "the disconnected and foreign agents cannot be added to a DM");
+  console.log("Home RPC keeps disconnected and management-only agents out of a returning account’s roster and rejects a foreign DM participant.");
 } finally {
   if (wrangler?.pid) {
     try {

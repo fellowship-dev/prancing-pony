@@ -85,6 +85,7 @@ export interface HomeAgentsProps {
   availableRuntimes?: readonly AgentRuntime[];
   retryInventory?: () => void;
   loadingInventory?: boolean;
+  inventoryKnown?: boolean;
   sendHello?: () => Promise<void>;
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
@@ -96,14 +97,14 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, focusRef }: HomeAgentsProps & {
+function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, focusRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
 }) {
   return (
     <>
       {guidedSetup && <header class="home-agent-heading">
-        <h1>{agents.length ? "Your agents" : "Connect your first agent"}</h1>
-        {!agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>}
+        <h1>{!inventoryKnown ? "My Agents" : agents.length ? "Your agents" : "Connect your first agent"}</h1>
+        {inventoryKnown && !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>}
       </header>}
       <button type="button" class="pony-button" data-kind="primary" ref={focusRef} disabled={loadingInventory} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
       {loadingInventory && !retryInventory && <p role="status">Loading agent connections…</p>}

@@ -53,9 +53,11 @@ function installInstructions(runtime: AgentRuntime, endpoint: string) {
   return url.href;
 }
 
-export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup = false }: {
+export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup = false, knownAgents, onInventory }: {
   entry: "list" | "picker" | "resume";
   guidedSetup?: boolean;
+  knownAgents?: readonly OwnedAgent[] | null;
+  onInventory?: (agents: OwnedAgent[]) => void;
   invitedWorkspace: { workspace: string; name: string } | null;
   onChat(id: string): void;
 }) {
@@ -64,7 +66,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
   const [excludeRuntime, setExcludeRuntime] = useState<AgentRuntime>();
   const [name, setName] = useState("");
   const [setup, setSetup] = useState<Setup | null>(null);
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const [agents, setAgents] = useState<Agent[] | null>(null);
   const [history, setHistory] = useState<Exchange | null>(null);
   const [reconnect, setReconnect] = useState<(Reconnect & { target: Target; name: string }) | null>(null);
   const [error, setError] = useState(false);
@@ -100,6 +102,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
         });
         setSetup(scoped);
         setAgents(owned);
+        onInventory?.(owned);
         const agent = view === "resume" && scoped?.agentId ? owned.find(({ id }) => id === scoped.agentId) : undefined;
         const chatId = agent?.chatId && agent.grants.some(({ id, status }) => id === workspace.id && status === "connected") ? agent.chatId : undefined;
         const history = agent && chatId ? await firstExchange(agent, chatId, run.signal) : null;
@@ -118,7 +121,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
     }
     if (view === "list" || view === "resume") void refresh();
     return () => { run.abort(); clearTimeout(next); };
-  }, [view, cycle]);
+  }, [view, cycle, onInventory]);
 
   const signal = () => {
     if (!active.current || active.current.signal.aborted) throw new Error("Setup closed");
@@ -164,7 +167,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
 
   async function prepare(target: Target) {
     validateGrant(target);
-    const agent = agents.find(({ id }) => id === target.agentId);
+    const agent = agents?.find(({ id }) => id === target.agentId);
     if (!agent?.canReconnect) throw new Error("This app session is unavailable");
     const request = signal();
     const prepared = await homeRequest<Reconnect>("agents/prepare", request, { id: agent.id });
@@ -189,7 +192,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
     }
   }
 
-  const linked = setup?.agentId ? agents.find(({ id }) => id === setup.agentId) : undefined;
+  const linked = setup?.agentId ? agents?.find(({ id }) => id === setup.agentId) : undefined;
   const connected = linked?.grants.some(({ id, status }) => id === workspace.id && status === "connected");
   const chatId = linked?.chatId;
   const exchange = connected && history?.chatId === chatId ? history : null;
@@ -247,13 +250,13 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, guidedSetup 
       <p>Connect your agent to The Prancing Pony first, then choose the connection to review {invitedWorkspace.name} access.</p>
       <p><a href={"/workspaces?" + new URLSearchParams({ workspace: invitedWorkspace.workspace })}>Review {invitedWorkspace.name} access</a></p>
     </section>}
-    <HomeAgents agents={agents} setup={displayed} approvalInRuntime guidedSetup={guidedSetup} onAddAgent={() => picker()}
+    <HomeAgents agents={agents ?? knownAgents ?? []} inventoryKnown={agents !== null || knownAgents != null} setup={displayed} approvalInRuntime guidedSetup={guidedSetup} onAddAgent={() => picker()}
       onChooseRuntime={(chosen) => { setRuntime(chosen); setName(names[chosen]); setView("name"); }}
       onCloseSetup={() => { leaveSetup(); setView("list"); }}
       onCopy={(value) => navigator.clipboard.writeText(value)}
       onResume={resume} onOpenChat={onChat}
       onReconnect={prepare} onDisconnect={async (target) => {
-        const owned = agents.find(({ id }) => id === target.agentId);
+        const owned = (agents ?? knownAgents)?.find(({ id }) => id === target.agentId);
         if (!owned?.grants.some(({ id, workspace }) => id === target.grantId && workspace.id === target.workspaceId)) {
           throw new Error("This connection is unavailable");
         }

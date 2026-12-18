@@ -106,7 +106,15 @@ const { cdp, close, port } = await openChrome((message, tell) => {
 });
 try {
   await cdp("Fetch.enable", { patterns: [{ urlPattern: INN + "/*" }] });
-  const call = async (expression) => (await cdp("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+  const evaluate = async (tab, expression) => {
+    try {
+      return (await tab("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+    } catch (error) {
+      if (!/Inspected target navigated|Cannot find context|Execution context was destroyed/.test(error.message)) throw error;
+      return undefined;
+    }
+  };
+  const call = (expression) => evaluate(cdp, expression);
   for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
     const params = new URLSearchParams({
@@ -479,8 +487,7 @@ try {
       });
       const target = await cdp("Target.createTarget", { url: local + "/oauth/authorize?" + query });
       const tab = await tabOpenedAt(port, (url) => url.startsWith(local + "/workspaces/agent?request="));
-      const read = (expression) => tab.cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })
-        .then(({ result }) => result.value);
+      const read = (expression) => evaluate(tab.cdp, expression);
       return { target: target.targetId, tab, read };
     };
     const deniedTab = await launchManagementSignIn("denied");
