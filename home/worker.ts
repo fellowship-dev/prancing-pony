@@ -504,7 +504,7 @@ export class HomeAccountDirectory extends DurableObject {
     if (!this.#accounts || !browserEnabled(env, url) || request.headers.has("upgrade")) return missing();
     if (url.pathname === "/api/home/agents/start" && request.method === "POST" && !url.search) {
       const result = await this.agentStart(request);
-      if (result.status === 200) return answer(200, result.start);
+      if (result.status === 200) return answer(200, { ...result.start });
       if (result.status === 401) return answer(401, { error: "Sign in to your account." });
       if (result.status === 400) return answer(400, { error: "Choose an agent name and runtime." });
       return missing();
