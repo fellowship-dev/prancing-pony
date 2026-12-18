@@ -120,6 +120,7 @@ try {
       HOME_STORAGE: "true",
       HOME_ORIGIN: origin,
       HOME_ACCOUNT_KEY: "21".repeat(32),
+      INN_KEY: "11".repeat(32),
       HOME_MAIL_FROM: "codes@example.test",
       HOME_MAIL_REPLY_TO: "help@example.test",
     },
@@ -170,7 +171,7 @@ try {
   assert.equal((await probe("seed", 5000)).status, 204);
   const headers = { cookie: returningCookie };
   const hello = await probe("hello", 5000, headers);
-  assert.equal(hello.status, 200);
+  assert.equal(hello.status, 200, "the returning owner can call hello before requesting the roster");
   const own = (await hello.json()).nick;
   const inventory = await probe("agents", 5000, headers);
   assert.equal(inventory.status, 200);
