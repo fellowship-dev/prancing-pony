@@ -129,6 +129,8 @@ try {
   }), service.edge);
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
+  let dropExistingStart = false;
+  const existingStarts = [];
   let callbackLocation;
   let consentPolicy;
   const loopback = createServer((request, response) => {
@@ -163,8 +165,16 @@ try {
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     }), service.edge);
     if (request.url.startsWith("/oauth/authorize?")) consentPolicy = result.headers.get("content-security-policy");
+    if (request.url === "/api/home/agents/start" && headers.get("prefer") === "return=minimal") {
+      existingStarts.push({ status: result.status, preference: result.headers.get("preference-applied") });
+      if (dropExistingStart && result.status === 204) {
+        dropExistingStart = false;
+        response.destroy();
+        return true;
+      }
+    }
     const responseHeaders = Object.fromEntries(result.headers);
-    if (result.ok && /^\/api\/home\/agents\/(start|setup)$/.test(request.url)) {
+    if (result.status === 200 && /^\/api\/home\/agents\/(start|setup)$/.test(request.url)) {
       // Map only the configured fixture endpoint onto the browser's loopback origin.
       const payload = await result.json();
       const binding = payload.setup ?? payload;
@@ -1000,6 +1010,50 @@ try {
         await until(emailReady);
         await visit("?chat=" + room, emailReady);
         assert.equal(await run(historyReady), false);
+        service.edge.HOME_PLUGIN_CONNECT = "true";
+        const returning = await service.signIn(`returning-no-chats-${width}@example.test`);
+        const returningName = "Returning agent " + width;
+        const returningId = "agent-returning-" + width;
+        assert.equal(service.directory.registerHomeAgent(returning.accountId, "app-returning-" + width, returningId, returningName, "codex"), true);
+        assert.deepEqual((await (await service.call("conversations/list_rooms", returning.cookie, {})).json()).rooms, []);
+        const [homeCookie, homeValue] = returning.cookie.split("=");
+        const seeded = await cdp("Network.setCookie", {
+          name: homeCookie, value: homeValue, url: canonical.address, path: "/", secure: true, httpOnly: true, sameSite: "Strict",
+        });
+        assert.equal(seeded.success, true);
+        const enableChats = `!!${pick(".home-agent-list", "Set up Personal chats")}`;
+        await visit("?pane=agents", enableChats);
+        assert.equal(await run(`!!${pick(".home-agent-list", "Sign in again")}`), false);
+        assert.doesNotMatch(await run('document.querySelector(".home-agent-list").textContent'), /Disconnected/);
+        const existingDialog = 'document.querySelector("dialog[open] .home-open-codex") !== null';
+        const startsBefore = existingStarts.length;
+        const navigation = await run("performance.timeOrigin");
+        await click(".home-agent-list", "Set up Personal chats");
+        await until(existingDialog);
+        assert.equal(await run("performance.timeOrigin"), navigation, "one click opens the dialog without navigation");
+        assert.deepEqual(existingStarts.slice(startsBefore), [{ status: 204, preference: "return=minimal" }]);
+        assert.equal(await run('document.querySelectorAll("dialog[open]").length'), 1);
+        assert.equal(await run('document.querySelector("dialog h3").textContent'), "Connect " + returningName);
+        assert.equal(await run('document.querySelector("dialog input") === null'), true);
+        const readBack = () => run('fetch("/api/home/agents/setup").then(response => response.json())');
+        const { setup: saved } = await readBack();
+        assert.equal(saved.restoreAgentId, returningId);
+        await shot(`home-enable-personal-chats-${width}`);
+        await click("dialog", "Close setup");
+        if (mobile) {
+          dropExistingStart = true;
+          await click(".home-agent-list", "Set up Personal chats");
+          await until(existingDialog);
+          assert.equal(dropExistingStart, false, "the fixture dropped the committed POST response");
+          assert.equal(existingStarts.length, startsBefore + 2, "read-back does not repeat the POST");
+          assert.equal(await run("performance.timeOrigin"), navigation);
+          assert.equal((await readBack()).setup.id, saved.id, "the lost response opens the same setup");
+          await shot(`home-enable-personal-chats-lost-response-${width}`);
+          await click("dialog", "Close setup");
+        }
+        await click("main", "Sign out");
+        await until(emailReady);
+        delete service.edge.HOME_PLUGIN_CONNECT;
         console.log(`ok ${width}×${height} canonical Home with browser cookies, local Workers and fixture mail`);
       }
     } finally {

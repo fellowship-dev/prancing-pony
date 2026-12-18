@@ -643,9 +643,14 @@ export default {
           const verified = await home.browser(forwarded, "");
           if (!verified.ok) return verified;
           const browser = cookieFrom(request) || randomHex(32);
-          const setup = await current(env).startHome(await sha256(browser), await verified.json());
+          const start = await verified.json();
+          const setup = await current(env).startHome(await sha256(browser), start);
           if (!setup) return json({ error: "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
-          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, { "set-cookie": cookieHeader(browser) });
+          const cookie = { "set-cookie": cookieHeader(browser) };
+          if (start.previousInstallation && request.headers.get("prefer") === "return=minimal") {
+            return new Response(null, { status: 204, headers: { ...PRIVATE, ...cookie, "preference-applied": "return=minimal" } });
+          }
+          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, cookie);
         }
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
           const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");

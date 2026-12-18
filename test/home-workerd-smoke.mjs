@@ -87,9 +87,9 @@ try {
             method: "POST", headers, body: JSON.stringify(conversation.get(path)),
           }));
         }
-        if (path === "agents") return env.CONNECTOR.fetch(new Request(${JSON.stringify(origin + "/api/home/agents")}, {
-          headers: { cookie: request.headers.get("cookie") ?? "" },
-        }));
+        if (["agents", "agents/start", "agents/setup"].includes(path)) {
+          return env.CONNECTOR.fetch(new Request(${JSON.stringify(origin + "/api/home/")} + path, request));
+        }
         if (!["CONNECTOR", "HOME_DEFAULT", "HOME_NAMED"].includes(path)) return new Response(null, { status: 404 });
         const headers = new Headers();
         if (request.headers.has("cookie")) headers.set("cookie", request.headers.get("cookie"));
@@ -141,8 +141,9 @@ try {
   });
   wrangler.once("error", error => { launchError = error; });
 
-  const probe = (path, timeout, headers) => fetch(`http://127.0.0.1:${port}/${path}`, {
+  const probe = (path, timeout, headers, body) => fetch(`http://127.0.0.1:${port}/${path}`, {
     headers,
+    ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
     redirect: "error",
     signal: AbortSignal.timeout(timeout),
   });
@@ -177,8 +178,8 @@ try {
   const inventory = await probe("agents", 5000, headers);
   assert.equal(inventory.status, 200);
   const { agents } = await inventory.json();
-  assert.deepEqual(agents.map(({ name, grants }) => [name, grants[0].id, grants[0].status]).sort(), [
-    ["Management agent", "home-management", "disconnected"], ["Returning agent", "home", "disconnected"],
+  assert.deepEqual(agents.map(({ name, grants }) => [name, grants.map(({ id, status }) => [id, status])]).sort(), [
+    ["Management agent", [["home-management", "disconnected"]]], ["Returning agent", []],
   ]);
   const roster = await probe("workspace_members", 5000, headers);
   assert.equal(roster.status, 200, "a returning account with no chat-eligible agent still has a valid roster");
@@ -190,7 +191,26 @@ try {
     const dm = await probe("dm?" + new URLSearchParams({ agent: candidate }), 5000, headers);
     assert.equal(dm.status, 404, "a chat-ineligible installation cannot be added to a DM");
   }
-  console.log("Home RPC keeps disconnected and management-only agents out of a returning account’s roster and rejects a foreign DM participant.");
+  const startHeaders = { ...headers, origin, "content-type": "application/json", prefer: "return=minimal" };
+  assert.equal((await probe("agents/start", 5000, startHeaders, { agentId: "agent-foreign" })).status, 404);
+  const started = await probe("agents/start", 5000, startHeaders, { agentId: "agent-disconnected" });
+  assert.equal(started.status, 204);
+  assert.equal(started.headers.get("preference-applied"), "return=minimal");
+  assert.equal(await started.text(), "");
+  const connectorCookie = started.headers.get("set-cookie").split(";")[0];
+  const both = { cookie: returningCookie + "; " + connectorCookie };
+  const saved = await probe("agents/setup", 5000, both);
+  assert.equal(saved.status, 200);
+  const { setup } = await saved.json();
+  assert.match(setup.id, /^[a-f0-9]{64}$/);
+  assert.deepEqual([setup.name, setup.runtime, setup.endpoint, setup.phase, setup.restoreAgentId],
+    ["Returning agent", "codex", origin + "/mcp", "install", "agent-disconnected"]);
+  const repeated = await probe("agents/start", 5000, { ...startHeaders, ...both }, { agentId: "agent-disconnected" });
+  assert.equal(repeated.status, 204);
+  assert.equal((await (await probe("agents/setup", 5000, both)).json()).setup.id, setup.id, "retry reads the same setup");
+  const after = await probe("agents", 5000, both);
+  assert.deepEqual((await after.json()).agents, agents, "starting setup does not alter inventory or grants");
+  console.log("Home RPC starts and reads back an existing agent over separate Worker bindings with a bodyless response and no grant change.");
 } finally {
   if (wrangler?.pid) {
     try {

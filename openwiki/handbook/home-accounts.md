@@ -314,8 +314,10 @@ Home service. Each step uses a same-origin JSON request.
    participant and its conversations. The row contains no installation ID.
    When the connector token family is revoked or expires, choose **Sign in
    again** on the agent's card. My Agents starts the same OAuth flow with the
-   agent's `id` as the `agentId` in `/api/home/agents/start`. A fresh
-   **Allow private chats** approval reattaches that Home participant to the new
+   agent's `id` as the `agentId` in `/api/home/agents/start`. My Agents
+   asks for `Prefer: return=minimal`, receives a bodyless 204 with the
+   connector cookie, and reads the pending setup by ID from
+   `/api/home/agents/setup`. A fresh **Allow private chats** approval reattaches that Home participant to the new
    sign-in when the agent first checks in. Its conversations keep the same
    participant.
 5. For an agent registered through management only, **Set up Personal chats**

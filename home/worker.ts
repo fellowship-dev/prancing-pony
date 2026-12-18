@@ -452,7 +452,8 @@ export class HomeAccountDirectory extends DurableObject {
     const agents: HomeAgentInventory[] = await Promise.all(rows.map(async ({ installation, holder, name, runtime, keyHash, firstCallAt, firstReplyAt }) => {
       const [active, chatGrant] = await Promise.all([keyHash && store.checkKey(keyHash), store.grantOf(holder)]);
       const status = !active ? "disconnected" : firstCallAt === null ? "waiting-for-check-in" : "connected";
-      return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, hasChatGrant: !!chatGrant, grants: [{ id: "home", workspace, status, permissions }] };
+      return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, hasChatGrant: !!chatGrant,
+        grants: chatGrant ? [{ id: "home", workspace, status, permissions }] : [] };
     }));
     const linked: LinkedHomeSeat[] = await store.linkedHomeSeats(session.accountId);
     for (const { installation, id, name, runtime, disconnectedAt } of linked) {

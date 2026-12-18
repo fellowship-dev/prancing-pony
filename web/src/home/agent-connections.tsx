@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentRuntime, type AgentSetup, type HomeAgentsProps, type OwnedAgent } from "./agents.tsx";
-import { homeRequest } from "./api.ts";
+import { homeRequest, startExistingHomeAgent } from "./api.ts";
 import { codexConnection, connectorEndpoint } from "./codex-setup.ts";
 
 const workspace = { id: "home", name: "Personal chats" };
@@ -9,7 +9,6 @@ const names = { codex: "Codex", "claude-code": "Claude Code", other: "" };
 const minute = 60_000;
 const hello = "Hello! Please reply directly to this message.";
 const helloKey = "pony-home-first-hello";
-
 type Target = Parameters<HomeAgentsProps["onDisconnect"]>[0];
 type Agent = OwnedAgent & { firstReplyAt: number | null };
 type Setup = {
@@ -157,15 +156,16 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     const request = signal();
     starting.current = true;
     try {
-      const result = await homeRequest<Pick<Setup, "id" | "endpoint" | "expiresAt">>("agents/start", request,
-        restoreAgentId ? { agentId: restoreAgentId } : { runtime: chosen, name: agentName });
+      const result = restoreAgentId ? await startExistingHomeAgent<Setup>(restoreAgentId, request)
+        : { ...await homeRequest<Pick<Setup, "id" | "endpoint" | "expiresAt">>("agents/start", request, { runtime: chosen, name: agentName }),
+          phase: "install" as const, runtime: chosen, name: agentName.trim(), appName: "" };
       if (request.aborted) return;
       installInstructions(chosen, result.endpoint);
       expected.current = result.id;
       if (separateInstall || window.history.state?.separateAgentSetup === result.id) {
         window.history.replaceState({ ...window.history.state, separateAgentSetup: separateInstall ? result.id : null }, "");
       }
-      setSetup({ ...result, phase: "install", runtime: chosen, name: agentName.trim(), appName: "", ...(restoreAgentId ? { restoreAgentId } : {}) });
+      setSetup(result);
       setHistory(null);
       setView("resume");
       refresh();
@@ -239,7 +239,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         }), validation: "documented" as const, kind: "prompt" as const }
       : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
-      view: "setup", workspace, runtime: setup.runtime, ...(instructions ? { instructions } : {}),
+      view: "setup", workspace, runtime: setup.runtime, existingAgentName: setup.restoreAgentId ? setup.name : undefined, ...(instructions ? { instructions } : {}),
       progress: reply && chatId ? { phase: "replied", attempt, chatId, reply: reply.body }
         : connected ? { phase: "checked-in", attempt }
         : setup.phase === "install" ? { phase: "install", note }
