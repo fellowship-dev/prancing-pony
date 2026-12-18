@@ -5,6 +5,7 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use serde_json::{json, Value};
 use std::error::Error;
 use std::io::{self, BufRead, Write};
+use std::time::{Duration, Instant};
 use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
 
 const ID: &str = "agent-runtime";
@@ -18,6 +19,8 @@ struct Peer {
     package: MlsMessageOut,
     group: Option<MlsGroup>,
     sponsor_key: Option<Vec<u8>>,
+    checkpoint_key: Option<Vec<u8>>,
+    pending_challenge: Option<(String, Instant)>,
 }
 
 fn wire(message: &MlsMessageOut) -> Result<Value> {
@@ -33,7 +36,7 @@ fn message(value: &Value) -> Result<MlsMessageIn> {
 }
 
 impl Peer {
-    fn new() -> Result<Self> {
+    fn new(checkpoint_key: Option<Vec<u8>>) -> Result<Self> {
         let provider = OpenMlsRustCrypto::default();
         let signer = SignatureKeyPair::new(SUITE.signature_algorithm())?;
         let credential = CredentialWithKey {
@@ -47,13 +50,53 @@ impl Peer {
             package: package.into(),
             group: None,
             sponsor_key: None,
+            checkpoint_key,
+            pending_challenge: None,
         })
+    }
+
+    fn verify_checkpoint(&mut self, envelope: &Value) -> Result<()> {
+        let Some(key) = &self.checkpoint_key else {
+            return Ok(());
+        };
+        let (nonce, issued) = self.pending_challenge.take().ok_or("Checkpoint challenge required")?;
+        if issued.elapsed() > Duration::from_secs(2) {
+            return Err("Checkpoint challenge expired".into());
+        }
+        if envelope.is_null() {
+            return Err("Checkpoint unavailable".into());
+        }
+        let payload = argument(&envelope["payload"])?;
+        let signature = STANDARD.decode(argument(&envelope["signature"])?)?;
+        self.provider.crypto().verify_signature(
+            SUITE.signature_algorithm(), payload.as_bytes(), key, &signature,
+        ).map_err(|_| "Checkpoint signature invalid")?;
+        let claims: Value = serde_json::from_str(payload)?;
+        if claims["version"] != "pony-mls-checkpoint-v1" || claims["nonce"] != nonce {
+            return Err("Checkpoint challenge mismatch".into());
+        }
+        let group = self.group.as_ref().ok_or("No group")?;
+        let mut roster: Vec<_> = group.members()
+            .map(|member| STANDARD.encode(member.signature_key))
+            .collect();
+        roster.sort_unstable();
+        if claims["group"] != STANDARD.encode(group.group_id().as_slice())
+            || claims["epoch"] != group.epoch().as_u64().to_string()
+            || claims["roster"] != json!(roster)
+        {
+            return Err("Checkpoint membership mismatch".into());
+        }
+        Ok(())
     }
 
     fn call(&mut self, command: Value) -> Result<Value> {
         let args = &command["args"];
         match argument(&command["method"])? {
-            "beginSend" => Ok(json!(STANDARD.encode(self.provider.rand().random_array::<32>()?))),
+            "beginSend" => {
+                let nonce = STANDARD.encode(self.provider.rand().random_array::<32>()?);
+                self.pending_challenge = Some((nonce.clone(), Instant::now()));
+                Ok(json!(nonce))
+            }
             "suiteId" => Ok(json!(u16::from(SUITE))),
             "publicIdentity" => Ok(json!([ID, STANDARD.encode(self.signer.to_public_vec())])),
             "pin" => {
@@ -81,6 +124,7 @@ impl Peer {
                 Ok(Value::Null)
             }
             "send" => {
+                self.verify_checkpoint(&args[1])?;
                 let group = self.group.as_mut().ok_or("No group")?;
                 let packet = group.create_message(&self.provider, &self.signer, argument(&args[0])?.as_bytes())?;
                 wire(&packet)
@@ -110,7 +154,10 @@ impl Peer {
 }
 
 fn main() -> Result<()> {
-    let mut peer = Peer::new()?;
+    let checkpoint_key = std::env::args().nth(1)
+        .map(|key| STANDARD.decode(key))
+        .transpose()?;
+    let mut peer = Peer::new(checkpoint_key)?;
     let mut stdout = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let reply = match peer.call(serde_json::from_str(&line?)?) {

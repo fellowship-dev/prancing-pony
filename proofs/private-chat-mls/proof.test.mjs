@@ -73,8 +73,14 @@ function openMlsDevice(t, checkpoint) {
     const nonce = await call("beginSend");
     const url = new URL("/checkpoint", checkpoint.origin);
     url.searchParams.set("nonce", nonce);
-    const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-    return call("send", args[0], response.ok ? await response.json() : null);
+    let signed = null;
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+      if (response.ok) signed = await response.json();
+    } catch {
+      // The native gate also handles failed transport, missing responses and malformed JSON.
+    }
+    return call("send", args[0], signed);
   };
 }
 
@@ -194,6 +200,8 @@ async function exerciseChat(t, suite, expectedSuiteId, useOpenMls = false, useCh
       await assert.rejects(attempt(), /Checkpoint membership mismatch/);
       authority.replay(oldSigned);
       await assert.rejects(attempt(), /Checkpoint challenge mismatch/);
+      authority.replay({ ...oldSigned, payload: oldSigned.payload + " " });
+      await assert.rejects(attempt(), /Checkpoint signature invalid/);
       authority.replay(null);
       authority.setAvailable(false);
       await assert.rejects(attempt(), /Checkpoint unavailable/);

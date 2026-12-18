@@ -1,7 +1,7 @@
 import {
   base64ToBytes, bytesToBase64, contentTypes, createApplicationMessage, createCommit, createGroup,
   decode, defaultCredentialTypes, defaultProposalTypes, encode, generateKeyPackage,
-  getCiphersuiteImpl, getLeafNodeAt, joinGroup, mlsMessageDecoder, mlsMessageEncoder,
+  getCiphersuiteImpl, getGroupMembers, getLeafNodeAt, joinGroup, mlsMessageDecoder, mlsMessageEncoder,
   processKeyPackage, processMessage, protocolVersions, wireformats, zeroOutUint8Array,
 } from "ts-mls";
 
@@ -51,8 +51,9 @@ export async function endpoint(identity, suite) {
 
   return {
     membershipCheckpoint() {
-      const { groupId, epoch, treeHash } = state.groupContext;
-      return { group: bytesToBase64(groupId), epoch: String(epoch), tree: bytesToBase64(treeHash) };
+      const { groupId, epoch } = state.groupContext;
+      const roster = getGroupMembers(state).map((leaf) => bytesToBase64(leaf.signaturePublicKey)).sort();
+      return { group: bytesToBase64(groupId), epoch: String(epoch), roster };
     },
     suiteId() {
       return keys.publicPackage.cipherSuite;
