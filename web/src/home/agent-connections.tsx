@@ -82,6 +82,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         if (run.signal.aborted || starting.current) return;
         const scoped = expected.current && current?.id !== expected.current ? null : current;
         if (scoped) connectorEndpoint(scoped.endpoint, location.origin);
+        if (view === "resume" && scoped?.restoreAgentId && scoped.phase !== "expired") expected.current = scoped.id;
         const owned = inventory.map((agent) => {
           const room = directRoom(rooms, agent.id);
           return room ? { ...agent, chatId: room.name } : agent;

@@ -222,6 +222,14 @@ try {
   const repeated = await probe("agents/start", 5000, startHeaders, { agentId: "agent-disconnected" });
   assert.equal(repeated.status, 204);
   assert.equal((await (await probe("agents/setup", 5000, both)).json()).setup.id, setup.id, "retry reads the same setup");
+  const replacement = { agentId: "agent-disconnected", replaceSetup: setup.id };
+  assert.equal((await probe("agents/start", 5000, startHeaders, { ...replacement, agentId: "agent-foreign" })).status, 404);
+  assert.equal((await probe("agents/start", 5000, startHeaders, replacement)).status, 204);
+  const { setup: replaced } = await (await probe("agents/setup", 5000, both)).json();
+  assert.notEqual(replaced.id, setup.id);
+  assert.equal(replaced.restoreAgentId, setup.restoreAgentId);
+  assert.equal((await probe("agents/start", 5000, startHeaders, replacement)).status, 409);
+  assert.deepEqual((await (await probe("agents/setup", 5000, both)).json()).setup, replaced, "stale restart preserves the new setup and expiry");
   const unknown = await probe("agents/setup", 5000, { cookie: "__Host-pony-home=" + "ab".repeat(32) + "; " + connectorCookie });
   assert.equal(unknown.status, 401, "the connector cookie alone cannot read setup");
   const after = await probe("agents", 5000, both);
