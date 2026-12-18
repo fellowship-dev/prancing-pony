@@ -182,18 +182,39 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     if (home && homeStart && await home.chatEnabled().catch(() => false)) {
       if (routes.length) await store.bindBrowser(requestHash, browserId);
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
-      const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
+      const sameAccount = accountId === homeStart.accountId;
       const guided = !!pluginHomeBinding(env);
-      const title = "Connect to The Prancing Pony";
-      const content = (guided ? paragraph((app.name || app.host) + " opened this page so you can choose whether your agent may join your private Pony chats.") : "")
-        + agent + paragraph("Workspace: Personal chats")
+      const cookie = cookieHeader(browser);
+      const callbackOrigin = new URL(saidOnceIn(url.searchParams, "redirect_uri")).origin;
+      const render = (title: string, content: string) =>
+        guided ? connectPage(title, content, callbackOrigin, 200, "", cookie) : page(title, content, 200, cookie, callbackOrigin);
+      let restoringChat = false;
+      if (homeStart.previousInstallation) {
+        if (!sameAccount) {
+          // The first navigation from a runtime may omit the Strict Home account cookie.
+          return render("Review access for your agent", accountId
+            ? paragraph("Return to My Agents in the Pony account that started this connection.") + link("/home?pane=agents", "Open My Agents")
+            : paragraph("Continue in this browser to review which agent will get access to Personal chats.")
+              + link(url.pathname + url.search, "Review agent access") + link("/home?pane=agents", "Open My Agents"));
+        }
+        const inventory = await home.agentInventory(new Request(request.url, { headers: request.headers }));
+        const existing = inventory.status === 200 && inventory.agents.find(
+          ({ installation }) => installation === homeStart.previousInstallation,
+        );
+        if (!existing) return homeRestart();
+        restoringChat = existing.hasChatGrant === true;
+      }
+      const title = restoringChat ? "Reconnect your agent" : "Connect to The Prancing Pony";
+      const introduction = restoringChat
+        ? paragraph("This reconnects " + homeStart.name + " and restores its access to Personal chats.")
+        : (guided ? paragraph((app.name || app.host) + " opened this page so you can choose whether your agent may join your private Pony chats.") : "")
+          + (sameAccount ? paragraph("Agent: " + homeStart.name) : "");
+      const content = introduction + paragraph("Workspace: Personal chats")
         + paragraph("Allow " + appName + " to read and reply in private conversations it joins.")
         + (guided && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT ? paragraph("After you approve, finish in Codex, then return to the Pony tab to see your connection.") : returnToApp)
         + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats", guided ? "primary" : "quiet")
         + (teamForms ? heading("Choose a team workspace") + teamForms : "");
-      const cookie = cookieHeader(browser);
-      const callbackOrigin = new URL(saidOnceIn(url.searchParams, "redirect_uri")).origin;
-      return guided ? connectPage(title, content, callbackOrigin, 200, "", cookie) : page(title, content, 200, cookie, callbackOrigin);
+      return render(title, content);
     }
     if (state && pluginHomeBinding(env) && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT) {
       await store.startAgentSignIn(browserId, requestHash, appName, back.host);

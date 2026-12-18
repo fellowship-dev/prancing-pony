@@ -184,7 +184,7 @@ test("verified Home starts two independent OAuth installs without any team works
     body,
   }), edge);
   const launch = (owner, name, runtime) => call("agents/start", owner?.cookie, { name, runtime });
-  async function begin(browser, client, callback, state, overrides = {}, expected = 200) {
+  async function begin(browser, client, callback, state, overrides = {}, expected = 200, consentPage = true) {
     const keys = pkce();
     const response = await send("/oauth/authorize?" + new URLSearchParams({
       response_type: "code", client_id: client, redirect_uri: callback,
@@ -192,7 +192,7 @@ test("verified Home starts two independent OAuth installs without any team works
       ...overrides,
     }), { cookie: browser });
     assert.equal(response.status, expected);
-    if (expected !== 200) return response;
+    if (expected !== 200 || !consentPage) return response;
     const page = await response.text();
     assert.match(page, /Allow private chats/);
     assert.doesNotMatch(page, /first workspace|invitation/i);
@@ -253,6 +253,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.doesNotMatch(anotherAccount.page, /Agent: First/);
   const denied = await begin(browser + "; " + alice.cookie, CLAUDE, CALLBACK, "denied");
   assert.match(denied.page, /Agent: First/);
+  assert.doesNotMatch(denied.page, /restores its access to Personal chats/);
   assert.equal((await status(alice)).phase, "approval");
   assert.equal((await status(alice)).appName, "Claude (claude.ai)");
   assert.equal((await consent(abandoned, browser, alice)).status, 400);
@@ -507,8 +508,20 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal(new URL((await consent(declinedRestore, browser, alice, "deny")).headers.get("location")).searchParams.get("error"), "access_denied");
   assert.equal(directory.homeAgentFor(secondInstallation).holder, expiredRow.id);
   assert.equal((await restore(ownerBrowser, expiredRow.id)).status, 200);
+  const review = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "review-existing", {}, 200, false);
+  const reviewPage = await review.text();
+  assert.match(reviewPage, /Review agent access/);
+  assert.doesNotMatch(reviewPage, /Second|Allow private chats/);
+  const reviewLink = reviewPage.match(/href="([^"]+)">Review agent access/)?.[1]?.replaceAll("&amp;", "&");
+  assert.match(reviewLink, /^\/oauth\/authorize\?/);
+  const following = await send(reviewLink, { cookie: browser + "; " + alice.cookie });
+  assert.equal(following.status, 200);
+  assert.match(await following.text(), /This reconnects Second and restores its access to Personal chats/);
+  const wrongReview = await begin(browser + "; " + bob.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "wrong-recovery-owner", {}, 200, false);
+  assert.doesNotMatch(await wrongReview.text(), /Second|Allow private chats/);
   const restoreAttempt = await begin(browser + "; " + alice.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "restore-existing");
-  assert.match(restoreAttempt.page, /Agent: Second/);
+  assert.match(restoreAttempt.page, /This reconnects Second and restores its access to Personal chats/);
+  assert.doesNotMatch(restoreAttempt.page, /existing chats|chat history/);
   assert.equal((await consent(restoreAttempt, browser, bob)).status, 400);
   const restoreToken = await token(restoreAttempt, approvedAt(restoreAttempt, await consent(restoreAttempt, browser, alice)));
   assert.equal(restoreToken.status, 200);
@@ -519,6 +532,23 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal((await agents(alice)).filter(({ id }) => id === expiredRow.id).length, 1);
   assert.match((await tool(restoredAccess, "read", { workspace: "home", room })).content[0].text, /Fixture first answer/);
   assert.equal(store.sql.exec("SELECT * FROM connector_links WHERE installation != ?", installation).toArray().length, 0);
+
+  const noChats = await launch(bob, "Quiet agent", "claude-code");
+  const quietBrowser = cookieOf(noChats);
+  const quiet = await begin(quietBrowser + "; " + bob.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "quiet-first");
+  assert.match(quiet.page, /Agent: Quiet agent/);
+  assert.doesNotMatch(quiet.page, /restores its access to Personal chats/);
+  const quietToken = await token(quiet, approvedAt(quiet, await consent(quiet, quietBrowser, bob)));
+  assert.equal(quietToken.status, 200);
+  const quietHello = await tool((await quietToken.json()).access_token, "hello", { workspace: "home" });
+  const quietId = quietHello._meta.nick;
+  assert.deepEqual((await (await call("conversations/list_rooms", bob.cookie, {})).json()).rooms, []);
+  const quietInstallation = directory.homeAgentsFor(bob.accountId).find(({ holder }) => holder === quietId).installation;
+  store.sql.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", quietInstallation);
+  assert.equal((await restore({ cookie: bob.cookie + "; " + quietBrowser }, quietId)).status, 200);
+  const quietReview = await begin(quietBrowser + "; " + bob.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "quiet-recovery");
+  assert.match(quietReview.page, /This reconnects Quiet agent and restores its access to Personal chats/);
+  assert.doesNotMatch(quietReview.page, /existing chats|chat history/);
 
   assert.equal((await launch(ownerBrowser, "Unused", "claude-code")).status, 200);
   const unused = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "unused-before-signup-only");

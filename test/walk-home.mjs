@@ -924,6 +924,28 @@ try {
           assert.equal(await run('document.querySelector("dialog[open] input") === null'), true);
           assert.match(await run('document.querySelector("dialog[open] code").textContent'), /pony-home-test-chats.*fresh OAuth sign-in/);
           await shot(`home-expired-sign-in-${width}`);
+          const recoveryUrl = new URL(authorizationUrl);
+          recoveryUrl.searchParams.set("state", "recover-walk-" + width);
+          recoveryUrl.searchParams.set("code_challenge", pkce().challenge);
+          const recoveryTarget = await cdp("Target.createTarget", { url: recoveryUrl.href });
+          const recovery = await tabOpenedAt(port, (address) => address === recoveryUrl.href);
+          try {
+            await recovery.cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+            const readRecovery = async () => (await recovery.cdp("Runtime.evaluate", {
+              expression: "document.querySelector('main')?.innerText", returnByValue: true,
+            })).result.value;
+            let wording;
+            for (let retry = 0; retry < 100 && !wording; retry++) {
+              wording = await readRecovery();
+              if (!wording) await new Promise((done) => setTimeout(done, 50));
+            }
+            assert.match(wording, new RegExp("This reconnects Walk agent " + width + " and restores its access to Personal chats"));
+            assert.match(wording, /Allow private chats/);
+            await shot(`home-recovery-consent-${width}`, recovery.cdp);
+          } finally {
+            recovery.leave();
+            await cdp("Target.closeTarget", { targetId: recoveryTarget.targetId });
+          }
           await click("dialog", "Close setup");
         } finally {
           installed.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", expires, installation);

@@ -67,6 +67,8 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const homeFirst = await begin("home-first", requestFrom(started));
   assert.equal(homeFirst.status, 200);
   assert.match(homeFirst.html, /Allow private chats/);
+  assert.match(homeFirst.html, /choose whether your agent may join your private Pony chats/);
+  assert.doesNotMatch(homeFirst.html, /restores its access to Personal chats/);
   const canceled = await send("/workspaces/home/consent", {
     cookie: homeFirst.browser + "; " + wrong.cookie,
     form: { consent: "deny", request: field(homeFirst.html, "request") },
@@ -214,6 +216,7 @@ test("plugin-first consent binds the verified session and chosen agent before is
   const chat = await begin("review-personal-chats", requestFrom(accessStart) + "; " + right.cookie);
   assert.equal(chat.status, 200);
   assert.match(chat.html, /Agent: Right owner’s agent/);
+  assert.doesNotMatch(chat.html, /restores its access to Personal chats/);
   assert.match(chat.html, /Workspace: Personal chats/);
   assert.equal((await call("conversations/dm", right.cookie, { names: [kept.agent] })).status, 404);
   const approvedChat = await send("/workspaces/home/consent", {
