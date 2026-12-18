@@ -23,6 +23,7 @@ const AGENT_CONNECTIONS = "/workspaces/agents";
 const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
+const OPENAI_APPS_CHALLENGE_PATH = "/.well-known/openai-apps-challenge";
 
 type ToolInput = { required?: string[]; properties?: Record<string, object> };
 
@@ -570,6 +571,11 @@ export default {
     if (url.origin !== env.CONNECTOR_ORIGIN) return new Response(null, { status: 404, headers: PRIVATE });
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return new Response(null, { status: 403, headers: PRIVATE });
+    if (request.method === "GET" && url.pathname === OPENAI_APPS_CHALLENGE_PATH && !url.search && env.OPENAI_APPS_CHALLENGE) {
+      return new Response(env.OPENAI_APPS_CHALLENGE, {
+        headers: { ...PRIVATE, "content-type": "text/plain; charset=utf-8" },
+      });
+    }
     if (url.pathname === SEAT_LINK && ["GET", "POST"].includes(request.method)) return seatLinkDoor(request, env, url);
     if (url.pathname === "/" && !url.search && signUpOpen(env) && ["GET", "HEAD"].includes(request.method)) return redirect(ACCOUNT);
     if (url.pathname === "/home" || isHomeAsset(url.pathname)) return serveHome(request, env, url);

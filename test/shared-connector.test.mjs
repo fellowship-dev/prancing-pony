@@ -69,6 +69,25 @@ function connectorAt(t, east, west) {
   return { env, store, visited, call, browserPost, appToken, rpc, tool, bindHome: (fetch) => { homeTools = fetch; } };
 }
 
+test("the OpenAI domain challenge returns only the configured value on the connector origin", async () => {
+  const path = "/.well-known/openai-apps-challenge";
+  const challenge = "fixture-openai-domain-token";
+  const env = { CONNECTOR_ORIGIN: APP };
+  const call = (url, options) => connector.default.fetch(new Request(url, options), env);
+
+  assert.equal((await call(APP + path)).status, 404);
+  env.OPENAI_APPS_CHALLENGE = challenge;
+  const response = await call(APP + path);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/plain; charset=utf-8");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new TextEncoder().encode(challenge));
+  assert.equal((await call("https://other.example" + path)).status, 404);
+  assert.equal((await call(APP + path + "?unexpected")).status, 404);
+  assert.equal((await call(APP + path, { method: "POST" })).status, 404);
+  assert.equal((await call(APP + "/.well-known/oauth-protected-resource/mcp")).status, 200);
+});
+
 test("one connector session approves, uses and revokes independent workspace grants", async (t) => {
   assert.ok(connector.ConnectorDirectory);
   const east = await innThatSignsIn({ INN_KEY: "12".repeat(32) });
