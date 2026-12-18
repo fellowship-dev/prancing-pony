@@ -3,6 +3,7 @@ import { Glyph } from "../glyph.tsx";
 import type { Shape } from "../shapes.ts";
 
 export const startWorkspaceUrl = "https://prancingpony.chat/start";
+export const myAgentsUrl = "https://app.prancingpony.chat/home?pane=agents";
 
 export type HomeSection = "chats" | "friends" | "agents";
 

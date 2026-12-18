@@ -1,5 +1,5 @@
 {
- "from": "The way to each state of flows/ in the made-up inn: a scenario of server.js and the steps from it. \"*\" is every ref that does not name the state; a ref that does not get there by it has not got that state.",
+ "from": "The way to each state of flows/ in the made-up inn: a scenario of server.js and the steps from it. \"*\" is every ref that does not name the state; a ref that does not get there by it has not got that state. The phone-version scenarios keep the phone version switched on (D-89); the others keep it off, as a stranger has it.",
  "screens": {
   "door.invitation": {"*": {"scenario": "phone-door", "steps": []}},
   "door.key": {"*": {"scenario": "phone-door", "steps": [{"do": "click", "control": "button:Use a key instead"}]}},
@@ -8,6 +8,13 @@
   "onboarding.profile": {"*": {"scenario": "home-profile", "steps": []}},
   "onboarding.agents": {"*": {"scenario": "home-agents", "steps": []}},
   "onboarding.picker": {"*": {"scenario": "home-agents", "steps": [{"do": "click", "control": "button:Connect an agent"}]}},
-  "rooms.replying": {"*": {"scenario": "phone-replying", "steps": []}}
+  "rooms.replying": {"*": {"scenario": "phone-replying", "steps": []}},
+  "phone.list": {"*": {"scenario": "phone-version", "steps": []}},
+  "phone.list_quiet": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:Not now"}]}},
+  "phone.room": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:releases"}]}},
+  "phone.replying": {"*": {"scenario": "phone-version-replying", "steps": [{"do": "click", "control": "button:releases"}]}},
+  "you.page": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:You"}]}},
+  "you.key": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Save your key"}]}},
+  "you.logout": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Log out on this device, all inns"}]}}
  }
 }

@@ -30,7 +30,8 @@ function openRoomMock() {
       opened.observe($('sheet'), { attributes: true, childList: true });
     }
     // In the room, as on a phone where a room is a screen of its own: reply to a line.
-    // (openRoom forgets a reply, so this waits for the room to be open and drawn.)
+    // With the phone version on, the page may open on the list. Wait for the
+    // flow's room-opening step before replying.
     if (store.replying) {
       const inRoom = () => !$('app').dataset.view || $('app').dataset.view === 'room';
       const reply = () => setTimeout(() => window.ponyWalk.replyTo(store.replying), 300);

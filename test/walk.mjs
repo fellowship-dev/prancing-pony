@@ -472,12 +472,39 @@ for (const size of [{ name: "desktop", width: 1280, height: 800, mobile: false }
       } else console.log(`ok   ${size.name} the keeper's landing: skipped, the inn serves no page`);
     } else console.log(`note ${size.name}: no owner key was given, so coming in through the splash with a fresh invitation was not walked`);
 
-    await run(`localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, ${JSON.stringify("walk-" + size.name)});`);
+    await run(`localStorage.removeItem('pony.phone'); localStorage.setItem('pony.key', ${JSON.stringify(key)}); localStorage.setItem('pony.base', ${JSON.stringify(innBase)}); localStorage.setItem('pony.room.' + ${JSON.stringify(innId)}, ${JSON.stringify(room)}); localStorage.setItem('pony.name.' + ${JSON.stringify(innId)}, ${JSON.stringify("walk-" + size.name)});`);
     const started = Date.now();
     await cdp("Page.navigate", { url: page });
     await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", "room with history");
     const toRoom = Date.now() - started;
     await sleep(500);
+    const PHONE_VERSION = "({ phone: document.documentElement.dataset.phone || '', named: 'view' in document.getElementById('app').dataset, drawn: ['tabs', 'youPage', 'pushAsk'].filter((id) => !!document.getElementById(id)), back: document.querySelector('#roomsBtn .back') ? getComputedStyle(document.querySelector('#roomsBtn .back')).display : 'absent', kept: localStorage.getItem('pony.phone'), asked: new URLSearchParams(location.search).has('phone') })";
+    const phoneAt = (value) => { const address = new URL(page); address.searchParams.set("phone", value); return address.href; };
+    const roomAgain = async (url, what) => { await cdp("Page.navigate", { url: "about:blank" }); await cdp("Page.navigate", { url }); await until("!document.getElementById('app').hidden && document.querySelectorAll('#log .msg').length > 0", what); await sleep(500); };
+    const switchedOff = await run(PHONE_VERSION);
+    check(size.name, "with the phone version switched off the page is as it was: it opens in the room, draws no bar, no You and no card, names no screen and holds no back arrow", !switchedOff.phone && !switchedOff.named && !switchedOff.drawn.length && switchedOff.back === "absent" && switchedOff.kept === null, JSON.stringify(switchedOff));
+    await roomAgain(phoneAt("1"), "the page with ?phone=1");
+    const switchedOn = await run(PHONE_VERSION);
+    check(size.name, "?phone=1 switches the phone version on, keeps it on this device and takes the word out of the address", switchedOn.phone === "1" && switchedOn.drawn.length > 0 && switchedOn.kept === "1" && !switchedOn.asked, JSON.stringify(switchedOn));
+    if (size.mobile) {
+      const listFirst = await run("(() => { const tabs = document.getElementById('tabs'), r = document.getElementById('rooms').getBoundingClientRect(); return { view: document.getElementById('app').dataset.view, whole: r.left >= 0 && r.width >= innerWidth - 1, bar: !!tabs && getComputedStyle(tabs).display !== 'none', tabs: tabs ? [...tabs.querySelectorAll('.tab')].map((one) => one.textContent) : [] }; })()");
+      await shot(`${size.name}-2-list`);
+      check(size.name, "switched on, on a phone the app opens on the room list, whole, with Rooms, Agents and You in a bar at the foot", listFirst.view === "rooms" && listFirst.whole && listFirst.bar && listFirst.tabs.join() === "Rooms,Agents,You", JSON.stringify(listFirst));
+      await run(`[...document.querySelectorAll('#roomList .row')].find((row) => row.querySelector('.name').textContent === ${JSON.stringify(room)}).click()`);
+      await until(`ponyWalk.current === ${JSON.stringify(room)} && document.querySelectorAll('#log .msg').length > 0 && document.getElementById('app').dataset.view === 'room'`, "the room tapped on the list");
+      await sleep(500);
+      const opened = await run("({ view: document.getElementById('app').dataset.view, bar: getComputedStyle(document.getElementById('tabs')).display, back: getComputedStyle(document.querySelector('#roomsBtn .back')).display })");
+      check(size.name, "switched on, tapping a room opens it as a screen of its own: no bar, and a back arrow at the top left", opened.view === "room" && opened.bar === "none" && opened.back !== "none", JSON.stringify(opened));
+    } else {
+      const wide = await run("({ named: 'view' in document.getElementById('app').dataset, bar: getComputedStyle(document.getElementById('tabs')).display, you: getComputedStyle(document.getElementById('youPage')).display, back: getComputedStyle(document.querySelector('#roomsBtn .back')).display, rooms: document.getElementById('rooms').getBoundingClientRect().left >= 0 })");
+      check(size.name, "switched on, a desktop is as it was: no screen named, no bar, no You, the room list beside the room", !wide.named && wide.bar === "none" && wide.you === "none" && wide.back === "none" && wide.rooms, JSON.stringify(wide));
+    }
+    await roomAgain(page, "the page again, the phone version kept on");
+    const remembered = await run(PHONE_VERSION);
+    check(size.name, "the phone version stays on at the next visit without the word in the address", remembered.phone === "1" && remembered.kept === "1", JSON.stringify(remembered));
+    await roomAgain(phoneAt("0"), "the page with ?phone=0");
+    const forgotten = await run(PHONE_VERSION);
+    check(size.name, "?phone=0 switches the phone version off and forgets it: the page is as it was", !forgotten.phone && !forgotten.named && !forgotten.drawn.length && forgotten.back === "absent" && forgotten.kept === null && !forgotten.asked, JSON.stringify(forgotten));
     await shot(`${size.name}-2-room`);
     const view = await run("(() => { const c = document.getElementById('composer').getBoundingClientRect(), log = document.getElementById('log'); return { h: innerHeight, w: innerWidth, composerBottom: c.bottom, composerRight: c.right, lines: log.querySelectorAll('.msg').length, atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, title: document.getElementById('roomTitle').textContent, me: document.getElementById('me').textContent, inn: document.getElementById('innName').dataset.checked, overflowX: document.documentElement.scrollWidth > innerWidth, roomsShown: getComputedStyle(document.getElementById('rooms')).transform === 'none' && document.getElementById('rooms').getBoundingClientRect().left >= 0, peopleShown: document.getElementById('people').getBoundingClientRect().left < innerWidth }; })()");
     check(size.name, "lands in the room with history", view.lines > 0 && view.title.includes(room), `${view.lines} lines, "${view.title}", ${toRoom} ms`);
