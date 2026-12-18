@@ -745,7 +745,7 @@ try {
         await act(".home-agents", "Continue to setup");
         const waiting = 'document.querySelector("main").innerText.includes("Waiting for the agent app")';
         await until(waiting);
-        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /^codex mcp add pony-home --url /);
+        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /using its Codex plugin\. Pause for me to approve private chat access\./);
         await visit("?pane=agents", waiting);
         await shot(`home-first-resumed-${width}`);
 
