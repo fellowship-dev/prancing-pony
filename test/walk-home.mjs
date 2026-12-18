@@ -1011,7 +1011,7 @@ try {
         await visit("?chat=" + room, emailReady);
         assert.equal(await run(historyReady), false);
         service.edge.HOME_PLUGIN_CONNECT = "true";
-        const returning = await service.signIn(`returning-no-chats-${width}@example.test`);
+        const returning = await service.signIn(`returning-no-chats-${width}@example.test`, "203.0.113.42");
         assert.equal((await service.call("account/profile", returning.cookie, { handle: "returning-" + width })).status, 200);
         const returningName = "Returning agent " + width;
         const returningId = "agent-returning-" + width;

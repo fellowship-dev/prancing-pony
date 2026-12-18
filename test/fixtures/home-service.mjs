@@ -28,14 +28,15 @@ export function homeServiceFixture() {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const call = (path, cookie, body, headers) => connector.fetch(request(path, cookie, body, headers), edge);
-  async function signIn(email) {
-    const sent = await call("account/code", undefined, { email });
+  async function signIn(email, network = "203.0.113.9") {
+    const headers = { "cf-connecting-ip": network };
+    const sent = await call("account/code", undefined, { email }, headers);
     assert.equal(sent.status, 202);
     const { challengeId } = await sent.json();
     const letter = letters.findLast(({ to }) => to === email.toLowerCase());
     assert.match(letter.text, /It works for 10 minutes\./);
     const code = /\b\d{6}\b/.exec(letter.text)[0];
-    const verified = await call("account/verify", cookieOf(sent), { challengeId, code });
+    const verified = await call("account/verify", cookieOf(sent), { challengeId, code }, headers);
     assert.equal(verified.status, 200);
     return { cookie: cookieOf(verified), ...(await verified.json()) };
   }

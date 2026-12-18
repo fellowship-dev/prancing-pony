@@ -28,7 +28,6 @@ export async function startExistingHomeAgent<T extends { restoreAgentId?: string
     const response = await requestHome("agents/start", signal, { agentId }, "return=minimal");
     void response.body?.cancel().catch(() => {});
   } catch (error) {
-    // A lost response can follow a committed setup. Read it back without repeating the POST.
     if (signal.aborted || error instanceof HomeRequestError) throw error;
   }
   const { setup } = await homeRequest<{ setup: T | null }>("agents/setup", signal);
