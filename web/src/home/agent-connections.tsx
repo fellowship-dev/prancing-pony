@@ -239,7 +239,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         }), validation: "documented" as const, kind: "prompt" as const }
       : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
-      view: "setup", workspace, runtime: setup.runtime, existingAgentName: setup.restoreAgentId ? setup.name : undefined, ...(instructions ? { instructions } : {}),
+      view: "setup", workspace, runtime: setup.runtime, ...(setup.restoreAgentId ? { existingAgentName: setup.name } : {}), ...(instructions ? { instructions } : {}),
       progress: reply && chatId ? { phase: "replied", attempt, chatId, reply: reply.body }
         : connected ? { phase: "checked-in", attempt }
         : setup.phase === "install" ? { phase: "install", note }

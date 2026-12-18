@@ -1012,6 +1012,7 @@ try {
         assert.equal(await run(historyReady), false);
         service.edge.HOME_PLUGIN_CONNECT = "true";
         const returning = await service.signIn(`returning-no-chats-${width}@example.test`);
+        assert.equal((await service.call("account/profile", returning.cookie, { handle: "returning-" + width })).status, 200);
         const returningName = "Returning agent " + width;
         const returningId = "agent-returning-" + width;
         assert.equal(service.directory.registerHomeAgent(returning.accountId, "app-returning-" + width, returningId, returningName, "codex"), true);
