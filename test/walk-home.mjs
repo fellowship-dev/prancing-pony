@@ -129,7 +129,6 @@ try {
   }), service.edge);
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
-  let dropExistingStart = false;
   const existingStarts = [];
   let callbackLocation;
   let consentPolicy;
@@ -167,11 +166,6 @@ try {
     if (request.url.startsWith("/oauth/authorize?")) consentPolicy = result.headers.get("content-security-policy");
     if (request.url === "/api/home/agents/start" && headers.get("prefer") === "return=minimal") {
       existingStarts.push({ status: result.status, preference: result.headers.get("preference-applied") });
-      if (dropExistingStart && result.status === 204) {
-        dropExistingStart = false;
-        response.destroy();
-        return true;
-      }
     }
     const responseHeaders = Object.fromEntries(result.headers);
     if (result.status === 200 && /^\/api\/home\/agents\/(start|setup)$/.test(request.url)) {
@@ -1042,10 +1036,20 @@ try {
         await shot(`home-enable-personal-chats-${width}`);
         await click("dialog", "Close setup");
         if (mobile) {
-          dropExistingStart = true;
+          await run(`(() => {
+            const fetchFromHome = window.fetch;
+            window.fetch = async (path, options) => {
+              const response = await fetchFromHome(path, options);
+              if (path !== "/api/home/agents/start" || response.status !== 204) return response;
+              window.fetch = fetchFromHome;
+              window.lostExistingStart = true;
+              throw new TypeError("Fixture lost the acknowledgement after the Worker saved setup");
+            };
+            return true;
+          })()`);
           await click(".home-agent-list", "Set up Personal chats");
           await until(existingDialog);
-          assert.equal(dropExistingStart, false, "the fixture dropped the committed POST response");
+          assert.equal(await run("window.lostExistingStart"), true);
           assert.equal(existingStarts.length, startsBefore + 2, "read-back does not repeat the POST");
           assert.equal(await run("performance.timeOrigin"), navigation);
           assert.equal((await readBack()).setup.id, saved.id, "the lost response opens the same setup");
