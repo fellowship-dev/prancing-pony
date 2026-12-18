@@ -37,6 +37,10 @@ test("Codex launch and copied instructions bind to the current host, even with t
     assert.ok(setup.text.includes(endpoint));
     assert.match(setup.text, /If it differs or cannot be verified, stop/);
     assert.doesNotMatch(setup.text, /created-by-me|plugin:\/\//);
+    const recovery = codexConnection(endpoint, origin, { freshChatSignIn: true });
+    assert.match(recovery.server, /-chats$/);
+    assert.equal(recovery.plugin, false);
+    assert.match(recovery.text, /fresh OAuth sign-in.*Leave any management connection in place/);
     assert.throws(() => codexConnection((origin === production ? staging : production) + "/mcp", origin), /does not match/);
   }
   const productionSetup = codexConnection(production + "/mcp", production);

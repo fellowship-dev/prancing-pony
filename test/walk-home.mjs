@@ -919,6 +919,7 @@ try {
           await click(".home-agent-list", "Sign in again");
           await until('document.querySelector("dialog[open] .home-open-codex") !== null');
           assert.equal(await run('document.querySelector("dialog[open] input") === null'), true);
+          assert.match(await run('document.querySelector("dialog[open] code").textContent'), /pony-home-test-chats.*fresh OAuth sign-in/);
           await shot(`home-expired-sign-in-${width}`);
           await click("dialog", "Close setup");
         } finally {

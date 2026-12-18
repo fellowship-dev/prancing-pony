@@ -151,7 +151,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     setView("picker");
   }
 
-  async function start(chosen: AgentRuntime, agentName: string, restoreAgentId?: string) {
+  async function start(chosen: AgentRuntime, agentName: string, restoreAgentId?: string, separateInstall = separate) {
     if (starting.current) return;
     if (!agentName.trim()) throw new Error("Enter an agent name");
     const request = signal();
@@ -162,6 +162,9 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       if (request.aborted) return;
       installInstructions(chosen, result.endpoint);
       expected.current = result.id;
+      if (separateInstall || window.history.state?.separateAgentSetup === result.id) {
+        window.history.replaceState({ ...window.history.state, separateAgentSetup: separateInstall ? result.id : null }, "");
+      }
       setSetup({ ...result, phase: "install", runtime: chosen, name: agentName.trim(), appName: "", ...(restoreAgentId ? { restoreAgentId } : {}) });
       setHistory(null);
       setView("resume");
@@ -230,7 +233,10 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
       : "Waiting for the agent app to request approval in this browser.";
     const instructions = setup.phase !== "install" ? undefined : setup.runtime === "codex"
-      ? { ...codexConnection(setup.endpoint, location.origin, "After I approve, call hello in Personal chats. Check for my hello and reply directly to it when it appears."), validation: "documented" as const, kind: "prompt" as const }
+      ? { ...codexConnection(setup.endpoint, location.origin, {
+          freshChatSignIn: !!setup.restoreAgentId || window.history.state?.separateAgentSetup === setup.id,
+          afterApproval: "After I approve, call hello in Personal chats. Check for my hello and reply directly to it when it appears.",
+        }), validation: "documented" as const, kind: "prompt" as const }
       : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(instructions ? { instructions } : {}),
@@ -249,7 +255,10 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     if (!request.aborted) refresh();
   }
 
-  const resume = async () => { if (setup) await start(setup.runtime, setup.name, setup.restoreAgentId); };
+  const resume = async () => {
+    if (setup) await start(setup.runtime, setup.name, setup.restoreAgentId,
+      window.history.state?.separateAgentSetup === setup.id);
+  };
   return <>
     {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}
     {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}

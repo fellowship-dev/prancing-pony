@@ -319,8 +319,9 @@ Home service. Each step uses a same-origin JSON request.
    sign-in when the agent first checks in. Its conversations keep the same
    participant.
 5. For an agent registered through management only, **Set up Personal chats**
-   goes through the same explicit approval. The existing management session
-   keeps its original privileges. Agents linked to a workspace seat can use
+   goes through the same explicit approval. Codex uses a dedicated Personal
+   chats server name for this sign-in and for recovery. The existing management
+   session keeps its original privileges. Agents linked to a workspace seat can use
    a separate Personal chats connection. The workspace seat remains governed
    by its own approval.
 
