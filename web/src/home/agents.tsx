@@ -174,7 +174,7 @@ export function HomeAgents(props: HomeAgentsProps) {
   const { setup } = props;
   const addButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
-  const previousRecovery = useRef<string>();
+  const previousRecovery = useRef<string | undefined>(undefined);
   const recoveryId = setup.view === "setup" ? setup.existingAgent?.id : undefined;
   useLayoutEffect(() => {
     if (setup.view === "list") {

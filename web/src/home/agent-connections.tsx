@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentRuntime, type AgentSetup, type HomeAgentsProps, type OwnedAgent } from "./agents.tsx";
 import { homeRequest, startExistingHomeAgent } from "./api.ts";
-import { codexConnection, connectorEndpoint } from "./codex-setup.ts";
+import { connectorEndpoint } from "./codex-setup.ts";
+import { chatSetupInstructions, installInstructions, remainingSetupMessage, useRecoveryRemaining, waitingForSignIn, type ChatSetup as Setup } from "./chat-agent-setup.ts";
 
 const workspace = { id: "home", name: "Personal chats" };
 const permissions = ["Read and reply in private conversations you join"];
@@ -11,18 +12,6 @@ const hello = "Hello! Please reply directly to this message.";
 const helloKey = "pony-home-first-hello";
 type Target = Parameters<HomeAgentsProps["onDisconnect"]>[0];
 type Agent = OwnedAgent & { firstReplyAt: number | null };
-type Setup = {
-  id: string;
-  name: string;
-  runtime: AgentRuntime;
-  phase: "install" | "approval" | "approved" | "denied" | "expired";
-  endpoint: string;
-  expiresAt: number;
-  appName: string;
-  agentId?: string;
-  restoreAgentId?: string;
-};
-
 type Room = { name: string; visibility: string; dm?: { names: string[] } };
 type Line = { seq: number; nick: string; body: string; re?: number; re_nick?: string; hidden?: unknown; deleted?: unknown };
 type Reconnect = { attempt: string; appName: string; permissions: string[] };
@@ -41,12 +30,6 @@ async function firstExchange(agent: Agent, chatId: string, signal: AbortSignal):
   const reply = thread.messages.find(({ nick, body, re, re_nick, hidden, deleted }) =>
     nick === agent.id && re === prompt.seq && re_nick === prompt.nick && body && !hidden && !deleted);
   return { chatId, prompt, ...(reply ? { reply } : {}) };
-}
-
-function installInstructions(runtime: AgentRuntime, endpoint: string) {
-  const url = connectorEndpoint(endpoint, location.origin);
-  if (runtime === "claude-code") return `claude mcp add --transport http pony-home ${url}`;
-  return url;
 }
 
 export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents, onInventory }: {
@@ -69,7 +52,6 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   const [reconnectError, setReconnectError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [resumedRecovery, setResumedRecovery] = useState(false);
-  const [, updateExpiry] = useState(0);
   const [cycle, setCycle] = useState(0);
   const active = useRef<AbortController | null>(null);
   const expected = useRef<string | undefined>(undefined);
@@ -132,20 +114,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     return () => { run.abort(); clearTimeout(next); document.removeEventListener("visibilitychange", onReturn); };
   }, [view, cycle, onInventory]);
 
-  const recoveryExpiry = setup?.restoreAgentId ? setup.expiresAt : undefined;
-  useEffect(() => {
-    const expiresAt = recoveryExpiry;
-    if (expiresAt === undefined) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      const remaining = expiresAt - Date.now();
-      if (remaining > 0) {
-        timer = setTimeout(() => { updateExpiry((value) => value + 1); tick(); }, remaining % minute || minute);
-      }
-    };
-    tick();
-    return () => clearTimeout(timer);
-  }, [recoveryExpiry]);
+  const recoveryRemaining = useRecoveryRemaining(setup?.restoreAgentId ? setup.expiresAt : undefined);
 
   const signal = () => {
     if (!active.current || active.current.signal.aborted) throw new Error("Setup closed");
@@ -238,7 +207,6 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   const linked = setup?.agentId ? agents?.find(({ id }) => id === setup.agentId) : undefined;
   const connected = linked?.grants.some(({ id, status }) => id === workspace.id && status === "connected");
   const chatId = linked?.chatId;
-  const recoveryRemaining = recoveryExpiry === undefined ? 0 : Math.max(0, recoveryExpiry - Date.now());
   const recoveryAgentId = setup && recoveryRemaining > 0 && !connected &&
     (setup.phase === "install" || setup.phase === "approval" || setup.phase === "approved") ? setup.restoreAgentId : undefined;
   const exchange = connected && history?.chatId === chatId ? history : null;
@@ -250,22 +218,9 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   if (view === "picker") displayed = { view, workspace, ...(excludeRuntime ? { anotherRuntime: true, excludeRuntime } : {}) };
   if (view === "name") displayed = { view: "setup", workspace, runtime, progress: { phase: "install" } };
   if (view === "resume" && setup && attempt && !expiredAgentSetup) {
-    const note = setup.restoreAgentId
-      ? setup.expiresAt <= Date.now() ? "This setup has expired."
-        : resumedRecovery ? "Still waiting for the agent app to request approval in this browser."
-        : "Waiting for the agent app to request approval in this browser."
-      : Date.now() >= setup.expiresAt - 9 * minute
-        ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
-        : "Waiting for the agent app to request approval in this browser.";
-    const expiresIn = recoveryAgentId ? recoveryRemaining > minute
-      ? `Setup expires in about ${Math.ceil(recoveryRemaining / minute)} minutes.`
-      : "Setup expires in less than a minute." : undefined;
-    const instructions = setup.phase !== "install" ? undefined : setup.runtime === "codex"
-      ? { ...codexConnection(setup.endpoint, location.origin, {
-          freshChatSignIn: !!setup.restoreAgentId || window.history.state?.separateAgentSetup === setup.id,
-          afterApproval: "After I approve, call hello in Personal chats. Check for my hello and reply directly to it when it appears.",
-        }), validation: "documented" as const, kind: "prompt" as const }
-      : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
+    const note = waitingForSignIn(setup, resumedRecovery);
+    const expiresIn = recoveryAgentId ? remainingSetupMessage(recoveryRemaining) : undefined;
+    const instructions = chatSetupInstructions(setup);
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(setup.restoreAgentId ? { existingAgent: { id: setup.restoreAgentId, name: setup.name } } : {}),
       ...(expiresIn ? { expiresIn } : {}), ...(instructions ? { instructions } : {}),
