@@ -114,7 +114,7 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, [step]);
   const title = setup.view === "picker" ? (setup.anotherRuntime ? "Connect another agent" : "Where does your agent run?")
-    : attempt?.agent.name || `Connect ${setup.existingAgentName ?? runtimeNames[setup.runtime]}`;
+    : attempt?.agent.name || `Connect ${setup.existingAgent?.name ?? runtimeNames[setup.runtime]}`;
 
   return <dialog class="pony-dialog home-agent-setup" ref={dialog} aria-labelledby="agent-guided-title"
     onCancel={(event) => { event.preventDefault(); actions.onCloseSetup(); }}>
@@ -152,6 +152,7 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
         {setup.instructions && <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={actions.onCopy} />}
         <Activation setup={setup} actions={actions} />
       </>}
+      {setup.view === "setup" && setup.expiresIn && <p>{setup.expiresIn}</p>}
     </div>
   </dialog>;
 }

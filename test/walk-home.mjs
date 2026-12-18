@@ -165,7 +165,7 @@ try {
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     }), service.edge);
     if (request.url.startsWith("/oauth/authorize?")) consentPolicy = result.headers.get("content-security-policy");
-    if (request.url === "/api/home/agents/start" && headers.get("prefer") === "return=minimal") {
+    if (request.url === "/api/home/agents/start" && request.method === "POST") {
       existingStarts.push({ status: result.status, preference: result.headers.get("preference-applied") });
       if (maskExistingStart && result.status === 204) {
         maskExistingStart = false;
@@ -1049,6 +1049,33 @@ try {
         assert.equal(saved.restoreAgentId, returningId);
         await shot(`home-enable-personal-chats-${width}`);
         await click("dialog", "Close setup");
+        const resumeAction = pick(".home-agent-list .home-agent-card", "Resume setup");
+        await until(`document.activeElement === ${resumeAction}`);
+        assert.equal(await run(enableChats), false, "the pending agent has no second start action");
+        assert.equal(await run(`[...document.querySelectorAll("main button")].filter(button =>
+          button.textContent.trim().startsWith("Resume setup")).length`), 1);
+        await shot(`home-recovery-resume-card-${width}`);
+        await run(`(() => {
+          const now = Date.now;
+          window.restoreFixtureClock = () => { Date.now = now; };
+          Date.now = () => now() + 120000;
+          return true;
+        })()`);
+        await click(".home-agent-list .home-agent-card", "Resume setup");
+        await until(existingDialog);
+        assert.equal(await run("performance.timeOrigin"), navigation);
+        assert.equal(existingStarts.length, startsBefore + 1, "resuming uses no setup POST");
+        assert.equal(await run('document.querySelector("dialog h3").textContent'), "Connect " + returningName);
+        assert.equal(await run('document.querySelector("dialog .agent-setup-status").textContent'),
+          "Still waiting for the agent app to request approval in this browser.");
+        assert.match(await run('document.querySelector("dialog").textContent'), /Setup expires in about 8 minutes/);
+        assert.equal(await run('!!document.querySelector("dialog [role=alert]")'), false);
+        const { setup: resumed } = await readBack();
+        assert.deepEqual([resumed.id, resumed.expiresAt, resumed.restoreAgentId], [saved.id, saved.expiresAt, returningId]);
+        assert.deepEqual(await run('fetch("/api/home/agents").then(response => response.json()).then(({ agents }) => agents.map(({ id, grants }) => ({ id, grants })))'),
+          [{ id: returningId, grants: [] }]);
+        await shot(`home-recovery-resumed-dialog-${width}`);
+        await run("window.restoreFixtureClock(); true");
         await run(`(() => {
           const fetchFromHome = window.fetch;
           window.fetch = async (path, options) => {
@@ -1060,8 +1087,8 @@ try {
           };
           return true;
         })()`);
-        await click(".home-agent-list", "Set up Personal chats");
-        await until(existingDialog);
+        await click("dialog", "Restart setup");
+        await until("window.lostExistingStart && !document.querySelector('dialog button[aria-disabled=true]')");
         assert.equal(await run("window.lostExistingStart"), true);
         assert.equal(existingStarts.length, startsBefore + 2, "read-back does not repeat the POST");
         assert.equal(await run("performance.timeOrigin"), navigation);

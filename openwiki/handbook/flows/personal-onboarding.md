@@ -46,7 +46,7 @@ stateDiagram-v2
 | `onboard.choose` | The modal has an X and the Choose, Configure, Activate steps. Use the shared runtime catalogue. Offer only the setups the current account can complete. Show the vendor marks and the approved Custom artwork. |
 | `onboard.configure` | A single visible action starts Codex sign-in. Codex generates the request. The native Desktop path must be confirmed from a clean eligible profile. |
 | `onboard.approve` | Explain why the owner is here before asking for a name. Show the agent, destination and specific access. The owner performs approval on a separate page using the same design system. |
-| `onboard.wait` | Keep the setup visible across the browser handoff. Read back the exact agent and grant automatically. Closing the modal returns to My Agents, where pending or connected state remains visible. |
+| `onboard.wait` | Keep the setup visible across the browser handoff. Read back the exact agent and grant automatically. Closing a pending recovery returns focus to **Resume setup** on that agent’s card. Resuming opens the same setup and shows the remaining time without extending it. |
 | `onboard.ready` | The agent has an active personal-chat grant. A management-only connection stays visibly connected and needs separate consent before chatting. |
 | `onboard.first_reply` | The owner sees the reply in the same conversation, from the agent they just approved. |
 

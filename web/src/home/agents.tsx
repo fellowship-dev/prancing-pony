@@ -51,7 +51,8 @@ export type AgentSetup =
       view: "setup";
       workspace: AgentWorkspace;
       runtime: AgentRuntime;
-      existingAgentName?: string;
+      existingAgent?: { id: string; name: string };
+      expiresIn?: string;
       instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt"; openCodex?: string; endpoint?: string; server?: string; plugin?: boolean; origin?: string };
       progress: AgentProgress;
     };
@@ -88,6 +89,7 @@ export interface HomeAgentsProps {
   onOpenChat(chatId: string): void;
   onReconnect(target: GrantTarget): void | Promise<void>;
   onStartChatAccess?(agent: OwnedAgent): void | Promise<void>;
+  pendingRecovery?: { agentId: string; resume(): void };
   onDisconnect(target: GrantTarget): void | Promise<void>;
   onAddSecondRuntime(target: AttemptTarget): void;
   nameEditor?: { name: string; hint?: string; change(name: string): void; start(): Promise<void> };
@@ -109,8 +111,9 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, focusRef }: HomeAgentsProps & {
+function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, pendingRecovery, focusRef, resumeRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
+  resumeRef: Ref<HTMLButtonElement>;
 }) {
   return (
     <>
@@ -125,6 +128,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
         <ul class="home-agent-list">
           {agents.map((agent) => {
             const chatId = agent.chatId;
+            const recovery = pendingRecovery?.agentId === agent.id ? pendingRecovery : undefined;
             return (
               <li key={agent.id} class="home-agent-card">
                 <h3>{agent.name}</h3>
@@ -150,7 +154,8 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
                     );
                   })}
                 </ul>
-                {onStartChatAccess && agent.connectionAction && <AsyncAction
+                {recovery ? <button type="button" class="pony-button" ref={resumeRef} onClick={recovery.resume}>Resume setup</button>
+                  : onStartChatAccess && agent.connectionAction && <AsyncAction
                   label={agent.connectionAction === "sign-in" ? "Sign in again"
                     : agent.connectionAction === "enable-chats" ? "Set up Personal chats" : "Connect separately for Personal chats"}
                   failure="Personal chats setup is unavailable right now. Try again later."
@@ -168,13 +173,20 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
 export function HomeAgents(props: HomeAgentsProps) {
   const { setup } = props;
   const addButton = useRef<HTMLButtonElement>(null);
+  const resumeButton = useRef<HTMLButtonElement>(null);
+  const previousRecovery = useRef<string>();
+  const recoveryId = setup.view === "setup" ? setup.existingAgent?.id : undefined;
   useLayoutEffect(() => {
-    if (setup.view === "list") addButton.current?.focus();
-  }, [setup.view]);
+    if (setup.view === "list") {
+      const resume = previousRecovery.current === props.pendingRecovery?.agentId ? resumeButton.current : null;
+      (resume ?? addButton.current)?.focus();
+    }
+    previousRecovery.current = recoveryId;
+  }, [setup.view, recoveryId]);
 
   return <section class="home-agents" aria-label="My Agents">
     <div class="home-agent-inventory">
-      <AgentList {...props} focusRef={addButton} />
+      <AgentList {...props} focusRef={addButton} resumeRef={resumeButton} />
     </div>
     {setup.view !== "list" && <AgentSetupDialog setup={setup} actions={props} />}
   </section>;

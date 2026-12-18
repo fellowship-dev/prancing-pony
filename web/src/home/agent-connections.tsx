@@ -68,6 +68,8 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   const [error, setError] = useState(false);
   const [reconnectError, setReconnectError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [resumedRecovery, setResumedRecovery] = useState(false);
+  const [, updateExpiry] = useState(0);
   const [cycle, setCycle] = useState(0);
   const active = useRef<AbortController | null>(null);
   const expected = useRef<string | undefined>(undefined);
@@ -130,6 +132,21 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     return () => { run.abort(); clearTimeout(next); document.removeEventListener("visibilitychange", onReturn); };
   }, [view, cycle, onInventory]);
 
+  const recoveryExpiry = setup?.restoreAgentId ? setup.expiresAt : undefined;
+  useEffect(() => {
+    const expiresAt = recoveryExpiry;
+    if (expiresAt === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(() => { updateExpiry((value) => value + 1); tick(); }, remaining % minute || minute);
+      }
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [recoveryExpiry]);
+
   const signal = () => {
     if (!active.current || active.current.signal.aborted) throw new Error("Setup closed");
     return active.current.signal;
@@ -166,6 +183,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         window.history.replaceState({ ...window.history.state, separateAgentSetup: separateInstall ? result.id : null }, "");
       }
       setSetup(result);
+      setResumedRecovery(false);
       setHistory(null);
       setView("resume");
       refresh();
@@ -220,6 +238,9 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   const linked = setup?.agentId ? agents?.find(({ id }) => id === setup.agentId) : undefined;
   const connected = linked?.grants.some(({ id, status }) => id === workspace.id && status === "connected");
   const chatId = linked?.chatId;
+  const recoveryRemaining = recoveryExpiry === undefined ? 0 : Math.max(0, recoveryExpiry - Date.now());
+  const recoveryAgentId = setup && recoveryRemaining > 0 && !connected &&
+    (setup.phase === "install" || setup.phase === "approval" || setup.phase === "approved") ? setup.restoreAgentId : undefined;
   const exchange = connected && history?.chatId === chatId ? history : null;
   const { prompt, reply } = exchange ?? {};
   const attempt = setup && { id: setup.id, runtime: setup.runtime, agent: { id: linked?.id ?? setup.id, name: setup.name },
@@ -229,9 +250,16 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   if (view === "picker") displayed = { view, workspace, ...(excludeRuntime ? { anotherRuntime: true, excludeRuntime } : {}) };
   if (view === "name") displayed = { view: "setup", workspace, runtime, progress: { phase: "install" } };
   if (view === "resume" && setup && attempt && !expiredAgentSetup) {
-    const note = Date.now() >= setup.expiresAt - 9 * minute
-      ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
-      : "Waiting for the agent app to request approval in this browser.";
+    const note = setup.restoreAgentId
+      ? setup.expiresAt <= Date.now() ? "This setup has expired."
+        : resumedRecovery ? "Still waiting for the agent app to request approval in this browser."
+        : "Waiting for the agent app to request approval in this browser."
+      : Date.now() >= setup.expiresAt - 9 * minute
+        ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."
+        : "Waiting for the agent app to request approval in this browser.";
+    const expiresIn = recoveryAgentId ? recoveryRemaining > minute
+      ? `Setup expires in about ${Math.ceil(recoveryRemaining / minute)} minutes.`
+      : "Setup expires in less than a minute." : undefined;
     const instructions = setup.phase !== "install" ? undefined : setup.runtime === "codex"
       ? { ...codexConnection(setup.endpoint, location.origin, {
           freshChatSignIn: !!setup.restoreAgentId || window.history.state?.separateAgentSetup === setup.id,
@@ -239,7 +267,8 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         }), validation: "documented" as const, kind: "prompt" as const }
       : { text: installInstructions(setup.runtime, setup.endpoint), validation: "documented" as const };
     displayed = {
-      view: "setup", workspace, runtime: setup.runtime, ...(setup.restoreAgentId ? { existingAgentName: setup.name } : {}), ...(instructions ? { instructions } : {}),
+      view: "setup", workspace, runtime: setup.runtime, ...(setup.restoreAgentId ? { existingAgent: { id: setup.restoreAgentId, name: setup.name } } : {}),
+      ...(expiresIn ? { expiresIn } : {}), ...(instructions ? { instructions } : {}),
       progress: reply && chatId ? { phase: "replied", attempt, chatId, reply: reply.body }
         : connected ? { phase: "checked-in", attempt }
         : setup.phase === "install" ? { phase: "install", note }
@@ -255,14 +284,21 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     if (!request.aborted) refresh();
   }
 
-  const resume = async () => {
+  function resumeRecovery() {
+    if (!setup || !recoveryAgentId || Date.now() >= setup.expiresAt) return;
+    expected.current = setup.id;
+    setResumedRecovery(true);
+    setView("resume");
+  }
+
+  const restart = async () => {
     if (setup) await start(setup.runtime, setup.name, setup.restoreAgentId,
       window.history.state?.separateAgentSetup === setup.id);
   };
   return <>
     {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}
     {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}
-    {view === "list" && setup && !expiredAgentSetup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
+    {view === "list" && setup && !setup.restoreAgentId && !expiredAgentSetup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
     {view === "list" && reconnect && <section class="home-content home-agent-card" aria-label="Reconnect to Personal chats">
       <h3>Reconnect to Personal chats</h3>
       <p>Agent: {reconnect.name}</p><p>App: {reconnect.appName}</p><p>Workspace: Personal chats</p>
@@ -280,7 +316,8 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       onChooseRuntime={(chosen) => { setRuntime(chosen); setName(names[chosen]); setView("name"); }}
       onCloseSetup={() => { leaveSetup(); setView("list"); }}
       onCopy={(value) => navigator.clipboard.writeText(value)}
-      onResume={resume} onOpenChat={onChat}
+      onResume={restart} onOpenChat={onChat}
+      {...(recoveryAgentId ? { pendingRecovery: { agentId: recoveryAgentId, resume: resumeRecovery } } : {})}
       onReconnect={prepare} onStartChatAccess={startChatAccess} onDisconnect={async (target) => {
         const owned = (agents ?? knownAgents)?.find(({ id }) => id === target.agentId);
         if (!owned?.grants.some(({ id, workspace }) => id === target.grantId && workspace.id === target.workspaceId)) {
@@ -292,7 +329,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       }}
       onAddSecondRuntime={() => picker(setup?.runtime)}
       {...(view === "name" ? { nameEditor: { name, change: setName, ...(separate ? { hint: "This creates a separate connection for Personal chats. The existing management connection keeps its current access." } : {}), start: () => start(runtime, name) } } : {})}
-      {...(view === "resume" && setup?.phase === "install" ? { retryStart: resume } : {})}
+      {...(view === "resume" && setup?.phase === "install" ? { retryStart: restart } : {})}
       {...(connected && !prompt && (!chatId || history?.chatId === chatId) ? { sendHello } : {})}
       chatReady={!!prompt}
     />
