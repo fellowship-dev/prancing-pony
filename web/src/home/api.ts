@@ -23,15 +23,15 @@ export async function homeRequest<T>(path: string, signal: AbortSignal | undefin
   return (await requestHome(path, signal, input)).json();
 }
 
-export async function startExistingHomeAgent<T extends { restoreAgentId?: string; phase: string }>(agentId: string, signal: AbortSignal): Promise<T> {
+export async function startExistingHomeAgent<T extends { id: string; restoreAgentId?: string; phase: string }>(agentId: string, signal: AbortSignal, replaceSetup?: string): Promise<T> {
   try {
-    const response = await requestHome("agents/start", signal, { agentId }, "return=minimal");
+    const response = await requestHome("agents/start", signal, { agentId, replaceSetup }, "return=minimal");
     void response.body?.cancel().catch(() => {});
   } catch (error) {
     if (signal.aborted || (error instanceof HomeRequestError && error.status < 500)) throw error;
   }
   const { setup } = await homeRequest<{ setup: T | null }>("agents/setup", signal);
-  if (setup?.restoreAgentId !== agentId || !["install", "approval", "approved"].includes(setup.phase)) {
+  if (setup?.restoreAgentId !== agentId || setup.id === replaceSetup || !["install", "approval", "approved"].includes(setup.phase)) {
     throw new Error("The requested agent setup is unavailable");
   }
   return setup;

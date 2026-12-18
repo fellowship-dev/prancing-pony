@@ -79,7 +79,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
           homeRequest<{ agents: Agent[] }>("agents", run.signal),
           homeRequest<{ rooms: Room[] }>("conversations/list_rooms", run.signal, {}),
         ]);
-        if (run.signal.aborted) return;
+        if (run.signal.aborted || starting.current) return;
         const scoped = expected.current && current?.id !== expected.current ? null : current;
         if (scoped) connectorEndpoint(scoped.endpoint, location.origin);
         const owned = inventory.map((agent) => {
@@ -136,13 +136,13 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
     setView("picker");
   }
 
-  async function start(chosen: AgentRuntime, agentName: string, restoreAgentId?: string, separateInstall = separate) {
+  async function start(chosen: AgentRuntime, agentName: string, restoreAgentId?: string, separateInstall = separate, replaceSetup?: string) {
     if (starting.current) return;
     if (!agentName.trim()) throw new Error("Enter an agent name");
     const request = signal();
     starting.current = true;
     try {
-      const result = restoreAgentId ? await startExistingHomeAgent<Setup>(restoreAgentId, request)
+      const result = restoreAgentId ? await startExistingHomeAgent<Setup>(restoreAgentId, request, replaceSetup)
         : { ...await homeRequest<Pick<Setup, "id" | "endpoint" | "expiresAt">>("agents/start", request, { runtime: chosen, name: agentName }),
           phase: "install" as const, runtime: chosen, name: agentName.trim(), appName: "" };
       if (request.aborted) return;
@@ -204,6 +204,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   }
 
   const expiredAgentSetup = setup?.phase === "expired" && !!(setup.agentId || setup.restoreAgentId);
+  const openRecovery = !!setup?.restoreAgentId && expected.current === setup.id;
   const linked = setup?.agentId ? agents?.find(({ id }) => id === setup.agentId) : undefined;
   const connected = linked?.grants.some(({ id, status }) => id === workspace.id && status === "connected");
   const chatId = linked?.chatId;
@@ -217,15 +218,17 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   let displayed: AgentSetup = { view: "list" };
   if (view === "picker") displayed = { view, workspace, ...(excludeRuntime ? { anotherRuntime: true, excludeRuntime } : {}) };
   if (view === "name") displayed = { view: "setup", workspace, runtime, progress: { phase: "install" } };
-  if (view === "resume" && setup && attempt && !expiredAgentSetup) {
+  if (view === "resume" && setup && attempt && (!expiredAgentSetup || openRecovery)) {
     const note = waitingForSignIn(setup, resumedRecovery);
     const expiresIn = recoveryAgentId ? remainingSetupMessage(recoveryRemaining) : undefined;
-    const instructions = chatSetupInstructions(setup);
+    const expiredRecovery = !!setup.restoreAgentId && (setup.phase === "expired" || (setup.phase === "install" && recoveryRemaining <= 0));
+    const instructions = expiredRecovery ? undefined : chatSetupInstructions(setup);
     displayed = {
       view: "setup", workspace, runtime: setup.runtime, ...(setup.restoreAgentId ? { existingAgent: { id: setup.restoreAgentId, name: setup.name } } : {}),
       ...(expiresIn ? { expiresIn } : {}), ...(instructions ? { instructions } : {}),
       progress: reply && chatId ? { phase: "replied", attempt, chatId, reply: reply.body }
         : connected ? { phase: "checked-in", attempt }
+        : expiredRecovery ? { phase: "expired", attempt }
         : setup.phase === "install" ? { phase: "install", note }
         : { phase: setup.phase, attempt },
     };
@@ -248,7 +251,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
 
   const restart = async () => {
     if (setup) await start(setup.runtime, setup.name, setup.restoreAgentId,
-      window.history.state?.separateAgentSetup === setup.id);
+      window.history.state?.separateAgentSetup === setup.id, setup.restoreAgentId ? setup.id : undefined);
   };
   return <>
     {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}

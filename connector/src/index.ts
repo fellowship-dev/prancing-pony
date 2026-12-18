@@ -634,14 +634,28 @@ export default {
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
           // Keep both streams at the connector. Home only needs the authenticated request and decoded fields.
-          const verified = await home.agentStart(new Request(url, { method: "POST", headers }), await fieldsOf(request));
+          const { replaceSetup, ...fields } = await fieldsOf(request);
+          const verified = await home.agentStart(new Request(url, { method: "POST", headers }), fields);
           if (verified.status === 400) return json({ error: "Choose an agent name and runtime." }, 400);
           if (verified.status !== 200) return homeAgentError(verified.status);
           const { start } = verified;
           const browser = cookieFrom(request) ||
             (start.previousInstallation ? await recoveryBrowser(request, url.origin) : "") || randomHex(32);
-          const setup = await current(env).startHome(await sha256(browser), start);
-          if (!setup) return json({ error: "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
+          const store = current(env);
+          const boundBrowser = await sha256(browser);
+          let replaceInstallation: string | undefined;
+          if (replaceSetup !== undefined) {
+            if (!start.previousInstallation || typeof replaceSetup !== "string" || !OPAQUE.test(replaceSetup)) return homeAgentError(404);
+            const prior = await store.homeSetup(boundBrowser, start.accountId);
+            if (prior && prior.previousInstallation === start.previousInstallation && await sha256(prior.installation) === replaceSetup) {
+              replaceInstallation = prior.installation;
+            } else {
+              return json({ error: "This setup has changed. Reopen My Agents to continue." }, 409);
+            }
+          }
+          const setup = await store.startHome(boundBrowser, start, replaceInstallation);
+          if (!setup) return json({ error: replaceInstallation ? "This setup has changed. Reopen My Agents to continue."
+            : "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
           const cookie = { "set-cookie": cookieHeader(browser) };
           if (start.previousInstallation && request.headers.get("prefer") === "return=minimal") {
             return new Response(null, { status: 204, headers: { ...PRIVATE, ...cookie, "preference-applied": "return=minimal" } });

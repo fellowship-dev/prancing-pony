@@ -91,6 +91,11 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
   if (progress.phase === "approved") return <p role="status">Approval saved. Return to {runtime} to finish connecting.</p>;
   const readyToApprove = progress.phase === "approval";
   if (readyToApprove && actions.approvalInRuntime) return <p role="status">Review access in the browser tab opened by {runtime}.</p>;
+  if (progress.phase === "expired" && setup.existingAgent) return <>
+    <p role="status">This setup has expired. Start a new setup, then open {runtime} to request approval in this browser.</p>
+    <AsyncAction attemptId={attempt.id} primary label="Start a new setup"
+      failure="Couldn’t start a new setup. Reopen My Agents to continue." run={() => actions.onResume(target)} />
+  </>;
   return <>
     <div key="approval-context">
       {readyToApprove ? <>
@@ -146,13 +151,16 @@ export function AgentSetupDialog({ setup, actions }: { setup: Exclude<AgentSetup
           <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={actions.onCopy} />
           <p class="agent-setup-status" role="status">{setup.progress.phase === "install" && setup.progress.note !== undefined
             ? setup.progress.note : "Waiting for your agent to start sign-in…"}</p>
+          {setup.expiresIn && <p>{setup.expiresIn}</p>}
+          {actions.retryStart && setup.existingAgent &&
+            <p>Restarting replaces this pending setup. Start sign-in again in {runtimeNames[setup.runtime]} after restarting.</p>}
           {actions.retryStart && <AsyncAction label="Restart setup" failure="Couldn’t restart setup. Try again." run={actions.retryStart} />}
         </>}
       </> : <>
         {setup.instructions && <CopySetup key={setup.instructions.text} runtime={setup.runtime} instructions={setup.instructions} onCopy={actions.onCopy} />}
         <Activation setup={setup} actions={actions} />
+        {setup.expiresIn && <p>{setup.expiresIn}</p>}
       </>}
-      {setup.view === "setup" && setup.expiresIn && <p>{setup.expiresIn}</p>}
     </div>
   </dialog>;
 }

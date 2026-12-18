@@ -1067,7 +1067,7 @@ try {
         assert.equal(existingStarts.length, startsBefore + 1, "resuming uses no setup POST");
         assert.equal(await run('document.querySelector("dialog h3").textContent'), "Connect " + returningName);
         assert.equal(await run('document.querySelector("dialog .agent-setup-status").textContent'),
-          "Still waiting for the agent app to request approval in this browser.");
+          "Still waiting for Codex to request approval in this browser.");
         assert.match(await run('document.querySelector("dialog").textContent'), /Setup expires in about 8 minutes/);
         assert.equal(await run('!!document.querySelector("dialog [role=alert]")'), false);
         const { setup: resumed } = await readBack();
@@ -1087,13 +1087,32 @@ try {
           };
           return true;
         })()`);
+        const restartCopy = await run('document.querySelector("dialog").textContent');
+        assert.match(restartCopy, /Restarting replaces this pending setup. Start sign-in again in Codex/);
+        assert.ok(restartCopy.indexOf("Setup expires") < restartCopy.indexOf("Restart setup"));
         await click("dialog", "Restart setup");
         await until("window.lostExistingStart && !document.querySelector('dialog button[aria-disabled=true]')");
         assert.equal(await run("window.lostExistingStart"), true);
         assert.equal(existingStarts.length, startsBefore + 2, "read-back does not repeat the POST");
         assert.equal(await run("performance.timeOrigin"), navigation);
-        assert.equal((await readBack()).setup.id, saved.id, "an ambiguous response opens the same setup");
+        const { setup: restarted } = await readBack();
+        assert.notEqual(restarted.id, saved.id, "intentional restart replaces the pending setup");
+        assert.ok(restarted.expiresAt > saved.expiresAt);
+        assert.equal(restarted.restoreAgentId, returningId);
+        assert.deepEqual(await run('fetch("/api/home/agents").then(response => response.json()).then(({ agents }) => agents.map(({ id, grants }) => ({ id, grants })))'),
+          [{ id: returningId, grants: [] }]);
         await shot(`home-enable-personal-chats-lost-response-${width}`);
+        await run(`(() => {
+          Date.now = () => ${restarted.expiresAt} + 1;
+          document.dispatchEvent(new Event("visibilitychange"));
+          return true;
+        })()`);
+        await until(`!!${pick("dialog", "Start a new setup")}`);
+        assert.match(await run('document.querySelector("dialog").textContent'), /This setup has expired. Start a new setup, then open Codex/);
+        assert.equal(await run(existingDialog), false);
+        assert.equal(existingStarts.length, startsBefore + 2, "expiry does not start another setup");
+        await shot(`home-recovery-expired-${width}`);
+        await run("window.restoreFixtureClock(); true");
         await click("dialog", "Close setup");
         await click("main", "Sign out");
         await until(emailReady);

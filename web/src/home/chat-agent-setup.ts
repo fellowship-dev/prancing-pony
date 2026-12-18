@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { codexConnection, connectorEndpoint } from "./codex-setup.ts";
-import type { AgentRuntime, AgentSetup } from "./agents.tsx";
+import type { AgentSetup } from "./agents.tsx";
+import { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
 
 const minute = 60_000;
 const waiting = "Waiting for the agent app to request approval in this browser.";
@@ -40,8 +41,8 @@ export function chatSetupInstructions(setup: ChatSetup): Extract<AgentSetup, { v
 export function waitingForSignIn(setup: ChatSetup, resumedRecovery: boolean): string {
   const now = Date.now();
   if (setup.restoreAgentId) {
-    if (now >= setup.expiresAt) return "This setup has expired.";
-    return resumedRecovery ? "Still waiting for the agent app to request approval in this browser." : waiting;
+    const runtime = runtimeNames[setup.runtime];
+    return `${resumedRecovery ? "Still waiting" : "Waiting"} for ${runtime} to request approval in this browser.`;
   }
   return now >= setup.expiresAt - 9 * minute
     ? "No approval request has arrived. Start or retry OAuth sign-in in your agent app using this browser."

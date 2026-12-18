@@ -303,7 +303,7 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
-  startHome(browser: string, start: HomeAgentStart): HomeSetupRow | null {
+  startHome(browser: string, start: HomeAgentStart, replaceInstallation?: string): HomeSetupRow | null {
     if (start.previousInstallation && this.liveHomeInstallation(start.previousInstallation)) return null;
     return this.ctx.storage.transactionSync(() => {
       const now = Date.now();
@@ -316,9 +316,13 @@ export class ConnectorDirectory extends Directory {
         (existing.phase === "approval" && this.signInWaiting(existing.request, now)) ||
         (existing.phase === "approved" && this.homeCodePending(existing.installation, now))
       );
-      if (existing && resumable && existing.accountId === start.accountId && existing.name === start.name &&
+      if (replaceInstallation) {
+        if (existing?.installation !== replaceInstallation || !start.previousInstallation ||
+            existing.previousInstallation !== start.previousInstallation || existing.accountId !== start.accountId ||
+            this.grantOf(replaceInstallation)) return null;
+      } else if (existing && resumable && existing.accountId === start.accountId && existing.name === start.name &&
           existing.runtime === start.runtime && (existing.previousInstallation || "") === (start.previousInstallation || "")) return existing;
-      for (const prior of starts) {
+      for (const prior of replaceInstallation && existing ? [existing] : starts) {
         if (this.liveHomeInstallation(prior.installation)) {
           this.sql.exec("DELETE FROM connector_home_starts WHERE installation = ?", prior.installation);
         } else {
