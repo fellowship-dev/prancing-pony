@@ -456,6 +456,7 @@ test("verified Home starts two independent OAuth installs without any team works
   const expiredRow = (await agents(ownerBrowser)).find(({ id }) => id === secondHello._meta.nick);
   assert.equal(expiredRow.grants[0].status, "disconnected");
   assert.equal(expiredRow.canReconnect, false);
+  assert.equal((await status(alice)).phase, "expired", "an exchanged OAuth code cannot keep expired setup pending");
   assert.equal((await call("agents/prepare", ownerBrowser.cookie, { id: expiredRow.id })).status, 404);
 
   const choose = async (state) => {
@@ -501,7 +502,6 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal((await restore(bob, expiredRow.id)).status, 404);
   assert.equal((await restore(ownerBrowser, newIdentity._meta.nick)).status, 409, "live installations cannot be replaced");
   assert.equal(expiredRow.connectionAction, "sign-in");
-  assert.equal((await status(alice)).phase, "expired", "an exchanged OAuth code cannot keep expired setup pending");
   assert.equal((await restore(ownerBrowser, expiredRow.id)).status, 200);
   const declinedRestore = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "decline-restoration");
   assert.equal(new URL((await consent(declinedRestore, browser, alice, "deny")).headers.get("location")).searchParams.get("error"), "access_denied");
