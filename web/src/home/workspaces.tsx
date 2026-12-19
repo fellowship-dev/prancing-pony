@@ -57,6 +57,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   const [removing, setRemoving] = useState<string | null>(null);
   const [unreached, setUnreached] = useState(false);
   const [focus, setFocus] = useState<"" | "said" | "page" | "removal" | "row">("");
+  const listLoad = useRef<AbortController>(null);
   const question = useRef<HTMLHeadingElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
   const removal = useRef<HTMLParagraphElement>(null);
@@ -65,6 +66,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
 
   useEffect(() => {
     const load = new AbortController();
+    listLoad.current = load;
     setListFailed(false);
     void homeRequest<{ workspaces: KeptWorkspace[] }>(path, load.signal).then(({ workspaces }) => {
       if (!load.signal.aborted) setKept(Array.isArray(workspaces) ? workspaces : []);
@@ -150,6 +152,8 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   const remove = (row: KeptWorkspace, anyway = false) => act(anyway ? "anyway" : "remove", async () => {
     const answer = await homeRequest<{ removed: boolean; pending?: boolean; reason?: string }>(path + "/remove", undefined,
       { workspace: row.workspace, holder: row.holder, ...(anyway ? { anyway: true } : {}) });
+    listLoad.current?.abort();
+    setKept((previous) => previous.filter((one) => rowKey(one) !== rowKey(row)));
     setRemoving(null);
     setUnreached(false);
     setNotice(answer.reason === "gone" ? row.name + " is no longer available here, so it has been removed from your account."
