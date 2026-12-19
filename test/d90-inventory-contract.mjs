@@ -32,6 +32,6 @@ store.sql.exec(`INSERT INTO connector_agent_signins (request, browser, installat
 const setup = store.managementSetup("fixture-browser", "fixture-account");
 assert.deepEqual(setup, { id: "fixture-installation", app: "Codex", name: "rowan-codex", phase: "managed" });
 const listed = await store.installations("fixture-browser", "fixture-account");
-assert.deepEqual(listed, [{ installation: "fixture-workspace-installation", app: "Codex" }]);
+assert.deepEqual(listed.map(row => ({ ...row })), [{ installation: "fixture-workspace-installation", app: "Codex" }]);
 assert.equal(await store.manage("fixture-browser", "fixture-installation", "fixture-account"), null);
-console.log(JSON.stringify({ inventory: { ...payload, setup }, manageableInstallations: listed, managementInstallationCanManageWorkspaces: false }, null, 2));
+console.log(JSON.stringify({ inventory: payload, managementSetup: setup, manageableInstallations: listed, managementInstallationCanManageWorkspaces: false }, null, 2));

@@ -46,7 +46,8 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/baseline" af6cfb9d04f31039ddbcc3c30d44a7f9ac4f6566
           cp test/d90-inventory-contract.mjs "$RUNNER_TEMP/baseline/test/"
           mkdir evidence
-          node --import "$RUNNER_TEMP/baseline/test/register.mjs" "$RUNNER_TEMP/baseline/test/d90-inventory-contract.mjs" | tee evidence/af6cfb9d-inventory.json
+          node --import "$RUNNER_TEMP/baseline/test/register.mjs" "$RUNNER_TEMP/baseline/test/d90-inventory-contract.mjs" > evidence/af6cfb9d-inventory.json
+          test -s evidence/af6cfb9d-inventory.json
       - uses: actions/upload-artifact@v4
         with:
           name: d90-inventory-contract
