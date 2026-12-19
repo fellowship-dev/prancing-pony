@@ -40,16 +40,38 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        width: [360, 390]
+        include:
+          - width: 360
+            build: fixed
+          - width: 390
+            build: fixed
+          - width: 1280
+            build: fixed
+          - width: 390
+            build: legacy
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Choose the browser source
+        env:
+          PONY_ROOM_BUILD: ${{ matrix.build }}
+        run: |
+          source="$GITHUB_WORKSPACE"
+          if [ "$PONY_ROOM_BUILD" = legacy ]; then
+            source="$RUNNER_TEMP/legacy-walk"
+            git worktree add --detach "$source" 4f87c1b71b8f108d58b8f2c1d746994f70c41923
+            cp test/walk-room-handoff-package.mjs "$source/test/"
+          fi
+          echo "PONY_ROOM_SOURCE=$source" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm install --no-audit --no-fund
+        working-directory: ${{ env.PONY_ROOM_SOURCE }}
       - name: Package the inn Worker with its matching page assets
+        working-directory: ${{ env.PONY_ROOM_SOURCE }}
         run: |
           npm run build:home
           mkdir -p "$RUNNER_TEMP/inn-package"
@@ -69,9 +91,12 @@ jobs:
           test -s "$RUNNER_TEMP/inn-package/index.js"
           test -s "$RUNNER_TEMP/inn-package/site/index.html"
           test -s "$RUNNER_TEMP/inn-package/site/app/main.js"
-          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/inn-package/source-sha"
-      - name: Walk the packaged room through cancellation and approval
+          git rev-parse HEAD > "$RUNNER_TEMP/inn-package/source-sha"
+      - name: Replay Home return and reopen in the packaged room
+        working-directory: ${{ env.PONY_ROOM_SOURCE }}
         env:
+          PONY_ROOM_BUILD: ${{ matrix.build }}
+          PONY_ROOM_OUT: ${{ github.workspace }}/room-handoff-evidence
           PONY_ROOM_PACKAGE: ${{ runner.temp }}/inn-package
           PONY_ROOM_WIDTH: ${{ matrix.width }}
         run: |
@@ -81,13 +106,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: room-handoff-${{ matrix.width }}
+          name: room-handoff-${{ matrix.build }}-${{ matrix.width }}
           path: |
             room-handoff-evidence
             ${{ runner.temp }}/inn-package/source-sha
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: matrix.width == 390
+        if: matrix.width == 390 && matrix.build == 'fixed'
         with:
           name: staging-inn-browser-package
           path: ${{ runner.temp }}/inn-package

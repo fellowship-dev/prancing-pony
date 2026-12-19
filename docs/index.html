@@ -171,35 +171,73 @@ const notices = new Notices({
 });
 const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
+const roomInviteStorage = "pony.room-invite";
 let removeHomeInvite = () => {};
+let showHomeInvite = () => {};
+
+function keptRoomInvite(invite) {
+  try {
+    if (invite) sessionStorage.setItem(roomInviteStorage, JSON.stringify(invite));
+    else return JSON.parse(sessionStorage.getItem(roomInviteStorage) || "null");
+  } catch {}
+}
 
 function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
   let home;
   try { home = new URL("/home", origin); } catch { return; }
   if (home.protocol !== "https:" || home.origin !== origin || origin === location.origin ||
-      !/^[0-9a-f]{64}$/.test(receipt) || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
+      !/^[0-9a-f]{64}$/.test(receipt) || !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+      (room && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(room))) return;
   home.searchParams.set("workspace", location.origin);
-  if (room) home.searchParams.set("pane", "agents");
+  if (room) {
+    home.searchParams.set("pane", "agents");
+    keptRoomInvite({ origin, receipt, expiresAt, room, slot });
+  }
   const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const button = $("openInviteHome");
   let opened;
-  function giveReceipt(event) {
-    if (!opened || event.source !== opened || event.origin !== home.origin || event.data?.type !== "pony-home-ready") return;
-    opened.postMessage({ type: "pony-home-invite", receipt, attempt }, home.origin);
+  function fromHome(event) {
+    if (event.origin !== home.origin || !event.source) return;
+    const sender = event.source;
+    if (event.data?.type === "pony-home-ready" && sender === opened) {
+      sender.postMessage({ type: "pony-home-invite", receipt, attempt }, home.origin);
+    }
+    if (!room || event.data?.type !== "pony-home-return-room" || event.data.room !== room ||
+        !/^[a-f0-9-]{36}$/.test(event.data.request) || !onTheList(room)) return;
+    // After a room reload the opener relationship is still live, even though the
+    // reference to the Home tab is gone from this document.
+    if (opened ? sender !== opened : sender.opener !== window) return;
+    if (current.value !== room) void openRoom(room);
+    window.focus();
+    sender.postMessage({ type: "pony-home-returned", request: event.data.request }, home.origin);
   }
   button.onclick = () => {
-    if (opened && !opened.closed) { opened.focus(); return; }
+    if (opened && !opened.closed) {
+      try {
+        // An older Home page can still follow the direct fallback in this tab.
+        if (opened.location.origin === location.origin && opened.location.pathname !== "/oauth/authorize") {
+          opened.location.replace(home.href);
+        }
+      } catch {}
+      opened.focus();
+      return;
+    }
     opened = window.open(home.href, "_blank");
     if (!opened) note("Allow the new tab to open, or stay in this workspace.");
   };
-  window.addEventListener("message", giveReceipt);
-  $("homeInvite").hidden = false;
+  window.addEventListener("message", fromHome);
+  showHomeInvite = () => { $("homeInvite").hidden = !!room && current.value !== room; };
+  showHomeInvite();
   const timeout = window.setTimeout(() => removeHomeInvite(), Math.min(expiresAt - Date.now(), 20 * 60_000));
   removeHomeInvite = () => {
     window.clearTimeout(timeout);
-    window.removeEventListener("message", giveReceipt);
+    window.removeEventListener("message", fromHome);
     button.onclick = null;
     $("homeInvite").hidden = true;
+    if (room) {
+      try { sessionStorage.removeItem(roomInviteStorage); } catch {}
+    }
+    showHomeInvite = () => {};
     removeHomeInvite = () => {};
   };
 }
@@ -523,6 +561,7 @@ function showWhetherArchived() {
 async function openRoom(name) {
   const turn = innTurn;
   current.value = name; lastSeq = 0; wire.heardTo = 0; shown = []; present = []; sending.length = 0; wire.catching = null;
+  showHomeInvite();
   const room = rooms.value.find((r) => r.name === name) || archived.value.find((r) => r.name === name) || { name, topic: "" };
   archivedHere.value = !!room.archived; dmShut = whyDmTakesNothing(room);
   headRoom(room);
@@ -1569,8 +1608,13 @@ window.ponyWalk = {
   if (keep) {
     base = keep.base; key = keep.key;
     hideDoor(); $("boot").hidden = false;
-    try { await open(); $("boot").hidden = true; return; }
-    catch (error) {
+    try {
+      await open();
+      const invitation = keptRoomInvite();
+      if (!base && invitation?.room && invitation.slot === slot && onTheList(invitation.room)) offerHomeAfterInvite(invitation);
+      $("boot").hidden = true;
+      return;
+    } catch (error) {
       const another = await openAnotherInn(keep, error);
       dropRefused(keep, error);
       if (another) { drawInns(); $("boot").hidden = true; return; }

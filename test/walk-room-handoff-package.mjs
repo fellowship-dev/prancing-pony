@@ -14,10 +14,11 @@ import { assetsFrom, namespace } from "./inn.mjs";
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 const stage = "https://app-stage.prancingpony.chat";
 const east = "https://review-east.pony.test";
-const out = resolve("room-handoff-evidence");
+const out = resolve(process.env.PONY_ROOM_OUT ?? "room-handoff-evidence");
+const legacy = process.env.PONY_ROOM_BUILD === "legacy";
 const width = Number(process.env.PONY_ROOM_WIDTH);
-assert.ok(width === 360 || width === 390);
-const height = width === 360 ? 800 : 844;
+assert.ok([360, 390, 1280].includes(width));
+const height = width === 390 ? 844 : 800;
 const fixture = mkdtempSync(join(process.env.RUNNER_TEMP, "pony-room-walk-"));
 const packageDir = join(fixture, "inn");
 cpSync(process.env.PONY_ROOM_PACKAGE, packageDir, { recursive: true });
@@ -74,7 +75,7 @@ async function entered(path, payload, authorization, status = 201) {
   return status !== 204 && response.json();
 }
 
-const { edge, signIn, call } = homeServiceFixture({ origin: stage });
+const { edge, signIn, call, letters } = homeServiceFixture({ origin: stage });
 edge.HOME_PLUGIN_CONNECT = "true";
 edge.HOME_ASSETS = assetsFrom(resolve("connector/site"));
 edge.DIRECTORY = namespace(ConnectorDirectory, edge);
@@ -153,6 +154,7 @@ try {
     await entered("/api/rooms/review/messages", { as, body: "Package room history " + count }, writer);
   }
   const invitation = await entered("/api/invites", { only: "review", uses: 1 }, keeper);
+  const ordinary = await entered("/api/invites", { only: "control", uses: 1 }, keeper);
   const invitationHTML = await local("/join/" + invitation.code, { headers: { accept: "text/html" } });
   assert.match(invitationHTML.headers.get("content-type"), /text\/html/);
   assert.match(await invitationHTML.text(), /id="homeInvite"/);
@@ -161,15 +163,6 @@ try {
   assert.equal((await call("account/profile", owner.cookie, { handle: "room-walk-owner" })).status, 200);
   const store = edge.DIRECTORY.get("directory");
   const installation = "app-" + "4".repeat(20);
-  const now = Date.now(), expires = now + 600_000;
-  store.keepGrant({ label: installation, clientId: "https://agent.example.test/client.json", resource: stage + "/mcp", now });
-  store.issueGrantTokens({ label: installation, accessHash: "fixture-access", refreshHash: "fixture-refresh",
-    accessExpiresAt: expires, refreshExpiresAt: expires, now });
-  store.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, "fixture-browser", "Fixture agent", expires);
-  store.sql.exec(`INSERT INTO connector_agent_signins
-    (request, browser, installation, app, back, expires, account, choice, approved, firstCheckInAt)
-    VALUES ('fixture', 'fixture-browser', ?, 'Fixture agent', ?, ?, ?, ?, 1, ?)`,
-  installation, stage, expires, owner.accountId, JSON.stringify({ agent: "room-walk-agent", name: "Room walk agent" }), now);
 
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const destination = "127.0.0.1:" + server.address().port;
@@ -185,7 +178,7 @@ try {
     return {
       cdp, run, click: (selector) => run("document.querySelector(" + JSON.stringify(selector) + ").click()", true),
       go: (url) => cdp("Page.navigate", { url }),
-      size: (h = height) => cdp("Emulation.setDeviceMetricsOverride", { width, height: h, mobile: true, deviceScaleFactor: 1 }),
+      size: (h = height) => cdp("Emulation.setDeviceMetricsOverride", { width, height: h, mobile: width < 800, deviceScaleFactor: 1 }),
       fill: async (selector, value) => {
         await run("document.querySelector(" + JSON.stringify(selector) + ").focus()");
         await cdp("Input.insertText", { text: value });
@@ -207,74 +200,154 @@ try {
     };
   };
   const inn = driver(chrome.cdp);
-  await inn.cdp("Network.setCookie", { name: "__Host-pony-home", value: owner.cookie.split("=")[1],
-    url: stage, secure: true, httpOnly: true, sameSite: "Strict" });
+  const targets = async () => (await (await fetch("http://127.0.0.1:" + chrome.port + "/json")).json())
+    .filter(({ type }) => type === "page");
+  const roomsOpen = async () => (await targets()).filter(({ url }) => url.startsWith(east + "/"));
+  const homeOpen = async () => (await targets()).filter(({ url }) => url.startsWith(stage + "/"));
+  const bridgeLink = 'a[href="/workspaces/owner-review/room"]';
+  const returnLink = 'a[href="' + east + '/?room=review"]';
+  const inRoom = 'document.querySelector("#roomTitle")?.textContent.includes("review") && document.querySelector("#log")?.innerText.includes("Package room history 16")';
+  const inviteVisible = 'document.querySelector("#homeInvite")?.hidden === false';
+  const readyToJoin = 'document.querySelector("#comeIn")?.offsetParent && !document.querySelector("#comeIn").disabled';
+  async function openHome() {
+    await inn.click("#openInviteHome");
+    tab = await tabOpenedAt(chrome.port, (url) => url.startsWith(stage + "/home"));
+    const home = driver(tab.cdp);
+    await home.size();
+    return home;
+  }
+  async function singleRoom() {
+    await wait(async () => (await targets()).length === 1 && (await roomsOpen())[0]?.id === originalTab, phase);
+    await inn.see(inRoom + " && " + inviteVisible, phase);
+    tab?.leave();
+    tab = undefined;
+  }
+
   await inn.size();
+  phase = "clean control: opening an ordinary room deep link";
+  await inn.go(east + "/join/" + ordinary.code + "?room=control");
+  await inn.see(readyToJoin, phase);
+  await inn.fill("#splashName", "ordinary-walker");
+  await inn.click("#comeIn");
+  await inn.see('document.querySelector("#roomTitle")?.textContent.includes("control")', phase);
+  assert.equal(await inn.run(inviteVisible), false);
+  await inn.shot("00-ordinary-room");
+  await inn.cdp("Storage.clearDataForOrigin", { origin: east, storageTypes: "all" });
+
   phase = "redeeming a keeper-issued invitation in Chrome";
   await inn.go(east + "/join/" + invitation.code);
-  await inn.see('document.querySelector("#comeIn")?.offsetParent && !document.querySelector("#comeIn").disabled', phase);
+  await inn.see(readyToJoin, phase);
   await inn.fill("#splashName", "room-walker");
   await inn.click("#comeIn");
-  const inRoom = 'document.querySelector("#roomTitle")?.textContent.includes("review") && document.querySelector("#log")?.innerText.includes("Package room history 16")';
-  await inn.see(inRoom + ' && document.querySelector("#homeInvite")?.hidden === false', phase);
+  await inn.see(inRoom + " && " + inviteVisible, phase);
+  const [{ id: originalTab }] = await roomsOpen();
   await inn.shot("01-invited-room");
 
-  phase = "checking focused composer at a reduced viewport";
+  phase = "checking the focused room composer and its history";
   await inn.fill("#text", "unsent draft");
-  await inn.size(510);
+  if (width < 800) await inn.size(510);
   assert.equal(await inn.run('document.activeElement.id'), "text");
   assert.equal(await inn.run('document.querySelector("#text").value'), "unsent draft");
   assert.equal(await inn.run('document.documentElement.scrollWidth <= innerWidth'), true);
-  await inn.shot("02-focused-reduced-viewport");
+  await inn.shot("02-focused-composer");
   await inn.size();
-  phase = "opening My Agents with the real invitation handoff";
-  await inn.click("#openInviteHome");
-  tab = await tabOpenedAt(chrome.port, (url) => url.startsWith(stage + "/home"));
-  const home = driver(tab.cdp);
-  await home.size();
-  await home.see('!!document.querySelector(\'a[href="/workspaces/owner-review/room"]\')', phase);
-  await home.shot("03-home-agents");
-  await home.click('a[href="/workspaces/owner-review/room"]');
-  const approvalForm = 'form[action="/workspaces/owner-review/room"] button';
-  const continueButton = 'a[href^="/workspaces/callback?"]';
-  async function backFromConsent(target) {
-    await home.see('!!document.querySelector(' + JSON.stringify(target + ", " + continueButton) + ')', phase);
-    if (await home.run('!!document.querySelector(' + JSON.stringify(continueButton) + ')')) await home.click(continueButton);
-  }
-  phase = "cancelling real inn consent and reopening the original room";
-  await home.see('!!document.querySelector(' + JSON.stringify(approvalForm) + ')', phase);
-  await home.click(approvalForm);
-  await home.see('!!document.querySelector("#cancel")', phase);
-  await home.click("#cancel");
-  const returnLink = 'a[href="' + east + '/?room=review"]';
-  await backFromConsent(returnLink);
-  await home.see('document.body.innerText.includes("Workspace consent was cancelled")', phase);
-  await home.shot("04-cancelled");
-  await home.click(returnLink);
-  await home.see(inRoom, phase);
-  await home.shot("05-return-after-cancel");
-  assert.equal(store.sql.exec("SELECT count(*) AS n FROM connector_links").one().n, 0);
 
-  phase = "retrying at the same workspace and approving with a second keeper invitation";
-  await home.go(stage + "/workspaces/owner-review/room");
-  await home.see('!!document.querySelector(' + JSON.stringify(approvalForm) + ')', phase);
-  await home.click(approvalForm);
-  await home.see('!!document.querySelector("#approve")', phase);
-  await home.fill("#invitation", agentInvitation.code);
-  await home.fill("#name", "walk-linked-agent");
-  await home.click("#approve");
-  await backFromConsent("#roomTitle");
-  await home.see(inRoom, phase);
-  await home.shot("06-return-after-approval");
-  const linked = store.sql.exec("SELECT workspace, origin, nick FROM connector_links").toArray()
-    .map(({ workspace, origin, nick }) => ({ workspace, origin, nick }));
-  assert.deepEqual(linked, [{ workspace: "east", origin: east, nick: "walk-linked-agent" }]);
-  assert.ok(bridgeCalls.some(({ method }) => method === "consumeRoom") && bridgeCalls.some(({ method }) => method === "resumeRoom"));
-  assert.equal(proxyError, undefined);
-  writeJSON(join(out, "receipt.json"), {
-    width, source: readFileSync(join(packageDir, "source-sha"), "utf8").trim(), original: east + "/?room=review",
-    cancelled: true, approved: true, linked, bridgeCalls, keyboard: "reduced viewport simulation", existingAgent: "synthetic",
-  });
+  phase = "signing in to Home with zero agents";
+  let home = await openHome();
+  await home.see('!!document.querySelector("#home-sign-in-email")', phase);
+  await home.fill("#home-sign-in-email", "room-walk@example.test");
+  await home.click('form:has(#home-sign-in-email) button[type="submit"]');
+  await home.see('!!document.querySelector("#home-sign-in-code")', phase);
+  const code = /\b\d{6}\b/.exec(letters.at(-1).text)[0];
+  await home.fill("#home-sign-in-code", code);
+  await home.click('form:has(#home-sign-in-code) button[type="submit"]');
+  await home.see('!!document.querySelector(' + JSON.stringify(bridgeLink) + ')', phase);
+  await home.see('document.body.innerText.includes("Connect your first agent")', phase);
+  await home.shot("03-home-agents");
+
+  phase = "returning from room review with zero agents";
+  await home.click(bridgeLink);
+  await home.see('document.body.innerText.includes("There are no connected management agents.")', phase);
+  await home.click(returnLink);
+  if (legacy) {
+    await home.see(inRoom, phase);
+    assert.equal(await home.run(inviteVisible), false);
+    await inn.click("#openInviteHome");
+    assert.equal((await roomsOpen()).length, 2, "the original opener still focuses the duplicate room");
+    assert.equal((await homeOpen()).length, 0, "Continue cannot get to Home while the duplicate is open");
+    await home.shot("04-legacy-duplicate");
+    writeJSON(join(out, "receipt.json"), { width, legacy: true, roomTabs: 2, homeTabs: 0, oldFailureReproduced: true });
+  } else {
+    await singleRoom();
+    await inn.shot("04-return-after-review");
+    phase = "reloading the original room and opening Home again";
+    await inn.cdp("Page.reload");
+    await inn.see(inRoom + " && " + inviteVisible, phase);
+    home = await openHome();
+    await home.see('!!document.querySelector(' + JSON.stringify(bridgeLink) + ')', phase);
+    assert.equal((await roomsOpen()).length, 1);
+    assert.equal((await homeOpen()).length, 1);
+    await home.shot("05-home-after-room-reload");
+
+    // The hosted regression above uses the empty account. Consent tests below
+    // use a provisioned synthetic management agent and a separate invitation.
+    const now = Date.now(), expires = now + 600_000;
+    store.keepGrant({ label: installation, clientId: "https://agent.example.test/client.json", resource: stage + "/mcp", now });
+    store.issueGrantTokens({ label: installation, accessHash: "fixture-access", refreshHash: "fixture-refresh",
+      accessExpiresAt: expires, refreshExpiresAt: expires, now });
+    store.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, "fixture-browser", "Fixture agent", expires);
+    store.sql.exec(`INSERT INTO connector_agent_signins
+      (request, browser, installation, app, back, expires, account, choice, approved, firstCheckInAt)
+      VALUES ('fixture', 'fixture-browser', ?, 'Fixture agent', ?, ?, ?, ?, 1, ?)`,
+    installation, stage, expires, owner.accountId, JSON.stringify({ agent: "room-walk-agent", name: "Room walk agent" }), now);
+
+    const approvalForm = 'form[action="/workspaces/owner-review/room"] button';
+    const continueButton = 'a[href^="/workspaces/callback?"]';
+    const clickIfContinuation = async (popup) => {
+      if (await popup.run('!!document.querySelector(' + JSON.stringify(continueButton) + ')')) {
+        await popup.click(continueButton);
+      }
+    };
+    phase = "cancelling real inn consent and reopening the original room";
+    await home.go(stage + "/workspaces/owner-review/room");
+    await home.see('!!document.querySelector(' + JSON.stringify(approvalForm) + ')', phase);
+    await home.click(approvalForm);
+    await home.see('!!document.querySelector("#cancel")', phase);
+    await home.click("#cancel");
+    await home.see('!!document.querySelector(' + JSON.stringify(returnLink + ", " + continueButton) + ')', phase);
+    await clickIfContinuation(home);
+    await home.see('document.body.innerText.includes("Workspace consent was cancelled")', phase);
+    await home.shot("06-cancelled");
+    await home.click(returnLink);
+    await singleRoom();
+    assert.equal(store.sql.exec("SELECT count(*) AS n FROM connector_links").one().n, 0);
+
+    phase = "approving on retry and returning to the only room tab";
+    home = await openHome();
+    await home.see('!!document.querySelector(' + JSON.stringify(bridgeLink) + ')', phase);
+    await home.click(bridgeLink);
+    await home.see('!!document.querySelector(' + JSON.stringify(approvalForm) + ')', phase);
+    await home.click(approvalForm);
+    await home.see('!!document.querySelector("#approve")', phase);
+    await home.fill("#invitation", agentInvitation.code);
+    await home.fill("#name", "walk-linked-agent");
+    await home.click("#approve");
+    await wait(async () => (await targets()).length === 1 ||
+      await home.run('!!document.querySelector(' + JSON.stringify(continueButton) + ')').catch(() => false), phase);
+    if ((await homeOpen()).length) await clickIfContinuation(home);
+    await singleRoom();
+    await inn.shot("07-return-after-approval");
+    const linked = store.sql.exec("SELECT workspace, origin, nick FROM connector_links").toArray()
+      .map(({ workspace, origin, nick }) => ({ workspace, origin, nick }));
+    assert.deepEqual(linked, [{ workspace: "east", origin: east, nick: "walk-linked-agent" }]);
+    assert.ok(bridgeCalls.some(({ method }) => method === "consumeRoom") && bridgeCalls.some(({ method }) => method === "resumeRoom"));
+    assert.equal(proxyError, undefined);
+    writeJSON(join(out, "receipt.json"), {
+      width, source: readFileSync(join(packageDir, "source-sha"), "utf8").trim(), original: east + "/?room=review",
+      ordinaryRoomHidden: true, roomTabsAfterReturn: 1, homeAfterReload: true, zeroAgentReview: true,
+      cancelled: true, approved: true, linked, bridgeCalls, keyboard: width < 800 ? "reduced viewport simulation" : "desktop",
+    });
+  }
 } catch (error) {
   console.error({ phase, proxyError, bridgeCalls, handoffResponses, workerd: runtimeLog.replace(/[a-f0-9]{24,}/g, "[fixture id]") });
   throw error;
