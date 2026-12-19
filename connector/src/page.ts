@@ -11,18 +11,69 @@ const style = AUTHORIZATION_PAGE.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
 const css = new TextEncoder().encode(style);
 const cssHash = crypto.subtle.digest("SHA-256", css).then((digest) => btoa(String.fromCharCode(...new Uint8Array(digest))));
 
+const roomReturnScript = `(() => {
+  const link = document.querySelector("[data-room-return]");
+  const opener = window.opener;
+  let waiting = false;
+  function returnToRoom() {
+    if (waiting) return;
+    const target = new URL(link.href);
+    if (!opener || opener.closed) {
+      location.replace(target.href);
+      return;
+    }
+    const room = target.searchParams.get("room");
+    const request = crypto.randomUUID();
+    waiting = true;
+    function returned(event) {
+      if (event.source !== opener || event.origin !== target.origin ||
+          event.data?.type !== "pony-home-returned" || event.data.request !== request) return;
+      window.clearTimeout(fallback);
+      window.removeEventListener("message", returned);
+      window.close();
+    }
+    const fallback = window.setTimeout(() => {
+      waiting = false;
+      window.removeEventListener("message", returned);
+      if (opener.closed) {
+        location.replace(target.href);
+        return;
+      }
+      opener.focus();
+      if (!document.querySelector("[data-room-return-help]")) {
+        const help = document.createElement("p");
+        help.setAttribute("data-room-return-help", "");
+        help.setAttribute("role", "status");
+        help.textContent = "Switch to the original room tab to continue.";
+        link.parentElement.after(help);
+      }
+    }, 1200);
+    window.addEventListener("message", returned);
+    opener.postMessage({ type: "pony-home-return-room", room, request }, target.origin);
+  }
+  link.addEventListener("click", (event) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    returnToRoom();
+  });
+  if (link.hasAttribute("data-room-return-auto")) returnToRoom();
+})();`;
+
+const roomReturnHash = crypto.subtle.digest("SHA-256", new TextEncoder().encode(roomReturnScript))
+  .then((digest) => btoa(String.fromCharCode(...new Uint8Array(digest))));
+
 function formTargets(callbackOrigin: string, targets = "https:"): string {
   const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::[0-9]+)?$/.test(callbackOrigin) ? " " + callbackOrigin : "";
   return ["'self'", targets, loopback.trim()].filter(Boolean).join(" ");
 }
 
-export async function page(title: string, content: string, status = 200, cookie = "", callbackOrigin = ""): Promise<Response> {
+export async function page(title: string, content: string, status = 200, cookie = "", callbackOrigin = "", roomReturn = false): Promise<Response> {
   const headers = {
     ...PRIVATE, "referrer-policy": "same-origin", "content-type": "text/html; charset=utf-8",
-    "content-security-policy": `default-src 'none'; style-src 'sha256-${await cssHash}'; form-action ${formTargets(callbackOrigin)}; frame-ancestors 'none'; base-uri 'none'`,
+    "content-security-policy": `default-src 'none'; style-src 'sha256-${await cssHash}'; ${roomReturn ? `script-src 'sha256-${await roomReturnHash}'; ` : ""}form-action ${formTargets(callbackOrigin)}; frame-ancestors 'none'; base-uri 'none'`,
     ...(cookie ? { "set-cookie": cookie } : {}),
   };
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${style}</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main></body></html>`, { status, headers });
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${style}</style></head><body><main><h1>${escapeHtml(title)}</h1>${content}</main>${roomReturn ? `<script>${roomReturnScript}</script>` : ""}</body></html>`, { status, headers });
 }
 
 export function accountPage(title: string, content: string, status: number): Response {
@@ -54,6 +105,8 @@ ${profile || '<img class="home-account-mark" src="/pony-horseshoe.svg" alt="The 
 export const paragraph = (words: string): string => "<p>" + escapeHtml(words) + "</p>";
 export const heading = (words: string): string => "<h2>" + escapeHtml(words) + "</h2>";
 export const link = (address: string, words: string): string => `<p><a href="${escapeHtml(address)}">${escapeHtml(words)}</a></p>`;
+export const roomReturnLink = (address: string, automatic = false): string =>
+  `<p><a href="${escapeHtml(address)}" data-room-return${automatic ? " data-room-return-auto" : ""}>Back to room</a></p>`;
 export const agentConnectionScope = paragraph("This lets Codex manage the agent connection. It grants no room or chat access.");
 
 export function newAgentForm(request: string, draft: string): string {

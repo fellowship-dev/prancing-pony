@@ -284,8 +284,8 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   await roomReceipt("restricted", "last");
   assert.equal((await send(accepted.back, { cookie: opened.browser + "; " + other.cookie })).status, 400);
   const success = await send(accepted.back, { cookie: accepted.cookie });
-  assert.equal(success.status, 303);
-  assert.equal(success.headers.get("location"), east + "/?room=stable");
+  assert.equal(success.status, 200);
+  assert.match(await success.text(), /href="https:\/\/east\.pony\.test\/\?room=stable" data-room-return data-room-return-auto/);
   assert.equal((await send(accepted.back, { cookie: accepted.cookie })).status, 400);
   assert.equal(linked(), 1);
   const names = (await rpc(agent.marker, "tools/list")).result.tools.map(({ name }) => name);

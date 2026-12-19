@@ -7,7 +7,7 @@ import { INSTRUCTIONS } from "../../src/mcp.ts";
 import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
 import { HttpError, sha256 } from "../../src/records.ts";
 import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
-import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
+import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, roomReturnLink, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { accountWorkspaces, WORKSPACE_LINKS } from "./workspace-links.ts";
 import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaceReviewHome, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv, Workspace } from "./workspaces.ts";
@@ -23,6 +23,7 @@ const HOME_SETUP = "/api/home/agents/setup";
 const AGENT_CONNECTIONS = "/workspaces/agents";
 const OWNER_WORKSPACE_REVIEW = "/workspaces/owner-review";
 const OWNER_ROOM_REVIEW = "/workspaces/owner-review/room";
+const OWNER_ROOM_RETURN = "/workspaces/owner-review/room/return";
 const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
@@ -434,7 +435,7 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
     status === "connected" && !owner.seatLinks.some((seat) => seat.installation === installation));
   const routes = invitation ? [invitation.selected] : workspaces(env);
   const title = "Workspace access";
-  const back = invitation?.room ? link(invitedWorkspace(invitation.selected, invitation.room).href, "Back to room")
+  const back = invitation?.room ? roomReturnLink(invitedWorkspace(invitation.selected, invitation.room).href)
     : link("/home?pane=agents", "Back to My Agents");
   if (!posting) {
     const content = await Promise.all(agents.map(async ({ installation, name }) => {
@@ -456,7 +457,8 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
     const cleanup = (pending ? paragraph("Inn credential cleanup pending for " + pending + (pending === 1 ? " grant." : " grants.")) : "")
       + (failed ? paragraph("Inn credential cleanup could not be confirmed for " + failed + (failed === 1 ? " grant." : " grants.") + " Ask the innkeeper to check for retained seats.") : "");
     return page(title, paragraph("Each workspace asks for separate approval at its own inn.")
-      + (content.join("") || paragraph("There are no connected management agents.")) + cleanup + back);
+      + (content.join("") || paragraph("There are no connected management agents.")) + cleanup + back,
+      200, "", "", !!invitation?.room);
   }
   const fields = await formOf(request);
   const installation = fields && saidOnceIn(fields, "installation");
@@ -469,7 +471,7 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
       (roomReview ? receipt !== invitation?.receiptHash : fields.has("receipt")) ||
       !installation || !workspace || !origin || !agents.some((agent) => agent.installation === installation) ||
       !routes.some((route) => route.id === workspace && route.origin === origin) || (roomReview && removing)) {
-    return page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
+    return page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404, "", "", !!invitation?.room);
   }
   if (removing) {
     const removed = await store.removeOwnerWorkspace(owner.accountId, installation, workspace, origin);
@@ -481,7 +483,15 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
   const kept = cookieFrom(request), browser = kept || randomHex(32);
   const next = await store.startOwnerWorkspaceReview(await sha256(browser), owner.accountId, installation, workspace, origin, invitation?.receiptHash);
   return next ? redirect(next, kept ? "" : cookieHeader(browser))
-    : page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
+    : page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404, "", "", !!invitation?.room);
+}
+
+async function returnToInvitedRoom(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  if (url.search) return notHere(request, env);
+  const invitation = await resumeHomeInvite(request, env, url);
+  return invitation?.room
+    ? page("Workspace access", roomReturnLink(invitedWorkspace(invitation.selected, invitation.room).href, true), 200, "", "", true)
+    : page("Workspace access", paragraph("This room invitation is unavailable.") + link("/home?pane=agents", "Back to My Agents"), 404);
 }
 
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -547,10 +557,13 @@ async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<
   const selected = next?.receiptHash && workspaces(env).find(({ id, origin }) => id === next.id && origin === next.origin);
   const room = selected && next?.receiptHash && await resumeInvitedRoom(request, env, selected, next.receiptHash);
   const roomHref = room && selected ? invitedWorkspace(selected, room).href : null;
-  if (next?.kind === "linked") return redirect(roomHref ?? OWNER_WORKSPACE_REVIEW);
+  if (next?.kind === "linked") return roomHref
+    ? page("Workspace access", paragraph("Workspace connected.") + roomReturnLink(roomHref, true), 200, "", "", true)
+    : redirect(OWNER_WORKSPACE_REVIEW);
   if (next?.kind === "cancelled") {
     return page("Workspace access", paragraph("Workspace consent was cancelled.")
-      + (roomHref ? link(roomHref, "Back to room") : link(OWNER_WORKSPACE_REVIEW, "Back to workspace access")));
+      + (roomHref ? roomReturnLink(roomHref) : link(OWNER_WORKSPACE_REVIEW, "Back to workspace access")),
+      200, "", "", !!roomHref);
   }
   if (next) {
     const cleanup = next.kind === "revoked" ? "The issued inn credential was revoked."
@@ -892,6 +905,7 @@ export default {
       }
     }
     try {
+      if (url.pathname === OWNER_ROOM_RETURN && request.method === "GET") return await returnToInvitedRoom(request, env, url);
       if ([OWNER_WORKSPACE_REVIEW, OWNER_ROOM_REVIEW].includes(url.pathname) && ["GET", "POST"].includes(request.method)) return await reviewOwnerWorkspaces(request, env, url);
       if (url.pathname === "/mcp" && !url.search) return await mcp(request, env, url.origin);
       if (request.method === "GET") {
