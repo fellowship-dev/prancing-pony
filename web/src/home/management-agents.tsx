@@ -96,14 +96,17 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
     if (!bringTo || !connection) return null;
     const origin = new URL(bringTo.back).origin;
     const known = !!connection.workspaces && !!bringTo.workspaceId;
-    const approval = known ? connection.workspaces?.find((workspace) => workspace.id === bringTo.workspaceId && workspace.origin === origin) : undefined;
+    const match = known ? connection.workspaces?.find((workspace) => workspace.id === bringTo.workspaceId && workspace.origin === origin) ?? null : null;
+    const approval = match?.status === "confirmed" ? match : null;
     return {
       href: "/workspaces?" + new URLSearchParams({ installation: connection.installation }),
       supported: !!connection.workspaces,
       known,
+      match,
+      unverified: match?.status === "unavailable",
       joined: !!approval,
       inRoom: !!approval?.rooms.includes(bringTo.room),
-      sameName: !!connection.workspaces?.some((workspace) => workspace !== approval && workspace.name === bringTo.workspace),
+      sameName: !!connection.workspaces?.some((workspace) => workspace !== match && workspace.name === bringTo.workspace),
     };
   }
 
@@ -119,6 +122,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   return <>
     <HomeAgents agents={agents} setup={setup} bringTo={bringTo} bringStep={bringStep} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
       {...(unavailable ? { retryInventory: () => setRevision((value) => value + 1) } : {})}
+      recheckWorkspaces={() => setRevision((value) => value + 1)}
       onAddAgent={() => show("picker")} onCloseSetup={() => show("list")}
       onChooseRuntime={(runtime) => {
         if (runtime === "codex") tryCodex();

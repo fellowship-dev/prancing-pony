@@ -10,10 +10,10 @@ export async function openHome(mock) {
   const routes = {
     '/api/home/account/session': () => ({ accountId: 'fixture-account', pluginConnect: true, signupOnly: true }),
     '/api/home/account/profile': () => ({ profile: store.home === 'profile' ? null : { handle: 'rowan', hasPicture: false } }),
-    '/workspaces/agents': () => ({
+    '/workspaces/agents': () => (store.asked = (store.asked ?? 0) + 1, {
       // `workspaces`: simulated, the workspaces and rooms the inn confirmed for the agent (D-90 proposal);
-      // `today` leaves it out, as the inventory does now
-      connections: store.owned ? [{ installation: 'inst-rowan', name: 'rowan-codex', app: 'Codex', status: 'Connected', canDisconnect: true, ...(store.today ? {} : { workspaces: store.workspaces ?? [] }) }] : [],
+      // `today` leaves it out, as the inventory does now; `recovers` answers from the second read on
+      connections: store.owned ? [{ installation: 'inst-rowan', name: 'rowan-codex', app: 'Codex', status: 'Connected', canDisconnect: true, ...(store.today ? {} : { workspaces: (store.asked > 1 && store.recovers) || store.workspaces || [] }) }] : [],
       setup: store.setup ? { id: 'inst-rowan', app: 'Codex', name: 'rowan-codex', phase: store.setup } : null,
     }),
   };

@@ -29,12 +29,16 @@ stateDiagram-v2
     state "review.unrelated<br/>An agent approved for another workspace only (simulated)" as unrelated
     state "review.same_name<br/>Approved for another workspace with the same name (simulated)" as same_name
     state "review.joined_card<br/>The card: management, and this workspace approved (simulated)" as joined_card
+    state "review.unverified_card<br/>Brightwater did not answer: couldn’t verify access, Check again (simulated)" as unverified_card
+    state "review.recovered_card<br/>Checked again: Brightwater answered, approved (simulated)" as recovered_card
     state "review.picker<br/>Where does your agent run?" as picker
     state "review.approve<br/>Codex asks to manage the agent (simulated)" as approve
     state "review.declined<br/>Codex approval declined, try again (simulated)" as declined
     state "review.managed<br/>Managed by Codex, not in the workspace yet" as managed
     state "review.today<br/>Managed by Codex; workspace access not available yet" as today
     state "review.joined<br/>The workspace approved the agent, the room among its rooms (simulated)" as joined
+    state "review.unverified<br/>Managed by Codex; Brightwater did not answer, Try again (simulated)" as unverified
+    state "review.recovered<br/>Tried again: Brightwater answered, the room among its rooms (simulated)" as recovered
     state "review.back<br/>Back in the room the person came from" as back
     state "review.replied<br/>The agent answers a mention (simulated reply)" as replied
     state "review.reopened<br/>Opened again: the reply stays, no invitation" as reopened
@@ -73,6 +77,14 @@ stateDiagram-v2
     today_card --> back : Back to the room
     approve --> today : approve, the inventory as it is today
     today --> back : Back to the room
+    loading --> unverified_card : your agents arrive, the workspace does not answer
+    unverified_card --> recovered_card : Check again, it answers
+    unverified_card --> room : Back to the room, not as brought
+    recovered_card --> back : Back to the room
+    approve --> unverified : approve, the workspace does not answer
+    unverified --> recovered : Try again, it answers
+    unverified --> room : Back to the room without it
+    recovered --> back : Back to the room
 ```
 
 **Q-1. Where the invitation sits in the room.**
@@ -99,9 +111,11 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.retry` | Agent connections couldn’t load, Try again | `web/src/home/agents.tsx` |
 | `review.agents` | Bring an agent to Brightwater, Connect an agent, Back to #releases | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
 | `review.existing` | An agent of yours. Agent management: Codex can manage it on your Pony account, which alone lets it into no workspace or room. Workspace access: none approved, Not in Brightwater yet, Let rowan-codex into Brightwater (Manage workspaces, in a new tab) | `web/src/home/agents.tsx` |
-| `review.unrelated` | Simulated: Workspace access lists Northwind, northwind.example: approved, Rooms: #standup; Not in Brightwater yet, Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
+| `review.unrelated` | Simulated: Workspace access lists Northwind, northwind.example: approved (its rooms are not listed); Not in Brightwater yet, Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
 | `review.same_name` | Simulated: another workspace also named Brightwater (brightwater-west.example) approved the agent with a #releases room; the card says Not in this Brightwater, brightwater.example, yet, and offers no way back as approved | `web/src/home/agents.tsx` |
-| `review.joined_card` | Simulated: Workspace access, first on the card, lists Brightwater, brightwater.example: approved, Rooms: #releases; Agent management stays its own section below; the page's one Back to #releases now returns as brought | `web/src/home/agents.tsx` |
+| `review.joined_card` | Simulated: Workspace access, first on the card, lists Brightwater, brightwater.example: approved, Can reach #releases (only the destination room's reachability); Agent management stays its own section below; the page's one Back to #releases now returns as brought | `web/src/home/agents.tsx` |
+| `review.unverified_card` | Simulated: Brightwater's inn did not answer the inventory. Couldn’t verify access to Brightwater, brightwater.example, Check again; no Not in Brightwater, no Let link, and the page's Back to #releases is not as brought. This is not the no-approval card | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
+| `review.recovered_card` | Simulated: after Check again Brightwater answers; approved, Can reach #releases, and the page's Back to #releases returns as brought | `web/src/home/agents.tsx` |
 | `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
 | `review.approve` | Simulated: Codex opens a page that asks to let it manage rowan-codex on your Pony account; this does not let it into Brightwater | `web/src/home/agent-setup-dialog.tsx` |
 | `review.declined` | Simulated decline of Codex's approval: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
@@ -109,6 +123,8 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.today` | The inventory as it is today: rowan-codex is connected to Codex; Workspace access is not available yet; Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
 | `review.managed` | rowan-codex is connected to Codex and is not in Brightwater yet: Let rowan-codex into Brightwater, Back to #releases without it | `web/src/home/agent-setup-dialog.tsx`, `web/src/home/management-agents.tsx` |
 | `review.joined` | Simulated confirmation: Brightwater approved rowan-codex, with #releases among its rooms, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
+| `review.unverified` | Simulated: rowan-codex is connected to Codex; Couldn’t verify access to Brightwater, brightwater.example, this is not a refusal; Try again, Back to #releases without it | `web/src/home/agent-setup-dialog.tsx` |
+| `review.recovered` | Simulated: after Try again, Brightwater approved rowan-codex, with #releases among its rooms, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
 | `review.back` | #releases again: your agent can join, mention it with @ | `web/src/agent-invite/invite.tsx` |
 | `review.replied` | The mention and rowan-codex's simulated reply, written by the made-up inn and heard on the open socket | `docs/index.html` |
 | `review.reopened` | The room opened again: the reply is there, the invitation is not | `web/src/agent-invite/invite.tsx` |
@@ -147,6 +163,14 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.managed` | `review.room` | you: Back to the room without it; the invitation is still there |
 | `review.joined` | `review.back` | you: Back to the room |
 | `review.agents` | `review.room` | you: Back to the room, without an agent |
+| `review.loading` | `review.unverified_card` | Home: your agents arrive; the workspace's inn does not answer (simulated) |
+| `review.unverified_card` | `review.recovered_card` | you: Check again; it answers (simulated) |
+| `review.unverified_card` | `review.room` | you: Back to the room, not as brought |
+| `review.recovered_card` | `review.back` | you: Back to the room |
+| `review.approve` | `review.unverified` | you: approve; the workspace's inn does not answer (simulated) |
+| `review.unverified` | `review.recovered` | you: Try again; it answers (simulated) |
+| `review.unverified` | `review.room` | you: Back to the room without it |
+| `review.recovered` | `review.back` | you: Back to the room |
 | `review.back` | `review.replied` | you: mention the agent and send |
 | `review.replied` | `review.reopened` | you: open the room again |
 
@@ -155,7 +179,7 @@ page (`/workspaces?installation=…`, "Approve Brightwater") hands over to the i
 approval page (`docs/authorize.html`, "Let an agent into Brightwater?"). Home reads the
 result only for the exact installation, and only when an approval's connector workspace id
 and origin both equal the destination's (`bring_id` from the room, the origin of its way
-back); then the room must be among the approval's confirmed rooms. Names are never matched.
+back); then the room must be among the approval's confirmed rooms. An approval whose workspace did not answer is marked unavailable: Home says it couldn’t verify access and offers to check again, never Not in or No workspace has approved. Names are never matched.
 Neither side exists yet: the inventory does not send `workspaces` (id, origin, name, rooms)
 and the room does not send `bring_id`; without either, Home claims no workspace or room. Account management and
 workspace access stay separate sections of the card: management alone gives no room. Cancel at any step leaves My Agents as it was: no agent and no

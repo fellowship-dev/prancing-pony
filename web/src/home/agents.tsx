@@ -37,6 +37,7 @@ export interface WorkspaceApproval {
   id: string;
   origin: string;
   name: string;
+  status: "confirmed" | "unavailable";
   rooms: readonly string[];
 }
 
@@ -115,12 +116,15 @@ export interface HomeAgentsProps {
   retryStart?: () => Promise<void>;
   bringTo?: AgentDestination | null;
   bringStep?(agent: { id: string; name: string }): BringStep | null;
+  recheckWorkspaces?: () => void;
 }
 
 export interface BringStep {
   href: string;
   supported: boolean;
   known: boolean;
+  match: WorkspaceApproval | null;
+  unverified: boolean;
   joined: boolean;
   inRoom: boolean;
   sameName: boolean;
@@ -135,31 +139,35 @@ const grantStatus = {
 function BringAgent({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: AgentDestination; step: BringStep | null }) {
   if (!step) return null;
   if (!step.supported) return <p>Workspace access is not available yet.</p>;
-  if (step.joined) return step.inRoom ? null
-    : <p>#{bringTo.room} is not among its rooms yet. <a class="pony-link" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a></p>;
+  if (step.unverified || (step.joined && step.inRoom)) return null;
+  if (step.joined) return <a class="pony-link" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a>;
   return <>
     {step.known && <p>Not in {step.sameName ? `this ${bringTo.workspace}, ${new URL(bringTo.back).host},` : bringTo.workspace} yet.</p>}
     <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Let {agent.name} into {bringTo.workspace}</a>
   </>;
 }
 
-function WorkspaceAccess({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: AgentDestination | null | undefined; step: BringStep | null }) {
+function WorkspaceAccess({ agent, bringTo, step, recheck }: { agent: OwnedAgent; bringTo: AgentDestination | null | undefined; step: BringStep | null; recheck: (() => void) | undefined }) {
   if (!agent.workspaces && !bringTo) return null;
   return (
     <div class="home-agent-grant">
       <h4>Workspace access</h4>
       {agent.workspaces && (agent.workspaces.length ? <ul>
-        {agent.workspaces.map(({ id, origin, name, rooms }) => <li key={id + origin}>
-          <p><Glyph shape="check" />{name}, {new URL(origin).host}: approved</p>
-          <p>{rooms.length ? `Rooms: ${rooms.map((room) => "#" + room).join(", ")}` : "No rooms confirmed"}</p>
+        {agent.workspaces.map((workspace) => <li key={workspace.id + workspace.origin}>
+          {workspace.status === "unavailable"
+            ? <p role="status">Couldn’t verify access to {workspace.name}, {new URL(workspace.origin).host}.</p>
+            : <p><Glyph shape="check" />{workspace.name}, {new URL(workspace.origin).host}: approved</p>}
+          {bringTo && step?.joined && workspace === step.match && <p>{step.inRoom ? `Can reach #${bringTo.room}` : `#${bringTo.room} is not among its rooms yet`}</p>}
         </li>)}
       </ul> : <p>No workspace has approved {agent.name}.</p>)}
+      {recheck && agent.workspaces?.some(({ status }) => status === "unavailable") &&
+        <button type="button" class="pony-button" data-kind="ghost" onClick={recheck}>Check again</button>}
       {bringTo && <BringAgent agent={agent} bringTo={bringTo} step={step} />}
     </div>
   );
 }
 
-function AgentList({ agents, bringTo, bringStep, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
+function AgentList({ agents, bringTo, bringStep, recheckWorkspaces, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
   recoveryRef: Ref<HTMLButtonElement>;
 }) {
@@ -184,7 +192,7 @@ function AgentList({ agents, bringTo, bringStep, onAddAgent, onOpenChat, onRecon
                 <p>{runtimeNames[agent.runtime]}</p>
                 {chatId !== undefined && <button type="button" onClick={() => onOpenChat(chatId)}>Open chat</button>}
                 {agent.grants.length === 0 && !agent.workspaces && <p>No workspace access</p>}
-                <WorkspaceAccess agent={agent} bringTo={bringTo} step={bringStep?.(agent) ?? null} />
+                <WorkspaceAccess agent={agent} bringTo={bringTo} step={bringStep?.(agent) ?? null} recheck={recheckWorkspaces} />
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };

@@ -93,6 +93,11 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
       <p class="agent-setup-status" role="status"><Glyph shape="check" />{bringTo.workspace} approved {attempt.agent.name}. #{bringTo.room} is not among its rooms yet.</p>
       <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a>
       <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
+    </> : step.unverified ? <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex. Codex can manage it on your Pony account.</p>
+      <p>Couldn’t verify access to {bringTo.workspace}, {new URL(bringTo.back).host}. This is not a refusal; {bringTo.workspace} did not answer.</p>
+      {actions.recheckWorkspaces && <button type="button" class="pony-button" data-kind="primary" onClick={actions.recheckWorkspaces}>Try again</button>}
+      <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
     </> : !step.supported ? <>
       <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex. Codex can manage it on your Pony account.</p>
       <p>Workspace access is not available yet.</p>

@@ -5,7 +5,7 @@ name: d90-wide
 # only. Baseline d6610cf beside this branch. Nothing is deployed or sent.
 on:
   push:
-    branches: [nob/d90-pony-review]
+    branches: [nob/d90-pony-review, nob/d90-inventory-status]
     paths:
       - web/**
       - docs/index.html

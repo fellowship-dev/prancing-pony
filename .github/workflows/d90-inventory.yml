@@ -5,7 +5,7 @@ name: d90-inventory
 # and room; duplicate names in both orders; a missing id stays unverified. Nothing is deployed.
 on:
   push:
-    branches: [nob/d90-pony-review]
+    branches: [nob/d90-pony-review, nob/d90-inventory-status]
 
 permissions:
   contents: read
