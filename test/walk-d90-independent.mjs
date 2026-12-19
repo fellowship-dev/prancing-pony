@@ -57,7 +57,7 @@ export async function inspectD90({ inn, innOrigin, accountOrigin, width, mobile,
   if (proposal) {
     await inn.until(logoReady(homeRail + " img"), "workspace Home rail logo");
     await inn.tap(select(homeRail));
-    await inn.until(`location.origin === ${JSON.stringify(accountOrigin)} && ${shown(home)}`, "the Home rail link navigates to fixture Home");
+    await inn.until(`location.origin === ${JSON.stringify(accountOrigin)} && !!${select(home)}`, "the Home rail link navigates to fixture Home");
     if (mobile) await inn.tap(select("#roomsBtn"));
     await inn.until(logoReady(home + " img"), "Home's own logo after opening menu");
     await inn.shot(`${width}-home-open-menu`);

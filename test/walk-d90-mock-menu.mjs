@@ -41,8 +41,11 @@ for (const ref of ["baseline", "proposal"]) {
         const img = document.querySelector('#inns button[aria-label="Home"] img');
         if (!img?.complete || !img.naturalWidth || !img.src.startsWith("data:image/svg+xml")) return false;
         const {x,y,width,height} = img.getBoundingClientRect();
-        return document.elementFromPoint(x+width/2,y+height/2)?.closest('#inns button[aria-label="Home"]') !== null;
+        return x >= 0 && x + width <= innerWidth && !!document.elementFromPoint(x+width/2,y+height/2)?.closest('#inns button[aria-label="Home"]');
       })()`);
+      await run(`Promise.allSettled(document.getAnimations()
+        .filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime))
+        .map(animation => animation.finished)).then(() => true)`);
       await shot(`${ref}-${width}-mock-home-menu`);
       console.log(`ok ${ref} ${width}px rendered Home rail logo after real menu click`);
     }
