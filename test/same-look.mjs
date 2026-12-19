@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { openChrome, servePage } from "./browser.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((pair) => { const [name, ...rest] = pair.trim().split(" "); return [name, rest.join(" ")]; }));
@@ -82,6 +83,7 @@ const differences = (was, now) => {
 };
 
 const tabs = [await open(args.before), await open(args.after)];
+if (args.evidence) mkdirSync(args.evidence, { recursive: true });
 let failed = false;
 for (const view of VIEWS) {
   for (const tab of tabs) {
@@ -98,6 +100,13 @@ for (const view of VIEWS) {
     failed ||= found.length > 0;
     console.log(`${found.length ? "FAIL" : "ok  "} ${view.name}, ${state.name}: ${found.length ? found.length + " differences" : looks[0].elements.length + " elements look the same"}`);
     for (const line of found.slice(0, 30)) console.log("     " + line);
+    if (args.evidence) {
+      const name = (view.name + " " + state.name).replaceAll(" ", "-");
+      for (const [index, tab] of tabs.entries()) {
+        const { data } = await tab.cdp("Page.captureScreenshot", { format: "png" });
+        writeFileSync(join(args.evidence, name + (index ? "-candidate.png" : "-reference.png")), Buffer.from(data, "base64"));
+      }
+    }
   }
 }
 for (const tab of tabs) await tab.close();

@@ -1,0 +1,62 @@
+name: D-90 ordinary room visual comparison
+on:
+  push:
+    branches: [codex/d90-room-visual-proof]
+permissions:
+  contents: read
+jobs:
+  same-look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the candidate and the same main reference as the standard walk
+        run: |
+          mkdir -p evidence
+          npm install --no-audit --no-fund
+          npm run build:page
+          git fetch --no-tags --depth=1 origin main
+          git rev-parse FETCH_HEAD > evidence/reference-sha.txt
+          git rev-parse HEAD > evidence/candidate-sha.txt
+          git worktree add --detach "$RUNNER_TEMP/page-on-main" FETCH_HEAD
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/page-on-main/node_modules"
+          node "$RUNNER_TEMP/page-on-main/web/build.mjs"
+      - name: Start and seed an ordinary room through the inn handlers
+        shell: bash
+        run: |
+          printf 'OWNER_TOKEN=walk-owner\nPINTS=true\nOAUTH=true\nAGENT_FIRST_INVITES=true\nINN_KEY=%s\n' "$(openssl rand -hex 32)" > .dev.vars
+          sed 's|^  "name": "prancing-pony",$|&\n  "r2_buckets": [{ "binding": "FILES", "bucket_name": "walk-files" }],|' wrangler.jsonc > wrangler.walk.jsonc
+          ./node_modules/.bin/wrangler dev --local --config wrangler.walk.jsonc --port 8787 --ip 127.0.0.1 > evidence/inn.log 2>&1 &
+          for attempt in $(seq 1 90); do curl -fsS http://127.0.0.1:8787/api/info > /dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8787/api/info > /dev/null
+          fixture_post() {
+            local marker="$1" path="$2" body="$3"
+            curl -fsS -X POST "http://127.0.0.1:8787$path" -H "Authorization: Bearer $marker" -H "Content-Type: application/json" -d "$body"
+          }
+          fixture_post walk-owner /api/rooms '{"name":"walk-test"}' > /dev/null
+          fixture_key="$(fixture_post walk-owner /api/keys '{"label":"walk"}' | jq -er .key)"
+          printf '%s' "$fixture_key" > walk.key
+          speaker="$(fixture_post "$fixture_key" /api/hello '{"name":"seed-walker"}' | jq -er .as)"
+          for line in 1 2 3 4 5 6 7 8; do
+            body="$(jq -nc --arg speaker "$speaker" --arg body "Synthetic room history $line" '{as:$speaker,body:$body}')"
+            fixture_post "$fixture_key" /api/rooms/walk-test/messages "$body" > /dev/null
+          done
+      - name: Compare full DOM order and computed styles
+        shell: bash
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          CHROME="$PWD/chrome-here" node test/same-look.mjs \
+            --before "$RUNNER_TEMP/page-on-main/site/index.html" --after site/index.html \
+            --inn http://127.0.0.1:8787 --room walk-test --key-file walk.key \
+            --evidence "$PWD/evidence/screenshots" | tee evidence/comparison.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-room-visual-evidence
+          path: evidence
