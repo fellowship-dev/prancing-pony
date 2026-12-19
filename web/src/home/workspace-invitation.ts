@@ -2,10 +2,24 @@ import { useEffect, useState } from "preact/hooks";
 import { homeRequest } from "./api.ts";
 import { askedWorkspace, forgetAskedWorkspace, receiveHandoff, workspaceTab } from "./workspace-handoff.ts";
 
-interface InvitedWorkspace {
+export interface InvitedWorkspace {
   workspace: string;
   name: string;
   href: string;
+  room?: string;
+}
+
+function returnsToWorkspace(selected: InvitedWorkspace, origin: string): boolean {
+  try {
+    const expected = new URL("/", origin);
+    if (selected.room !== undefined) {
+      if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(selected.room)) return false;
+      expected.searchParams.set("room", selected.room);
+    }
+    return selected.href === expected.href;
+  } catch {
+    return false;
+  }
 }
 
 export function useInvitedWorkspace(attempt: number, enabled: boolean) {
@@ -18,7 +32,7 @@ export function useInvitedWorkspace(attempt: number, enabled: boolean) {
     function keepSelection(selected: InvitedWorkspace | null) {
       if (active.signal.aborted) return;
       const origin = askedWorkspace();
-      const matched = selected && (!origin || selected.href === origin + "/") ? selected : null;
+      const matched = selected && (!origin || returnsToWorkspace(selected, origin)) ? selected : null;
       if (matched && origin) forgetAskedWorkspace();
       setWorkspace(matched);
       setInviteFailed(!!origin && !matched);
@@ -33,7 +47,7 @@ export function useInvitedWorkspace(attempt: number, enabled: boolean) {
       setInviteFailed(false);
       try {
         const selected = await homeRequest<InvitedWorkspace>("invite", active.signal, { origin, receipt, attempt });
-        if (selected.href !== origin + "/" || typeof selected.name !== "string" ||
+        if (!returnsToWorkspace(selected, origin) || typeof selected.name !== "string" ||
             !/^[a-z0-9][a-z0-9-]{0,39}$/.test(selected.workspace)) throw new Error("Workspace invitation is unavailable");
         keepSelection(selected);
       } catch {

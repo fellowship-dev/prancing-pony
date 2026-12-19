@@ -132,6 +132,12 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).inviteAttempt(request, origin, workspace, attempt);
   }
 
+  async roomInviteAttempt(request: Request, workspace: string, origin: string, receiptHash: string): Promise<string | null> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN) return null;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).roomInviteAttempt(request, workspace, origin, receiptHash);
+  }
+
   async workspaceLinkAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<{ attemptHash: string; accountHash: string } | null> {
     const env: HomeEnv = this.env;
     if (!workspaceLinkOpen(env, request) || request.method !== "POST") return null;
@@ -277,6 +283,11 @@ export class HomeAccountDirectory extends DurableObject {
     const session = await this.#accounts?.authenticate(request);
     if (!session) return null;
     return sha256(JSON.stringify(["home-invite-v1", session.accountId, origin, workspace, attempt]));
+  }
+
+  async roomInviteAttempt(request: Request, workspace: string, origin: string, receiptHash: string): Promise<string | null> {
+    if (!enabled(this.env) || !/^[0-9a-f]{64}$/.test(receiptHash)) return null;
+    return await this.#accounts?.roomInviteAttempt(request, workspace, origin, receiptHash) ?? null;
   }
 
   async workspaceLinkAttempt(request: Request, origin: string, workspace: string, attempt: string): Promise<{ attemptHash: string; accountHash: string } | null> {

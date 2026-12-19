@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import connector from "../connector/src/index.ts";
-import { WorkspaceHomeInvites } from "../src/index.ts";
+import connector, { ConnectorDirectory } from "../connector/src/index.ts";
+import worker, { WorkspaceHomeInvites } from "../src/index.ts";
 import { HomeBrowserService, HomeAccountDirectory } from "../home/worker.ts";
 import { sha256 } from "../src/records.ts";
 import { makeEnv, namespace, OWNER, serverOn } from "./inn.mjs";
@@ -9,20 +9,20 @@ import { makeEnv, namespace, OWNER, serverOn } from "./inn.mjs";
 const homeOrigin = "https://app.prancingpony.chat";
 const teamOrigin = "https://pony.test";
 
-function fixture() {
+function fixture(atHome = homeOrigin) {
   const letters = [];
   const home = makeEnv({
-    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: homeOrigin, HOME_ACCOUNT_KEY: "29".repeat(32),
+    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: atHome, HOME_ACCOUNT_KEY: "29".repeat(32),
     HOME_EMAIL: { async send(letter) { letters.push(letter); return { messageId: "fixture" }; } },
     HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test",
   });
   home.HOME_ACCOUNTS = namespace(HomeAccountDirectory, home);
-  const team = makeEnv({ ROOM_INVITES: "true", HOME_INVITE_ORIGIN: homeOrigin });
+  const team = makeEnv({ ROOM_INVITES: "true", HOME_INVITE_ORIGIN: atHome });
   const teamCall = serverOn(team);
   const teamDirectory = team.DIRECTORY.get("directory");
   const workspaceInvites = new WorkspaceHomeInvites({}, team);
   const edge = {
-    HOME_ENABLED: "true", CONNECTOR_ORIGIN: homeOrigin, HOME_BROWSER: new HomeBrowserService({}, home),
+    HOME_ENABLED: "true", CONNECTOR_ORIGIN: atHome, HOME_BROWSER: new HomeBrowserService({}, home),
     CONNECTOR_WORKSPACES: {
       team: { name: "Team", origin: teamOrigin, binding: "INN_TEAM", home_invite_binding: "INN_TEAM_HOME" },
       other: { name: "Other", origin: "https://other.example.test", binding: "INN_TEAM", home_invite_binding: "INN_TEAM_HOME" },
@@ -30,7 +30,7 @@ function fixture() {
     INN_TEAM: { fetch() { throw new Error("unexpected workspace HTTP request"); } },
     INN_TEAM_HOME: workspaceInvites,
   };
-  const homeCall = (path, cookie, body, origin = homeOrigin) => connector.fetch(new Request(homeOrigin + "/api/home/" + path, {
+  const homeCall = (path, cookie, body, origin = atHome) => connector.fetch(new Request(atHome + "/api/home/" + path, {
     method: body ? "POST" : "GET",
     headers: {
       origin, "content-type": "application/json", "cf-connecting-ip": "203.0.113.9",
@@ -206,4 +206,75 @@ test("only a successful standard workspace redemption issues a Home receipt", as
 
   delete team.HOME_INVITE_ORIGIN;
   assert.equal((await redeem((await make({ uses: 2 })).code, "disabled")).data.home, undefined);
+});
+
+test("staging binds a room pass to its exact inn and verified Home session", async () => {
+  const stage = "https://app-stage.prancingpony.chat";
+  const westOrigin = "https://other.example.test";
+  const world = fixture(stage);
+  const { cookie } = await world.signIn("review-owner@example.test");
+  world.edge.HOME_PLUGIN_CONNECT = "true";
+  world.edge.DIRECTORY = namespace(ConnectorDirectory, world.edge);
+
+  const inventory = (browser, origin) => connector.fetch(new Request(stage + "/workspaces/agents", {
+    headers: { accept: "application/json", ...(browser && { cookie: browser }), ...(origin && { origin }) },
+  }), world.edge);
+  assert.equal((await inventory()).status, 401);
+  const empty = await inventory(cookie);
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), { connections: [], setup: null });
+  const crossOrigin = await inventory(cookie, teamOrigin);
+  assert.equal(crossOrigin.status, 403);
+  assert.equal(crossOrigin.headers.get("access-control-allow-origin"), null);
+  const ownerReview = (suffix) => connector.fetch(new Request(stage + "/workspaces/owner-review" + suffix, {
+    headers: { cookie },
+  }), world.edge);
+  assert.equal((await ownerReview("")).status, 200);
+  assert.equal((await ownerReview("?workspace=team&room=review")).status, 404);
+
+  const west = makeEnv({ ROOM_INVITES: "true", HOME_INVITE_ORIGIN: stage });
+  const callWest = serverOn(west, {
+    fetch(request, env) {
+      return worker.fetch(new Request(new URL(new URL(request.url).pathname, westOrigin), request), env);
+    },
+  });
+  world.edge.INN_OTHER_HOME = new WorkspaceHomeInvites({}, west);
+  world.edge.CONNECTOR_WORKSPACES.other.home_invite_binding = "INN_OTHER_HOME";
+  for (const [call, name] of [[world.teamCall, "east-reader"], [callWest, "west-reader"]]) {
+    assert.equal((await call("POST", "/api/rooms", OWNER, { name: "review", visibility: "private" })).status, 201);
+    const invite = await call("POST", "/api/invites", OWNER, { uses: 1, only: "review" });
+    assert.equal(invite.status, 201);
+    const room = await call("POST", "/api/invites/redeem", null, { code: invite.data.code, name, continue_home: true });
+    assert.equal(room.status, 201);
+    assert.equal(room.data.only, "review");
+    assert.equal(room.data.home?.room, "review");
+    assert.equal((await call("GET", "/api/rooms/review/messages", room.data.key)).status, 200);
+    const origin = call === callWest ? westOrigin : teamOrigin;
+    const other = origin === teamOrigin ? westOrigin : teamOrigin;
+    const attempt = "a".repeat(64);
+    assert.equal((await world.complete(cookie, attempt, room.data.home.receipt, other)).status, 409);
+    assert.equal((await world.complete(null, attempt, room.data.home.receipt, origin)).status, 401);
+    const selected = await world.complete(cookie, attempt, room.data.home.receipt, origin);
+    assert.equal(selected.status, 200);
+    assert.deepEqual(await selected.json(), {
+      workspace: origin === teamOrigin ? "team" : "other", name: origin === teamOrigin ? "Team" : "Other",
+      href: origin + "/?room=review", room: "review",
+    });
+    const sameAccount = await world.signIn("review-owner@example.test");
+    assert.equal((await world.complete(sameAccount.cookie, attempt, room.data.home.receipt, origin)).status, 409);
+    assert.deepEqual(await (await world.homeCall("invite", sameAccount.cookie)).json(), { selection: null });
+  }
+  west.DIRECTORY.get("directory").sql.exec("UPDATE home_invite_receipts SET expires_at = 0");
+  assert.deepEqual(await (await world.homeCall("invite", cookie)).json(), { selection: null });
+
+  const standard = await world.redeem(await world.invite(), "standard-reader");
+  assert.equal(standard.data.home.origin, stage);
+  const attempt = "a".repeat(64);
+  assert.equal((await world.complete(cookie, attempt, standard.data.home.receipt, westOrigin)).status, 409);
+  const continued = await world.complete(cookie, attempt, standard.data.home.receipt);
+  assert.equal(continued.status, 200);
+  assert.deepEqual(await continued.json(), { workspace: "team", name: "Team", href: teamOrigin + "/" });
+  assert.deepEqual(await (await world.homeCall("invite", cookie)).json(), {
+    selection: { workspace: "team", name: "Team", href: teamOrigin + "/" },
+  });
 });

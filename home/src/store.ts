@@ -38,6 +38,7 @@ export interface HomeInviteSelection {
   origin: string;
   receiptHash: string;
   attemptHash: string;
+  room?: string;
 }
 
 export interface HomeWorkspaceLink {

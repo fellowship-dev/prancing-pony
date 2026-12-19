@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
+import { WorkspaceHomeInvites } from "../src/index.ts";
 import { STAGING_CLIENT } from "../connector/src/workspaces.ts";
 import { homeServiceFixture } from "./fixtures/home-service.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
@@ -26,7 +27,7 @@ test("staging binds consent, room access and cleanup to the exact owned installa
     east: { name: "Review workspace", origin: east, binding: "INN_EAST" },
     west: { name: "Review workspace", origin: west, binding: "INN_WEST" },
   };
-  const inn = await innThatSignsIn({ OAUTH_WING: "true" });
+  const inn = await innThatSignsIn({ OAUTH_WING: "true", ROOM_INVITES: "true", HOME_INVITE_ORIGIN: stage });
   assert.equal((await inn.call("POST", "/api/rooms", OWNER, { name: "restricted", visibility: "private" })).status, 201);
   const { data: { key: reader } } = await inn.call("POST", "/api/keys", OWNER, { label: "review-reader", rooms: ["stable"] });
   const { data: person } = await inn.call("POST", "/api/hello", reader, { name: "review-reader" });
@@ -50,6 +51,8 @@ test("staging binds consent, room access and cleanup to the exact owned installa
     return answer;
   } };
   edge.INN_WEST = { fetch() { assert.fail("An unrelated workspace must never receive the agent's request"); } };
+  edge.CONNECTOR_WORKSPACES.east.home_invite_binding = "INN_EAST_INVITE";
+  edge.INN_EAST_INVITE = new WorkspaceHomeInvites({}, inn.env);
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const store = edge.DIRECTORY.get("directory");
   const storage = store.ctx.storage;
@@ -132,8 +135,9 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   assert.equal((await send("/workspaces/connect", { cookie: agent.cookie, form: { installation: agent.installation, workspace: "east" } })).status, 400);
   assert.doesNotMatch(await (await send("/workspaces", { cookie: agent.cookie })).text(), new RegExp(agent.installation));
 
-  async function openAtInn() {
-    const started = await start(owner.cookie);
+  async function openAtInn(roomFields) {
+    const started = roomFields ? await send(review + "/room", { cookie: owner.cookie, form: { ...form, ...roomFields } })
+      : await start(owner.cookie);
     assert.equal(started.status, 303);
     const browser = started.headers.get("set-cookie").split(";")[0];
     const url = new URL(started.headers.get("location"));
@@ -180,8 +184,8 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   );
   await assertManagementOnly();
 
-  async function approveAtInn(name) {
-    const waiting = await openAtInn();
+  async function approveAtInn(name, roomFields) {
+    const waiting = await openAtInn(roomFields);
     const invite = await inn.invitation();
     const accepted = await approve(inn.env, {
       request: waiting.request, invitation: invite.code, name,
@@ -241,11 +245,47 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 0, failed: 1 });
   await assertManagementOnly();
 
-  const accepted = await approveAtInn("fixture-east-agent");
+  const roomReview = review + "/room";
+  async function roomReceipt(room, suffix) {
+    const invite = await inn.call("POST", "/api/invites", OWNER, { only: room, uses: 1 });
+    const joined = await knock(inn.env, "POST", "/api/invites/redeem", {
+      at: east, body: { code: invite.data.code, name: "fixture-person-" + suffix, continue_home: true },
+    });
+    assert.equal(joined.status, 201);
+    const { receipt } = (await joined.json()).home;
+    const verified = await send("/api/home/invite", {
+      cookie: owner.cookie, payload: { origin: east, receipt, attempt: "f".repeat(64) },
+    });
+    assert.equal(verified.status, 200);
+    assert.equal((await verified.json()).href, east + "/?room=" + room);
+    const reviewPage = await send(roomReview, { cookie: owner.cookie });
+    assert.equal(reviewPage.status, 200);
+    const html = await reviewPage.text();
+    assert.doesNotMatch(html, /west\.pony\.test/);
+    return { receipt: field(html, "receipt") };
+  }
+
+  const initialRoom = await roomReceipt("stable", "cancel");
+  assert.equal((await send(roomReview, { cookie: owner.cookie, form: { ...form, receipt: "0".repeat(64) } })).status, 404);
+  const invitedAtInn = await openAtInn(initialRoom);
+  const declined = await knock(inn.env, "POST", "/oauth/approve", {
+    at: east, origin: east, body: { request: invitedAtInn.request, deny: true },
+  });
+  const declinedBack = new URL((await declined.json()).redirect);
+  await roomReceipt("restricted", "other");
+  const roomCancelled = await send(declinedBack.pathname + declinedBack.search, {
+    cookie: invitedAtInn.browser + "; " + owner.cookie,
+  });
+  assert.equal(roomCancelled.status, 200);
+  assert.match(await roomCancelled.text(), /href="https:\/\/east\.pony\.test\/\?room=stable"/);
+  await assertManagementOnly();
+
+  const accepted = await approveAtInn("fixture-east-agent", await roomReceipt("stable", "success"));
+  await roomReceipt("restricted", "last");
   assert.equal((await send(accepted.back, { cookie: opened.browser + "; " + other.cookie })).status, 400);
   const success = await send(accepted.back, { cookie: accepted.cookie });
   assert.equal(success.status, 303);
-  assert.equal(success.headers.get("location"), review);
+  assert.equal(success.headers.get("location"), east + "/?room=stable");
   assert.equal((await send(accepted.back, { cookie: accepted.cookie })).status, 400);
   assert.equal(linked(), 1);
   const names = (await rpc(agent.marker, "tools/list")).result.tools.map(({ name }) => name);

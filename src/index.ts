@@ -30,6 +30,21 @@ export class WorkspaceHomeInvites extends WorkerEntrypoint {
     return this.#check(receiptHash, attemptHash, homeOrigin, workspaceOrigin, true);
   }
 
+  async consumeRoom(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<string | null> {
+    if (!OPAQUE.test(receipt)) return null;
+    return this.#roomReceipt(await sha256(receipt), attemptHash, homeOrigin, workspaceOrigin, false);
+  }
+
+  async resumeRoom(receiptHash: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<string | null> {
+    return this.#roomReceipt(receiptHash, attemptHash, homeOrigin, workspaceOrigin, true);
+  }
+
+  #roomReceipt(receiptHash: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string, alreadyBound: boolean): Promise<string | null> {
+    if (homeOrigin !== "https://app-stage.prancingpony.chat" || !this.#servesAccountsAt(homeOrigin) ||
+        !OPAQUE.test(receiptHash) || !OPAQUE.test(attemptHash)) return Promise.resolve(null);
+    return this.#directory().roomFromHomeInvite(receiptHash, attemptHash, workspaceOrigin, alreadyBound);
+  }
+
   async reviewAccountLink(receipt: string, attemptHash: string, homeOrigin: string, workspaceOrigin: string): Promise<HomeLinkAnswer | null> {
     if (!this.#servesAccountsAt(homeOrigin) || !OPAQUE.test(receipt) || !OPAQUE.test(attemptHash)) return null;
     return this.#directory().reviewHomeAccountLink(await sha256(receipt), attemptHash, workspaceOrigin);

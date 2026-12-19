@@ -2,7 +2,7 @@ import { browserOf, fieldsOf, isHomeAccountPath, UNAVAILABLE } from "../../home/
 import { Refused } from "../../start/src/http.ts";
 import { SENDER_NAME } from "../../start/src/mail.ts";
 import { TOOLS } from "../../src/actions.ts";
-import { directory } from "../../src/chat/caller.ts";
+import { directory, ROOM_NAME } from "../../src/chat/caller.ts";
 import { INSTRUCTIONS } from "../../src/mcp.ts";
 import { askToSignIn, discoveryDocument, formOf, randomHex, saidOnceIn, SCOPE, signInChallenge, signInDoor } from "../../src/oauth.ts";
 import { HttpError, sha256 } from "../../src/records.ts";
@@ -10,7 +10,7 @@ import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./direct
 import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { accountWorkspaces, WORKSPACE_LINKS } from "./workspace-links.ts";
 import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaceReviewHome, workspaces } from "./workspaces.ts";
-import type { ConnectorEnv } from "./workspaces.ts";
+import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 export { ConnectorDirectory };
 
@@ -22,6 +22,7 @@ const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
 const AGENT_CONNECTIONS = "/workspaces/agents";
 const OWNER_WORKSPACE_REVIEW = "/workspaces/owner-review";
+const OWNER_ROOM_REVIEW = "/workspaces/owner-review/room";
 const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
@@ -423,22 +424,31 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
   const owner = await home.connectOwner(new Request(url, { method: request.method, headers: request.headers }));
   if (!owner) return page("Review workspace consent", paragraph("Sign in to your Pony account to review workspace consent.")
     + link("/home?pane=agents", "Open My Agents"), 401);
+  const roomReview = url.pathname === OWNER_ROOM_REVIEW;
+  const invitation = roomReview ? await resumeHomeInvite(request, env, url) : null;
+  if (roomReview && !invitation?.room) {
+    return page("Workspace access", paragraph("This room invitation is unavailable.") + link("/home?pane=agents", "Back to My Agents"), 404);
+  }
   const store = current(env);
   const agents = (await store.agentConnections(owner.accountId)).filter(({ installation, status }) =>
     status === "connected" && !owner.seatLinks.some((seat) => seat.installation === installation));
-  const routes = workspaces(env);
+  const routes = invitation ? [invitation.selected] : workspaces(env);
   const title = "Workspace access";
-  const back = link("/home?pane=agents", "Back to My Agents");
+  const back = invitation?.room ? link(invitedWorkspace(invitation.selected, invitation.room).href, "Back to room")
+    : link("/home?pane=agents", "Back to My Agents");
   if (!posting) {
     const content = await Promise.all(agents.map(async ({ installation, name }) => {
-      const granted = await store.ownerWorkspaceReadback(installation, owner.accountId);
+      const granted = (await store.ownerWorkspaceReadback(installation, owner.accountId))
+        .filter(({ id, origin }) => routes.some((route) => route.id === id && route.origin === origin));
       const approved = granted.map(({ id, origin, name, nick, rooms }) => heading(name)
         + paragraph(id + " · " + origin + " · @" + nick)
         + paragraph(rooms === null ? "Couldn’t verify room access just now."
           : rooms.length ? "Can reach " + rooms.map((room) => "#" + room).join(", ") + "." : "The inn reports no accessible rooms.")
         + form(OWNER_WORKSPACE_REVIEW, { installation, workspace: id, origin, action: "remove" }, "Remove " + name)).join("");
       const available = routes.filter(({ id }) => !granted.some((link) => link.id === id))
-        .map(({ id, origin, name }) => form(OWNER_WORKSPACE_REVIEW, { installation, workspace: id, origin },
+        .map(({ id, origin, name }) => form(roomReview ? OWNER_ROOM_REVIEW : OWNER_WORKSPACE_REVIEW, {
+          installation, workspace: id, origin, ...(invitation?.receiptHash && { receipt: invitation.receiptHash }),
+        },
           "Review " + name + " · " + id + " · " + origin)).join("");
       return heading(name) + approved + available;
     }));
@@ -454,8 +464,11 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
   const origin = fields && saidOnceIn(fields, "origin");
   const action = fields && saidOnceIn(fields, "action");
   const removing = action === "remove";
-  if (!fields || [...fields.keys()].length !== (removing ? 4 : 3) || (fields.has("action") && !removing) ||
-      !installation || !workspace || !origin || !agents.some((agent) => agent.installation === installation)) {
+  const receipt = fields && saidOnceIn(fields, "receipt");
+  if (!fields || [...fields.keys()].length !== (removing || roomReview ? 4 : 3) || (fields.has("action") && !removing) ||
+      (roomReview ? receipt !== invitation?.receiptHash : fields.has("receipt")) ||
+      !installation || !workspace || !origin || !agents.some((agent) => agent.installation === installation) ||
+      !routes.some((route) => route.id === workspace && route.origin === origin) || (roomReview && removing)) {
     return page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
   }
   if (removing) {
@@ -466,7 +479,7 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
       : page(title, paragraph("This workspace access is unavailable."), 404);
   }
   const kept = cookieFrom(request), browser = kept || randomHex(32);
-  const next = await store.startOwnerWorkspaceReview(await sha256(browser), owner.accountId, installation, workspace, origin);
+  const next = await store.startOwnerWorkspaceReview(await sha256(browser), owner.accountId, installation, workspace, origin, invitation?.receiptHash);
   return next ? redirect(next, kept ? "" : cookieHeader(browser))
     : page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
 }
@@ -477,7 +490,7 @@ async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Re
   const accountId = await workspaceAccount(request, env, url.origin);
   const kept = await current(env).installations(browser, accountId);
   const workspaceId = saidOnceIn(url.searchParams, "workspace");
-  const invited = workspaceId ? await resumeHomeInvite(request, env, url) : null;
+  const invited = workspaceId ? (await resumeHomeInvite(request, env, url))?.selected : null;
   const preferred = invited?.id === workspaceId ? invited : null;
   if (!installation) {
     const content = kept.length ? kept.map(({ installation: id, app }) => {
@@ -531,9 +544,13 @@ async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<
   const ownerReturn = denied ? !url.searchParams.has("code") : !url.searchParams.has("error");
   const next = valid ? await current(env).finishLink(browser, state, issuer, code, denied, accountId, ownerReturn) : null;
   if (typeof next === "string") return redirect(next);
-  if (next?.kind === "linked") return redirect(OWNER_WORKSPACE_REVIEW);
+  const selected = next?.receiptHash && workspaces(env).find(({ id, origin }) => id === next.id && origin === next.origin);
+  const room = selected && next?.receiptHash && await resumeInvitedRoom(request, env, selected, next.receiptHash);
+  const roomHref = room && selected ? invitedWorkspace(selected, room).href : null;
+  if (next?.kind === "linked") return redirect(roomHref ?? OWNER_WORKSPACE_REVIEW);
   if (next?.kind === "cancelled") {
-    return page("Workspace access", paragraph("Workspace consent was cancelled.") + link(OWNER_WORKSPACE_REVIEW, "Back to workspace access"));
+    return page("Workspace access", paragraph("Workspace consent was cancelled.")
+      + (roomHref ? link(roomHref, "Back to room") : link(OWNER_WORKSPACE_REVIEW, "Back to workspace access")));
   }
   if (next) {
     const cleanup = next.kind === "revoked" ? "The issued inn credential was revoked."
@@ -637,37 +654,57 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
   }
 }
 
-function inviteIdentityRequest(request: Request, url: URL): Request {
+function inviteIdentityRequest(request: Request, url: URL, method = request.method): Request {
   const headers = new Headers();
   for (const field of ["cookie", "origin", "sec-fetch-site"]) {
     const value = request.headers.get(field);
     if (value !== null) headers.set(field, value);
   }
-  return new Request(url.origin + "/api/home/invite", { method: request.method, headers });
+  return new Request(url.origin + "/api/home/invite", { method, headers });
 }
 
-async function resumeHomeInvite(request: Request, env: ConnectorEnv, url: URL) {
+async function resumeInvitedRoom(request: Request, env: ConnectorEnv, selected: Workspace, receiptHash: string): Promise<string | null> {
+  const home = workspaceReviewHome(env);
+  if (!home || !selected.invites) return null;
   try {
-    const kept = await homeBinding(env)?.inviteSelection(inviteIdentityRequest(request, url));
-    if (!kept) return null;
-    const selected = workspaces(env).find(({ id, origin }) => id === kept.workspace && origin === kept.origin);
-    if (!selected?.invites) return null;
-    const valid = await selected.invites.resume(kept.receiptHash, kept.attemptHash, url.origin, selected.origin);
-    return valid ? selected : null;
+    // Read from the authenticated Home session even after the inn's top-level OAuth redirect.
+    const identity = new Request(env.CONNECTOR_ORIGIN + "/api/home/invite", { headers: { cookie: request.headers.get("cookie") ?? "" } });
+    const attempt = await home.roomInviteAttempt(identity, selected.id, selected.origin, receiptHash);
+    const room = attempt && await selected.invites.resumeRoom(receiptHash, attempt, env.CONNECTOR_ORIGIN, selected.origin);
+    return room && ROOM_NAME.test(room) ? room : null;
   } catch {
     return null;
   }
 }
 
-function invitedWorkspace({ id, name, origin }: { id: string; name: string; origin: string }) {
-  return { workspace: id, name, href: origin + "/" };
+async function resumeHomeInvite(request: Request, env: ConnectorEnv, url: URL) {
+  try {
+    const kept = await homeBinding(env)?.inviteSelection(inviteIdentityRequest(request, url, "GET"));
+    if (!kept) return null;
+    const selected = workspaces(env).find(({ id, origin }) => id === kept.workspace && origin === kept.origin);
+    if (!selected?.invites) return null;
+    if (kept.room) {
+      const room = await resumeInvitedRoom(request, env, selected, kept.receiptHash);
+      return room === kept.room ? { selected, room, receiptHash: kept.receiptHash } : null;
+    }
+    const valid = await selected.invites.resume(kept.receiptHash, kept.attemptHash, url.origin, selected.origin);
+    return valid ? { selected } : null;
+  } catch {
+    return null;
+  }
+}
+
+function invitedWorkspace({ id, name, origin }: Workspace, room?: string) {
+  const href = new URL("/", origin);
+  if (room) href.searchParams.set("room", room);
+  return { workspace: id, name, href: href.href, ...(room && { room }) };
 }
 
 async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   if (url.search) return json({ error: "not found" }, 404);
   if (request.method === "GET") {
     const selected = await resumeHomeInvite(request, env, url);
-    return json({ selection: selected ? invitedWorkspace(selected) : null });
+    return json({ selection: selected ? invitedWorkspace(selected.selected, selected.room) : null });
   }
   const home = homeBinding(env);
   if (request.method !== "POST" || !home?.inviteAttempt) return json({ error: "not found" }, 404);
@@ -681,16 +718,30 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
     const selected = workspaces(env).find((workspace) => workspace.origin === origin);
     if (!selected?.invites) return json({ error: "This workspace is unavailable." }, 404);
     const identityRequest = inviteIdentityRequest(request, url);
+    const receiptHash = await sha256(receipt);
     const boundAttempt = await home.inviteAttempt(identityRequest, selected.origin, selected.id, attempt);
     if (!boundAttempt) return json({ error: "Sign in to your account." }, 401);
+    let attemptHash = boundAttempt;
+    let room: string | undefined;
     if (!await selected.invites.consume(receipt, boundAttempt, url.origin, selected.origin)) {
-      return json({ error: "This invitation continuation is no longer available." }, 409);
+      const staging = workspaceReviewHome(env);
+      const roomAttempt = staging && await Promise.resolve()
+        .then(() => staging.roomInviteAttempt(identityRequest, selected.id, selected.origin, receiptHash))
+        .catch(() => null);
+      const verified = roomAttempt && await Promise.resolve()
+        .then(() => selected.invites!.consumeRoom(receipt, roomAttempt, url.origin, selected.origin))
+        .catch(() => null);
+      if (!roomAttempt || !verified || !ROOM_NAME.test(verified)) {
+        return json({ error: "This invitation continuation is no longer available." }, 409);
+      }
+      room = verified;
+      attemptHash = roomAttempt;
     }
     const kept = await home.inviteSelection(identityRequest, {
-      workspace: selected.id, origin: selected.origin, receiptHash: await sha256(receipt), attemptHash: boundAttempt,
+      workspace: selected.id, origin: selected.origin, receiptHash, attemptHash, ...(room && { room }),
     });
     if (!kept) return json({ error: "Sign in to your account." }, 401);
-    return json(invitedWorkspace(selected));
+    return json(invitedWorkspace(selected, room));
   } catch (error) {
     if (error instanceof Refused) return json({ error: error.message }, error.status);
     return json({ error: UNAVAILABLE }, 503);
@@ -841,7 +892,7 @@ export default {
       }
     }
     try {
-      if (url.pathname === OWNER_WORKSPACE_REVIEW && ["GET", "POST"].includes(request.method)) return await reviewOwnerWorkspaces(request, env, url);
+      if ([OWNER_WORKSPACE_REVIEW, OWNER_ROOM_REVIEW].includes(url.pathname) && ["GET", "POST"].includes(request.method)) return await reviewOwnerWorkspaces(request, env, url);
       if (url.pathname === "/mcp" && !url.search) return await mcp(request, env, url.origin);
       if (request.method === "GET") {
         const discovery = discoveryDocument(env, url.origin, url.pathname);

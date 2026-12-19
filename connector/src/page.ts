@@ -67,7 +67,7 @@ export function newAgentForm(request: string, draft: string): string {
 <button class="pony-button" data-kind="primary" type="submit">Review connection</button></form>`;
 }
 
-export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent" | "/workspaces/agent" | "/workspaces/agents" | "/workspaces/home/seat-link" | "/workspaces/owner-review", values: Record<string, string>, label: string, appearance: "primary" | "field" | "quiet" = "quiet"): string {
+export function form(action: "/workspaces/connect" | "/workspaces/revoke" | "/workspaces/home/consent" | "/workspaces/agent" | "/workspaces/agents" | "/workspaces/home/seat-link" | "/workspaces/owner-review" | "/workspaces/owner-review/room", values: Record<string, string>, label: string, appearance: "primary" | "field" | "quiet" = "quiet"): string {
   const fields = Object.entries(values).map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
   const button = appearance === "primary" ? 'class="pony-button" data-kind="primary"' : `class="${appearance}"`;
   return `<form method="post" action="${action}">${fields}<button ${button} type="submit">${escapeHtml(label)}</button></form>`;
