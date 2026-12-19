@@ -9,7 +9,7 @@ export const source = 'Made from The Prancing Pony’s own page and components (
 export const order = ['review', 'door', 'rooms', 'onboarding', 'phone', 'you'];
 
 export const catchup = [
-  'D-90 Pony Review (proposal, nob/d90-pony-review): a room without your agent invites you to bring one; My Agents names the workspace and room, and setup ends back in that room. The approval and the agent’s reply are simulated: the made-up inn plays Codex finishing and rowan-codex answering; no approval page, Codex or agent runs.',
+  'D-90 Pony Review (proposal, nob/d90-pony-review): a room invites you to bring your agent; setup names the workspace and room and ends back there. Approval and reply are simulated.',
   'The phone version is on main switched off (D-89): a stranger’s page is as it was, and rooms shows it. ?phone=1 switches it on for one device, ?phone=0 off again.',
   'Switched on, D-84 is built as decided: below 760 pixels the page is one screen at a time, with Rooms, Agents and You in a bar at the foot.',
   'The app opens on the room list; in a room the bar hides and the top-left button goes back to the list.',
