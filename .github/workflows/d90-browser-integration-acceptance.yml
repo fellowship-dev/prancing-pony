@@ -1,7 +1,7 @@
 name: D-90 configured-origin browser proof
 on:
   push:
-    branches: [codex/d90-integrated-origin-proof, codex/d90-combined-ci-proof]
+    branches: [codex/d90-integrated-origin-proof, codex/d90-combined-ci-proof, codex/d90-workerd-rollback-proof]
 permissions:
   contents: read
 jobs:

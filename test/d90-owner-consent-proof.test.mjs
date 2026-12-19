@@ -49,6 +49,8 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   storage.getAlarm = async () => scheduledAt;
   storage.setAlarm = async (at) => { scheduledAt = at; };
   storage.deleteAlarm = async () => { scheduledAt = null; };
+  let waking;
+  store.ctx.blockConcurrencyWhile = (work) => { waking = work(); return waking; };
   const runAlarm = async () => {
     assert.ok(scheduledAt !== null, "there is a scheduled retry");
     t.mock.timers.tick(Math.max(0, scheduledAt - Date.now()));
@@ -326,6 +328,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   assert.ok(scheduledAt > Date.now());
   edge.DIRECTORY.wakesAs(ConnectorDirectory);
   store = edge.DIRECTORY.get("directory");
+  await waking;
   assert.deepEqual(cleanup(), afterFailure, "the pending revoke survives recreation of the Directory object");
   assert.equal((await rpc("tools/list")).status, 401);
   await runAlarm();

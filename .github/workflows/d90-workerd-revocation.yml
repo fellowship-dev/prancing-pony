@@ -1,7 +1,7 @@
 name: D-90 Workerd revocation proof
 on:
   push:
-    branches: [codex/d90-workerd-revocation-proof, codex/d90-combined-ci-proof]
+    branches: [codex/d90-workerd-revocation-proof, codex/d90-combined-ci-proof, codex/d90-workerd-rollback-proof]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,29 @@ jobs:
         if: always()
         with:
           name: d90-workerd-alarm
+          path: evidence
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - name: Reproduce a rollback past the alarm deadline and roll forward
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/pre-queue" af6cfb9d04f31039ddbcc3c30d44a7f9ac4f6566
+          mkdir evidence
+          D90_PRE_QUEUE_DIR="$RUNNER_TEMP/pre-queue" D90_EVIDENCE="$PWD/evidence/rollback.json" node test/d90-alarm-workerd.mjs
+          test -s evidence/rollback.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-workerd-rollback
           path: evidence
   regression:
     runs-on: ubuntu-latest

@@ -2,7 +2,7 @@ import type { HomeAgentStart, PendingHomeSeatInstallation } from "../../home/wor
 import { Directory, sobrietyOf } from "../../src/directory.ts";
 import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
 import { sha256 } from "../../src/records.ts";
-import { approvalAt, callbackAt, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
+import { approvalAt, callbackAt, d90OwnerProof, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 export const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
@@ -134,6 +134,14 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_recoveries (
       installation TEXT PRIMARY KEY, previousInstallation TEXT NOT NULL
     )`);
+    if (d90OwnerProof(env)) {
+      const retryAt = this.nextRevocationAt();
+      if (retryAt !== null) {
+        const next = Math.min(retryAt, this.nextSobrietyAt() ?? Infinity);
+        // A rollback may have consumed the alarm while retaining its queued work.
+        this.ctx.blockConcurrencyWhile(() => this.armEarlier(Math.max(Date.now() + 1000, next)));
+      }
+    }
   }
 
   bindBrowser(request: string, browser: string): void {
@@ -169,7 +177,7 @@ export class ConnectorDirectory extends Directory {
       WHERE browser = ? AND account = ? ORDER BY rowid DESC LIMIT 1`, browser, account).toArray()[0];
     if (!attempt) return null;
     const { installation: id, app, choice, approved, expires, firstCheckInAt } = attempt;
-    if (this.env.D90_OWNER_PROOF && firstCheckInAt !== null && !this.grantOf(id)?.refresh_hash) return null;
+    if (d90OwnerProof(this.env) && firstCheckInAt !== null && !this.grantOf(id)?.refresh_hash) return null;
     const name = choice ? (JSON.parse(choice) as AgentChoice).name : "";
     const phase = firstCheckInAt !== null ? "managed" : approved < 0 ? "denied"
       : expires <= Date.now() ? "expired" : approved ? "approved" : "approval";
@@ -270,7 +278,7 @@ export class ConnectorDirectory extends Directory {
       if (linked && !await pluginHomeBinding(this.env)?.disconnectSeatLink(account, installation)) return false;
       if (!connection && !linked) return false;
       if (connection) {
-        if (this.env.D90_OWNER_PROOF) await this.disconnectProofAgent(installation);
+        if (d90OwnerProof(this.env)) await this.disconnectProofAgent(installation);
         else {
           this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
           this.endGrantTokens(installation);
@@ -501,20 +509,20 @@ export class ConnectorDirectory extends Directory {
   }
 
   ownerWorkspaceAgent(installation: string, accountId: string) {
-    if (!this.env.D90_OWNER_PROOF || !pluginHomeBinding(this.env) || !accountId) return null;
+    if (!d90OwnerProof(this.env) || !pluginHomeBinding(this.env) || !accountId) return null;
     return this.agentConnections(accountId).find((connection) =>
       connection.installation === installation && connection.status === "connected") ?? null;
   }
 
   private async mayManage(browser: string, installation: string, accountId: string): Promise<boolean> {
-    if (this.env.D90_OWNER_PROOF && this.isAgentConnection(installation)) {
+    if (d90OwnerProof(this.env) && this.isAgentConnection(installation)) {
       return !!this.ownerWorkspaceAgent(installation, accountId);
     }
     return this.owns(browser, installation) && (await this.workspaceAccess([installation], accountId))[0] === true;
   }
 
   private workspaceLock(installation: string, workspace: string): string {
-    return this.env.D90_OWNER_PROOF && this.isAgentConnection(installation)
+    return d90OwnerProof(this.env) && this.isAgentConnection(installation)
       ? installation + ":home-consent" : installation + ":" + workspace;
   }
 
@@ -546,7 +554,7 @@ export class ConnectorDirectory extends Directory {
   }
 
   override async keepTheSobrietyClock() {
-    if (!this.env.D90_OWNER_PROOF) return super.keepTheSobrietyClock();
+    if (!d90OwnerProof(this.env)) return super.keepTheSobrietyClock();
     if (!sobrietyOf(this.env)) return;
     const existing = this.nextSobrietyAt();
     const at = existing ?? Date.now() + HOUR;
@@ -572,7 +580,7 @@ export class ConnectorDirectory extends Directory {
   }
 
   override async alarm() {
-    if (!this.env.D90_OWNER_PROOF) return super.alarm();
+    if (!d90OwnerProof(this.env)) return super.alarm();
     const now = Date.now();
     const sobriety = sobrietyOf(this.env);
     const sobrietyAt = this.nextSobrietyAt();
@@ -810,7 +818,7 @@ export class ConnectorDirectory extends Directory {
             this.sql.exec("DELETE FROM connector_requests WHERE request = ?", waiting.request);
             if (waiting.installation) this.clearHomeStart(waiting.installation);
           } else {
-            const allowed = this.env.D90_OWNER_PROOF && this.isAgentConnection(installation)
+            const allowed = d90OwnerProof(this.env) && this.isAgentConnection(installation)
               ? !!this.ownerWorkspaceAgent(installation, accountId) : this.owns(browser, installation);
             if (!allowed || this.linkOf(installation, route)) return null;
           }

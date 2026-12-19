@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { connectorOrigin, foreignCookie, innOrigin, installation, localAccess, oldOrigin, ownerCookie } from "./fixtures/d90-alarm-values.ts";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true", "Run this proof on a GitHub runner.");
+const preQueue = process.env.D90_PRE_QUEUE_DIR;
+const baseline = "af6cfb9d04f31039ddbcc3c30d44a7f9ac4f6566";
 const fixture = await mkdtemp(join(process.env.RUNNER_TEMP, "d90-workerd-"));
 const saved = JSON.parse(await readFile("connector/wrangler.jsonc", "utf8"));
 const { name, compatibility_date, compatibility_flags, durable_objects, migrations } = saved;
@@ -17,15 +19,54 @@ const hour = 60 * 60_000;
 let runner;
 let log = "";
 
-async function start({ retired = true, pints = true } = {}) {
+async function start({ retired = true, pints = true, mode = "enabled" } = {}) {
+  const legacy = mode === "legacy";
+  const flags = {
+    enabled: { D90_OWNER_PROOF: true },
+    legacy: {},
+    absent: {},
+    false: { D90_OWNER_PROOF: false },
+    "false-string": { D90_OWNER_PROOF: "false" },
+  };
+  assert.ok(Object.hasOwn(flags, mode));
+  if (legacy) {
+    assert.ok(preQueue);
+    // Only timestamp the inherited alarm and read retained rows. The old code owns all behaviour.
+    await writeFile(join(fixture, "legacy.ts"), `
+      import connector, { ConnectorDirectory as Legacy } from ${JSON.stringify(join(preQueue, "connector/src/index.ts"))};
+      export class ConnectorDirectory extends Legacy {
+        async alarm() {
+          await super.alarm();
+          this.sql.exec("INSERT INTO clock(name, at) VALUES ('fixture-legacy-wake', ?)", Date.now());
+        }
+        async fixtureLegacyState() {
+          return {
+            alarmAt: await this.ctx.storage.getAlarm(),
+            firedAt: this.sql.exec("SELECT at FROM clock WHERE name = 'fixture-legacy-wake'").toArray()[0]?.at ?? null,
+            pending: this.sql.exec("SELECT installation, attempts, retry_at FROM connector_agent_revocations ORDER BY installation").toArray(),
+          };
+        }
+      }
+      export default {
+        async fetch(request, env, context) {
+          if (new URL(request.url).pathname === "/fixture/legacy-state") {
+            const store = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
+            return Response.json(await store.fixtureLegacyState());
+          }
+          return connector.fetch(request, env, context);
+        }
+      };
+    `);
+  }
   await save("services.json", {
     name: fixtureName, main: resolve("test/fixtures/d90-alarm-services.ts"), compatibility_date, workers_dev: false,
     durable_objects: { bindings: [{ name: "REVOKES", class_name: "FixtureInn" }] },
     migrations: [{ tag: "v1", new_sqlite_classes: ["FixtureInn"] }],
+    vars: { FIXTURE_ROLLBACK: !!preQueue },
     services: [{ binding: "CONNECTOR", service: name }],
   });
   await save("connector.json", {
-    name, main: resolve("test/fixtures/d90-alarm-connector.ts"), compatibility_date, compatibility_flags,
+    name, main: legacy ? join(fixture, "legacy.ts") : resolve("test/fixtures/d90-alarm-connector.ts"), compatibility_date, compatibility_flags,
     durable_objects, migrations, workers_dev: false,
     vars: {
       CONNECTOR_ORIGIN: connectorOrigin,
@@ -33,7 +74,7 @@ async function start({ retired = true, pints = true } = {}) {
         fixture: { name: "Fixture inn", binding: "INN_FIXTURE", origin: innOrigin },
         ...(retired ? { retired: { name: "Retiring inn", binding: "INN_FIXTURE", origin: oldOrigin } } : {}),
       },
-      D90_OWNER_PROOF: true, HOME_PLUGIN_CONNECT: "true", HOME_ENABLED: "true",
+      ...flags[mode], HOME_PLUGIN_CONNECT: "true", HOME_ENABLED: "true",
       PINTS: String(pints), SOBER_EVERY_HOURS: "1",
     },
     services: [{ binding: "INN_FIXTURE", service: fixtureName }, { binding: "HOME_BROWSER", service: fixtureName, entrypoint: "FixtureOwner" }],
@@ -106,7 +147,86 @@ async function disconnect(which) {
   assert.deepEqual(await mcp(which), { status: 401 });
 }
 
-try {
+async function rollbackProof() {
+  await start();
+  const seed = await read("/fixture/seed");
+  await disconnect("recovering");
+  const waiting = await until(async () => {
+    const checked = await state();
+    return forCase(checked.pending, "recovering")?.attempts === 1 && checked.soberedAt && checked;
+  }, 15_000, "first retry and existing sobriety alarm recorded before rollback");
+  const beforeRollback = await history();
+  assert.deepEqual(beforeRollback.map(({ status }) => status), [503]);
+  assert.ok(waiting.soberedAt >= seed.sobrietyDue);
+  assert.equal(waiting.scheduledAt, forCase(waiting.pending, "recovering").retry_at);
+  await stop();
+
+  // Use the actual old connector with the same SQLite namespace and alarm storage.
+  await start({ mode: "legacy", pints: false });
+  const legacyRead = () => read("/fixture/legacy-state");
+  const rolledBack = await legacyRead();
+  assert.equal(rolledBack.alarmAt, waiting.scheduledAt);
+  assert.deepEqual(rolledBack.pending, waiting.pending);
+  assert.deepEqual(await mcp("recovering"), { status: 401 });
+  const consumed = await until(async () => {
+    const current = await legacyRead();
+    return current.firedAt && current.alarmAt === null && current;
+  }, 75_000, "the pre-queue code consumed the due alarm");
+  assert.ok(consumed.firedAt >= waiting.scheduledAt);
+  assert.deepEqual(consumed.pending, waiting.pending);
+  assert.deepEqual(await history(), beforeRollback);
+  await stop();
+
+  const off = [];
+  for (const mode of ["absent", "false", "false-string"]) {
+    await start({ mode });
+    const inventory = await ownerInventory();
+    assert.equal(Object.hasOwn(inventory, "remoteRevocations"), false);
+    assert.ok(inventory.connections.every((one) => !Object.hasOwn(one, "workspaces")));
+    assert.deepEqual(await mcp("terminal-only"), { status: 200, tools: ["connection_status"] });
+    assert.deepEqual(await mcp("recovering"), { status: 401 });
+    const dormant = await state();
+    assert.equal(dormant.scheduledAt, null);
+    assert.deepEqual(dormant.pending, waiting.pending);
+    assert.equal(dormant.sobrietyDue, waiting.sobrietyDue);
+    assert.deepEqual(await history(), beforeRollback);
+    off.push({ mode, alarmAt: dormant.scheduledAt, pending: dormant.pending.length });
+    await stop();
+  }
+
+  await start();
+  // Neither readiness nor fixture history reaches the connector Durable Object.
+  await delay(2500);
+  const beforeConnectorWake = await history();
+  assert.deepEqual(beforeConnectorWake, beforeRollback);
+  const wokeAt = Date.now();
+  assert.deepEqual(await mcp("recovering"), { status: 401 });
+  const armed = await state();
+  assert.deepEqual(armed.pending, waiting.pending);
+  assert.ok(armed.scheduledAt >= wokeAt && armed.scheduledAt < wokeAt + 5000, "startup rearmed the overdue row");
+  const drained = await until(async () => {
+    const current = await state();
+    return current.pending.length === 0 && current.scheduledAt === waiting.sobrietyDue && current;
+  }, 12_000, "startup recovery completes without another disconnect");
+  assert.equal(drained.soberedAt, waiting.soberedAt);
+  assert.equal(drained.scheduledAt, drained.soberedAt + hour);
+  assert.deepEqual(drained.failed, []);
+  assert.deepEqual(await counts(), { pending: 0, failed: 0 });
+  assert.equal(forCase((await ownerInventory()).connections, "recovering"), undefined);
+  assert.deepEqual(await mcp("recovering"), { status: 401 });
+  assert.deepEqual(await mcp("unrelated"), { status: 200, tools: ["connection_status"] });
+  await delay(2200);
+  const calls = await history();
+  assert.deepEqual(calls.map(({ status }) => status), [503, 200]);
+  const evidence = { legacySHA: baseline, queuedBeforeRollback: waiting.pending, scheduledBeforeRollback: waiting.scheduledAt,
+    legacyAlarmConsumedAt: consumed.firedAt, queuedAfterLegacyAlarm: consumed.pending, off, idleAfterRollForwardMilliseconds: 2500,
+    idleRemoteCalls: beforeConnectorWake, firstConnectorWake: "normal MCP request with the disconnected installation",
+    firstConnectorWakeAt: wokeAt, startupAlarmAt: armed.scheduledAt, calls, terminal: drained };
+  await writeFile(process.env.D90_EVIDENCE, JSON.stringify(evidence, null, 2) + "\n");
+  console.log("Observed pre-queue Workerd consume the alarm and roll-forward startup rearm the retained row.");
+}
+
+async function scheduledRecoveryProof() {
   await start();
   const { sobrietyDue } = await read("/fixture/seed");
   assert.ok((await mcp("recovering")).tools.includes("read"));
@@ -194,6 +314,11 @@ try {
     sobrietyFiredAt: drained.soberedAt, nextSobrietyAt: drained.scheduledAt, terminal };
   await writeFile(process.env.D90_EVIDENCE, JSON.stringify(proof, null, 2) + "\n");
   console.log("Observed real Workerd alarm retries and restart, sobriety scheduling, and token-free terminal state.");
+}
+
+try {
+  if (preQueue) await rollbackProof();
+  else await scheduledRecoveryProof();
 } catch (error) {
   console.error(log);
   throw error;

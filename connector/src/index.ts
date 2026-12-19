@@ -9,7 +9,7 @@ import { HttpError, sha256 } from "../../src/records.ts";
 import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { accountWorkspaces, WORKSPACE_LINKS } from "./workspace-links.ts";
-import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaces } from "./workspaces.ts";
+import { CALLBACK, d90OwnerProof, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -397,10 +397,10 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     const browser = await browserHash(request);
     const setup = browser ? await store.managementSetup(browser, owner.accountId) : null;
     const connections = [...exact, ...regular];
-    return json({ connections: env.D90_OWNER_PROOF ? await Promise.all(connections.map(async (connection) => ({
+    return json({ connections: d90OwnerProof(env) ? await Promise.all(connections.map(async (connection) => ({
       ...connection, workspaces: await store.confirmedAgentWorkspaces(connection.installation, owner.accountId),
     }))) : connections, setup,
-      ...(env.D90_OWNER_PROOF ? { remoteRevocations: await store.remoteRevocationCounts(owner.accountId) } : {}),
+      ...(d90OwnerProof(env) ? { remoteRevocations: await store.remoteRevocationCounts(owner.accountId) } : {}),
     });
   }
   if (!legacyPilot) return redirect(personalAgents);
@@ -435,7 +435,7 @@ async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Re
       : paragraph("Open your agent app and sign in to the Pony connector from this browser.");
     return page("Manage workspaces", (preferred ? paragraph("Selected workspace: " + preferred.name) : "") + content);
   }
-  const managed = env.D90_OWNER_PROOF ? await current(env).ownerWorkspaceAgent(installation, accountId) : null;
+  const managed = d90OwnerProof(env) ? await current(env).ownerWorkspaceAgent(installation, accountId) : null;
   const selected = managed ?? kept.find(({ installation: id }) => id === installation);
   const linked = selected && await current(env).manage(browser, installation, accountId);
   if (!linked) return page("Manage workspaces", paragraph("Open the connection in the browser used to approve it.") + link(MANAGE, "Your connections"), 404);
@@ -460,7 +460,7 @@ async function manageAction(request: Request, env: ConnectorEnv, url: URL): Prom
   const workspace = saidOnceIn(fields, "workspace");
   const installation = saidOnceIn(fields, "installation");
   const accountId = await workspaceAccount(request, env, url.origin);
-  if (env.D90_OWNER_PROOF && installation && await current(env).isAgentConnection(installation) &&
+  if (d90OwnerProof(env) && installation && await current(env).isAgentConnection(installation) &&
       !await current(env).ownerWorkspaceAgent(installation, accountId)) {
     return page("Manage workspaces", paragraph("This connection is unavailable."), 404);
   }
@@ -521,7 +521,7 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
       name: "connection_status", description: "Confirm the Pony owner, agent and scope for this connection.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
     }];
-    const team = env.D90_OWNER_PROOF ? await store.linked(auth.label) : [];
+    const team = d90OwnerProof(env) ? await store.linked(auth.label) : [];
     if (message.method === "tools/list") return rpc(id, { tools: team.length ? [...baseTools, listTool, ...toolSchema] : baseTools });
     if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");
     if (params?.name === "connection_status") {
@@ -564,7 +564,7 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
     return new Response(null, { status: 405, headers: { ...PRIVATE, allow: "GET, HEAD" } });
   }
   const shell = url.pathname === "/home";
-  if (shell && env.D90_OWNER_PROOF && url.searchParams.get("pane") === "agents" && url.searchParams.has("bring")) {
+  if (shell && d90OwnerProof(env) && url.searchParams.get("pane") === "agents" && url.searchParams.has("bring")) {
     const back = URL.parse(saidOnceIn(url.searchParams, "back"));
     const room = saidOnceIn(url.searchParams, "room");
     const configured = back && !back.username && !back.password && back.pathname === "/" &&

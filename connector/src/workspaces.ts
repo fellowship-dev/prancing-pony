@@ -27,6 +27,8 @@ export type ConnectorEnv = Env & {
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
 
+export const d90OwnerProof = (env: ConnectorEnv): boolean => env.D90_OWNER_PROOF === true;
+
 export const homeBinding = (env: ConnectorEnv) =>
   env.HOME_SIGNUP_ONLY !== "true" && env.HOME_ENABLED === "true" ? env.HOME_BROWSER : undefined;
 export const homeAccountBinding = (env: ConnectorEnv) =>

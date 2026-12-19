@@ -15,7 +15,8 @@ export class FixtureInn extends DurableObject {
   async record(which: Case) {
     const seen = await this.ctx.storage.get<{ which: Case; status: number; at: number }[]>("history") ?? [];
     const count = seen.filter((item) => item.which === which).length;
-    const status = which === "recovering" ? [503, 429, 200][Math.min(count, 2)]
+    const sequence = this.env.FIXTURE_ROLLBACK ? [503, 200] : [503, 429, 200];
+    const status = which === "recovering" ? sequence[Math.min(count, sequence.length - 1)]
       : which === "exhausted" ? 503 : 400;
     seen.push({ which, status, at: Date.now() });
     await this.ctx.storage.put("history", seen);
