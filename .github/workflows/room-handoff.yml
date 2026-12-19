@@ -75,3 +75,13 @@ jobs:
             room-handoff-evidence
             ${{ runner.temp }}/inn-package/source-sha
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.width == 390
+        with:
+          name: staging-inn-browser-package
+          path: |
+            ${{ runner.temp }}/inn-package/index.js
+            ${{ runner.temp }}/inn-package/site
+            ${{ runner.temp }}/inn-package/source-sha
+          include-hidden-files: true
+          if-no-files-found: error
