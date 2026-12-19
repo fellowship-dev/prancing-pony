@@ -3,6 +3,15 @@ import { sha256 } from "../../src/records.ts";
 import { cases, connectorOrigin, innOrigin, installation, localAccess, oldOrigin, owner } from "./d90-alarm-values.ts";
 
 export class ConnectorDirectory extends Directory {
+  override async disconnectAgent(...args: Parameters<Directory["disconnectAgent"]>) {
+    try {
+      return await super.disconnectAgent(...args);
+    } catch (error) {
+      console.error("Synthetic disconnect boundary:", error);
+      throw error;
+    }
+  }
+
   async fixtureSeed() {
     const now = Date.now();
     const expiry = now + 30 * 60_000;

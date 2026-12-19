@@ -3,6 +3,7 @@ import { cases, connectorOrigin, foreignCookie, innOrigin, oldOrigin, owner, own
 
 export class FixtureOwner extends WorkerEntrypoint {
   connectOwner(request: Request) {
+    if (request.body !== null) throw new Error("Disconnect streamed the form to the owner binding");
     const cookie = request.headers.get("cookie");
     if (cookie === ownerCookie) return { accountId: owner, seatLinks: [] };
     if (cookie === foreignCookie) return { accountId: "other-owner", seatLinks: [] };

@@ -255,7 +255,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   assert.equal((await send("/workspaces/agents", { cookie: session, form: { installation } })).status, 204);
   assert.equal(forwarded.length, before, "disconnect completed before any remote revoke");
   assert.equal(store.sql.exec("SELECT count(*) AS n FROM connector_links WHERE installation = ?", installation).one().n, 0);
-  assert.deepEqual(await (await send("/workspaces/agents", { cookie: session })).json(), { connections: [], setup: null });
+  assert.deepEqual(await (await send("/workspaces/agents", { cookie: session })).json(), { connections: [], setup: null, remoteRevocations: { pending: 2, failed: 0 } });
   assert.equal((await rpc("tools/list")).status, 401);
   assert.equal((await send(manages, { cookie: session })).status, 404);
   assert.equal((await action("connect", "west")).status, 404);
