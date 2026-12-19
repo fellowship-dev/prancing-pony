@@ -30,7 +30,7 @@ export const regions = {
   review: review({
     'review.room': (see) => !store.home && !listOpen(see) && invite(see, 'bar', 'Bring your agent to the conversation'),
     'review.room_card': (see) => !store.home && !listOpen(see) && invite(see, 'card', 'Bring your agent to the conversation'),
-    'review.rail': (see) => !store.home && listOpen(see) && see.sees('#inns a[aria-label="Home"]'),
+    'review.rail': (see) => !store.home && !!store.menu && see.sees('#inns a[aria-label="Home"]'),
     'review.agents': (see) => home(see) && see.sees('.home-agent-heading h1', 'Bring an agent to Brightwater') && !see.sees('.home-agent-card'),
     'review.loading': (see) => home(see) && see.sees('[role=status]', 'Loading agent connections'),
     'review.retry': (see) => home(see) && see.sees('[role=alert]', 'couldn’t load'),

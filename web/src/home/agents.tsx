@@ -174,7 +174,7 @@ function AgentList({ agents, bringTo, onBring, onAddAgent, onOpenChat, onReconne
           })}
         </ul>
       )}
-      {bringTo && <p class="home-agent-back"><a href={bringTo.back}>Back to #{bringTo.room}</a></p>}
+      {bringTo && <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room}</a></p>}
     </>
   );
 }
