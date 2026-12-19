@@ -9,11 +9,11 @@ import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { STAGING_CLIENT } from "../connector/src/workspaces.ts";
 import { openChrome, tabOpenedAt, withBrowserCommandDeadline } from "./browser.mjs";
 import { homeServiceFixture } from "./fixtures/home-service.mjs";
-import { east } from "./fixtures/room-handoff-package-gateway.mjs";
 import { assetsFrom, namespace } from "./inn.mjs";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 const stage = "https://app-stage.prancingpony.chat";
+const east = "https://review-east.pony.test";
 const out = resolve("room-handoff-evidence");
 const width = Number(process.env.PONY_ROOM_WIDTH);
 assert.ok(width === 360 || width === 390);
@@ -33,6 +33,7 @@ const connectorConfig = join(fixture, "gateway.json");
 const innConfig = join(packageDir, "walk.json");
 writeJSON(connectorConfig, {
   name: "pony-room-handoff-gateway", main: gatewaySource, compatibility_date,
+  vars: { INN_ORIGIN: east },
   services: [{ binding: "INN", service: innName }, { binding: "INVITES", service: innName, entrypoint: "WorkspaceHomeInvites" }],
 });
 writeJSON(innConfig, {
@@ -128,7 +129,10 @@ let phase = "starting the packaged Workerd inn";
 let tab;
 
 try {
-  await wait(async () => (await local("/api/info").catch(() => null))?.ok, phase, 180);
+  await wait(async () => {
+    assert.equal(runtime.exitCode, null, phase);
+    return (await local("/api/info").catch(() => null))?.ok;
+  }, phase, 180);
   await entered("/__walk/client", { clientId: STAGING_CLIENT, name: "Pony staging",
     redirectUris: [stage + "/workspaces/callback"] }, null, 204);
   await entered("/api/rooms", { name: "review", visibility: "private" }, keeper);

@@ -1,9 +1,6 @@
 name: staging room handoff
 
 on:
-  push:
-    branches: [codex/d90-room-handoff-contract-ci]
-    paths: [.github/workflows/room-handoff.yml, src/**, connector/**, home/**, docs/**, web/**, test/**, wrangler.jsonc]
   pull_request:
     paths: [.github/workflows/room-handoff.yml, src/**, connector/**, home/**, docs/**, web/**, test/**, wrangler.jsonc]
 

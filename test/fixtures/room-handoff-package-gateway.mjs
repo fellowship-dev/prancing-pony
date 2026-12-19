@@ -1,5 +1,3 @@
-export const east = "https://review-east.pony.test";
-
 export default {
   async fetch(request, env) {
     const { pathname, search } = new URL(request.url);
@@ -13,6 +11,6 @@ export default {
         default: return new Response(null, { status: 404 });
       }
     }
-    return env.INN.fetch(new Request(east + pathname + search, request));
+    return env.INN.fetch(new Request(env.INN_ORIGIN + pathname + search, request));
   },
 };
