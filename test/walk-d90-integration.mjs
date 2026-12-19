@@ -185,8 +185,12 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
             hittable: el.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
         };
         const log = document.querySelector("#log");
+        const lines = [...log.querySelectorAll(".msg")];
+        const latest = lines.at(-1).getBoundingClientRect();
+        const bounds = log.getBoundingClientRect();
         return { viewport: { width: visualViewport.width, height: visualViewport.height },
-          messages: log.querySelectorAll(".msg").length, historyHeight: log.scrollHeight, historyViewport: log.clientHeight,
+          messages: lines.length, historyHeight: log.scrollHeight, historyViewport: log.clientHeight,
+          latestLineVisible: latest.top >= bounds.top && latest.bottom <= bounds.bottom + 1,
           focused: document.activeElement.id, draft: document.querySelector("#text").value,
           bar: box("#agentInvite"), setup: box("#agentInvite a"), composer: box("#composer"), text: box("#text"), send: box("#send") };
       })()`);
@@ -214,11 +218,21 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
         assert.ok(target.hittable && target.left >= 0 && target.right <= reduced.viewport.width + 1
           && target.top >= 0 && target.bottom <= reduced.viewport.height + 1, label + " remains actionable in the reduced viewport");
       }
+      await main("Input.dispatchMouseEvent", { type: "mouseWheel", x: width / 2, y: 130, deltaX: 0, deltaY: 2000 });
+      await page.until(`(() => {
+        const log = document.querySelector("#log");
+        return log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+      })()`, "scroll to the latest history while the composer stays focused");
+      const scrolled = await measure();
+      assert.equal(scrolled.focused, "text");
+      assert.equal(scrolled.draft, draft);
+      assert.equal(scrolled.latestLineVisible, true);
+      await page.shot("01d-compact-bar-scroll-to-latest-at-reduced-height");
       await page.size();
       await page.run(`${element("#text")}.select(); true`);
       for (const type of ["keyDown", "keyUp"]) await main("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
       await page.until(`${element("#text")}.value === ""`, "clear fixture draft without sending");
-      compactBarLayout = { normal, focused, reduced, keyboard: "viewport resize simulation", draftSent: false };
+      compactBarLayout = { normal, focused, reduced, scrolled, keyboard: "viewport resize simulation", draftSent: false };
     }
 
     const invitation = new URL(await page.run(`${cta}.href`));
