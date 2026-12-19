@@ -23,6 +23,8 @@
   "review.retry": {"*": {"scenario": "review-home-failing", "steps": []}},
   "review.agents": {"*": {"scenario": "review-home", "steps": []}},
   "review.existing": {"*": {"scenario": "review-home-existing", "steps": []}},
+  "review.unrelated": {"*": {"scenario": "review-home-unrelated", "steps": []}},
+  "review.joined_card": {"*": {"scenario": "review-home-joined-card", "steps": []}},
   "review.picker": {"*": {"scenario": "review-home", "steps": [{"do": "click", "control": "button:Connect an agent"}]}},
   "review.approve": {"*": {"scenario": "review-home-approval", "steps": []}},
   "review.declined": {"*": {"scenario": "review-home-denied", "steps": []}},

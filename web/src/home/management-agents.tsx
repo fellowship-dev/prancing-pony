@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { HomeAgents, type AgentAttempt, type AgentSetup, type BringStep, type OwnedAgent } from "./agents.tsx";
+import { HomeAgents, type AgentAttempt, type AgentSetup, type BringStep, type OwnedAgent, type WorkspaceApproval } from "./agents.tsx";
 import { codexConnection } from "./codex-setup.ts";
 import { agentDestination } from "./home.tsx";
 import { AccountWorkspaces } from "./workspaces.tsx";
@@ -8,7 +8,7 @@ const connectionEndpoint = "/workspaces/agents";
 const workspace = { id: "home", name: "Pony account" };
 
 type Progress = { id: string; app: string; name: string; phase: "approval" | "approved" | "denied" | "expired" | "managed" };
-type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean; workspaces?: string[] };
+type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean; workspaces?: WorkspaceApproval[] };
 type Inventory = { connections: Connection[]; setup: Progress | null };
 type View = { runtime: "codex" | "other"; previous: string } | "picker" | "list";
 
@@ -85,7 +85,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
       };
   const agents: OwnedAgent[] = (inventory?.connections ?? []).map((connection) => ({
     id: connection.installation, name: connection.name, runtime: "codex",
-    managementStatus: connection.status, canDisconnect: connection.canDisconnect,
+    managementStatus: connection.status, canDisconnect: connection.canDisconnect, workspaces: connection.workspaces,
     grants: [{ id: "home-management", workspace, status: connection.status === "Connected" ? "connected"
       : connection.status === "Disconnected" ? "disconnected" : "waiting-for-check-in", permissions: [] }],
   }));
@@ -94,9 +94,12 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
     const connections = inventory?.connections ?? [];
     const connection = connections.find(({ installation }) => installation === id) ?? connections.find((one) => one.name === name);
     if (!bringTo || !connection) return null;
+    const approval = connection.workspaces?.find((workspace) => workspace.name === bringTo.workspace);
     return {
       href: "/workspaces?" + new URLSearchParams({ installation: connection.installation }),
-      joined: !!connection.workspaces?.includes(bringTo.workspace),
+      known: !!connection.workspaces,
+      joined: !!approval,
+      inRoom: !!approval?.rooms.includes(bringTo.room),
     };
   }
 

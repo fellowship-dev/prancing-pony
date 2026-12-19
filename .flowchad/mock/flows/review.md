@@ -24,12 +24,14 @@ stateDiagram-v2
     state "review.loading<br/>My Agents, still asking for your agents" as loading
     state "review.retry<br/>My Agents could not load your agents" as retry
     state "review.agents<br/>My Agents, naming the workspace and the room" as agents
-    state "review.existing<br/>An agent of yours, without this workspace" as existing
+    state "review.existing<br/>An agent of yours, no workspace approved" as existing
+    state "review.unrelated<br/>An agent approved for another workspace only (simulated)" as unrelated
+    state "review.joined_card<br/>The card: management, and this workspace approved (simulated)" as joined_card
     state "review.picker<br/>Where does your agent run?" as picker
     state "review.approve<br/>Codex asks to manage the agent (simulated)" as approve
     state "review.declined<br/>Codex approval declined, try again (simulated)" as declined
     state "review.managed<br/>Managed by Codex, not in the workspace yet" as managed
-    state "review.joined<br/>The workspace approved the agent (simulated)" as joined
+    state "review.joined<br/>The workspace approved the agent, the room among its rooms (simulated)" as joined
     state "review.back<br/>Back in the room the person came from" as back
     state "review.replied<br/>The agent answers a mention (simulated reply)" as replied
     state "review.reopened<br/>Opened again: the reply stays, no invitation" as reopened
@@ -39,11 +41,15 @@ stateDiagram-v2
     rail --> loading : Home, then My Agents
     loading --> agents : your agents arrive, none yet
     loading --> existing : your agents arrive
+    loading --> unrelated : your agents arrive, approved elsewhere
+    loading --> joined_card : your agents arrive, approved here
     loading --> retry : they do not
     retry --> loading : Try again
     agents --> picker : Connect an agent
-    existing --> joined : Let the agent into the workspace, approve on its page
+    existing --> joined_card : Let the agent into the workspace, approve on its page
     existing --> existing : decline on the workspace's page
+    unrelated --> joined_card : Let the agent into the workspace, approve on its page
+    joined_card --> back : Back to the room
     picker --> approve : Codex, then Send in Codex
     picker --> agents : Close setup
     approve --> declined : decline in Codex's approval page
@@ -83,12 +89,14 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.loading` | My Agents while your agents are asked for | `web/src/home/agents.tsx` |
 | `review.retry` | Agent connections couldn’t load, Try again | `web/src/home/agents.tsx` |
 | `review.agents` | Bring an agent to Brightwater, Connect an agent, Back to #releases | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
-| `review.existing` | An agent of yours, Not in Brightwater yet, Let rowan-codex into Brightwater (a link to Manage workspaces, in a new tab) | `web/src/home/agents.tsx` |
+| `review.existing` | An agent of yours. Agent management: Codex can manage it on your Pony account, which alone lets it into no workspace or room. Workspace access: none approved, Not in Brightwater yet, Let rowan-codex into Brightwater (Manage workspaces, in a new tab) | `web/src/home/agents.tsx` |
+| `review.unrelated` | Simulated: Workspace access lists Northwind: approved, Rooms: #standup; Not in Brightwater yet, Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
+| `review.joined_card` | Simulated: Workspace access lists Brightwater: approved, Rooms: #releases, and Back to #releases; Agent management stays its own section | `web/src/home/agents.tsx` |
 | `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
 | `review.approve` | Simulated: Codex opens a page that asks to let it manage rowan-codex on your Pony account; this does not let it into Brightwater | `web/src/home/agent-setup-dialog.tsx` |
 | `review.declined` | Simulated decline of Codex's approval: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
 | `review.managed` | rowan-codex is connected to Codex and is not in Brightwater yet: Let rowan-codex into Brightwater, Back to #releases without it | `web/src/home/agent-setup-dialog.tsx`, `web/src/home/management-agents.tsx` |
-| `review.joined` | Simulated confirmation: Brightwater approved rowan-codex, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
+| `review.joined` | Simulated confirmation: Brightwater approved rowan-codex, with #releases among its rooms, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
 | `review.back` | #releases again: your agent can join, mention it with @ | `web/src/agent-invite/invite.tsx` |
 | `review.replied` | The mention and rowan-codex's simulated reply, written by the made-up inn and heard on the open socket | `docs/index.html` |
 | `review.reopened` | The room opened again: the reply is there, the invitation is not | `web/src/agent-invite/invite.tsx` |
@@ -102,11 +110,15 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.rail` | `review.loading` | you: Home, then My Agents |
 | `review.loading` | `review.agents` | Home: your agents arrive, none yet |
 | `review.loading` | `review.existing` | Home: your agents arrive |
+| `review.loading` | `review.unrelated` | Home: your agents arrive, approved for another workspace (simulated) |
+| `review.loading` | `review.joined_card` | Home: your agents arrive, approved here (simulated) |
 | `review.loading` | `review.retry` | Home: they do not |
 | `review.retry` | `review.loading` | you: Try again |
 | `review.agents` | `review.picker` | you: Connect an agent |
-| `review.existing` | `review.joined` | you: Let the agent into the workspace, approve on its page (simulated) |
+| `review.existing` | `review.joined_card` | you: Let the agent into the workspace, approve on its page (simulated) |
 | `review.existing` | `review.existing` | you: decline on the workspace's page; nothing changes |
+| `review.unrelated` | `review.joined_card` | you: Let the agent into the workspace, approve on its page (simulated) |
+| `review.joined_card` | `review.back` | you: Back to the room |
 | `review.picker` | `review.approve` | you: Codex, then Send in Codex |
 | `review.picker` | `review.agents` | you: Close setup |
 | `review.approve` | `review.declined` | you: decline in Codex's approval page |
@@ -123,6 +135,8 @@ first-time person reads a line, replies, and then starts setup without closing a
 The workspace approval runs on pages outside the mockup: the connector's Manage workspaces
 page (`/workspaces?installation=…`, "Approve Brightwater") hands over to the inn's own
 approval page (`docs/authorize.html`, "Let an agent into Brightwater?"). Home reads the
-result only when the inventory names the workspace (`workspaces` on a connection, which the
-inventory does not send yet: until it does, Home never shows an agent as approved). Cancel at any step leaves My Agents as it was: no agent and no
+result only when the inventory names the workspace and its rooms (`workspaces` on a
+connection, each with the rooms the inn confirmed; the inventory does not send it yet, and
+until it does, Home claims no workspace or room either way). Account management and
+workspace access stay separate sections of the card: management alone gives no room. Cancel at any step leaves My Agents as it was: no agent and no
 setup are added (the D-90 synthetic walk, `test/walk-invite-account.mjs --d90`).

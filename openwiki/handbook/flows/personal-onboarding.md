@@ -62,7 +62,7 @@ stateDiagram-v2
     state "review.agents<br/>My Agents names the workspace and room" as agents
     state "review.approve<br/>Codex asks to manage the agent" as approve
     state "review.managed<br/>Managed by Codex, not in the workspace yet" as managed
-    state "review.joined<br/>The workspace approved the agent" as joined
+    state "review.joined<br/>The workspace approved the agent, the room among its rooms" as joined
     state "review.back<br/>Your agent can join this room" as back
     state "review.replied<br/>The agent answers a mention" as replied
     [*] --> room : open a room with no agent of yours there
@@ -85,7 +85,8 @@ stateDiagram-v2
 | `review.agents` | The heading names the workspace. The text names the room to go back to. **Back to #room** returns to the same room. Loading and the retryable error keep that context. |
 | `review.approve` | Codex's approval is named as management of the agent on the Pony account, and says it does not let the agent into the workspace. |
 | `review.managed` | A management-only connection says the agent is not in the workspace yet. The workspace approval is its own step: Manage workspaces, then the inn's existing consent page, in a new tab. Back to the room without it keeps the invitation. Declining there changes nothing. |
-| `review.joined` | Home says the workspace approved the agent, and offers Back to the room, only when the agent inventory names that workspace for the connection. |
+| `review.joined` | Home says the workspace approved the agent, and offers Back to the room, only when the agent inventory names that workspace and that room for the connection. |
+| Agent card | Agent management and Workspace access are separate sections. Management says it alone lets the agent into no workspace or room. Workspace access lists each approved workspace and only the rooms the inventory confirms; approval for another workspace still shows Not in this one yet. Without inventory data it claims neither. |
 | `review.back` | The person lands in the room they left, told the agent may join and how to mention it. |
 | `review.replied` | The agent's reply appears in that room without a reload. Opening the room again shows the reply and no invitation. |
 

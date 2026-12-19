@@ -85,13 +85,17 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
   const step = bringTo && actions.bringStep?.(attempt.agent);
   if (progress.phase === "managed") return !bringTo || !step
     ? <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex.</p>
-    : step.joined ? <>
-      <p class="agent-setup-status" role="status"><Glyph shape="check" />{bringTo.workspace} approved {attempt.agent.name}. It may join #{bringTo.room}.</p>
+    : step.joined && step.inRoom ? <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{bringTo.workspace} approved {attempt.agent.name}, with #{bringTo.room} among its rooms.</p>
       <a class="pony-button" data-kind="primary" href={broughtBack(bringTo)}>Back to #{bringTo.room}</a>
       <p>Mention @{attempt.agent.name} there. Its reply appears in the room.</p>
+    </> : step.joined ? <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{bringTo.workspace} approved {attempt.agent.name}. #{bringTo.room} is not among its rooms yet.</p>
+      <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a>
+      <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
     </> : <>
       <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex. Codex can manage it on your Pony account.</p>
-      <p><strong>{attempt.agent.name} is not in {bringTo.workspace} yet.</strong> {bringTo.workspace} asks for its own approval, in a new tab.</p>
+      <p>{step.known && <strong>{attempt.agent.name} is not in {bringTo.workspace} yet. </strong>}{bringTo.workspace} asks for its own approval, in a new tab.</p>
       <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Let {attempt.agent.name} into {bringTo.workspace}</a>
       <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
     </>;
