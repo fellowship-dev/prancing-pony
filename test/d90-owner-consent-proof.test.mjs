@@ -189,6 +189,13 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     const { data: { key } } = await east.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable", "side-room"] });
     const { data: member } = await east.call("POST", "/api/hello", key, { name: "fixture-owner" });
     assert.equal((await east.call("POST", "/api/rooms/stable/messages", key, { as: member.as, body: "D-90: the blue lantern is lit." })).status, 201);
+    if (Number(process.env.D90_WIDTH) <= 390) {
+      for (let line = 1; line <= 18; line++) {
+        const body = `Room history ${line}. The group discussed the review checklist, upcoming work and what would make the next handoff easier to follow on a phone.`;
+        const saved = await east.call("POST", "/api/rooms/stable/messages", key, { as: member.as, body });
+        assert.equal(saved.status, 201, "seed the long room history");
+      }
+    }
     const { data: westKey } = await west.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable"] });
     await west.call("POST", "/api/hello", westKey.key, { name: "fixture-owner" });
     await walkD90Integration({

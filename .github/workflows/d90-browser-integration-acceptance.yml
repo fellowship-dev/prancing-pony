@@ -1,7 +1,7 @@
 name: D-90 configured-origin browser proof
 on:
   push:
-    branches: [codex/d90-integrated-origin-proof, codex/d90-combined-ci-proof, codex/d90-workerd-rollback-proof, codex/d90-room-visual-proof, codex/d90-live-socket-proof]
+    branches: [codex/d90-integrated-origin-proof, codex/d90-combined-ci-proof, codex/d90-workerd-rollback-proof, codex/d90-room-visual-proof, codex/d90-live-socket-proof, codex/d90-compact-bar-mobile-proof]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        width: [390, 1280]
+        width: ${{ fromJSON(github.ref_name == 'codex/d90-compact-bar-mobile-proof' && '[360,390]' || '[390,1280]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,7 +26,7 @@ jobs:
           npm run build:page
           npm run build:home
       - name: Start the disposable East Workerd inn for live socket delivery
-        if: github.ref_name == 'codex/d90-live-socket-proof'
+        if: github.ref_name == 'codex/d90-live-socket-proof' || github.ref_name == 'codex/d90-compact-bar-mobile-proof'
         shell: bash
         run: |
           mkdir evidence

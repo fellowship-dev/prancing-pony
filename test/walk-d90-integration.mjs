@@ -15,7 +15,7 @@ const control = (selector, label) => `[...document.querySelectorAll(${JSON.strin
 
 export async function walkD90Integration({ edge, origin, east, eastOrigin, west, westOrigin, session, installation, memberKey, tool, data, inventory, ownerReadback, linkWest, setEastOutage, startNewManagement }) {
   const width = Number(process.env.D90_WIDTH);
-  assert.ok([390, 1280].includes(width));
+  assert.ok([360, 390, 1280].includes(width));
   const out = process.env.D90_EVIDENCE;
   mkdirSync(out, { recursive: true });
   const temp = mkdtempSync(join(tmpdir(), "d90-browser-"));
@@ -151,7 +151,8 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
         const { data } = await cdp("Page.captureScreenshot", { format: "png" });
         writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
       };
-      const size = () => cdp("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 800, mobile: width === 390, deviceScaleFactor: 1 });
+      const size = (height = width === 360 ? 800 : width === 390 ? 844 : 800) =>
+        cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile: width <= 390, deviceScaleFactor: 1 });
       const go = (url) => cdp("Page.navigate", { url });
       return { run, until, tap, type, shot, size, go };
     }
@@ -173,6 +174,53 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     assert.equal(await page.run(`${element(".rail-home")}.getAttribute("aria-label")`), "Home");
     await page.shot("01-original-room");
     const cta = control("#agentInvite a", "Set up in My Agents");
+    let compactBarLayout = null;
+    if (width <= 390) {
+      phase = "compact bar with long history and a focused composer";
+      const measure = () => page.run(`(() => {
+        const box = (selector) => {
+          const el = document.querySelector(selector);
+          const { top, bottom, left, right, width, height } = el.getBoundingClientRect();
+          return { top, bottom, left, right, width, height,
+            hittable: el.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
+        };
+        const log = document.querySelector("#log");
+        return { viewport: { width: visualViewport.width, height: visualViewport.height },
+          messages: log.querySelectorAll(".msg").length, historyHeight: log.scrollHeight, historyViewport: log.clientHeight,
+          focused: document.activeElement.id, draft: document.querySelector("#text").value,
+          bar: box("#agentInvite"), setup: box("#agentInvite a"), composer: box("#composer"), text: box("#text"), send: box("#send") };
+      })()`);
+      await page.until(`!!${cta} && document.querySelector("#log").querySelectorAll(".msg").length >= 19`, "compact bar with 19 stored messages");
+      const normal = await measure();
+      await page.shot("01a-compact-bar-long-history");
+      assert.ok(normal.historyHeight > normal.historyViewport, "room history can scroll");
+      assert.ok(normal.setup.hittable, "the bar link remains actionable above the composer");
+      const draft = "Fixture draft for a reduced mobile viewport.";
+      await page.tap(element("#text"));
+      await page.type("#text", draft);
+      const focused = await measure();
+      await page.shot("01b-compact-bar-composer-focused");
+      assert.equal(focused.focused, "text");
+      assert.equal(focused.draft, draft);
+      await page.size(420);
+      await page.until("visualViewport.height <= 421", "simulated reduced viewport");
+      const reduced = await measure();
+      await page.shot("01c-compact-bar-reduced-viewport");
+      assert.equal(reduced.focused, "text");
+      assert.equal(reduced.draft, draft);
+      assert.ok(reduced.historyHeight > reduced.historyViewport && reduced.historyViewport > 0);
+      assert.ok(reduced.bar.bottom <= reduced.composer.top + 1, "bar does not cover the composer");
+      for (const [label, target] of Object.entries({ setup: reduced.setup, text: reduced.text, send: reduced.send })) {
+        assert.ok(target.hittable && target.left >= 0 && target.right <= reduced.viewport.width + 1
+          && target.top >= 0 && target.bottom <= reduced.viewport.height + 1, label + " remains actionable in the reduced viewport");
+      }
+      await page.size();
+      await page.run(`${element("#text")}.select(); true`);
+      for (const type of ["keyDown", "keyUp"]) await main("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+      await page.until(`${element("#text")}.value === ""`, "clear fixture draft without sending");
+      compactBarLayout = { normal, focused, reduced, keyboard: "viewport resize simulation", draftSent: false };
+    }
+
     const invitation = new URL(await page.run(`${cta}.href`));
     assert.equal(invitation.searchParams.get("room"), "stable");
     assert.equal(invitation.searchParams.get("bring_id"), null, "characterize the first missing contract field");
@@ -454,7 +502,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     assert.equal(new URL(await page.run(`${back}.href`)).searchParams.get("brought"), "1");
     await page.shot("15-survivor-readback-after-recovery");
     const report = {
-      width, fixtureOptIn: { ordinaryDoorClean: true, fixtureHomeLogoLoaded: true }, roomCtaWorkspaceId: null, resolvedWorkspace: "east", managerInstallation: installation,
+      width, compactBarLayout, fixtureOptIn: { ordinaryDoorClean: true, fixtureHomeLogoLoaded: true }, roomCtaWorkspaceId: null, resolvedWorkspace: "east", managerInstallation: installation,
       browserHomeRedirect: redirects, canceledWithoutGrant: true,
       managerSelectedWorkspaceExplicitly: "east", confirmed,
       returnSuccessMarker: returnLink.searchParams.has("brought"), invitationRemained: false,
