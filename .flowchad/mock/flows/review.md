@@ -26,6 +26,7 @@ stateDiagram-v2
     state "review.agents<br/>My Agents, naming the workspace and the room" as agents
     state "review.existing<br/>An agent of yours, no workspace approved" as existing
     state "review.unrelated<br/>An agent approved for another workspace only (simulated)" as unrelated
+    state "review.same_name<br/>Approved for another workspace with the same name (simulated)" as same_name
     state "review.joined_card<br/>The card: management, and this workspace approved (simulated)" as joined_card
     state "review.picker<br/>Where does your agent run?" as picker
     state "review.approve<br/>Codex asks to manage the agent (simulated)" as approve
@@ -49,6 +50,8 @@ stateDiagram-v2
     existing --> joined_card : Let the agent into the workspace, approve on its page
     existing --> existing : decline on the workspace's page
     unrelated --> joined_card : Let the agent into the workspace, approve on its page
+    loading --> same_name : your agents arrive, approved for a namesake
+    same_name --> joined_card : Let the agent into the workspace, approve on its page
     joined_card --> back : Back to the room
     picker --> approve : Codex, then Send in Codex
     picker --> agents : Close setup
@@ -90,8 +93,9 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.retry` | Agent connections couldn’t load, Try again | `web/src/home/agents.tsx` |
 | `review.agents` | Bring an agent to Brightwater, Connect an agent, Back to #releases | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
 | `review.existing` | An agent of yours. Agent management: Codex can manage it on your Pony account, which alone lets it into no workspace or room. Workspace access: none approved, Not in Brightwater yet, Let rowan-codex into Brightwater (Manage workspaces, in a new tab) | `web/src/home/agents.tsx` |
-| `review.unrelated` | Simulated: Workspace access lists Northwind: approved, Rooms: #standup; Not in Brightwater yet, Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
-| `review.joined_card` | Simulated: Workspace access, first on the card, lists Brightwater: approved, Rooms: #releases; Agent management stays its own section below; the page's one Back to #releases now returns as brought | `web/src/home/agents.tsx` |
+| `review.unrelated` | Simulated: Workspace access lists Northwind, northwind.example: approved, Rooms: #standup; Not in Brightwater yet, Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
+| `review.same_name` | Simulated: another workspace also named Brightwater (brightwater-west.example) approved the agent with a #releases room; the card says Not in this Brightwater, brightwater.example, yet, and offers no way back as approved | `web/src/home/agents.tsx` |
+| `review.joined_card` | Simulated: Workspace access, first on the card, lists Brightwater, brightwater.example: approved, Rooms: #releases; Agent management stays its own section below; the page's one Back to #releases now returns as brought | `web/src/home/agents.tsx` |
 | `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
 | `review.approve` | Simulated: Codex opens a page that asks to let it manage rowan-codex on your Pony account; this does not let it into Brightwater | `web/src/home/agent-setup-dialog.tsx` |
 | `review.declined` | Simulated decline of Codex's approval: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
@@ -117,6 +121,8 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.agents` | `review.picker` | you: Connect an agent |
 | `review.existing` | `review.joined_card` | you: Let the agent into the workspace, approve on its page (simulated) |
 | `review.existing` | `review.existing` | you: decline on the workspace's page; nothing changes |
+| `review.loading` | `review.same_name` | Home: your agents arrive, approved for another workspace with the same name (simulated) |
+| `review.same_name` | `review.joined_card` | you: Let the agent into the workspace, approve on its page (simulated) |
 | `review.unrelated` | `review.joined_card` | you: Let the agent into the workspace, approve on its page (simulated) |
 | `review.joined_card` | `review.back` | you: Back to the room |
 | `review.picker` | `review.approve` | you: Codex, then Send in Codex |
@@ -135,8 +141,10 @@ first-time person reads a line, replies, and then starts setup without closing a
 The workspace approval runs on pages outside the mockup: the connector's Manage workspaces
 page (`/workspaces?installation=…`, "Approve Brightwater") hands over to the inn's own
 approval page (`docs/authorize.html`, "Let an agent into Brightwater?"). Home reads the
-result only when the inventory names the workspace and its rooms (`workspaces` on a
-connection, each with the rooms the inn confirmed; the inventory does not send it yet, and
-until it does, Home claims no workspace or room either way). Account management and
+result only for the exact installation, and only when an approval's connector workspace id
+and origin both equal the destination's (`bring_id` from the room, the origin of its way
+back); then the room must be among the approval's confirmed rooms. Names are never matched.
+Neither side exists yet: the inventory does not send `workspaces` (id, origin, name, rooms)
+and the room does not send `bring_id`; without either, Home claims no workspace or room. Account management and
 workspace access stay separate sections of the card: management alone gives no room. Cancel at any step leaves My Agents as it was: no agent and no
 setup are added (the D-90 synthetic walk, `test/walk-invite-account.mjs --d90`).

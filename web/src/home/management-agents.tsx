@@ -90,16 +90,19 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
       : connection.status === "Disconnected" ? "disconnected" : "waiting-for-check-in", permissions: [] }],
   }));
 
-  function bringStep({ id, name }: { id: string; name: string }): BringStep | null {
+  function bringStep({ id }: { id: string; name: string }): BringStep | null {
     const connections = inventory?.connections ?? [];
-    const connection = connections.find(({ installation }) => installation === id) ?? connections.find((one) => one.name === name);
+    const connection = connections.find(({ installation }) => installation === id);
     if (!bringTo || !connection) return null;
-    const approval = connection.workspaces?.find((workspace) => workspace.name === bringTo.workspace);
+    const origin = new URL(bringTo.back).origin;
+    const known = !!connection.workspaces && !!bringTo.workspaceId;
+    const approval = known ? connection.workspaces?.find((workspace) => workspace.id === bringTo.workspaceId && workspace.origin === origin) : undefined;
     return {
       href: "/workspaces?" + new URLSearchParams({ installation: connection.installation }),
-      known: !!connection.workspaces,
+      known,
       joined: !!approval,
       inRoom: !!approval?.rooms.includes(bringTo.room),
+      sameName: !!connection.workspaces?.some((workspace) => workspace !== approval && workspace.name === bringTo.workspace),
     };
   }
 

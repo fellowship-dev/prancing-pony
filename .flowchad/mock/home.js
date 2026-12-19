@@ -13,7 +13,7 @@ export async function openHome(mock) {
     '/workspaces/agents': () => ({
       // `workspaces`: simulated, the workspaces and rooms the inn confirmed for the agent (D-90 proposal)
       connections: store.owned ? [{ installation: 'inst-rowan', name: 'rowan-codex', app: 'Codex', status: 'Connected', canDisconnect: true, workspaces: store.workspaces ?? [] }] : [],
-      setup: store.setup ? { id: 'setup-1', app: 'Codex', name: 'rowan-codex', phase: store.setup } : null,
+      setup: store.setup ? { id: 'inst-rowan', app: 'Codex', name: 'rowan-codex', phase: store.setup } : null,
     }),
   };
   window.fetch = async (url, init) => {
@@ -21,10 +21,11 @@ export async function openHome(mock) {
     if (url === '/workspaces/agents' && store.inventory === 'failing') return new Response('{}', { status: 500 });
     return routes[url] ? json(routes[url]()) : missing(url, init);
   };
-  // D-90: Home opened from the room's invitation names the workspace, the room and the way back;
+  // D-90: Home opened from the room's invitation names the workspace, its connector id (simulated:
+  // the inn does not send it yet), the room and the way back;
   // with Codex already started, the setup is open on its last step.
   if (store.review) history.replaceState(store.setup ? { managementSetup: { runtime: 'codex', previous: '' } } : null, '',
-    `${location.pathname}${location.search}&${new URLSearchParams({ pane: 'agents', bring: 'Brightwater', room: store.room, back: `https://brightwater.example/?room=${store.room}` })}`);
+    `${location.pathname}${location.search}&${new URLSearchParams({ pane: 'agents', bring: 'Brightwater', bring_id: 'brightwater', room: store.room, back: `https://brightwater.example/?room=${store.room}` })}`);
 
   const root = document.createElement('div');
   root.id = 'home-root';

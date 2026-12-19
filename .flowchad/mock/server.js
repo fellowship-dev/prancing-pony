@@ -93,6 +93,9 @@ const here = (room) => [...new Set(store.lines[room].map((l) => l.nick).filter((
 // D-90: the agent sam brought from My Agents answers a mention of it, as the real one
 // would through the inn; the page hears it on its open socket, without loading again.
 const AGENT = 'rowan-codex';
+// D-90, simulated approvals: matched by connector workspace id and origin, never by name
+const BRIGHTWATER = { id: 'brightwater', origin: 'https://brightwater.example', name: 'Brightwater', rooms: ['releases'] };
+const OTHER_BRIGHTWATER = { id: 'brightwater-west', origin: 'https://brightwater-west.example', name: 'Brightwater', rooms: ['releases'] };
 const ASKED = `@${AGENT} what is left before Thursday?`;
 const ANSWER = 'Two things: ines reads the last Spanish reminder, and the double-booking fix waits for review. Both are in this room.';
 
@@ -141,9 +144,10 @@ export const server = {
     'review-home-approval': begin('sam', 'releases', { review: true, home: 'agents', setup: 'approval' }),
     'review-home-denied': begin('sam', 'releases', { review: true, home: 'agents', setup: 'denied' }),
     'review-home-managed': begin('sam', 'releases', { review: true, home: 'agents', setup: 'managed', owned: true }),
-    'review-home-joined': begin('sam', 'releases', { review: true, home: 'agents', setup: 'managed', owned: true, workspaces: [{ name: 'Brightwater', rooms: ['releases'] }] }),
-    'review-home-joined-card': begin('sam', 'releases', { review: true, home: 'agents', owned: true, workspaces: [{ name: 'Brightwater', rooms: ['releases'] }] }),
-    'review-home-unrelated': begin('sam', 'releases', { review: true, home: 'agents', owned: true, workspaces: [{ name: 'Northwind', rooms: ['standup'] }] }),
+    'review-home-joined': begin('sam', 'releases', { review: true, home: 'agents', setup: 'managed', owned: true, workspaces: [BRIGHTWATER] }),
+    'review-home-joined-card': begin('sam', 'releases', { review: true, home: 'agents', owned: true, workspaces: [BRIGHTWATER] }),
+    'review-home-same-name': begin('sam', 'releases', { review: true, home: 'agents', owned: true, workspaces: [OTHER_BRIGHTWATER] }),
+    'review-home-unrelated': begin('sam', 'releases', { review: true, home: 'agents', owned: true, workspaces: [{ id: 'northwind', origin: 'https://northwind.example', name: 'Northwind', rooms: ['standup'] }] }),
   },
   reads: {
     getNote,

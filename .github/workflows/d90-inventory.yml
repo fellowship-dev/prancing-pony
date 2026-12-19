@@ -1,0 +1,34 @@
+name: d90-inventory
+
+# D-90 Pony Review proposal (design review, do not merge): Ostler's inventory walk, with its
+# expectations turned to the fix. Success only for the exact installation, workspace id, origin
+# and room; duplicate names in both orders; a missing id stays unverified. Nothing is deployed.
+on:
+  push:
+    branches: [nob/d90-pony-review]
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          npm install --no-audit --no-fund
+          npm run build:home
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          CHROME="$PWD/chrome-here" node test/walk-d90-inventory.mjs evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-inventory-screens
+          path: evidence

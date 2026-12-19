@@ -24,6 +24,7 @@
   "review.agents": {"*": {"scenario": "review-home", "steps": []}},
   "review.existing": {"*": {"scenario": "review-home-existing", "steps": []}},
   "review.unrelated": {"*": {"scenario": "review-home-unrelated", "steps": []}},
+  "review.same_name": {"*": {"scenario": "review-home-same-name", "steps": []}},
   "review.joined_card": {"*": {"scenario": "review-home-joined-card", "steps": []}},
   "review.picker": {"*": {"scenario": "review-home", "steps": [{"do": "click", "control": "button:Connect an agent"}]}},
   "review.approve": {"*": {"scenario": "review-home-approval", "steps": []}},

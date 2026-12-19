@@ -27,8 +27,8 @@ export const invitePlace = placeAsked();
 const cameBack = new URLSearchParams(location.search).has("brought");
 const broughtKey = (base: string) => "agentBrought." + base;
 
-export function offerAgentInvite({ base, workspace, room, guest, quiet }: {
-  base: string; workspace: string; room: string; guest: boolean; quiet: boolean;
+export function offerAgentInvite({ base, workspace, workspaceId, room, guest, quiet }: {
+  base: string; workspace: string; workspaceId?: string; room: string; guest: boolean; quiet: boolean;
 }) {
   if (!invitePlace || guest || quiet) { offer.value = null; return; }
   if (cameBack && !store.get(broughtKey(base))) {
@@ -40,7 +40,7 @@ export function offerAgentInvite({ base, workspace, room, guest, quiet }: {
   if (store.get(broughtKey(base)) || notNowIn.has(base)) { offer.value = null; return; }
   const back = new URL(location.origin + location.pathname);
   back.searchParams.set("room", room);
-  const link = myAgentsFor({ workspace, room, back: back.href });
+  const link = myAgentsFor({ workspace, ...(workspaceId ? { workspaceId } : {}), room, back: back.href });
   offer.value = { workspace, room, link };
   dismiss = () => { notNowIn.add(base); offer.value = null; };
 }

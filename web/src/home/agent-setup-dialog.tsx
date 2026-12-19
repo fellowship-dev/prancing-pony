@@ -95,7 +95,7 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
       <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
     </> : <>
       <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex. Codex can manage it on your Pony account.</p>
-      <p>{step.known && <strong>{attempt.agent.name} is not in {bringTo.workspace} yet. </strong>}{bringTo.workspace} asks for its own approval, in a new tab.</p>
+      <p>{step.known && <strong>{attempt.agent.name} is not in {step.sameName ? `this ${bringTo.workspace}, ${new URL(bringTo.back).host},` : bringTo.workspace} yet. </strong>}{bringTo.workspace} asks for its own approval, in a new tab.</p>
       <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Let {attempt.agent.name} into {bringTo.workspace}</a>
       <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
     </>;

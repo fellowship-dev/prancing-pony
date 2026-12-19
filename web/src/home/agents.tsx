@@ -34,6 +34,8 @@ export interface OwnedAgent {
 }
 
 export interface WorkspaceApproval {
+  id: string;
+  origin: string;
   name: string;
   rooms: readonly string[];
 }
@@ -120,6 +122,7 @@ export interface BringStep {
   known: boolean;
   joined: boolean;
   inRoom: boolean;
+  sameName: boolean;
 }
 
 const grantStatus = {
@@ -133,7 +136,7 @@ function BringAgent({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: Agen
   if (step.joined) return step.inRoom ? null
     : <p>#{bringTo.room} is not among its rooms yet. <a class="pony-link" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a></p>;
   return <>
-    {step.known && <p>Not in {bringTo.workspace} yet.</p>}
+    {step.known && <p>Not in {step.sameName ? `this ${bringTo.workspace}, ${new URL(bringTo.back).host},` : bringTo.workspace} yet.</p>}
     <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Let {agent.name} into {bringTo.workspace}</a>
   </>;
 }
@@ -144,8 +147,8 @@ function WorkspaceAccess({ agent, bringTo, step }: { agent: OwnedAgent; bringTo:
     <div class="home-agent-grant">
       <h4>Workspace access</h4>
       {agent.workspaces && (agent.workspaces.length ? <ul>
-        {agent.workspaces.map(({ name, rooms }) => <li key={name}>
-          <p><Glyph shape="check" />{name}: approved</p>
+        {agent.workspaces.map(({ id, origin, name, rooms }) => <li key={id + origin}>
+          <p><Glyph shape="check" />{name}, {new URL(origin).host}: approved</p>
           <p>{rooms.length ? `Rooms: ${rooms.map((room) => "#" + room).join(", ")}` : "No rooms confirmed"}</p>
         </li>)}
       </ul> : <p>No workspace has approved {agent.name}.</p>)}
