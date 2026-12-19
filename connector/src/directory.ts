@@ -163,6 +163,7 @@ export class ConnectorDirectory extends Directory {
       WHERE browser = ? AND account = ? ORDER BY rowid DESC LIMIT 1`, browser, account).toArray()[0];
     if (!attempt) return null;
     const { installation: id, app, choice, approved, expires, firstCheckInAt } = attempt;
+    if (this.env.D90_OWNER_PROOF && firstCheckInAt !== null && !this.grantOf(id)?.refresh_hash) return null;
     const name = choice ? (JSON.parse(choice) as AgentChoice).name : "";
     const phase = firstCheckInAt !== null ? "managed" : approved < 0 ? "denied"
       : expires <= Date.now() ? "expired" : approved ? "approved" : "approval";
@@ -553,7 +554,7 @@ export class ConnectorDirectory extends Directory {
       }
     }
     const earliest = this.sql.exec("SELECT MIN(retry_at) AS at FROM connector_agent_revocations").one().at as number | null;
-    if (earliest !== null) await this.scheduleAgentRevocations(Math.max(Date.now() + 1000, earliest));
+    if (earliest !== null) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, earliest));
   }
 
   private liveHomeInstallation(installation: string) {
