@@ -8,12 +8,14 @@ import { fileURLToPath } from "node:url";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { HomeAccountDirectory, HomeBrowserService } from "../home/worker.ts";
 import { WorkspaceHomeInvites } from "../src/index.ts";
+import { inspectD90 } from "./walk-d90-independent.mjs";
 import { openChrome, tabOpenedAt } from "./browser.mjs";
 import { assetsFrom, makeEnv, namespace, OWNER, serverOn, worker } from "./inn.mjs";
 
 const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
 const out = resolve(process.argv[2] || "walk-invite-out");
-const reviewWalk = process.argv.includes("--d90");
+const independent = process.argv.find((arg) => ["--independent-baseline", "--independent-proposal"].includes(arg));
+const reviewWalk = process.argv.includes("--d90") || !!independent;
 const folder = mkdtempSync(join(tmpdir(), "pony-invite-"));
 const keyFile = join(folder, "key.pem");
 const certFile = join(folder, "cert.pem");
@@ -96,7 +98,18 @@ const edge = {
 edge.DIRECTORY = namespace(ConnectorDirectory, edge);
 answerAccount = (path, how) => connector.fetch(new Request(accountOrigin + path, how), edge);
 
-const { cdp, close, port } = await openChrome(() => {}, ["--ignore-certificate-errors", "--host-resolver-rules=MAP *.pony.test 127.0.0.1"]);
+const redirected = [];
+const { cdp, close, port } = await openChrome((event, tell) => {
+  if (event.method !== "Fetch.requestPaused") return;
+  const { requestId, request } = event.params;
+  const url = new URL(request.url);
+  redirected.push(url.pathname);
+  tell("Fetch.fulfillRequest", {
+    requestId, responseCode: 302,
+    responseHeaders: [{ name: "Location", value: accountOrigin + url.pathname + url.search }],
+  });
+}, ["--ignore-certificate-errors", "--host-resolver-rules=MAP *.pony.test 127.0.0.1, MAP app.prancingpony.chat ~NOTFOUND"]);
+if (independent) await cdp("Fetch.enable", { patterns: [{ urlPattern: "https://app.prancingpony.chat/home*", resourceType: "Document" }] });
 let failed = null;
 try {
   mkdirSync(out, { recursive: true });
@@ -160,7 +173,7 @@ try {
   const mainText = 'document.querySelector("main").innerText';
   const shows = (words) => `${mainText}.includes(${JSON.stringify(words)})`;
 
-  const widths = [[1280, 800, false], [390, 844, true]];
+  const widths = [[1280, 800, false], [390, 844, true], ...(independent ? [[360, 640, true]] : [])];
   const removalCases = reviewWalk ? ["regular"] : ["regular", "anyway", "gone"];
   for (const [index, { removal, width, height, mobile }] of removalCases.flatMap((removal) =>
     widths.map(([width, height, mobile]) => ({ removal, width, height, mobile }))).entries()) {
@@ -244,6 +257,10 @@ try {
       await tab.fits("the kept workspace");
       await tab.shot(`invite-5-kept-${width}`);
 
+      if (independent) {
+        await inspectD90({ inn, innOrigin, accountOrigin, width, mobile, port, driver, redirected, out, proposal: independent === "--independent-proposal" });
+        continue;
+      }
       if (reviewWalk) {
         const report = {};
         const byId = (id) => `document.getElementById(${JSON.stringify(id)})`;

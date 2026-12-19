@@ -1,0 +1,60 @@
+name: D-90 independent comparison
+
+on:
+  push:
+    branches: [codex/d90-proposal-acceptance]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [baseline, proposal, mock]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          npm install --no-audit --no-fund
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          git worktree add --detach "$RUNNER_TEMP/baseline" d6610cff766e1f774b1979ed5ec6cfb055b8859d
+      - name: Build and walk pinned fixture pages
+        if: matrix.target != 'mock'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          root="$PWD"
+          if [ "$TARGET" = baseline ]; then
+            cp test/walk-{invite-account,d90-independent}.mjs "$RUNNER_TEMP/baseline/test/"
+            ln -s "$root/node_modules" "$RUNNER_TEMP/baseline/node_modules"
+            cd "$RUNNER_TEMP/baseline"
+          else
+            test "$(git diff --name-only d45afff1023c49564879212a765e28da106c53bf HEAD -- docs web connector home src .flowchad)" = ""
+          fi
+          npm run build:page
+          npm run build:home
+          CHROME="$root/chrome-here" node --import ./test/register.mjs test/walk-invite-account.mjs "$root/evidence" "--independent-$TARGET"
+      - name: Open the Home menu in both mock builds
+        if: matrix.target == 'mock'
+        run: |
+          git init -q .flowchad/flowchad
+          git -C .flowchad/flowchad fetch -q --depth 1 https://github.com/fellowship-dev/flowchad 4f54259c1514956cf5e657ccd69835819517be15
+          git -C .flowchad/flowchad checkout -q FETCH_HEAD
+          node .flowchad/mock/build.mjs --app "$RUNNER_TEMP/baseline" --out mock-baseline
+          node .flowchad/mock/build.mjs --app . --out mock-proposal
+          CHROME="$PWD/chrome-here" node test/walk-d90-mock-menu.mjs evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-independent-${{ matrix.target }}
+          path: evidence
