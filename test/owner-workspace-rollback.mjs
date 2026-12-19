@@ -3,6 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   connectedAgent, east, ownerCookie, pendingAgent, stage, standaloneClient, standaloneReturn,
@@ -10,6 +11,7 @@ import {
 
 assert.equal(process.env.GITHUB_ACTIONS, "true", "Run this replay on a GitHub runner.");
 const legacy = "8bd0084f4f3e3502db3dd9e9516c6ed52b2725ce";
+const rejected = "77c18f988b8feef8b724e58b03b975be3439e42c";
 const oldSource = process.env.PONY_ROLLBACK_CHECKOUT;
 assert.equal(execFileSync("git", ["-C", oldSource, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), legacy);
 const temp = await mkdtemp(join(process.env.RUNNER_TEMP, "pony-owner-rollback-"));
@@ -149,7 +151,41 @@ const location = (response) => new URL(response.headers.get("location"), stage);
 const callback = (state, decision) => "/workspaces/callback?" + new URLSearchParams({ state, iss: east, ...decision });
 const denied = { error: "access_denied" };
 
+async function legacyInsertRegression() {
+  const path = "connector/src/directory.ts";
+  const sourceAt = (revision) => execFileSync("git", ["show", revision + ":" + path], { encoding: "utf8" });
+  const original = sourceAt(legacy);
+  const insert = original.match(/"([^"]*INSERT INTO connector_pending VALUES \([^"]+\))"/)?.[1];
+  assert.ok(insert, "read the legacy chooser's positional SQL from the pinned code");
+  const results = [];
+  for (const [revision, source] of [[legacy, original], [rejected, sourceAt(rejected)], ["candidate", await readFile(path, "utf8")]]) {
+    const create = source.match(/"(CREATE TABLE IF NOT EXISTS connector_pending \([^"]+\))"/)?.[1];
+    assert.ok(create, revision + " defines the standalone table");
+    const grow = source.match(/"(ALTER TABLE connector_pending ADD COLUMN [^"]+)"/)?.[1];
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(create);
+      if (grow) db.exec(grow);
+      const count = db.prepare("PRAGMA table_info(connector_pending)").all().length;
+      const write = () => db.prepare(insert).run("state", "browser", "", workspace, east, "request", "verifier", 1);
+      if (revision === rejected) {
+        assert.equal(count, 9);
+        assert.throws(write, /has 9 columns but 8 values were supplied/);
+        results.push({ revision, columns: count, standaloneInsert: "rejected with nine columns and eight values" });
+      } else {
+        assert.equal(count, 8);
+        assert.equal(write().changes, 1);
+        results.push({ revision, columns: count, standaloneInsert: "accepted" });
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return results;
+}
+
 try {
+  const insertRegression = await legacyInsertRegression();
   const current = resolve(".");
   await start(current);
   assert.equal((await request("/fixture/seed")).status, 204);
@@ -226,7 +262,7 @@ try {
   assert.deepEqual(after, { ...rolledBack, owner: [], standalone: [], queue: [] });
   const upstream = await history();
   assert.deepEqual(upstream.map(({ path, status }) => [path, status]), [["/oauth/revoke", 503], ["/oauth/revoke", 200]]);
-  console.log(JSON.stringify({ legacy, before, rolledBack, after, upstream }, null, 2));
+  console.log(JSON.stringify({ legacy, insertRegression, before, rolledBack, after, upstream }, null, 2));
 } catch (error) {
   console.error(log);
   throw error;
