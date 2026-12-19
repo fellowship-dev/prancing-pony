@@ -1,0 +1,53 @@
+name: D-90 inventory acceptance
+
+on:
+  push:
+    branches: [codex/d90-inventory-acceptance]
+
+permissions:
+  contents: read
+
+jobs:
+  proposal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          test -z "$(git diff --name-only d2a64b2c8e99a76f63c122a6f393578abf3e40fe HEAD -- docs web connector home src .flowchad)"
+          npm install --no-audit --no-fund
+          npm run build:home
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          CHROME="$PWD/chrome-here" node test/walk-d90-inventory.mjs evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-inventory-screens
+          path: evidence
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          git worktree add --detach "$RUNNER_TEMP/baseline" af6cfb9d04f31039ddbcc3c30d44a7f9ac4f6566
+          cp test/d90-inventory-contract.mjs "$RUNNER_TEMP/baseline/test/"
+          mkdir evidence
+          node --import "$RUNNER_TEMP/baseline/test/register.mjs" "$RUNNER_TEMP/baseline/test/d90-inventory-contract.mjs" | tee evidence/af6cfb9d-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d90-inventory-contract
+          path: evidence
