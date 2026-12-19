@@ -233,7 +233,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
           }
         }} />}
       {!accountOnly && section === "agents" && workspaceReview && <p class="home-content"><a class="pony-link" href="/workspaces/owner-review">Workspace access</a></p>}
-      {!accountOnly && <div class="home-pane" key={section}>{section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} invitedWorkspace={workspace} knownAgents={knownAgents} onInventory={setKnownAgents} onChat={(id) => {
+      {!accountOnly && <div class="home-pane" key={section}>{section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceReview={workspaceReview} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} workspaceReview={workspaceReview} entry={agentEntry} invitedWorkspace={workspace} knownAgents={knownAgents} onInventory={setKnownAgents} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);
       }} />

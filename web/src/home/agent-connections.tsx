@@ -32,8 +32,9 @@ async function firstExchange(agent: Agent, chatId: string, signal: AbortSignal):
   return { chatId, prompt, ...(reply ? { reply } : {}) };
 }
 
-export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents, onInventory }: {
+export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents, onInventory, workspaceReview }: {
   entry: "list" | "picker" | "resume";
+  workspaceReview?: boolean;
   knownAgents?: readonly OwnedAgent[] | null;
   onInventory?: (agents: OwnedAgent[]) => void;
   invitedWorkspace: { workspace: string; name: string } | null;
@@ -273,7 +274,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       <p>Connect your agent to The Prancing Pony first, then choose the connection to review {invitedWorkspace.name} access.</p>
       <p><a href={"/workspaces?" + new URLSearchParams({ workspace: invitedWorkspace.workspace })}>Review {invitedWorkspace.name} access</a></p>
     </section>}
-    <HomeAgents agents={agents ?? knownAgents ?? []} inventoryKnown={agents !== null || knownAgents != null} setup={displayed} approvalInRuntime guidedSetup onAddAgent={() => picker()}
+    <HomeAgents agents={agents ?? knownAgents ?? []} workspaceReview={workspaceReview} inventoryKnown={agents !== null || knownAgents != null} setup={displayed} approvalInRuntime guidedSetup onAddAgent={() => picker()}
       onChooseRuntime={(chosen) => { setRuntime(chosen); setName(names[chosen]); setView("name"); }}
       onCloseSetup={() => { leaveSetup(); setView("list"); }}
       onCopy={(value) => navigator.clipboard.writeText(value)}
