@@ -118,3 +118,11 @@ jobs:
           path: ${{ runner.temp }}/inn-package
           include-hidden-files: true
           if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        if: matrix.width == 390 && matrix.build == 'fixed'
+        with:
+          name: staging-inn-browser-package
+          path: ${{ runner.temp }}/inn-package-readback
+      - name: Verify the uploaded inn package matches the browser-tested package
+        if: matrix.width == 390 && matrix.build == 'fixed'
+        run: diff -qr "$RUNNER_TEMP/inn-package" "$RUNNER_TEMP/inn-package-readback"
