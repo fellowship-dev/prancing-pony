@@ -25,6 +25,7 @@ stateDiagram-v2
     state "review.retry<br/>My Agents could not load your agents" as retry
     state "review.agents<br/>My Agents, naming the workspace and the room" as agents
     state "review.existing<br/>An agent of yours, no workspace approved" as existing
+    state "review.today_card<br/>The inventory as it is today: no workspace access to show" as today_card
     state "review.unrelated<br/>An agent approved for another workspace only (simulated)" as unrelated
     state "review.same_name<br/>Approved for another workspace with the same name (simulated)" as same_name
     state "review.joined_card<br/>The card: management, and this workspace approved (simulated)" as joined_card
@@ -32,6 +33,7 @@ stateDiagram-v2
     state "review.approve<br/>Codex asks to manage the agent (simulated)" as approve
     state "review.declined<br/>Codex approval declined, try again (simulated)" as declined
     state "review.managed<br/>Managed by Codex, not in the workspace yet" as managed
+    state "review.today<br/>Managed by Codex; workspace access not available yet" as today
     state "review.joined<br/>The workspace approved the agent, the room among its rooms (simulated)" as joined
     state "review.back<br/>Back in the room the person came from" as back
     state "review.replied<br/>The agent answers a mention (simulated reply)" as replied
@@ -67,6 +69,10 @@ stateDiagram-v2
     replied --> reopened : open the room again
     room --> [*] : Not now, and keep reading
     reopened --> [*]
+    loading --> today_card : your agents arrive, the inventory as it is today
+    today_card --> back : Back to the room
+    approve --> today : approve, the inventory as it is today
+    today --> back : Back to the room
 ```
 
 **Q-1. Where the invitation sits in the room.**
@@ -99,6 +105,8 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
 | `review.approve` | Simulated: Codex opens a page that asks to let it manage rowan-codex on your Pony account; this does not let it into Brightwater | `web/src/home/agent-setup-dialog.tsx` |
 | `review.declined` | Simulated decline of Codex's approval: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
+| `review.today_card` | The inventory as it is today, with no `workspaces`: Agent management, then Workspace access is not available yet, with no Let link; the page's Back to #releases | `web/src/home/agents.tsx` |
+| `review.today` | The inventory as it is today: rowan-codex is connected to Codex; Workspace access is not available yet; Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
 | `review.managed` | rowan-codex is connected to Codex and is not in Brightwater yet: Let rowan-codex into Brightwater, Back to #releases without it | `web/src/home/agent-setup-dialog.tsx`, `web/src/home/management-agents.tsx` |
 | `review.joined` | Simulated confirmation: Brightwater approved rowan-codex, with #releases among its rooms, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
 | `review.back` | #releases again: your agent can join, mention it with @ | `web/src/agent-invite/invite.tsx` |
@@ -129,6 +137,10 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.picker` | `review.agents` | you: Close setup |
 | `review.approve` | `review.declined` | you: decline in Codex's approval page |
 | `review.declined` | `review.approve` | you: Try again |
+| `review.loading` | `review.today_card` | Home: your agents arrive, the inventory as it is today |
+| `review.today_card` | `review.back` | you: Back to the room |
+| `review.approve` | `review.today` | you: approve, the inventory as it is today |
+| `review.today` | `review.back` | you: Back to the room |
 | `review.approve` | `review.managed` | you: approve in Codex's approval page |
 | `review.managed` | `review.joined` | you: Let the agent into the workspace, approve on its page (simulated) |
 | `review.managed` | `review.managed` | you: decline on the workspace's page; nothing changes |

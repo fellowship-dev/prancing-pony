@@ -99,6 +99,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
     const approval = known ? connection.workspaces?.find((workspace) => workspace.id === bringTo.workspaceId && workspace.origin === origin) : undefined;
     return {
       href: "/workspaces?" + new URLSearchParams({ installation: connection.installation }),
+      supported: !!connection.workspaces,
       known,
       joined: !!approval,
       inRoom: !!approval?.rooms.includes(bringTo.room),

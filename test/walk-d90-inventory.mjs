@@ -13,7 +13,7 @@ const namesake = approved("review-west", "Brightwater", ["review"]);
 const roomless = approved("review-east", "Brightwater", ["side"]);
 const cases = [
   { id: "inventory-unavailable", unavailable: true, expected: "unavailable" },
-  { id: "inventory-missing-access", expected: "unknown" },
+  { id: "inventory-missing-access", expected: "today" },
   { id: "destination-missing-id", access: [correct], withoutId: true, expected: "unknown" },
   { id: "management-only", access: [], expected: "separate" },
   { id: "unrelated-workspace", access: [approved("north", "Northwind", ["review"])], expected: "separate" },
@@ -133,7 +133,12 @@ try {
         if (scenario.expected === "decoy" && inspectDialog) assert.match(state.text, /not in Brightwater yet/);
         if (scenario.expected === "unknown" && inspectDialog) assert.doesNotMatch(state.text, /approved rowan-codex/);
         if (scenario.expected === "declined" && inspectDialog) assert.match(state.text, /Approval declined[\s\S]*Try again/);
-        if (scenario.expected === "unknown") assert.doesNotMatch(state.text, /Not in Brightwater|not in Brightwater|No workspace has approved/);
+        if (scenario.expected === "today") {
+          assert.match(state.text, /Workspace access is not available yet/);
+          assert.equal(state.links.some(link => link.path === "/workspaces"), false, scenario.id + " offers no workspace link on the " + surface);
+          assert.ok(state.links.some(link => link.label === "Back to #review"), scenario.id + " keeps the way back on the " + surface);
+        }
+        if (["unknown", "today"].includes(scenario.expected)) assert.doesNotMatch(state.text, /Not in Brightwater|not in Brightwater|No workspace has approved/);
         if (scenario.expected === "separate" && inspectDialog) assert.match(state.text, /not in Brightwater yet[\s\S]*asks for its own approval/);
         if (scenario.expected === "room-missing") assert.match(state.text, /#review is not among its rooms yet/);
         if (scenario.id === "unrelated-workspace" && surface === "card") assert.match(state.text, /Northwind, north\.example\.test: approved[\s\S]*Not in Brightwater yet/);

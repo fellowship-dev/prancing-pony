@@ -119,6 +119,7 @@ export interface HomeAgentsProps {
 
 export interface BringStep {
   href: string;
+  supported: boolean;
   known: boolean;
   joined: boolean;
   inRoom: boolean;
@@ -133,6 +134,7 @@ const grantStatus = {
 
 function BringAgent({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: AgentDestination; step: BringStep | null }) {
   if (!step) return null;
+  if (!step.supported) return <p>Workspace access is not available yet.</p>;
   if (step.joined) return step.inRoom ? null
     : <p>#{bringTo.room} is not among its rooms yet. <a class="pony-link" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a></p>;
   return <>
