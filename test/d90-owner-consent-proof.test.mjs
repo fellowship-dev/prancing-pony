@@ -44,6 +44,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   const storage = store.ctx.storage;
   storage.getAlarm = async () => scheduledAt;
   storage.setAlarm = async (at) => { scheduledAt = at; };
+  storage.deleteAlarm = async () => { scheduledAt = null; };
   const runAlarm = async () => {
     assert.ok(scheduledAt !== null, "there is a scheduled retry");
     t.mock.timers.tick(Math.max(0, scheduledAt - Date.now()));

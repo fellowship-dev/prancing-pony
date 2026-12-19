@@ -1,5 +1,5 @@
 import type { HomeAgentStart, PendingHomeSeatInstallation } from "../../home/worker.ts";
-import { Directory } from "../../src/directory.ts";
+import { Directory, sobrietyOf } from "../../src/directory.ts";
 import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
 import { sha256 } from "../../src/records.ts";
 import { approvalAt, callbackAt, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
@@ -7,6 +7,8 @@ import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 export const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
 const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const REVOCATION_LIMIT = 10;
 // Older connectors must never treat an unfinished recovery as a new agent setup.
 const recoveryKey = (id: string) => id + ":recovery";
 const workspaceOwnerKey = (id: string) => id + ":workspace-owner";
@@ -95,6 +97,10 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_revocations (
       installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, refresh TEXT NOT NULL,
       retry_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (installation, workspace, origin))`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_revocation_failures (
+      installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL,
+      attempts INTEGER NOT NULL, last_status TEXT NOT NULL, ended_at INTEGER NOT NULL,
       PRIMARY KEY (installation, workspace, origin))`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending_unlinks (origin TEXT NOT NULL, holder TEXT NOT NULL, account_hash TEXT NOT NULL, noted_at INTEGER NOT NULL, PRIMARY KEY (origin, holder, account_hash))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_starts (
@@ -512,15 +518,49 @@ export class ConnectorDirectory extends Directory {
       ? installation + ":home-consent" : installation + ":" + workspace;
   }
 
-  private async scheduleAgentRevocations(at: number): Promise<void> {
+  remoteRevocationCounts(accountId: string): { pending: number; failed: number } {
+    const { pending, failed } = this.sql.exec(`SELECT
+      (SELECT count(*) FROM connector_agent_revocations AS job JOIN connector_agent_signins AS agent
+        ON agent.installation = job.installation WHERE agent.account = ?) AS pending,
+      (SELECT count(*) FROM connector_agent_revocation_failures AS job JOIN connector_agent_signins AS agent
+        ON agent.installation = job.installation WHERE agent.account = ?) AS failed`, accountId, accountId).one() as { pending: number; failed: number };
+    return { pending, failed };
+  }
+
+  private nextSobrietyAt(): number | null {
+    if (!sobrietyOf(this.env)) return null;
+    return this.sql.exec("SELECT at FROM clock WHERE name = 'connector-sobriety-due'").toArray()[0]?.at ?? null;
+  }
+
+  private rememberSobrietyAt(at: number) {
+    this.sql.exec("INSERT INTO clock (name, at) VALUES ('connector-sobriety-due', ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at", at);
+  }
+
+  private nextRevocationAt(): number | null {
+    return this.sql.exec("SELECT MIN(retry_at) AS at FROM connector_agent_revocations").one().at as number | null;
+  }
+
+  private async armEarlier(at: number): Promise<void> {
     const current = await this.ctx.storage.getAlarm();
     if (current === null || current > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  override async keepTheSobrietyClock() {
+    if (!this.env.D90_OWNER_PROOF) return super.keepTheSobrietyClock();
+    if (!sobrietyOf(this.env)) return;
+    const existing = this.nextSobrietyAt();
+    const at = existing ?? Date.now() + HOUR;
+    if (existing === null) this.rememberSobrietyAt(at);
+    await this.armEarlier(at);
   }
 
   private async disconnectProofAgent(installation: string): Promise<void> {
     const queuedAt = Date.now() + 1000;
     const hasLinks = this.sql.exec("SELECT 1 FROM connector_links WHERE installation = ? LIMIT 1", installation).toArray().length > 0;
-    if (hasLinks) await this.scheduleAgentRevocations(queuedAt);
+    if (hasLinks) {
+      await this.keepTheSobrietyClock();
+      await this.armEarlier(queuedAt);
+    }
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(`INSERT INTO connector_agent_revocations (installation, workspace, origin, refresh, retry_at)
         SELECT installation, workspace, origin, refresh, ? FROM connector_links WHERE installation = ?
@@ -534,27 +574,45 @@ export class ConnectorDirectory extends Directory {
   override async alarm() {
     if (!this.env.D90_OWNER_PROOF) return super.alarm();
     const now = Date.now();
+    const sobriety = sobrietyOf(this.env);
+    const sobrietyAt = this.nextSobrietyAt();
+    if (sobriety && (sobrietyAt === null || sobrietyAt <= now)) {
+      this.soberUp({ now, ...sobriety });
+      this.rememberSobrietyAt(now + HOUR);
+    }
     const due: QueuedRevocation[] = this.sql.exec(`SELECT installation, workspace, origin, refresh, attempts
       FROM connector_agent_revocations WHERE retry_at <= ? ORDER BY retry_at LIMIT 8`, now).toArray();
     if (due.length) {
-      // A retry is already scheduled if the Worker stops during a remote call.
-      await this.ctx.storage.setAlarm(now + MINUTE);
-      for (const item of due) {
-        const route = this.routes().find(({ id, origin }) => id === item.workspace && origin === item.origin);
-        const result = route ? await tokenRequest(route, "/oauth/revoke", { token: item.refresh }).catch(() => null) : null;
-        if (result?.ok) {
-          this.sql.exec("DELETE FROM connector_agent_revocations WHERE installation = ? AND workspace = ? AND origin = ?",
-            item.installation, item.workspace, item.origin);
-        } else {
-          const delay = MINUTE * 2 ** Math.min(item.attempts, 4);
-          this.sql.exec(`UPDATE connector_agent_revocations SET attempts = attempts + 1, retry_at = ?
-            WHERE installation = ? AND workspace = ? AND origin = ?`,
-            Date.now() + delay, item.installation, item.workspace, item.origin);
+      // Keep a recovery wake until the remote calls have been reconciled.
+      await this.ctx.storage.setAlarm(Math.min(now + MINUTE, this.nextSobrietyAt() ?? Infinity));
+      const routes = this.routes();
+      for (const { installation, workspace, origin, refresh, attempts } of due) {
+        const route = routes.find((candidate) => candidate.id === workspace && candidate.origin === origin);
+        const result = route ? await tokenRequest(route, "/oauth/revoke", { token: refresh }).catch(() => null) : null;
+        const status = result?.status;
+        const attempted = attempts + Number(!!route);
+        const transient = !!route && (status === undefined || status === 429 || (status >= 500 && status <= 599));
+        if (transient && attempted < REVOCATION_LIMIT) {
+          const delay = MINUTE * 2 ** Math.min(attempts, 4);
+          this.sql.exec(`UPDATE connector_agent_revocations SET attempts = ?, retry_at = ?
+            WHERE installation = ? AND workspace = ? AND origin = ?`, attempted, Date.now() + delay, installation, workspace, origin);
+          continue;
         }
+        this.ctx.storage.transactionSync(() => {
+          if (!result?.ok) {
+            const reason = !route ? "missing-route" : status === undefined ? "network" : String(status);
+            this.sql.exec(`INSERT OR REPLACE INTO connector_agent_revocation_failures
+              (installation, workspace, origin, attempts, last_status, ended_at) VALUES (?, ?, ?, ?, ?, ?)`,
+              installation, workspace, origin, attempted, reason, Date.now());
+          }
+          this.sql.exec("DELETE FROM connector_agent_revocations WHERE installation = ? AND workspace = ? AND origin = ?",
+            installation, workspace, origin);
+        });
       }
     }
-    const earliest = this.sql.exec("SELECT MIN(retry_at) AS at FROM connector_agent_revocations").one().at as number | null;
-    if (earliest !== null) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, earliest));
+    const next = Math.min(this.nextSobrietyAt() ?? Infinity, this.nextRevocationAt() ?? Infinity);
+    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, next));
+    else await this.ctx.storage.deleteAlarm();
   }
 
   private liveHomeInstallation(installation: string) {

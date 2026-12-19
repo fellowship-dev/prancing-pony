@@ -396,7 +396,9 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     const connections = [...exact, ...regular];
     return json({ connections: env.D90_OWNER_PROOF ? await Promise.all(connections.map(async (connection) => ({
       ...connection, workspaces: await store.confirmedAgentWorkspaces(connection.installation, owner.accountId),
-    }))) : connections, setup });
+    }))) : connections, setup,
+      ...(env.D90_OWNER_PROOF ? { remoteRevocations: await store.remoteRevocationCounts(owner.accountId) } : {}),
+    });
   }
   if (!legacyPilot) return redirect(personalAgents);
   const disconnect = (installation: string) => form(AGENT_CONNECTIONS, { installation }, "Disconnect");
