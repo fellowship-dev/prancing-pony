@@ -5,7 +5,7 @@ import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { STAGING_CLIENT } from "../connector/src/workspaces.ts";
 import { homeServiceFixture } from "./fixtures/home-service.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
-import { namespace } from "./inn.mjs";
+import { namespace, OWNER, worker } from "./inn.mjs";
 import { approve, innThatSignsIn, knock, pkce, publish, whatThePageWasTold } from "./sign-in.mjs";
 
 const stage = "https://app-stage.prancingpony.chat";
@@ -18,17 +18,47 @@ publish(codexClient, codexMetadata);
 
 const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
 
-test("a staging Home owner can cancel exact-workspace consent without granting their managed agent access", async () => {
+test("staging binds consent, room access and cleanup to the exact owned installation and workspace", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { edge, call, signIn } = homeServiceFixture({ origin: stage });
   edge.HOME_PLUGIN_CONNECT = "true";
   edge.CONNECTOR_WORKSPACES = {
     east: { name: "Review workspace", origin: east, binding: "INN_EAST" },
     west: { name: "Review workspace", origin: west, binding: "INN_WEST" },
   };
-  edge.INN_EAST = edge.INN_WEST = { fetch() { assert.fail("The review must not exchange or use inn credentials"); } };
+  const inn = await innThatSignsIn({ OAUTH_WING: "true" });
+  assert.equal((await inn.call("POST", "/api/rooms", OWNER, { name: "restricted", visibility: "private" })).status, 201);
+  const visits = [];
+  let exchangeUnavailable = false;
+  let inventoryUnavailable = false;
+  let revokeUnavailable = false;
+  let currentTokens;
+  edge.INN_EAST = { async fetch(request) {
+    const url = new URL(request.url);
+    assert.equal(url.origin, east);
+    const tool = url.pathname === "/mcp" ? (await request.clone().json()).params?.name : undefined;
+    visits.push(url.pathname);
+    if ((exchangeUnavailable && url.pathname === "/oauth/token") ||
+        (inventoryUnavailable && tool === "list_rooms") ||
+        (revokeUnavailable && url.pathname === "/oauth/revoke")) return new Response(null, { status: 503 });
+    const answer = await worker.fetch(request, inn.env);
+    if (url.pathname === "/oauth/token" && answer.ok) currentTokens = await answer.clone().json();
+    return answer;
+  } };
+  edge.INN_WEST = { fetch() { assert.fail("An unrelated workspace must never receive the agent's request"); } };
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const store = edge.DIRECTORY.get("directory");
-  const inn = await innThatSignsIn({ OAUTH_WING: "true" });
+  const storage = store.ctx.storage;
+  let scheduled = null;
+  storage.getAlarm = async () => scheduled;
+  storage.setAlarm = async (at) => { scheduled = at; };
+  storage.deleteAlarm = async () => { scheduled = null; };
+  const runAlarm = async () => {
+    assert.ok(scheduled !== null, "a durable retry was scheduled");
+    t.mock.timers.tick(Math.max(0, scheduled - Date.now()));
+    scheduled = null;
+    await store.alarm();
+  };
   const owner = await signIn("review-owner@example.test");
   const other = await signIn("different-owner@example.test");
   for (const [identity, handle] of [[owner, "review-owner"], [other, "different-owner"]]) {
@@ -40,9 +70,10 @@ test("a staging Home owner can cancel exact-workspace consent without granting t
       ...(fetchSite && { "sec-fetch-site": fetchSite }), ...(payload && { "content-type": "application/json" }) },
     body: form ? new URLSearchParams(form) : payload && JSON.stringify(payload),
   }), edge);
-  const rpc = async (marker, method, name) => (await send("/mcp", {
-    marker, payload: { jsonrpc: "2.0", id: 1, method, ...(name ? { params: { name, arguments: {} } } : {}) },
-  })).json();
+  const rpcResponse = (marker, method, name, args = {}) => send("/mcp", {
+    marker, payload: { jsonrpc: "2.0", id: 1, method, ...(name ? { params: { name, arguments: args } } : {}) },
+  });
+  const rpc = async (marker, method, name, args) => (await rpcResponse(marker, method, name, args)).json();
 
   async function connectAgent(account, name) {
     const callback = codexCallback("127.0.0.1", 45721);
@@ -135,18 +166,115 @@ test("a staging Home owner can cancel exact-workspace consent without granting t
   assert.match(await cancelled.text(), /Workspace consent was cancelled/);
   assert.equal((await send(returned, { cookie: withOwner })).status, 400);
 
-  const retry = await openAtInn();
-  const approved = await approve(inn.env, {
-    request: retry.request, invitation: (await inn.invitation()).code, name: "fixture-unexchanged",
-  }, { at: east, origin: east });
-  assert.equal(approved.status, 200);
-  const refused = await send(approved.back.pathname + approved.back.search, { cookie: retry.browser + "; " + owner.cookie });
-  assert.equal(refused.status, 409);
-  assert.match(await refused.text(), /agent’s access is unchanged/);
-  assert.equal(store.sql.exec("SELECT count(*) AS total FROM connector_links").one().total, 0);
-  assert.equal(store.sql.exec("SELECT count(*) AS total FROM connector_owner_reviews").one().total, 0);
-  assert.deepEqual((await rpc(agent.marker, "tools/list")).result.tools.map(({ name }) => name), ["connection_status"]);
-  assert.equal((await rpc(agent.marker, "tools/call", "list_workspaces")).error.code, -32601);
+  assert.deepEqual(visits, [], "cancelling before consent makes no exchange or room call");
+  const linked = () => store.sql.exec("SELECT count(*) AS total FROM connector_links").one().total;
+  const readRemote = (token, room = "stable") => knock(inn.env, "POST", "/mcp", {
+    at: east, key: token, body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read", arguments: { room } } },
+  });
+  const assertManagementOnly = async () => assert.deepEqual(
+    (await rpc(agent.marker, "tools/list")).result.tools.map(({ name }) => name), ["connection_status"],
+  );
+  await assertManagementOnly();
+
+  async function approveAtInn(name) {
+    const waiting = await openAtInn();
+    const invite = await inn.invitation();
+    const accepted = await approve(inn.env, {
+      request: waiting.request, invitation: invite.code, name,
+    }, { at: east, origin: east });
+    assert.equal(accepted.status, 200);
+    assert.equal(inn.usesLeftOf(invite.code), 0, "inn consent consumes the invitation before exchange");
+    return {
+      back: accepted.back.pathname + accepted.back.search,
+      cookie: waiting.browser + "; " + owner.cookie,
+    };
+  }
+
+  const noExchange = await approveAtInn("fixture-exchange-failed");
+  const reserved = inn.directory.grantAsTheInnkeeperSeesIt("fixture-exchange-failed").oauth;
+  assert.ok(reserved, "the inn opens the grant before exchange");
+  assert.equal(reserved.signed_in, false);
+  exchangeUnavailable = true;
+  const exchangeFailure = await send(noExchange.back, { cookie: noExchange.cookie });
+  exchangeUnavailable = false;
+  assert.equal(exchangeFailure.status, 503);
+  assert.match(await exchangeFailure.text(), /cleanup could not be confirmed[\s\S]*may still list a seat or count an invitation as used/);
+  assert.equal(inn.directory.grantAsTheInnkeeperSeesIt("fixture-exchange-failed").oauth.signed_in, false);
+  assert.equal(linked(), 0);
+  assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 0, failed: 1 });
+  await assertManagementOnly();
+
+  const saveAttempt = await approveAtInn("fixture-save-failed");
+  const exec = store.sql.exec;
+  const saveFailure = t.mock.method(store.sql, "exec", function (query, ...params) {
+    if (query.startsWith("INSERT INTO connector_links")) throw new Error("synthetic persistence failure");
+    return exec.call(this, query, ...params);
+  });
+  const failed = await send(saveAttempt.back, { cookie: saveAttempt.cookie });
+  saveFailure.mock.restore();
+  assert.equal(failed.status, 503);
+  assert.match(await failed.text(), /issued inn credential was revoked[\s\S]*may still list a seat/);
+  assert.equal(linked(), 0);
+  assert.equal((await readRemote(currentTokens.access_token)).status, 401, "save failure leaves no usable orphan grant");
+  assert.equal(inn.directory.grantAsTheInnkeeperSeesIt("fixture-save-failed").oauth.signed_in, false);
+  await assertManagementOnly();
+
+  const accepted = await approveAtInn("fixture-east-agent");
+  assert.equal((await send(accepted.back, { cookie: opened.browser + "; " + other.cookie })).status, 400);
+  const success = await send(accepted.back, { cookie: accepted.cookie });
+  assert.equal(success.status, 303);
+  assert.equal(success.headers.get("location"), review);
+  assert.equal((await send(accepted.back, { cookie: accepted.cookie })).status, 400);
+  assert.equal(linked(), 1);
+  const names = (await rpc(agent.marker, "tools/list")).result.tools.map(({ name }) => name);
+  assert.deepEqual(names, ["connection_status", "list_workspaces", "hello", "list_rooms", "read", "say"]);
+  const rooms = await rpc(agent.marker, "tools/call", "list_rooms", { workspace: "east" });
+  assert.deepEqual(JSON.parse(rooms.result.content[0].text.split("\n")[0]).rooms.map(({ name }) => name), ["stable"]);
+  assert.equal((await rpc(agent.marker, "tools/call", "read", { workspace: "east", room: "stable" })).result.isError, undefined);
+  assert.equal((await rpc(agent.marker, "tools/call", "read", { workspace: "east", room: "restricted" })).result.isError, true);
+  assert.equal((await rpc(agent.marker, "tools/call", "read", { workspace: "west", room: "stable" })).result.isError, true);
+  assert.equal((await rpc(otherAgent.marker, "tools/call", "read", { workspace: "east", room: "stable" })).error.code, -32601);
+  assert.equal((await send("/workspaces?installation=" + agent.installation, { cookie: accepted.cookie })).status, 404);
+  assert.match(await (await send(review, { cookie: owner.cookie })).text(), /@fixture-east-agent[\s\S]*Can reach #stable/);
+  inventoryUnavailable = true;
+  const uncertain = await (await send(review, { cookie: owner.cookie })).text();
+  assert.match(uncertain, /@fixture-east-agent[\s\S]*Couldn’t verify room access/);
+  assert.doesNotMatch(uncertain, /Can reach #stable/);
+  inventoryUnavailable = false;
+  assert.match(await (await send(review, { cookie: owner.cookie })).text(), /Can reach #stable/);
+
+  const removal = { ...form, action: "remove" };
+  assert.equal((await start(otherAgent.cookie, removal)).status, 404);
+  assert.equal((await start(owner.cookie, { ...removal, origin: west })).status, 404);
+  revokeUnavailable = true;
+  const removed = await start(owner.cookie, removal);
+  assert.equal(removed.status, 202);
+  assert.match(await removed.text(), /ended for this connection[\s\S]*cleanup is scheduled/);
+  assert.equal(linked(), 0);
+  await assertManagementOnly();
+  assert.equal((await start(owner.cookie)).status, 404, "pending revocation blocks a second grant for the same destination");
+  await runAlarm();
+  assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 1, failed: 1 });
+  assert.deepEqual(store.remoteRevocationCounts(other.accountId), { pending: 0, failed: 0 });
+  assert.equal((await readRemote(currentTokens.access_token)).status, 200);
+  revokeUnavailable = false;
+  await runAlarm();
+  assert.equal((await readRemote(currentTokens.access_token)).status, 401);
+  assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 0, failed: 1 });
+
+  const again = await approveAtInn("fixture-east-reconnected");
+  assert.equal((await send(again.back, { cookie: again.cookie })).status, 303);
+  assert.equal(linked(), 1);
+  const disconnect = (cookie) => send("/workspaces/agents", { cookie, form: { installation: agent.installation } });
+  assert.equal((await disconnect(otherAgent.cookie)).status, 404);
+  assert.equal((await disconnect(again.cookie)).status, 204);
+  assert.equal(linked(), 0);
+  assert.equal((await rpcResponse(agent.marker, "tools/list")).status, 401);
+  assert.deepEqual((await rpc(otherAgent.marker, "tools/list")).result.tools.map(({ name }) => name), ["connection_status"]);
+  assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 1, failed: 1 });
+  await runAlarm();
+  assert.equal((await readRemote(currentTokens.access_token)).status, 401);
+  assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 0, failed: 1 });
 });
 
 test("the review route stays off outside staging and its Home link is absent without an inn binding", async () => {

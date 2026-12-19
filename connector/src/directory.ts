@@ -1,5 +1,5 @@
 import type { HomeAgentStart, PendingHomeSeatInstallation } from "../../home/worker.ts";
-import { Directory } from "../../src/directory.ts";
+import { Directory, sobrietyOf } from "../../src/directory.ts";
 import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
 import { sha256 } from "../../src/records.ts";
 import { approvalAt, callbackAt, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaceReviewHome, workspaces } from "./workspaces.ts";
@@ -7,6 +7,8 @@ import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 export const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
 const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const REVOCATION_LIMIT = 10;
 // Older connectors must never treat an unfinished recovery as a new agent setup.
 const recoveryKey = (id: string) => id + ":recovery";
 const workspaceOwnerKey = (id: string) => id + ":workspace-owner";
@@ -27,7 +29,8 @@ type AgentSignIn = {
 type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
 type Browser = { browser: string; installation: string };
-type Pending = Browser & { workspace: string; origin: string; request: string; verifier: string };
+type Pending = Browser & { workspace: string; origin: string; request: string; verifier: string; owner?: string };
+type OwnerConsentOutcome = { kind: "cancelled" | "linked" | "unavailable" | "revoked" | "pending" };
 type Answer = {
   refused?: "session" | "workspace" | "retry" | "unavailable";
   result?: Record<string, unknown>;
@@ -36,6 +39,8 @@ type Answer = {
 };
 
 type Link = { workspace: string; origin: string; nick: string; access: string; refresh: string; expires: number };
+type QueuedRevocation = { installation: string; workspace: string; origin: string; refresh: string; attempts: number };
+type WorkspaceReadback = { id: string; origin: string; name: string; nick: string; rooms: string[] | null };
 
 function tokenPair(data: any) {
   if (data?.scope !== SCOPE || data.token_type !== "Bearer" || !/^pony_at_[a-f0-9]{64}$/.test(data.access_token)
@@ -88,9 +93,26 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_installations (installation TEXT PRIMARY KEY, browser TEXT NOT NULL, app TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_requests (request TEXT PRIMARY KEY, browser TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending (state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL)");
-    if (workspaceReviewHome(env)) this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_owner_reviews (
-      state TEXT PRIMARY KEY, browser TEXT NOT NULL, account TEXT NOT NULL, installation TEXT NOT NULL,
-      workspace TEXT NOT NULL, origin TEXT NOT NULL, expires INTEGER NOT NULL)`);
+    if (workspaceReviewHome(env)) {
+      try {
+        this.sql.exec("SELECT owner FROM connector_pending LIMIT 0");
+      } catch {
+        this.sql.exec("ALTER TABLE connector_pending ADD COLUMN owner TEXT NOT NULL DEFAULT ''");
+      }
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_revocations (
+        installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, refresh TEXT NOT NULL,
+        retry_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (installation, workspace, origin))`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_revocation_failures (
+        installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL,
+        attempts INTEGER NOT NULL, last_status TEXT NOT NULL, ended_at INTEGER NOT NULL,
+        PRIMARY KEY (installation, workspace, origin))`);
+      const retryAt = this.nextRevocationAt();
+      if (retryAt !== null) {
+        const next = Math.min(retryAt, this.nextSobrietyAt() ?? Infinity);
+        this.ctx.blockConcurrencyWhile(() => this.armEarlier(Math.max(Date.now() + 1000, next)));
+      }
+    }
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_links (installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, nick TEXT NOT NULL, access TEXT NOT NULL, refresh TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY (installation, workspace))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending_unlinks (origin TEXT NOT NULL, holder TEXT NOT NULL, account_hash TEXT NOT NULL, noted_at INTEGER NOT NULL, PRIMARY KEY (origin, holder, account_hash))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_starts (
@@ -252,6 +274,112 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
+  remoteRevocationCounts(accountId: string): { pending: number; failed: number } {
+    const { pending, failed } = this.sql.exec(`SELECT
+      (SELECT count(*) FROM connector_agent_revocations AS job JOIN connector_agent_signins AS agent
+        ON agent.installation = job.installation WHERE agent.account = ?) AS pending,
+      (SELECT count(*) FROM connector_agent_revocation_failures AS job JOIN connector_agent_signins AS agent
+        ON agent.installation = job.installation WHERE agent.account = ?) AS failed`, accountId, accountId).one() as { pending: number; failed: number };
+    return { pending, failed };
+  }
+
+  private nextSobrietyAt(): number | null {
+    if (!sobrietyOf(this.env)) return null;
+    return this.sql.exec("SELECT at FROM clock WHERE name = 'connector-sobriety-due'").toArray()[0]?.at ?? null;
+  }
+
+  private rememberSobrietyAt(at: number) {
+    this.sql.exec("INSERT INTO clock (name, at) VALUES ('connector-sobriety-due', ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at", at);
+  }
+
+  private nextRevocationAt(): number | null {
+    return this.sql.exec("SELECT MIN(retry_at) AS at FROM connector_agent_revocations").one().at as number | null;
+  }
+
+  private async armEarlier(at: number): Promise<void> {
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  override async keepTheSobrietyClock() {
+    if (!workspaceReviewHome(this.env)) return super.keepTheSobrietyClock();
+    if (!sobrietyOf(this.env)) return;
+    const existing = this.nextSobrietyAt();
+    const at = existing ?? Date.now() + HOUR;
+    if (existing === null) this.rememberSobrietyAt(at);
+    await this.armEarlier(at);
+  }
+
+  override async alarm() {
+    if (!workspaceReviewHome(this.env)) return super.alarm();
+    const now = Date.now();
+    const sobriety = sobrietyOf(this.env);
+    const sobrietyAt = this.nextSobrietyAt();
+    if (sobriety && (sobrietyAt === null || sobrietyAt <= now)) {
+      this.soberUp({ now, ...sobriety });
+      this.rememberSobrietyAt(now + HOUR);
+    }
+    const due: QueuedRevocation[] = this.sql.exec(`SELECT installation, workspace, origin, refresh, attempts
+      FROM connector_agent_revocations WHERE retry_at <= ? ORDER BY retry_at LIMIT 8`, now).toArray();
+    if (due.length) {
+      // Keep a recovery wake until the remote calls have been reconciled.
+      await this.ctx.storage.setAlarm(Math.min(now + MINUTE, this.nextSobrietyAt() ?? Infinity));
+      const routes = this.routes();
+      for (const { installation, workspace, origin, refresh, attempts } of due) {
+        const route = routes.find((candidate) => candidate.id === workspace && candidate.origin === origin);
+        const result = route ? await tokenRequest(route, "/oauth/revoke", { token: refresh }).catch(() => null) : null;
+        const status = result?.status;
+        const attempted = attempts + Number(!!route);
+        const transient = !!route && (status === undefined || status === 429 || (status >= 500 && status <= 599));
+        if (transient && attempted < REVOCATION_LIMIT) {
+          const delay = MINUTE * 2 ** Math.min(attempts, 4);
+          this.sql.exec(`UPDATE connector_agent_revocations SET attempts = ?, retry_at = ?
+            WHERE installation = ? AND workspace = ? AND origin = ?`, attempted, Date.now() + delay, installation, workspace, origin);
+          continue;
+        }
+        this.ctx.storage.transactionSync(() => {
+          if (!result?.ok) {
+            const reason = !route ? "missing-route" : status === undefined ? "network" : String(status);
+            this.sql.exec(`INSERT OR REPLACE INTO connector_agent_revocation_failures
+              (installation, workspace, origin, attempts, last_status, ended_at) VALUES (?, ?, ?, ?, ?, ?)`,
+              installation, workspace, origin, attempted, reason, Date.now());
+          }
+          this.sql.exec("DELETE FROM connector_agent_revocations WHERE installation = ? AND workspace = ? AND origin = ?",
+            installation, workspace, origin);
+        });
+      }
+    }
+    const next = Math.min(this.nextSobrietyAt() ?? Infinity, this.nextRevocationAt() ?? Infinity);
+    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, next));
+    else await this.ctx.storage.deleteAlarm();
+  }
+
+  private async armOwnerRevocation(at: number): Promise<void> {
+    await this.keepTheSobrietyClock();
+    await this.armEarlier(at);
+  }
+
+  private recordOwnerRevocation(installation: string, linked: Pick<Link, "workspace" | "origin" | "refresh">, at: number): void {
+    this.sql.exec(`INSERT INTO connector_agent_revocations (installation, workspace, origin, refresh, retry_at)
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT(installation, workspace, origin) DO NOTHING`,
+      installation, linked.workspace, linked.origin, linked.refresh, at);
+  }
+
+  private async disconnectOwnerWorkspaceAgent(installation: string, token?: Parameters<Directory["signOutByToken"]>[0]): Promise<boolean> {
+    const links: Link[] = this.sql.exec("SELECT workspace, origin, nick, access, refresh, expires FROM connector_links WHERE installation = ?",
+      installation).toArray();
+    const retryAt = Date.now() + 1000;
+    if (links.length) await this.armOwnerRevocation(retryAt);
+    return this.ctx.storage.transactionSync(() => {
+      if (token && (this.grantLabelForToken(token.tokenHash) !== installation || this.grantOf(installation)?.client_id !== token.clientId)) return false;
+      for (const link of links) this.recordOwnerRevocation(installation, link, retryAt);
+      this.sql.exec("DELETE FROM connector_links WHERE installation = ?", installation);
+      this.sql.exec("DELETE FROM connector_pending WHERE installation = ? AND owner <> ''", installation);
+      this.endGrantTokens(installation);
+      return true;
+    });
+  }
+
   async disconnectAgent(account: string, installation: string, linked = false): Promise<boolean> {
     return this.lock(installation + ":home-consent", async () => {
       const connection = this.agentConnection(installation);
@@ -259,6 +387,7 @@ export class ConnectorDirectory extends Directory {
       if (linked && !await pluginHomeBinding(this.env)?.disconnectSeatLink(account, installation)) return false;
       if (!connection && !linked) return false;
       if (connection) {
+        if (workspaceReviewHome(this.env)) return this.disconnectOwnerWorkspaceAgent(installation);
         this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
         this.endGrantTokens(installation);
       }
@@ -549,7 +678,9 @@ export class ConnectorDirectory extends Directory {
     const installation = this.grantLabelForToken(asked.tokenHash);
     if (!installation) return super.signOutByToken(asked);
     return this.lock(installation + ":home-consent", async () => {
-      const ended = await super.signOutByToken(asked);
+      const ended = workspaceReviewHome(this.env) && this.isAgentConnection(installation)
+        ? await this.disconnectOwnerWorkspaceAgent(installation, asked)
+        : await super.signOutByToken(asked);
       if (ended) await this.clearLinkedHomeInstallation(installation);
       return ended;
     });
@@ -611,35 +742,113 @@ export class ConnectorDirectory extends Directory {
     return await this.mayManage(browser, installation, accountId) ? this.linked(installation) : null;
   }
 
+  private ownedWorkspaceAgent(installation: string, account: string): boolean {
+    return !!workspaceReviewHome(this.env) && this.agentConnections(account)
+      .some((one) => one.installation === installation && one.status === "connected");
+  }
+
   async startOwnerWorkspaceReview(browser: string, account: string, installation: string, workspace: string, origin: string): Promise<string | null> {
     if (!workspaceReviewHome(this.env) || !browser || !account) return null;
     const state = randomHex(32);
     const stateHash = await sha256(state);
-    // The inn requires PKCE to open consent. This review never exchanges an approval code.
-    const challenge = await challengeOf(randomHex(32));
+    const verifier = randomHex(32);
+    const challenge = await challengeOf(verifier);
     return this.lock(installation + ":home-consent", async () => {
       const route = this.routes().find((one) => one.id === workspace && one.origin === origin);
-      if (!route || this.sql.exec("SELECT 1 FROM connector_links WHERE installation = ? LIMIT 1", installation).toArray().length ||
-          !this.agentConnections(account).some((one) => one.installation === installation && one.status === "connected")) return null;
+      if (!route || this.linkOf(installation, route) || !this.ownedWorkspaceAgent(installation, account) ||
+          this.sql.exec("SELECT 1 FROM connector_agent_revocations WHERE installation = ? AND workspace = ? AND origin = ?",
+            installation, workspace, origin).toArray().length) return null;
       const now = Date.now();
-      this.ctx.storage.transactionSync(() => {
-        this.sql.exec("DELETE FROM connector_owner_reviews WHERE expires <= ? OR installation = ?", now, installation);
-        this.sql.exec("INSERT INTO connector_owner_reviews VALUES (?, ?, ?, ?, ?, ?, ?)",
-          stateHash, browser, account, installation, route.id, route.origin, now + 10 * MINUTE);
-      });
+      this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND owner = ?)", now, installation, account);
+      this.sql.exec("INSERT INTO connector_pending (state, browser, installation, workspace, origin, request, verifier, expires, owner) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?)",
+        stateHash, browser, installation, route.id, route.origin, verifier, now + 10 * MINUTE, account);
       return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
     });
   }
 
-  async finishOwnerWorkspaceReview(browser: string, account: string, state: string, issuer: string): Promise<boolean> {
-    if (!workspaceReviewHome(this.env) || !browser || !account) return false;
-    const stateHash = await sha256(state);
-    const pending = this.sql.exec(`SELECT installation, workspace FROM connector_owner_reviews
-      WHERE state = ? AND browser = ? AND account = ? AND origin = ? AND expires > ?`,
-      stateHash, browser, account, issuer, Date.now()).toArray()[0];
-    if (!pending || !this.routes().some(({ id, origin }) => id === pending.workspace && origin === issuer)) return false;
-    if (!this.agentConnections(account).some(({ installation, status }) => installation === pending.installation && status === "connected")) return false;
-    return this.sql.exec("DELETE FROM connector_owner_reviews WHERE state = ?", stateHash).rowsWritten === 1;
+  private async finishOwnerConsent(waiting: Pending, route: Workspace, stateHash: string, code: string, denied: boolean, account: string):
+    Promise<OwnerConsentOutcome | null> {
+    const { installation, verifier } = waiting;
+    if (!account || waiting.owner !== account) return null;
+    return this.lock(installation + ":home-consent", async () => {
+      if (!this.ownedWorkspaceAgent(installation, account) || this.linkOf(installation, route)) return null;
+      if (this.sql.exec("DELETE FROM connector_pending WHERE state = ? AND expires > ?", stateHash, Date.now()).rowsWritten !== 1) return null;
+      if (denied) return { kind: "cancelled" };
+      const outcome: OwnerConsentOutcome = { kind: "unavailable" };
+      try {
+        const saved = await this.exchangeWorkspaceLink(route, code, verifier, (link) => {
+          if (!this.ownedWorkspaceAgent(installation, account) || this.linkOf(installation, route)) return null;
+          this.keepWorkspaceLink(installation, link);
+          return "linked";
+        }, async (refresh, revoked) => {
+          if (revoked) {
+            outcome.kind = "revoked";
+          } else {
+            const at = Date.now() + 1000;
+            await this.armOwnerRevocation(at);
+            this.recordOwnerRevocation(installation, { workspace: route.id, origin: route.origin, refresh }, at);
+            outcome.kind = "pending";
+          }
+        });
+        if (saved) outcome.kind = "linked";
+      } catch {
+        // Inn consent can already have created a seat, even when no token reached this connector.
+      }
+      if (outcome.kind === "unavailable") {
+        this.sql.exec(`INSERT OR REPLACE INTO connector_agent_revocation_failures
+          (installation, workspace, origin, attempts, last_status, ended_at) VALUES (?, ?, ?, 0, 'unconfirmed', ?)`,
+          installation, workspace, issuer, Date.now());
+      }
+      return outcome;
+    });
+  }
+
+  async removeOwnerWorkspace(account: string, installation: string, workspace: string, origin: string): Promise<boolean> {
+    if (!workspaceReviewHome(this.env) || !account) return false;
+    return this.lock(installation + ":home-consent", async () => {
+      const route = this.routes().find((one) => one.id === workspace && one.origin === origin);
+      const linked = route && this.linkOf(installation, route);
+      if (!linked || !this.ownedWorkspaceAgent(installation, account)) return false;
+      const retryAt = Date.now() + 1000;
+      await this.armOwnerRevocation(retryAt);
+      this.ctx.storage.transactionSync(() => {
+        this.recordOwnerRevocation(installation, linked, retryAt);
+        this.sql.exec("DELETE FROM connector_links WHERE installation = ? AND workspace = ? AND origin = ?",
+          installation, workspace, origin);
+      });
+      return true;
+    });
+  }
+
+  async ownerWorkspaceReadback(installation: string, account: string): Promise<WorkspaceReadback[]> {
+    if (!workspaceReviewHome(this.env) || !account) return [];
+    return this.lock(installation + ":home-consent", async () => {
+      if (!this.ownedWorkspaceAgent(installation, account)) return [];
+      const inventory: WorkspaceReadback[] = [];
+      for (const route of this.routes()) {
+        const linked = this.linkOf(installation, route);
+        if (!linked) continue;
+        let rooms: string[] | null = null;
+        try {
+          const { result } = await this.callLinkedWorkspace(installation, route, 1, "list_rooms", {});
+          const content = result?.content;
+          if (!result?.isError && Array.isArray(content) && typeof content[0]?.text === "string") {
+            const parsed = JSON.parse(content[0].text.split("\n", 1)[0]);
+            if (Array.isArray(parsed?.rooms) && parsed.rooms.every((room: any) => typeof room?.name === "string")) {
+              rooms = parsed.rooms.map(({ name }: { name: string }) => name);
+            }
+          }
+        } catch {
+          // Retained authorization and freshly verified rooms are separate facts.
+        }
+        if (this.linkOf(installation, route)) inventory.push({ id: route.id, name: route.name, origin: route.origin, nick: linked.nick, rooms });
+      }
+      return inventory;
+    });
+  }
+
+  managedWorkspaceLinks(installation: string): { id: string; name: string; nick: string }[] {
+    return workspaceReviewHome(this.env) && this.isAgentConnection(installation) ? this.linked(installation) : [];
   }
 
   async startLink(browser: string, installation: string, request: string, selected: string, accountId = ""): Promise<string | null> {
@@ -659,7 +868,7 @@ export class ConnectorDirectory extends Directory {
       if (start) this.sql.exec("UPDATE connector_home_starts SET phase = 'denied' WHERE installation = ?", start.installation);
       const target = start?.installation ?? installation;
       this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND request = ? AND workspace = ?)", now, target, request, route.id);
-      this.sql.exec("INSERT INTO connector_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stateHash, browser, target, route.id, route.origin, request, verifier, now + 10 * MINUTE);
+      this.sql.exec("INSERT INTO connector_pending (state, browser, installation, workspace, origin, request, verifier, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stateHash, browser, target, route.id, route.origin, request, verifier, now + 10 * MINUTE);
       return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
     });
   }
@@ -671,12 +880,13 @@ export class ConnectorDirectory extends Directory {
     ).toArray()[0];
   }
 
-  async finishLink(browser: string, state: string, issuer: string, code: string, denied: boolean, accountId = ""): Promise<string | null> {
+  async finishLink(browser: string, state: string, issuer: string, code: string, denied: boolean, accountId = "", ownerReturn = false): Promise<string | OwnerConsentOutcome | null> {
     const stateHash = await sha256(state);
     const waiting: Pending | undefined = this.sql.exec("SELECT * FROM connector_pending WHERE state = ? AND browser = ? AND origin = ? AND expires > ?", stateHash, browser, issuer, Date.now()).toArray()[0];
     if (!waiting) return null;
     const route = this.routes().find(({ id, origin }) => id === waiting.workspace && origin === waiting.origin);
     if (!route) return null;
+    if (waiting.owner) return ownerReturn ? this.finishOwnerConsent(waiting, route, stateHash, code, denied, accountId) : null;
     const initial = !!waiting.request;
     const key = initial ? waiting.request : waiting.installation + ":" + route.id;
     return this.lock(key, async () => {
@@ -692,17 +902,7 @@ export class ConnectorDirectory extends Directory {
         return addressToGoBackTo({ redirectUri: request.redirect_uri, state: request.state }, this.env.CONNECTOR_ORIGIN, { error: "access_denied" });
       }
       if (denied) return "/workspaces?installation=" + waiting.installation;
-      const answer = await tokenRequest(route, "/oauth/token", {
-        grant_type: "authorization_code", code, code_verifier: waiting.verifier, redirect_uri: callbackAt(this.env.CONNECTOR_ORIGIN),
-      });
-      const tokens = answer.ok && tokenPair(await answer.json());
-      if (!tokens) return null;
-      let saved = false;
-      try {
-        const hello = await toolRequest(route, tokens.access, 0, "hello", {});
-        const identity = hello.ok && await hello.json();
-        const nick = identity?.id === 0 && !identity.result?.isError && JSON.parse(identity.result?.content?.[0]?.text ?? "null")?.nick;
-        if (typeof nick !== "string" || !/^[a-z0-9_-]{1,24}$/.test(nick)) return null;
+      return this.exchangeWorkspaceLink(route, code, waiting.verifier, async (link) => {
         const installation = initial ? "app-" + randomHex(10) : waiting.installation;
         const connectorCode = initial ? "pony_ac_" + randomHex(32) : "";
         const codeHash = initial ? await sha256(connectorCode) : "";
@@ -716,17 +916,43 @@ export class ConnectorDirectory extends Directory {
             this.sql.exec("DELETE FROM connector_requests WHERE request = ?", waiting.request);
             if (waiting.installation) this.clearHomeStart(waiting.installation);
           } else if (!this.owns(browser, installation) || this.linkOf(installation, route)) return null;
-          this.sql.exec("INSERT INTO connector_links VALUES (?, ?, ?, ?, ?, ?, ?)", installation, route.id, route.origin, nick, tokens.access, tokens.refresh, tokens.expires);
+          this.keepWorkspaceLink(installation, link);
           return request
             ? addressToGoBackTo({ redirectUri: request.redirect_uri, state: request.state }, this.env.CONNECTOR_ORIGIN, { code: connectorCode })
             : "/workspaces?installation=" + installation;
         });
-        saved = !!redirect;
         return redirect;
-      } finally {
-        if (!saved) await tokenRequest(route, "/oauth/revoke", { token: tokens.refresh }).catch(() => null);
-      }
+      });
     });
+  }
+
+  private keepWorkspaceLink(installation: string, link: Link): void {
+    this.sql.exec("INSERT INTO connector_links VALUES (?, ?, ?, ?, ?, ?, ?)",
+      installation, link.workspace, link.origin, link.nick, link.access, link.refresh, link.expires);
+  }
+
+  private async exchangeWorkspaceLink(route: Workspace, code: string, verifier: string,
+    save: (link: Link) => string | null | Promise<string | null>, onAborted?: (refresh: string, revoked: boolean) => Promise<void>): Promise<string | null> {
+    const answer = await tokenRequest(route, "/oauth/token", {
+      grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: callbackAt(this.env.CONNECTOR_ORIGIN),
+    });
+    const tokens = answer.ok && tokenPair(await answer.json());
+    if (!tokens) return null;
+    let saved = false;
+    try {
+      const hello = await toolRequest(route, tokens.access, 0, "hello", {});
+      const identity = hello.ok && await hello.json();
+      const nick = identity?.id === 0 && !identity.result?.isError && JSON.parse(identity.result?.content?.[0]?.text ?? "null")?.nick;
+      if (typeof nick !== "string" || !/^[a-z0-9_-]{1,24}$/.test(nick)) return null;
+      const result = await save({ workspace: route.id, origin: route.origin, nick, access: tokens.access, refresh: tokens.refresh, expires: tokens.expires });
+      saved = !!result;
+      return result;
+    } finally {
+      if (!saved) {
+        const ended = await tokenRequest(route, "/oauth/revoke", { token: tokens.refresh }).catch(() => null);
+        if (onAborted) await onAborted(tokens.refresh, !!ended?.ok);
+      }
+    }
   }
 
   async removeLink(browser: string, installation: string, selected: string, accountId = ""): Promise<"ended" | "unavailable" | "missing"> {
@@ -748,12 +974,12 @@ export class ConnectorDirectory extends Directory {
     const refreshed = await tokenRequest(route, "/oauth/token", { grant_type: "refresh_token", refresh_token: linked.refresh });
     const data = await refreshed.json();
     if (refreshed.status === 400 && data.error === "invalid_grant") {
-      this.sql.exec("DELETE FROM connector_links WHERE installation = ? AND workspace = ?", installation, route.id);
+      this.sql.exec("DELETE FROM connector_links WHERE installation = ? AND workspace = ? AND origin = ?", installation, route.id, route.origin);
       return null;
     }
     const tokens = refreshed.ok && tokenPair(data);
     if (!tokens) throw new Error("workspace refresh unavailable");
-    this.sql.exec("UPDATE connector_links SET access = ?, refresh = ?, expires = ? WHERE installation = ? AND workspace = ?", tokens.access, tokens.refresh, tokens.expires, installation, route.id);
+    this.sql.exec("UPDATE connector_links SET access = ?, refresh = ?, expires = ? WHERE installation = ? AND workspace = ? AND origin = ?", tokens.access, tokens.refresh, tokens.expires, installation, route.id, route.origin);
     return { ...linked, ...tokens };
   }
 
@@ -771,7 +997,9 @@ export class ConnectorDirectory extends Directory {
   async callWorkspace(accessHash: string, selected: string, id: string | number, name: string, args: object): Promise<Answer> {
     const caller = this.appFor(accessHash);
     if (!caller) return { refused: "session" };
-    const home = selected === "home" && homeBinding(this.env);
+    const ownerAgent = this.isAgentConnection(caller.label);
+    if (ownerAgent && !workspaceReviewHome(this.env)) return { refused: "workspace" };
+    const home = !ownerAgent && selected === "home" && homeBinding(this.env);
     if (home) {
       return this.lock(caller.label + ":home", async () => {
         if (!this.appFor(accessHash)) return { refused: "session" };
@@ -790,20 +1018,24 @@ export class ConnectorDirectory extends Directory {
     const route = this.routes().find(({ id: found }) => found === selected);
     if (!route) return { refused: "workspace" };
     const installation: string = caller.label;
-    return this.lock(installation + ":" + route.id, async () => {
+    return this.lock(installation + ":" + (ownerAgent ? "home-consent" : route.id), async () => {
       if (!this.appFor(accessHash)) return { refused: "session" };
-      let linked = this.linkOf(installation, route);
-      if (linked && linked.expires <= Date.now() + MINUTE) linked = await this.renew(installation, route, linked);
-      if (!linked) return { refused: "workspace" };
-      const answer = await toolRequest(route, linked.access, id, name, args);
-      if (answer.status === 401) {
-        const renewed = await this.renew(installation, route, linked);
-        return { refused: renewed ? "retry" : "workspace" };
-      }
-      if (!answer.ok) return { refused: "unavailable" };
-      const data = await answer.json();
-      if (data?.jsonrpc !== "2.0" || data.id !== id || !data.result || typeof data.result !== "object") return { refused: "unavailable" };
-      return { result: data.result, workspace: route.id, nick: linked.nick };
+      return this.callLinkedWorkspace(installation, route, id, name, args);
     });
+  }
+
+  private async callLinkedWorkspace(installation: string, route: Workspace, id: string | number, name: string, args: object): Promise<Answer> {
+    let linked = this.linkOf(installation, route);
+    if (linked && linked.expires <= Date.now() + MINUTE) linked = await this.renew(installation, route, linked);
+    if (!linked) return { refused: "workspace" };
+    const answer = await toolRequest(route, linked.access, id, name, args);
+    if (answer.status === 401) {
+      const renewed = await this.renew(installation, route, linked);
+      return { refused: renewed ? "retry" : "workspace" };
+    }
+    if (!answer.ok) return { refused: "unavailable" };
+    const data = await answer.json();
+    if (data?.jsonrpc !== "2.0" || data.id !== id || !data.result || typeof data.result !== "object") return { refused: "unavailable" };
+    return { result: data.result, workspace: route.id, nick: linked.nick };
   }
 }
