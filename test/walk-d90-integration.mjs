@@ -12,7 +12,7 @@ const element = (selector) => `document.querySelector(${JSON.stringify(selector)
 const says = (selector, text) => `${element(selector)}?.innerText.includes(${JSON.stringify(text)})`;
 const control = (selector, label) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(node => node.textContent.trim() === ${JSON.stringify(label)})`;
 
-export async function walkD90Integration({ edge, origin, east, eastOrigin, west, westOrigin, session, installation, memberKey, tool, data, inventory, linkWest, setEastOutage, startNewManagement }) {
+export async function walkD90Integration({ edge, origin, east, eastOrigin, west, westOrigin, session, installation, memberKey, tool, data, inventory, ownerReadback, linkWest, setEastOutage, startNewManagement }) {
   const width = Number(process.env.D90_WIDTH);
   assert.ok([390, 1280].includes(width));
   const out = process.env.D90_EVIDENCE;
@@ -27,6 +27,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     [new URL(eastOrigin).host, (request) => worker.fetch(request, east.env)],
     [new URL(westOrigin).host, (request) => worker.fetch(request, west.env)],
   ]);
+  const disconnectStatuses = [];
   const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, async (asked, sent) => {
     const handler = routes.get(asked.headers.host);
     if (!handler) { sent.writeHead(404).end(); return; }
@@ -38,6 +39,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       const answer = await handler(new Request("https://" + asked.headers.host + asked.url, {
         method: asked.method, headers, ...(pieces.length ? { body: Buffer.concat(pieces) } : {}),
       }));
+      if (asked.method === "POST" && asked.url === "/workspaces/agents") disconnectStatuses.push(answer.status);
       sent.writeHead(answer.status, Object.fromEntries(answer.headers));
       sent.end(Buffer.from(await answer.arrayBuffer()));
     } catch {
@@ -271,7 +273,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     await page.tap(control("main button", "Connect an agent"));
     await page.tap(element('dialog button[aria-label="Codex"]'));
     await page.until(says("dialog", "Waiting for your agent to start sign-in"), "open guided setup");
-    const dialogInstallation = await startNewManagement();
+    const { id: dialogInstallation, rpc: dialogRpc } = await startNewManagement();
     const dialogApprove = control("dialog a", "Let rowan-dialog into Brightwater");
     await page.until(`!!${dialogApprove}`, "managed dialog offers its own approval");
     assert.equal(new URL(await page.run(`${dialogApprove}.href`)).searchParams.get("installation"), dialogInstallation);
@@ -293,13 +295,47 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     await page.until(says("dialog", "with #stable among its rooms"), "dialog recovers through Try again");
     assert.equal(new URL(await page.run(`${dialogBack}.href`)).searchParams.get("brought"), "1");
     await page.shot("12-dialog-recovered");
+    await page.tap(element('dialog button[aria-label="Close setup"]'));
+    setEastOutage(true);
+    await main("Page.reload");
+    const cardFor = (name) => `[...document.querySelectorAll(".home-agent-card")].find(node => node.querySelector("h3")?.textContent === ${JSON.stringify(name)})`;
+    const target = cardFor("rowan-dialog");
+    const remaining = cardFor("rowan-codex");
+    await page.until(`${target}?.innerText.includes(${JSON.stringify(unknown)})`, "disconnect target has unverified East access");
+    await page.until(`${remaining}?.innerText.includes(${JSON.stringify(unknown)})`, "surviving agent has unverified East access");
+    const button = `[...(${target}?.querySelectorAll("button") ?? [])].find(node => node.textContent.trim() === "Disconnect from Agent management")`;
+    await page.shot("13-before-disconnect-during-outage");
+    await page.tap(button);
+    await page.until(`!${target} && !!${remaining}`, "disconnect removes exactly the selected installation");
+    assert.deepEqual(disconnectStatuses, [204]);
+    assert.equal((await dialogRpc("tools/list")).status, 401);
+    const pending = await ownerReadback();
+    assert.equal(pending.setup, null, "disconnected setup does not reappear");
+    assert.deepEqual(pending.remoteRevocations, { pending: 1, failed: 0 });
+    assert.deepEqual(pending.connections.map((connection) => connection.installation), [installation]);
+    assert.deepEqual(sorted(pending.connections[0].workspaces), [eastUnverified, ...westOnly]);
+    assert.equal(new URL(await page.run(`${back}.href`)).searchParams.has("brought"), false);
+    await page.shot("14-disconnected-during-outage");
+
+    setEastOutage(false);
+    await page.tap(control(".home-agent-card button", "Check again"));
+    await page.until(says(".home-agent-card", "Can reach #stable"), "surviving installation recovers after disconnect");
+    const recovered = await ownerReadback();
+    assert.deepEqual(recovered.connections.map((connection) => connection.installation), [installation]);
+    assert.deepEqual(sorted(recovered.connections[0].workspaces), [eastConfirmed, ...westOnly]);
+    assert.deepEqual(recovered.remoteRevocations, { pending: 1, failed: 0 });
+    assert.equal((await dialogRpc("tools/list")).status, 401);
+    assert.equal(new URL(await page.run(`${back}.href`)).searchParams.get("brought"), "1");
+    await page.shot("15-survivor-readback-after-recovery");
     const report = {
       width, roomCtaWorkspaceId: null, resolvedWorkspace: "east", managerInstallation: installation,
       browserHomeRedirect: redirects, canceledWithoutGrant: true,
       managerSelectedWorkspaceExplicitly: "east", confirmed,
       returnSuccessMarker: returnLink.searchParams.has("brought"), invitationRemained: false,
       workspaceOutage: { card: eastUnverified, unaffectedWorkspace: westOnly[0], dialog: dialogUnknown, bothRecovered: true },
-      replyWithoutReload: true, replyPersistedAfterReopen: true, reply: { seq: saved.seq, re: saved.re, nick: saved.nick, body: saved.body },
+      disconnectDuringOutage: { status: disconnectStatuses[0], disconnectedInstallation: dialogInstallation,
+        oldMcpStatus: 401, remaining: recovered.connections[0], remoteCleanup: recovered.remoteRevocations },
+      replySource: "fixture-mcp-say", replyWithoutReload: true, replyPersistedAfterReopen: true, reply: { seq: saved.seq, re: saved.re, nick: saved.nick, body: saved.body },
     };
     writeFileSync(join(out, "integration.json"), JSON.stringify(report, null, 2) + "\n");
   } finally {

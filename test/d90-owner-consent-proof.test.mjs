@@ -48,6 +48,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   const storage = store.ctx.storage;
   storage.getAlarm = async () => scheduledAt;
   storage.setAlarm = async (at) => { scheduledAt = at; };
+  storage.deleteAlarm = async () => { scheduledAt = null; };
   const runAlarm = async () => {
     assert.ok(scheduledAt !== null, "there is a scheduled retry");
     t.mock.timers.tick(Math.max(0, scheduledAt - Date.now()));
@@ -114,7 +115,12 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   assert.deepEqual(await tools(), ["connection_status"]);
   assert.equal((await tool("list_workspaces", {})).error.code, -32601);
   assert.deepEqual(forwarded, []);
-  const inventory = async (cookie = session) => (await (await send("/workspaces/agents", { cookie })).json()).connections;
+  const ownerReadback = async (cookie = session) => {
+    const response = await send("/workspaces/agents", { cookie });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const inventory = async (cookie) => (await ownerReadback(cookie)).connections;
   assert.deepEqual((await inventory())[0].workspaces, []);
   assert.deepEqual(await inventory(otherSession), []);
   const manages = "/workspaces?installation=" + installation + "&workspace=east";
@@ -180,7 +186,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     const { data: westKey } = await west.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable"] });
     await west.call("POST", "/api/hello", westKey.key, { name: "fixture-owner" });
     await walkD90Integration({
-      edge, origin, east, eastOrigin, west, westOrigin, session, installation, memberKey: key, tool, data, inventory,
+      edge, origin, east, eastOrigin, west, westOrigin, session, installation, memberKey: key, tool, data, inventory, ownerReadback,
       linkWest: () => linkWorkspace("west", westOrigin, west, westKey, "rowan-west"),
       setEastOutage: (value) => { eastInventoryUnavailable = value; },
       startNewManagement: async () => {
@@ -188,7 +194,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
         const state = data(await linked.tool("connection_status", {}));
         assert.deepEqual(state.rooms, []);
         assert.deepEqual(await linked.tools(), ["connection_status"]);
-        return state.installation;
+        return { id: state.installation, rpc: linked.rpc };
       },
     });
     return;
@@ -302,7 +308,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   assert.equal((await send("/workspaces/agents", { cookie: session, form: { installation } })).status, 204);
   assert.equal(forwarded.length, before, "disconnect completed before any remote revoke");
   assert.equal(store.sql.exec("SELECT count(*) AS n FROM connector_links WHERE installation = ?", installation).one().n, 0);
-  assert.deepEqual(await (await send("/workspaces/agents", { cookie: session })).json(), { connections: [], setup: null });
+  assert.deepEqual(await (await send("/workspaces/agents", { cookie: session })).json(), { connections: [], setup: null, remoteRevocations: { pending: 2, failed: 0 } });
   assert.equal((await rpc("tools/list")).status, 401);
   assert.equal((await send(manages, { cookie: session })).status, 404);
   assert.equal((await action("connect", "west")).status, 404);

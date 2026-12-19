@@ -1,0 +1,42 @@
+name: D-90 Workerd revocation proof
+on:
+  push:
+    branches: [codex/d90-workerd-revocation-proof, codex/d90-combined-ci-proof]
+permissions:
+  contents: read
+jobs:
+  workerd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - name: Exercise real alarms over process restart
+        run: |
+          mkdir evidence
+          D90_EVIDENCE="$PWD/evidence/workerd.json" node test/d90-alarm-workerd.mjs
+          test -s evidence/workerd.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-workerd-alarm
+          path: evidence
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          node --import ./test/register.mjs --test test/d90-owner-consent-proof.test.mjs test/pony-connect.test.mjs test/shared-connector.test.mjs test/home-seat-link.test.mjs
+          npm exec --yes --package typescript@5.9.3 -- tsc -p connector --pretty false > connector-types.txt || true
+          if grep '^connector/' connector-types.txt; then exit 1; fi

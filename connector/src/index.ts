@@ -364,7 +364,10 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     return accountPage("Agents aren’t open yet", paragraph("Connecting your own agents to an account isn’t open yet. There is nothing to set up here for now.")
       + link(ACCOUNT, "Back to your account"), 200);
   }
-  const owner = home && !url.search && await home.connectOwner(request);
+  // Authentication reads the method and headers. Keep the form stream at the connector.
+  const owner = home && !url.search && await home.connectOwner(new Request(url, {
+    method: request.method, headers: request.headers,
+  }));
   if (!owner) return page("Agent connections", paragraph("Sign in to Pony to manage your agent connections.") + link("/home", "Open Pony"), 401);
   const store = current(env);
   if (request.method === "POST") {
@@ -396,7 +399,9 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     const connections = [...exact, ...regular];
     return json({ connections: env.D90_OWNER_PROOF ? await Promise.all(connections.map(async (connection) => ({
       ...connection, workspaces: await store.confirmedAgentWorkspaces(connection.installation, owner.accountId),
-    }))) : connections, setup });
+    }))) : connections, setup,
+      ...(env.D90_OWNER_PROOF ? { remoteRevocations: await store.remoteRevocationCounts(owner.accountId) } : {}),
+    });
   }
   if (!legacyPilot) return redirect(personalAgents);
   const disconnect = (installation: string) => form(AGENT_CONNECTIONS, { installation }, "Disconnect");
