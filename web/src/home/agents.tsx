@@ -139,7 +139,7 @@ function BringAgent({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: Agen
   </>;
 }
 
-function WorkspaceAccess({ agent, bringTo, step }: { agent: OwnedAgent; bringTo?: AgentDestination | null; step: BringStep | null }) {
+function WorkspaceAccess({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: AgentDestination | null | undefined; step: BringStep | null }) {
   if (!agent.workspaces && !bringTo) return null;
   return (
     <div class="home-agent-grant">

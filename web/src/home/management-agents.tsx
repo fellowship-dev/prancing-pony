@@ -85,7 +85,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
       };
   const agents: OwnedAgent[] = (inventory?.connections ?? []).map((connection) => ({
     id: connection.installation, name: connection.name, runtime: "codex",
-    managementStatus: connection.status, canDisconnect: connection.canDisconnect, workspaces: connection.workspaces,
+    managementStatus: connection.status, canDisconnect: connection.canDisconnect, ...(connection.workspaces ? { workspaces: connection.workspaces } : {}),
     grants: [{ id: "home-management", workspace, status: connection.status === "Connected" ? "connected"
       : connection.status === "Disconnected" ? "disconnected" : "waiting-for-check-in", permissions: [] }],
   }));
