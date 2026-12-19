@@ -161,7 +161,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   const stored = await east.call("GET", "/api/rooms/stable/messages", people[0].key);
   assert.equal(stored.status, 200);
   assert.deepEqual(stored.data.messages.map(({ nick, body, re }) => ({ nick, body, re })), [
-    { nick: "fixture-owner", body: "@rowan-east can you confirm the fixture?", re: null },
+    { nick: "fixture-owner", body: "@rowan-east can you confirm the fixture?", re: undefined },
     { nick: "rowan-east", body: reply, re: mention.data.seq },
   ]);
   const exactWest = { id: "west", origin: westOrigin, name: "Brightwater", nick: "rowan-west", rooms: ["stable"] };
