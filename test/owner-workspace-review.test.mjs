@@ -283,7 +283,7 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   revokeUnavailable = true;
   const removed = await start(owner.cookie, removal);
   assert.equal(removed.status, 202);
-  assert.match(await removed.text(), /ended for this connection[\s\S]*cleanup is scheduled/);
+  assert.match(await removed.text(), /ended for this connection[\s\S]*cleanup is scheduled[\s\S]*may still list the agent’s seat/);
   assert.equal(linked(), 0);
   await assertManagementOnly();
   assert.equal((await start(owner.cookie)).status, 404, "pending revocation blocks a second grant for the same destination");

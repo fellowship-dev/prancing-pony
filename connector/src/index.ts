@@ -461,7 +461,7 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
   if (removing) {
     const removed = await store.removeOwnerWorkspace(owner.accountId, installation, workspace, origin);
     return removed
-      ? page(title, paragraph("Workspace access ended for this connection. Inn credential cleanup is scheduled.")
+      ? page(title, paragraph("Workspace access ended for this connection. Inn credential cleanup is scheduled. The inn may still list the agent’s seat. Ask its innkeeper to remove it.")
         + link(OWNER_WORKSPACE_REVIEW, "Check cleanup"), 202)
       : page(title, paragraph("This workspace access is unavailable."), 404);
   }

@@ -29,7 +29,9 @@ type AgentSignIn = {
 type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
 type Browser = { browser: string; installation: string };
-type Pending = Browser & { workspace: string; origin: string; request: string; verifier: string; owner?: string };
+type WorkspaceConsent = Browser & { workspace: string; origin: string; verifier: string };
+type Pending = WorkspaceConsent & { request: string };
+type OwnerPending = WorkspaceConsent & { owner: string };
 type OwnerConsentOutcome = { kind: "cancelled" | "linked" | "unavailable" | "revoked" | "pending"; workspace: string; origin: string };
 type Answer = {
   refused?: "session" | "workspace" | "retry" | "unavailable";
@@ -94,11 +96,10 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_requests (request TEXT PRIMARY KEY, browser TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending (state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL)");
     if (workspaceReviewHome(env)) {
-      try {
-        this.sql.exec("SELECT owner FROM connector_pending LIMIT 0");
-      } catch {
-        this.sql.exec("ALTER TABLE connector_pending ADD COLUMN owner TEXT NOT NULL DEFAULT ''");
-      }
+      // Preserve the standalone table's positional INSERT on rollback.
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_owner_pending (
+        state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL,
+        origin TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL, owner TEXT NOT NULL)`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_revocations (
         installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, refresh TEXT NOT NULL,
         retry_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
@@ -374,7 +375,7 @@ export class ConnectorDirectory extends Directory {
       if (token && (this.grantLabelForToken(token.tokenHash) !== installation || this.grantOf(installation)?.client_id !== token.clientId)) return false;
       for (const link of links) this.recordOwnerRevocation(installation, link, retryAt);
       this.sql.exec("DELETE FROM connector_links WHERE installation = ?", installation);
-      this.sql.exec("DELETE FROM connector_pending WHERE installation = ? AND owner <> ''", installation);
+      this.sql.exec("DELETE FROM connector_owner_pending WHERE installation = ?", installation);
       this.endGrantTokens(installation);
       return true;
     });
@@ -759,20 +760,20 @@ export class ConnectorDirectory extends Directory {
           this.sql.exec("SELECT 1 FROM connector_agent_revocations WHERE installation = ? AND workspace = ? AND origin = ?",
             installation, workspace, origin).toArray().length) return null;
       const now = Date.now();
-      this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND owner = ?)", now, installation, account);
-      this.sql.exec("INSERT INTO connector_pending (state, browser, installation, workspace, origin, request, verifier, expires, owner) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?)",
+      this.sql.exec("DELETE FROM connector_owner_pending WHERE expires <= ? OR (installation = ? AND owner = ?)", now, installation, account);
+      this.sql.exec("INSERT INTO connector_owner_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         stateHash, browser, installation, route.id, route.origin, verifier, now + 10 * MINUTE, account);
       return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
     });
   }
 
-  private async finishOwnerConsent(waiting: Pending, route: Workspace, stateHash: string, code: string, denied: boolean, account: string):
+  private async finishOwnerConsent(waiting: OwnerPending, route: Workspace, stateHash: string, code: string, denied: boolean, account: string):
     Promise<OwnerConsentOutcome | null> {
     const { installation, verifier } = waiting;
     if (!account || waiting.owner !== account) return null;
     return this.lock(installation + ":home-consent", async () => {
       if (!this.ownedWorkspaceAgent(installation, account) || this.linkOf(installation, route)) return null;
-      if (this.sql.exec("DELETE FROM connector_pending WHERE state = ? AND expires > ?", stateHash, Date.now()).rowsWritten !== 1) return null;
+      if (this.sql.exec("DELETE FROM connector_owner_pending WHERE state = ? AND expires > ?", stateHash, Date.now()).rowsWritten !== 1) return null;
       const destination = { workspace: route.name, origin: route.origin };
       if (denied) return { kind: "cancelled", ...destination };
       const outcome: OwnerConsentOutcome = { kind: "unavailable", ...destination };
@@ -883,11 +884,21 @@ export class ConnectorDirectory extends Directory {
 
   async finishLink(browser: string, state: string, issuer: string, code: string, denied: boolean, accountId = "", ownerReturn = false): Promise<string | OwnerConsentOutcome | null> {
     const stateHash = await sha256(state);
-    const waiting: Pending | undefined = this.sql.exec("SELECT * FROM connector_pending WHERE state = ? AND browser = ? AND origin = ? AND expires > ?", stateHash, browser, issuer, Date.now()).toArray()[0];
+    const now = Date.now();
+    if (ownerReturn && accountId && workspaceReviewHome(this.env)) {
+      const ownerWaiting: OwnerPending | undefined = this.sql.exec(`SELECT * FROM connector_owner_pending
+        WHERE state = ? AND browser = ? AND origin = ? AND expires > ? AND owner = ?`,
+        stateHash, browser, issuer, now, accountId).toArray()[0];
+      if (ownerWaiting) {
+        const route = this.routes().find(({ id, origin }) => id === ownerWaiting.workspace && origin === ownerWaiting.origin);
+        return route ? this.finishOwnerConsent(ownerWaiting, route, stateHash, code, denied, accountId) : null;
+      }
+    }
+    const waiting: Pending | undefined = this.sql.exec("SELECT * FROM connector_pending WHERE state = ? AND browser = ? AND origin = ? AND expires > ?",
+      stateHash, browser, issuer, now).toArray()[0];
     if (!waiting) return null;
     const route = this.routes().find(({ id, origin }) => id === waiting.workspace && origin === waiting.origin);
     if (!route) return null;
-    if (waiting.owner) return ownerReturn ? this.finishOwnerConsent(waiting, route, stateHash, code, denied, accountId) : null;
     const initial = !!waiting.request;
     const key = initial ? waiting.request : waiting.installation + ":" + route.id;
     return this.lock(key, async () => {
