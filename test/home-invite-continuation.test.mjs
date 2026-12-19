@@ -282,6 +282,7 @@ test("staging binds a room pass to its exact inn and verified Home session", asy
 test("an expired review handoff leaves navigation for its exact live room pass after receipt cleanup", async () => {
   const stage = "https://app-stage.prancingpony.chat";
   const world = fixture(stage);
+  world.edge.HOME_PLUGIN_CONNECT = "true";
   const alice = await world.signIn("review-navigation@example.test");
   for (const room of ["review", "control"]) {
     assert.equal((await world.teamCall("POST", "/api/rooms", OWNER, { name: room, visibility: "private" })).status, 201);
