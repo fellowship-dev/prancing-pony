@@ -1402,8 +1402,8 @@ export class Directory extends DurableObject {
 
   private bindHomeInviteReceipt(receiptHash: string, attemptHash: string): boolean {
     return this.sql.exec(
-      "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ?", attemptHash, receiptHash,
-    ).rowsWritten === 1;
+      "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ? RETURNING receipt_hash", attemptHash, receiptHash,
+    ).toArray().length === 1;
   }
 
   private homeMember(holder: string): HomeMember {

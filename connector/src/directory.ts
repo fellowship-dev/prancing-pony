@@ -779,7 +779,7 @@ export class ConnectorDirectory extends Directory {
     return this.lock(installation + ":home-consent", async () => {
       if (!this.ownedWorkspaceAgent(installation, account) || this.linkOf(installation, route)) return null;
       const roomReturn = this.sql.exec("SELECT receipt_hash FROM connector_owner_room_returns WHERE state = ?", stateHash).toArray()[0];
-      if (this.sql.exec("DELETE FROM connector_owner_pending WHERE state = ? AND expires > ?", stateHash, Date.now()).rowsWritten !== 1) return null;
+      if (this.sql.exec("DELETE FROM connector_owner_pending WHERE state = ? AND expires > ? RETURNING state", stateHash, Date.now()).toArray().length !== 1) return null;
       const destination = { workspace: route.name, origin: route.origin, id: route.id, receiptHash: roomReturn?.receipt_hash as string | undefined };
       if (denied) return { kind: "cancelled", ...destination };
       const outcome: OwnerConsentOutcome = { kind: "unavailable", ...destination };

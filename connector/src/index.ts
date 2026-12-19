@@ -725,7 +725,9 @@ async function continueHomeInvite(request: Request, env: ConnectorEnv, url: URL)
     let room: string | undefined;
     if (!await selected.invites.consume(receipt, boundAttempt, url.origin, selected.origin)) {
       const staging = workspaceReviewHome(env);
-      const roomAttempt = staging && await staging.roomInviteAttempt(identityRequest, selected.id, selected.origin, receiptHash);
+      const roomAttempt = staging && await Promise.resolve()
+        .then(() => staging.roomInviteAttempt(identityRequest, selected.id, selected.origin, receiptHash))
+        .catch(() => null);
       const verified = roomAttempt && await Promise.resolve()
         .then(() => selected.invites!.consumeRoom(receipt, roomAttempt, url.origin, selected.origin))
         .catch(() => null);
