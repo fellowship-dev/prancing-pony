@@ -53,8 +53,19 @@ jobs:
         run: |
           npm run build:home
           mkdir -p "$RUNNER_TEMP/inn-package"
-          npx --no-install wrangler deploy --config wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/inn-package"
+          npx --no-install wrangler deploy --config wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/inn-output"
+          cp "$RUNNER_TEMP/inn-output/index.js" "$RUNNER_TEMP/inn-output/"*-authorize.html "$RUNNER_TEMP/inn-package/"
           cp -a site "$RUNNER_TEMP/inn-package/site"
+          node --input-type=module - "$RUNNER_TEMP/inn-package" <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { join } from "node:path";
+          const packageDir = process.argv[2];
+          const worker = readFileSync(join(packageDir, "index.js"), "utf8");
+          const module = worker.match(/from ["']\.\/([a-zA-Z0-9_-]+-authorize\.html)["']/)?.[1];
+          assert.ok(module, "The packaged Worker must import its emitted authorization module.");
+          assert.match(readFileSync(join(packageDir, module), "utf8"), /id="approve"/);
+          JS
           test -s "$RUNNER_TEMP/inn-package/index.js"
           test -s "$RUNNER_TEMP/inn-package/site/index.html"
           test -s "$RUNNER_TEMP/inn-package/site/app/main.js"
@@ -79,9 +90,6 @@ jobs:
         if: matrix.width == 390
         with:
           name: staging-inn-browser-package
-          path: |
-            ${{ runner.temp }}/inn-package/index.js
-            ${{ runner.temp }}/inn-package/site
-            ${{ runner.temp }}/inn-package/source-sha
+          path: ${{ runner.temp }}/inn-package
           include-hidden-files: true
           if-no-files-found: error
