@@ -15,7 +15,7 @@ export function clearManagementSetup() {
   if (history.state?.managementSetup) history.replaceState({ ...history.state, managementSetup: null }, "");
 }
 
-export function ManagementAgents({ workspaceHandle, workspaceReview }: { workspaceHandle: string | undefined; workspaceReview?: boolean }) {
+export function ManagementAgents({ workspaceHandle, workspaceReview = false }: { workspaceHandle: string | undefined; workspaceReview?: boolean }) {
   const [view, setView] = useState<View>(() => history.state?.managementSetup ?? "list");
   const [inventory, setInventory] = useState<Inventory>();
   const [unavailable, setUnavailable] = useState(false);

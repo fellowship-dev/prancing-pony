@@ -32,7 +32,7 @@ async function firstExchange(agent: Agent, chatId: string, signal: AbortSignal):
   return { chatId, prompt, ...(reply ? { reply } : {}) };
 }
 
-export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents, onInventory, workspaceReview }: {
+export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents, onInventory, workspaceReview = false }: {
   entry: "list" | "picker" | "resume";
   workspaceReview?: boolean;
   knownAgents?: readonly OwnedAgent[] | null;
