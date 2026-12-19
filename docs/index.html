@@ -538,9 +538,14 @@ async function loadRooms() {
   const data = await api("GET", withMe("/api/rooms"));
   if (turn !== innTurn) return;
   owner = data.owner; guest = data.guest; workspaceWide = !guest && !data.only; agentFirstInvites = data.agent_first_invites === true; holdRooms(); listRooms(data.rooms);
-  reviewHomeRoute = !base && data.only && data.review_home_origin === "https://app-stage.prancingpony.chat"
-    ? { room: data.only, href: new URL("/home?pane=agents", data.review_home_origin).href }
+  const home = data.review_home;
+  reviewHomeRoute = !base && data.only && home?.origin === "https://app-stage.prancingpony.chat"
+    ? { room: data.only, href: new URL("/home?pane=agents", home.origin).href, invitationActive: home.invitation_active === true }
     : null;
+  if (reviewHomeRoute?.invitationActive === false) {
+    removeHomeInvite();
+    try { sessionStorage.removeItem(roomInviteStorage); } catch {}
+  }
   showHomeInvite();
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);

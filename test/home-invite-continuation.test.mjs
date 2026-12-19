@@ -303,36 +303,37 @@ test("an expired review handoff leaves navigation for its exact live room pass a
   assert.equal(original.status, 200);
   assert.equal((await original.json()).href, teamOrigin + "/?room=review");
   const read = (key) => world.teamCall("GET", "/api/rooms", key);
-  assert.equal((await read(review.key)).data.review_home_origin, stage);
-  assert.equal((await read(control.key)).data.review_home_origin, undefined);
-  assert.equal((await read(OWNER)).data.review_home_origin, undefined);
+  assert.deepEqual((await read(review.key)).data.review_home, { origin: stage, invitation_active: true });
+  assert.equal((await read(control.key)).data.review_home, undefined);
+  assert.equal((await read(OWNER)).data.review_home, undefined);
   assert.equal((await read()).status, 401);
 
   const foreign = await worker.fetch(new Request("https://other.example.test/api/rooms", {
     headers: { authorization: "Bearer " + review.key },
   }), world.team);
   assert.equal(foreign.status, 200);
-  assert.equal((await foreign.json()).review_home_origin, undefined);
+  assert.equal((await foreign.json()).review_home, undefined);
 
   world.teamDirectory.sql.exec("DELETE FROM room_home_routes WHERE room = 'review'");
   world.teamDirectory.sql.exec("UPDATE home_invite_receipts SET expires_at = 0 WHERE receipt_hash = ?", hash);
   world.team.DIRECTORY.wakesAs(Directory);
   const reopened = world.team.DIRECTORY.get("directory");
-  assert.equal((await read(review.key)).data.review_home_origin, stage, "existing review seat with an expired receipt");
+  assert.deepEqual((await read(review.key)).data.review_home, { origin: stage, invitation_active: false },
+    "existing review seat with an expired receipt");
   assert.deepEqual(await (await world.homeCall("invite", alice.cookie)).json(), { selection: null });
   assert.equal((await world.complete(alice.cookie, attempt, receipt)).status, 409);
 
   await pass("review", "another-reviewer", true);
   assert.equal(reopened.sql.exec("SELECT 1 FROM home_invite_receipts WHERE receipt_hash = ?", hash).toArray().length, 0);
   const recovered = await read(review.key);
-  assert.equal(recovered.data.review_home_origin, stage);
+  assert.deepEqual(recovered.data.review_home, { origin: stage, invitation_active: false });
   assert.deepEqual(recovered.data.rooms.map(({ name }) => name), ["review"]);
   assert.equal(Object.hasOwn(recovered.data, "agents"), false);
   assert.equal(Object.hasOwn(recovered.data, "accountId"), false);
   assert.equal(Object.hasOwn(recovered.data, "receipt"), false);
 
   world.team.HOME_INVITE_ORIGIN = "https://unrelated.example.test";
-  assert.equal((await read(review.key)).data.review_home_origin, undefined);
+  assert.equal((await read(review.key)).data.review_home, undefined);
   world.team.HOME_INVITE_ORIGIN = stage;
   await world.teamCall("POST", "/api/keys/revoke", OWNER, { label: review.label });
   assert.equal((await read(review.key)).status, 401);

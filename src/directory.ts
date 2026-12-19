@@ -1397,12 +1397,18 @@ export class Directory extends DurableObject {
     return expiresAt;
   }
 
-  hasRoomHomeRoute(holder: string, origin: string, room: string): boolean {
-    if (this.roomIsOver(room) || "archived" in this.archivalOf(room)) return false;
-    return this.sql.exec(`SELECT 1 FROM room_home_routes AS route
+  roomHomeRoute(holder: string, origin: string, room: string): { invitation_active: boolean } | null {
+    if (this.roomIsOver(room) || "archived" in this.archivalOf(room)) return null;
+    const route = this.sql.exec(`SELECT EXISTS(
+        SELECT 1 FROM home_invite_receipts AS invite
+        WHERE invite.holder = route.holder AND invite.issuance_hash = route.issuance_hash
+          AND invite.origin = route.origin AND invite.expires_at > ?
+      ) AS invitation_active
+      FROM room_home_routes AS route
       JOIN keys ON keys.label = route.holder AND keys.hash = route.issuance_hash
       JOIN room_keys AS pass ON pass.label = route.holder AND pass.room = route.room
-      WHERE route.holder = ? AND route.origin = ? AND route.room = ?`, holder, origin, room).toArray().length === 1;
+      WHERE route.holder = ? AND route.origin = ? AND route.room = ?`, Date.now(), holder, origin, room).toArray()[0];
+    return route ? { invitation_active: route.invitation_active === 1 } : null;
   }
 
   private personHoldingKey(issuanceHash: string, holder: string): KeyFound | null {

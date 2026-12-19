@@ -373,9 +373,6 @@ try {
     phase = "opening My Agents after receipt cleanup and a reload of the review seat";
     await entered("/__walk/expire", {}, null, 204);
     assert.deepEqual(await (await call("invite", owner.cookie)).json(), { selection: null });
-    const timer = await inn.cdp("Page.addScriptToEvaluateOnNewDocument", {
-      source: "const wallTime = Date.now.bind(Date); Date.now = () => wallTime() + 21 * 60_000;",
-    });
     await reloadOriginal();
     await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
     assert.equal(await inn.run(barHidden), true);
@@ -389,7 +386,6 @@ try {
     await inn.cdp("Page.navigateToHistoryEntry", { entryId: history.entries[history.currentIndex - 1].id });
     await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
     assert.deepEqual((await targets()).map(({ id }) => id), [originalTab]);
-    await inn.cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: timer.identifier });
 
     writeJSON(join(out, "receipt.json"), {
       width, source: readFileSync(join(packageDir, "source-sha"), "utf8").trim(), original: east + "/?room=review",

@@ -366,11 +366,12 @@ function inviteHomeOrigin(env: Env): string | undefined {
   }
 }
 
-export async function reviewHomeOrigin(env: Env, auth: Auth, origin: string | undefined): Promise<string | undefined> {
+export async function reviewHomeRoute(env: Env, auth: Auth, origin: string | undefined) {
   const home = inviteHomeOrigin(env);
   if (!auth.only || auth.oauth || home !== "https://app-stage.prancingpony.chat" || !origin || origin === home) return;
   try {
-    if (await directory(env).hasRoomHomeRoute(auth.label, origin, auth.only)) return home;
+    const route = await directory(env).roomHomeRoute(auth.label, origin, auth.only);
+    if (route) return { ...route, origin: home };
   } catch {}
 }
 
