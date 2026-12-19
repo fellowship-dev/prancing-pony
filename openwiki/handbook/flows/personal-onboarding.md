@@ -52,6 +52,12 @@ stateDiagram-v2
 
 A clean-profile staging tester walks the full sequence without instructions from the team, opening MCP settings, using Terminal, or reloading a page. Record the native sign-in trigger, clicks, screen transitions, where the person pauses, the consent scope, the check-in, and the stored reply. Walk the actual phone viewport. Compare the live staging baseline with the proposal built from the app components before presenting the change for review.
 
+## Workspace management on a shared browser
+
+A connection owned by a Home account appears in Manage workspaces when its owner signs in from the browser that holds the connection. This applies to viewing, adding, completing and revoking workspace approvals. Signing out hides those connections and returning to the same account restores access. A workspace app can return from another site without the Home session cookie. Use **Continue** in the Pony browser to finish approval.
+
+Standalone connector connections are managed from their original approval browser.
+
 ## Runtime picker artwork
 
 The picker ships the following publisher-provided PNGs. Pony scales the images proportionately and uses them to identify each runtime. The artwork does not imply endorsement.

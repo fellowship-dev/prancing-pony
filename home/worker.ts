@@ -236,6 +236,11 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).agentInventory(request);
   }
 
+  async workspaceInstallationOwners(installations: string[]): Promise<(string | null)[]> {
+    const env: HomeEnv = this.env;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).workspaceInstallationOwners(installations);
+  }
+
   async installedAgent(installation: string, call?: { name: string; args: Record<string, unknown> }) {
     const env: HomeEnv = this.env;
     if (!enabled(env)) return null;
@@ -391,6 +396,11 @@ export class HomeAccountDirectory extends DurableObject {
     const owner = await store.provisionHomeHolder(start.accountId);
     return !!owner && store.restoreHomeAgent(start.accountId, owner.keyHash, start.previousInstallation, installation.id,
       installation.clientId, homeResource(env), installation.expires);
+  }
+
+  async workspaceInstallationOwners(installations: string[]): Promise<(string | null)[]> {
+    const store = directory(this.env);
+    return Promise.all(installations.map(async (installation) => (await store.homeAgentFor(installation))?.accountId ?? null));
   }
 
   async installedAgent(installation: string, call?: { name: string; args: Record<string, unknown> }) {

@@ -455,9 +455,27 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
-  installations(browser: string): { installation: string; app: string }[] {
+  async installations(browser: string, accountId = ""): Promise<{ installation: string; app: string }[]> {
     if (!browser) return [];
-    return this.sql.exec("SELECT installation, app FROM connector_installations WHERE browser = ? AND expires > ? AND installation NOT IN (SELECT installation FROM connector_agent_signins WHERE approved = 1) ORDER BY expires DESC", browser, Date.now()).toArray();
+    const rows: { installation: string; app: string }[] = this.sql.exec("SELECT installation, app FROM connector_installations WHERE browser = ? AND expires > ? AND installation NOT IN (SELECT installation FROM connector_agent_signins WHERE approved = 1) ORDER BY expires DESC", browser, Date.now()).toArray();
+    const allowed = await this.workspaceAccess(rows.map(({ installation }) => installation), accountId);
+    return rows.filter((_, index) => allowed[index]);
+  }
+
+  private async workspaceAccess(installations: string[], accountId: string): Promise<boolean[]> {
+    if (!installations.length) return [];
+    const now = Date.now();
+    const pending = installations.map((installation) => this.pendingHomeActivation(installation, now)?.accountId);
+    const home = this.env.HOME_BROWSER;
+    const owners = home ? await home.workspaceInstallationOwners(installations) : installations.map(() => null);
+    return pending.map((owner, index) => {
+      const required = owner ?? owners[index];
+      return required === null || required === accountId;
+    });
+  }
+
+  private async mayManage(browser: string, installation: string, accountId: string): Promise<boolean> {
+    return this.owns(browser, installation) && (await this.workspaceAccess([installation], accountId))[0] === true;
   }
 
   private liveHomeInstallation(installation: string) {
@@ -577,11 +595,11 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
-  manage(browser: string, installation: string): { id: string; name: string; nick: string }[] | null {
-    return this.owns(browser, installation) ? this.linked(installation) : null;
+  async manage(browser: string, installation: string, accountId = ""): Promise<{ id: string; name: string; nick: string }[] | null> {
+    return await this.mayManage(browser, installation, accountId) ? this.linked(installation) : null;
   }
 
-  async startLink(browser: string, installation: string, request: string, selected: string): Promise<string | null> {
+  async startLink(browser: string, installation: string, request: string, selected: string, accountId = ""): Promise<string | null> {
     const route = this.routes().find(({ id }) => id === selected);
     if (!browser || !route || !!installation === !!request) return null;
     const now = Date.now();
@@ -590,20 +608,20 @@ export class ConnectorDirectory extends Directory {
     const challenge = await challengeOf(verifier);
     const stateHash = await sha256(state);
     return this.lock(request || installation + ":" + route.id, async () => {
-      if (installation ? !this.owns(browser, installation) || this.linkOf(installation, route)
+      if (installation ? !await this.mayManage(browser, installation, accountId) || this.linkOf(installation, route)
         : !this.signInWaiting(request, now) || !this.sql.exec("SELECT 1 FROM connector_requests WHERE request = ? AND browser = ? AND expires > ?", request, browser, now).toArray()[0]) return null;
-      if (request) {
-        this.sql.exec("DELETE FROM connector_agent_signins WHERE request = ? AND approved = 0", request);
-        const start = this.sql.exec("SELECT installation FROM connector_home_starts WHERE browser IN (?, ?) AND request = ?", browser, recoveryKey(browser), request).toArray()[0];
-        if (start) this.clearHomeStart(start.installation);
-      }
-      this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND request = ? AND workspace = ?)", now, installation, request, route.id);
-      this.sql.exec("INSERT INTO connector_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stateHash, browser, installation, route.id, route.origin, request, verifier, now + 10 * MINUTE);
+      const start = request ? this.sql.exec("SELECT installation, accountId FROM connector_home_starts WHERE browser IN (?, ?) AND request = ?", browser, recoveryKey(browser), request).toArray()[0] : null;
+      if (start && start.accountId !== accountId) return null;
+      if (request) this.sql.exec("DELETE FROM connector_agent_signins WHERE request = ? AND approved = 0", request);
+      if (start) this.sql.exec("UPDATE connector_home_starts SET phase = 'denied' WHERE installation = ?", start.installation);
+      const target = start?.installation ?? installation;
+      this.sql.exec("DELETE FROM connector_pending WHERE expires <= ? OR (installation = ? AND request = ? AND workspace = ?)", now, target, request, route.id);
+      this.sql.exec("INSERT INTO connector_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)", stateHash, browser, target, route.id, route.origin, request, verifier, now + 10 * MINUTE);
       return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
     });
   }
 
-  async finishLink(browser: string, state: string, issuer: string, code: string, denied: boolean): Promise<string | null> {
+  async finishLink(browser: string, state: string, issuer: string, code: string, denied: boolean, accountId = ""): Promise<string | null> {
     const stateHash = await sha256(state);
     const waiting: Pending | undefined = this.sql.exec("SELECT * FROM connector_pending WHERE state = ? AND browser = ? AND origin = ? AND expires > ?", stateHash, browser, issuer, Date.now()).toArray()[0];
     if (!waiting) return null;
@@ -614,11 +632,16 @@ export class ConnectorDirectory extends Directory {
     return this.lock(key, async () => {
       const now = Date.now();
       if (!this.sql.exec("SELECT state FROM connector_pending WHERE state = ? AND expires > ?", stateHash, now).toArray()[0]) return null;
-      this.sql.exec("DELETE FROM connector_pending WHERE state = ?", stateHash);
+      if (initial && waiting.installation && !this.sql.exec(
+        "SELECT 1 FROM connector_home_starts WHERE installation = ? AND request = ? AND accountId = ? AND expires > ? AND phase = 'denied'",
+        waiting.installation, waiting.request, accountId, now,
+      ).toArray()[0]) return null;
       const request = initial ? this.signInWaiting(waiting.request, now) : null;
-      if (initial ? !request : !this.owns(browser, waiting.installation) || this.linkOf(waiting.installation, route)) return null;
+      if (initial ? !request : !await this.mayManage(browser, waiting.installation, accountId) || this.linkOf(waiting.installation, route)) return null;
+      this.sql.exec("DELETE FROM connector_pending WHERE state = ?", stateHash);
       if (denied && request) {
         this.denySignIn({ requestHash: waiting.request });
+        if (waiting.installation) this.clearHomeStart(waiting.installation);
         return addressToGoBackTo({ redirectUri: request.redirect_uri, state: request.state }, this.env.CONNECTOR_ORIGIN, { error: "access_denied" });
       }
       if (denied) return "/workspaces?installation=" + waiting.installation;
@@ -633,7 +656,7 @@ export class ConnectorDirectory extends Directory {
         const identity = hello.ok && await hello.json();
         const nick = identity?.id === 0 && !identity.result?.isError && JSON.parse(identity.result?.content?.[0]?.text ?? "null")?.nick;
         if (typeof nick !== "string" || !/^[a-z0-9_-]{1,24}$/.test(nick)) return null;
-        const installation = waiting.installation || "app-" + randomHex(10);
+        const installation = initial ? "app-" + randomHex(10) : waiting.installation;
         const connectorCode = initial ? "pony_ac_" + randomHex(32) : "";
         const codeHash = initial ? await sha256(connectorCode) : "";
         const redirect = this.ctx.storage.transactionSync(() => {
@@ -643,6 +666,7 @@ export class ConnectorDirectory extends Directory {
             if (approved.error) return null;
             this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, browser, new URL(request.client_id).hostname, Date.now() + INSTALLATION_SECONDS * 1000);
             this.sql.exec("DELETE FROM connector_requests WHERE request = ?", waiting.request);
+            if (waiting.installation) this.clearHomeStart(waiting.installation);
           } else if (!this.owns(browser, installation) || this.linkOf(installation, route)) return null;
           this.sql.exec("INSERT INTO connector_links VALUES (?, ?, ?, ?, ?, ?, ?)", installation, route.id, route.origin, nick, tokens.access, tokens.refresh, tokens.expires);
           return request
@@ -657,10 +681,11 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
-  async removeLink(browser: string, installation: string, selected: string): Promise<"ended" | "unavailable" | "missing"> {
+  async removeLink(browser: string, installation: string, selected: string, accountId = ""): Promise<"ended" | "unavailable" | "missing"> {
     const route = this.routes().find(({ id }) => id === selected);
-    if (!route || !this.owns(browser, installation)) return "missing";
+    if (!route) return "missing";
     return this.lock(installation + ":" + selected, async () => {
+      if (!await this.mayManage(browser, installation, accountId)) return "missing";
       this.sql.exec("DELETE FROM connector_pending WHERE installation = ? AND workspace = ?", installation, selected);
       const linked = this.linkOf(installation, route);
       if (!linked) return "missing";

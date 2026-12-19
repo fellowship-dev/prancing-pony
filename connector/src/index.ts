@@ -405,10 +405,17 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
   return page("My Agents", entries.length ? entries.join("") : paragraph("There are no active agent connections for this Pony account."));
 }
 
+async function workspaceAccount(request: Request, env: ConnectorEnv, origin: string): Promise<string> {
+  const home = homeAccountBinding(env);
+  const session = home && await accountSession(home, request, origin).catch(() => undefined);
+  return typeof session?.accountId === "string" ? session.accountId : "";
+}
+
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const browser = await browserHash(request);
   const installation = saidOnceIn(url.searchParams, "installation");
-  const kept = await current(env).installations(browser);
+  const accountId = await workspaceAccount(request, env, url.origin);
+  const kept = await current(env).installations(browser, accountId);
   const workspaceId = saidOnceIn(url.searchParams, "workspace");
   const invited = workspaceId ? await resumeHomeInvite(request, env, url) : null;
   const preferred = invited?.id === workspaceId ? invited : null;
@@ -421,7 +428,7 @@ async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Re
     return page("Manage workspaces", (preferred ? paragraph("Selected workspace: " + preferred.name) : "") + content);
   }
   const selected = kept.find(({ installation: id }) => id === installation);
-  const linked = selected && await current(env).manage(browser, installation);
+  const linked = selected && await current(env).manage(browser, installation, accountId);
   if (!linked) return page("Manage workspaces", paragraph("Open the connection in the browser used to approve it.") + link(MANAGE, "Your connections"), 404);
   const available = workspaces(env).filter(({ id }) => !linked.some((one) => one.id === id));
   const selectedWorkspace = available.find(({ id }) => id === preferred?.id);
@@ -441,14 +448,15 @@ async function manageAction(request: Request, env: ConnectorEnv, url: URL): Prom
   if (!fields) return page("Manage workspaces", paragraph("The workspace request was incomplete."), 400);
   const workspace = saidOnceIn(fields, "workspace");
   const installation = saidOnceIn(fields, "installation");
+  const accountId = await workspaceAccount(request, env, url.origin);
   if (url.pathname === "/workspaces/revoke") {
-    const answer = await current(env).removeLink(browser, installation, workspace);
+    const answer = await current(env).removeLink(browser, installation, workspace, accountId);
     if (answer === "ended") return redirect(MANAGE + "?installation=" + installation);
     return page("Manage workspaces", paragraph(answer === "unavailable" ? "The inn could not revoke this grant. Try again." : "This workspace is unavailable for this connection.") + link(MANAGE, "Your connections"), answer === "unavailable" ? 503 : 404);
   }
   const requested = saidOnceIn(fields, "request");
   if ((requested && !OPAQUE.test(requested)) || (installation && !APP_ID.test(installation))) return page("Manage workspaces", paragraph("The workspace request was incomplete."), 400);
-  const next = await current(env).startLink(browser, installation, requested ? await sha256(requested) : "", workspace);
+  const next = await current(env).startLink(browser, installation, requested ? await sha256(requested) : "", workspace, accountId);
   return next ? redirect(next) : page("Manage workspaces", paragraph("This approval is unavailable. Start again from your agent app or workspace list.") + link(MANAGE, "Your connections"), 400);
 }
 
@@ -458,9 +466,15 @@ async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<
   const code = saidOnceIn(url.searchParams, "code");
   const issuer = saidOnceIn(url.searchParams, "iss");
   const denied = saidOnceIn(url.searchParams, "error") === "access_denied";
-  const next = browser && OPAQUE.test(state) && issuer && (denied !== /^pony_ac_[a-f0-9]{64}$/.test(code))
-    ? await current(env).finishLink(browser, state, issuer, code, denied) : null;
-  return next ? redirect(next) : page("Workspace approval", paragraph("This approval could not be completed. Open your agent app or workspace list and try again.") + link(MANAGE, "Your connections"), 400);
+  const valid = !!browser && OPAQUE.test(state) && !!issuer && (denied !== /^pony_ac_[a-f0-9]{64}$/.test(code));
+  const accountId = valid ? await workspaceAccount(request, env, url.origin) : "";
+  const next = valid ? await current(env).finishLink(browser, state, issuer, code, denied, accountId) : null;
+  if (next) return redirect(next);
+  if (valid && !accountId && homeAccountBinding(env) && request.headers.get("sec-fetch-site") === "cross-site") {
+    return page("Workspace approval", paragraph("Continue in this browser to finish workspace approval.")
+      + link(url.pathname + url.search, "Continue"));
+  }
+  return page("Workspace approval", paragraph("This approval could not be completed. Open your agent app or workspace list and try again.") + link(MANAGE, "Your connections"), 400);
 }
 
 async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise<Response> {
