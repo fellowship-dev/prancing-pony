@@ -36,6 +36,9 @@ type Answer = {
 };
 
 type Link = { workspace: string; origin: string; nick: string; access: string; refresh: string; expires: number };
+type QueuedRevocation = { installation: string; workspace: string; origin: string; refresh: string; attempts: number };
+type WorkspaceReadback = { id: string; origin: string; name: string; nick: string } &
+  ({ status: "confirmed"; rooms: string[] } | { status: "unverified"; rooms: null });
 
 function tokenPair(data: any) {
   if (data?.scope !== SCOPE || data.token_type !== "Bearer" || !/^pony_at_[a-f0-9]{64}$/.test(data.access_token)
@@ -89,6 +92,10 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_requests (request TEXT PRIMARY KEY, browser TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending (state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_links (installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, nick TEXT NOT NULL, access TEXT NOT NULL, refresh TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY (installation, workspace))");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_revocations (
+      installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, refresh TEXT NOT NULL,
+      retry_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (installation, workspace, origin))`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending_unlinks (origin TEXT NOT NULL, holder TEXT NOT NULL, account_hash TEXT NOT NULL, noted_at INTEGER NOT NULL, PRIMARY KEY (origin, holder, account_hash))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_starts (
       browser TEXT PRIMARY KEY, installation TEXT NOT NULL UNIQUE, accountId TEXT NOT NULL,
@@ -256,9 +263,11 @@ export class ConnectorDirectory extends Directory {
       if (linked && !await pluginHomeBinding(this.env)?.disconnectSeatLink(account, installation)) return false;
       if (!connection && !linked) return false;
       if (connection) {
-        if (this.env.D90_OWNER_PROOF && !await this.endAgentWorkspaceLinks(installation)) return false;
-        this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
-        this.endGrantTokens(installation);
+        if (this.env.D90_OWNER_PROOF) await this.disconnectProofAgent(installation);
+        else {
+          this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
+          this.endGrantTokens(installation);
+        }
       }
       return true;
     });
@@ -502,14 +511,49 @@ export class ConnectorDirectory extends Directory {
       ? installation + ":home-consent" : installation + ":" + workspace;
   }
 
-  private async endAgentWorkspaceLinks(installation: string): Promise<boolean> {
-    const links: Link[] = this.sql.exec("SELECT * FROM connector_links WHERE installation = ?", installation).toArray();
-    for (const linked of links) {
-      const route = this.routes().find(({ id, origin }) => id === linked.workspace && origin === linked.origin);
-      if (!route || !await this.revokeLink(installation, route, linked)) return false;
+  private async scheduleAgentRevocations(at: number): Promise<void> {
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  private async disconnectProofAgent(installation: string): Promise<void> {
+    const queuedAt = Date.now() + 1000;
+    const hasLinks = this.sql.exec("SELECT 1 FROM connector_links WHERE installation = ? LIMIT 1", installation).toArray().length > 0;
+    if (hasLinks) await this.scheduleAgentRevocations(queuedAt);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(`INSERT INTO connector_agent_revocations (installation, workspace, origin, refresh, retry_at)
+        SELECT installation, workspace, origin, refresh, ? FROM connector_links WHERE installation = ?
+        ON CONFLICT(installation, workspace, origin) DO NOTHING`, queuedAt, installation);
+      this.sql.exec("DELETE FROM connector_links WHERE installation = ?", installation);
+      this.sql.exec("DELETE FROM connector_pending WHERE installation = ?", installation);
+      this.endGrantTokens(installation);
+    });
+  }
+
+  override async alarm() {
+    if (!this.env.D90_OWNER_PROOF) return super.alarm();
+    const now = Date.now();
+    const due: QueuedRevocation[] = this.sql.exec(`SELECT installation, workspace, origin, refresh, attempts
+      FROM connector_agent_revocations WHERE retry_at <= ? ORDER BY retry_at LIMIT 8`, now).toArray();
+    if (due.length) {
+      // A retry is already scheduled if the Worker stops during a remote call.
+      await this.ctx.storage.setAlarm(now + MINUTE);
+      for (const item of due) {
+        const route = this.routes().find(({ id, origin }) => id === item.workspace && origin === item.origin);
+        const result = route ? await tokenRequest(route, "/oauth/revoke", { token: item.refresh }).catch(() => null) : null;
+        if (result?.ok) {
+          this.sql.exec("DELETE FROM connector_agent_revocations WHERE installation = ? AND workspace = ? AND origin = ?",
+            item.installation, item.workspace, item.origin);
+        } else {
+          const delay = MINUTE * 2 ** Math.min(item.attempts, 4);
+          this.sql.exec(`UPDATE connector_agent_revocations SET attempts = attempts + 1, retry_at = ?
+            WHERE installation = ? AND workspace = ? AND origin = ?`,
+            Date.now() + delay, item.installation, item.workspace, item.origin);
+        }
+      }
     }
-    this.sql.exec("DELETE FROM connector_pending WHERE installation = ?", installation);
-    return true;
+    const earliest = this.sql.exec("SELECT MIN(retry_at) AS at FROM connector_agent_revocations").one().at as number | null;
+    if (earliest !== null) await this.scheduleAgentRevocations(Math.max(Date.now() + 1000, earliest));
   }
 
   private liveHomeInstallation(installation: string) {
@@ -747,18 +791,25 @@ export class ConnectorDirectory extends Directory {
   async confirmedAgentWorkspaces(installation: string, accountId: string) {
     return this.lock(installation + ":home-consent", async () => {
       if (!this.ownerWorkspaceAgent(installation, accountId)) return [];
-      const confirmed: { id: string; origin: string; name: string; nick: string; rooms: string[] }[] = [];
+      const confirmed: WorkspaceReadback[] = [];
       for (const route of this.routes()) {
+        const link = this.linkOf(installation, route);
+        if (!link) continue;
+        const identity = { id: route.id, origin: route.origin, name: route.name, nick: link.nick };
+        let rooms: unknown;
         try {
           const answer = await this.callLinkedWorkspace(installation, route, 1, "list_rooms", {});
           const content = answer.result?.content;
-          if (answer.result?.isError || !Array.isArray(content) || typeof content[0]?.text !== "string" || !answer.nick) continue;
-          const rooms = JSON.parse(content[0].text.split("\n", 1)[0]).rooms;
-          if (!Array.isArray(rooms) || !rooms.every((room) => typeof room?.name === "string")) continue;
-          confirmed.push({ id: route.id, origin: route.origin, name: route.name, nick: answer.nick,
-            rooms: rooms.map(({ name }) => name) });
+          if (!answer.result?.isError && Array.isArray(content) && typeof content[0]?.text === "string") {
+            rooms = JSON.parse(content[0].text.split("\n", 1)[0]).rooms;
+          }
         } catch {
-          // An unavailable inn cannot confirm current room access.
+          // Readback can fail while the link is still retained.
+        }
+        if (Array.isArray(rooms) && rooms.every((room) => typeof room?.name === "string")) {
+          confirmed.push({ ...identity, status: "confirmed", rooms: rooms.map(({ name }) => name) });
+        } else if (this.linkOf(installation, route)) {
+          confirmed.push({ ...identity, status: "unverified", rooms: null });
         }
       }
       return confirmed;
@@ -769,12 +820,12 @@ export class ConnectorDirectory extends Directory {
     const refreshed = await tokenRequest(route, "/oauth/token", { grant_type: "refresh_token", refresh_token: linked.refresh });
     const data = await refreshed.json();
     if (refreshed.status === 400 && data.error === "invalid_grant") {
-      this.sql.exec("DELETE FROM connector_links WHERE installation = ? AND workspace = ?", installation, route.id);
+      this.sql.exec("DELETE FROM connector_links WHERE installation = ? AND workspace = ? AND origin = ?", installation, route.id, route.origin);
       return null;
     }
     const tokens = refreshed.ok && tokenPair(data);
     if (!tokens) throw new Error("workspace refresh unavailable");
-    this.sql.exec("UPDATE connector_links SET access = ?, refresh = ?, expires = ? WHERE installation = ? AND workspace = ?", tokens.access, tokens.refresh, tokens.expires, installation, route.id);
+    this.sql.exec("UPDATE connector_links SET access = ?, refresh = ?, expires = ? WHERE installation = ? AND workspace = ? AND origin = ?", tokens.access, tokens.refresh, tokens.expires, installation, route.id, route.origin);
     return { ...linked, ...tokens };
   }
 

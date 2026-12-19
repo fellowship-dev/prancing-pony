@@ -20,12 +20,18 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     east: { name: "Brightwater", binding: "INN_EAST", origin: eastOrigin },
     west: { name: "Brightwater", binding: "INN_WEST", origin: westOrigin },
   };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  let westInventoryUnavailable = false;
+  let westRevocationUnavailable = false;
   const forwarded = [];
   function bound(inn, expectedOrigin) {
     return { async fetch(request) {
       assert.equal(new URL(request.url).origin, expectedOrigin);
       const path = new URL(request.url).pathname;
-      const result = await worker.fetch(request, inn.env);
+      const inventoryRead = path === "/mcp" && (await request.clone().json()).params?.name === "list_rooms";
+      const unavailable = expectedOrigin === westOrigin &&
+        ((westInventoryUnavailable && inventoryRead) || (westRevocationUnavailable && path === "/oauth/revoke"));
+      const result = unavailable ? new Response("synthetic outage", { status: 503 }) : await worker.fetch(request, inn.env);
       forwarded.push({ origin: expectedOrigin, path, status: result.status });
       return result;
     } };
@@ -33,7 +39,17 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   edge.INN_EAST = bound(east, eastOrigin);
   edge.INN_WEST = bound(west, westOrigin);
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
-  const store = edge.DIRECTORY.get("directory");
+  let store = edge.DIRECTORY.get("directory");
+  let scheduledAt = null;
+  const storage = store.ctx.storage;
+  storage.getAlarm = async () => scheduledAt;
+  storage.setAlarm = async (at) => { scheduledAt = at; };
+  const runAlarm = async () => {
+    assert.ok(scheduledAt !== null, "there is a scheduled retry");
+    t.mock.timers.tick(Math.max(0, scheduledAt - Date.now()));
+    scheduledAt = null;
+    await store.alarm();
+  };
   t.mock.method(globalThis, "fetch", async (address) => {
     if (String(address) === codexClient) return Response.json(codexMetadata);
     if (String(address) === CLAUDE) return Response.json({ client_id: CLAUDE, client_name: "Fixture standalone", redirect_uris: [CALLBACK] });
@@ -144,7 +160,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     assert.equal((await send(permission.back, { cookie: session })).status, 400);
   }
   await linkWorkspace("east", eastOrigin, east, people[0], "rowan-east");
-  const exactEast = { id: "east", origin: eastOrigin, name: "Brightwater", nick: "rowan-east", rooms: ["stable"] };
+  const exactEast = { id: "east", origin: eastOrigin, name: "Brightwater", nick: "rowan-east", status: "confirmed", rooms: ["stable"] };
   assert.deepEqual((await inventory())[0].workspaces, [exactEast]);
   assert.equal((await inventory())[0].installation, installation);
   assert.ok((await tools()).includes("list_rooms"));
@@ -165,10 +181,20 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     { nick: "fixture-owner", body: "@rowan-east can you confirm the fixture?", re: undefined },
     { nick: "rowan-east", body: reply, re: mention.data.seq },
   ]);
-  const exactWest = { id: "west", origin: westOrigin, name: "Brightwater", nick: "rowan-west", rooms: ["stable"] };
+  const exactWest = { id: "west", origin: westOrigin, name: "Brightwater", nick: "rowan-west", status: "confirmed", rooms: ["stable"] };
   await linkWorkspace("west", westOrigin, west, people[1], "rowan-west");
   assert.deepEqual((await inventory())[0].workspaces, [exactEast, exactWest]);
   edge.CONNECTOR_WORKSPACES = { west: edge.CONNECTOR_WORKSPACES.west, east: edge.CONNECTOR_WORKSPACES.east };
+  assert.deepEqual((await inventory())[0].workspaces, [exactWest, exactEast]);
+  westInventoryUnavailable = true;
+  const duringOutage = (await inventory())[0];
+  assert.equal(duringOutage.installation, installation);
+  const exactUnverifiedWest = { ...exactWest, status: "unverified", rooms: null };
+  assert.deepEqual(duringOutage.workspaces, [exactUnverifiedWest, exactEast]);
+  assert.deepEqual(await inventory(otherSession), []);
+  const stillLinked = await send("/workspaces?installation=" + installation, { cookie: session });
+  assert.match(await stillLinked.text(), /rowan-west/);
+  westInventoryUnavailable = false;
   assert.deepEqual((await inventory())[0].workspaces, [exactWest, exactEast]);
 
   assert.equal((await action("revoke", "east")).status, 303);
@@ -210,14 +236,53 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read", arguments: { workspace: "west", room: "stable" } },
   } });
   assert.equal((await (await soloRead()).json()).result.isError, undefined);
+  const oldWestAccess = store.sql.exec("SELECT access FROM connector_links WHERE installation = ? AND workspace = ?", installation, "west").one().access;
+  const readWithOldWestGrant = () => knock(west.env, "POST", "/mcp", {
+    at: westOrigin, key: oldWestAccess, body: { jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "read", arguments: { room: "stable" } } },
+  });
+  const initialWest = await readWithOldWestGrant();
+  assert.equal(initialWest.status, 200);
+  assert.equal((await initialWest.json()).result.isError, undefined);
+
+  const cleanup = () => store.sql.exec(`SELECT installation, workspace, origin, attempts
+    FROM connector_agent_revocations WHERE installation = ? ORDER BY workspace`, installation).toArray().map(row => ({ ...row }));
   const before = forwarded.length;
+  westRevocationUnavailable = true;
   assert.equal((await send("/workspaces/agents", { cookie: otherSession, form: { installation } })).status, 404);
+  assert.deepEqual(cleanup(), []);
   assert.equal((await send("/workspaces/agents", { cookie: session, form: { installation } })).status, 204);
-  assert.deepEqual(forwarded.slice(before).filter(({ path }) => path === "/oauth/revoke").map(({ origin }) => origin).sort(), [eastOrigin, westOrigin]);
+  assert.equal(forwarded.length, before, "disconnect completed before any remote revoke");
   assert.equal(store.sql.exec("SELECT count(*) AS n FROM connector_links WHERE installation = ?", installation).one().n, 0);
   assert.deepEqual(await inventory(), []);
   assert.equal((await rpc("tools/list")).status, 401);
+  assert.equal((await send(manages, { cookie: session })).status, 404);
+  assert.equal((await action("connect", "west")).status, 404);
   assert.equal((await (await soloRead()).json()).result.isError, undefined);
+  assert.deepEqual(cleanup(), [
+    { installation, workspace: "east", origin: eastOrigin, attempts: 0 },
+    { installation, workspace: "west", origin: westOrigin, attempts: 0 },
+  ]);
+  await runAlarm();
+  const firstAttempt = forwarded.slice(before).filter(({ path }) => path === "/oauth/revoke");
+  assert.deepEqual(firstAttempt.map(({ origin, status }) => [origin, status]).sort(), [[eastOrigin, 200], [westOrigin, 503]]);
+  assert.equal((await readWithOldWestGrant()).status, 200, "remote cleanup is still pending");
+  const afterFailure = cleanup();
+  assert.deepEqual(afterFailure, [{ installation, workspace: "west", origin: westOrigin, attempts: 1 }]);
+  assert.ok(scheduledAt > Date.now());
+  edge.DIRECTORY.wakesAs(ConnectorDirectory);
+  store = edge.DIRECTORY.get("directory");
+  assert.deepEqual(cleanup(), afterFailure, "the pending revoke survives recreation of the Directory object");
+  assert.equal((await rpc("tools/list")).status, 401);
+  await runAlarm();
+  assert.deepEqual(cleanup(), [{ ...afterFailure[0], attempts: 2 }]);
+  westRevocationUnavailable = false;
+  await runAlarm();
+  assert.deepEqual(cleanup(), []);
+  assert.equal((await readWithOldWestGrant()).status, 401);
+  assert.equal((await (await soloRead()).json()).result.isError, undefined);
+  const remoteAttempts = forwarded.slice(before).filter(({ path }) => path === "/oauth/revoke");
+  assert.deepEqual(remoteAttempts.filter(({ origin }) => origin === westOrigin).map(({ status }) => status), [503, 503, 200]);
   const soloRevoked = await send("/workspaces/revoke", { cookie: soloBrowser, form: { installation: soloInstallation, workspace: "west" } });
   assert.equal(soloRevoked.status, 303);
   assert.equal((await (await soloRead()).json()).result.isError, true);
@@ -226,7 +291,9 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
 
   if (process.env.D90_EVIDENCE) writeFileSync(process.env.D90_EVIDENCE, JSON.stringify({
     baseline: { manage: 404, tools: ["connection_status"] },
-    installation, workspaces: [exactEast, exactWest], storedReply: stored.data.messages[1],
+    installation, workspaces: [exactEast, exactWest], duringOutage: duringOutage.workspaces, storedReply: stored.data.messages[1],
+    recovery: { disconnect: 204, localMcp: 401, originalLinkCount: 0, afterFailure, survivedDirectoryWake: true,
+      remainingRetries: cleanup().length, oldRemoteGrantAfterRetry: 401, standaloneUnaffected: true, remoteAttempts },
     checks: ["separate inn consent", "decline leaves management only", "wrong Home account denied",
       "exact room readback", "same display names in both orders", "single revoke preserves other link",
       "disconnect revokes both links and leaves stored reply", "unrelated standalone survives managed disconnect"],
