@@ -621,6 +621,13 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
+  private ownsWorkspaceStart(waiting: Pending, accountId: string, now: number): boolean {
+    return !waiting.installation || !!this.sql.exec(
+      "SELECT 1 FROM connector_home_starts WHERE installation = ? AND request = ? AND accountId = ? AND expires > ? AND phase = 'denied'",
+      waiting.installation, waiting.request, accountId, now,
+    ).toArray()[0];
+  }
+
   async finishLink(browser: string, state: string, issuer: string, code: string, denied: boolean, accountId = ""): Promise<string | null> {
     const stateHash = await sha256(state);
     const waiting: Pending | undefined = this.sql.exec("SELECT * FROM connector_pending WHERE state = ? AND browser = ? AND origin = ? AND expires > ?", stateHash, browser, issuer, Date.now()).toArray()[0];
@@ -632,10 +639,7 @@ export class ConnectorDirectory extends Directory {
     return this.lock(key, async () => {
       const now = Date.now();
       if (!this.sql.exec("SELECT state FROM connector_pending WHERE state = ? AND expires > ?", stateHash, now).toArray()[0]) return null;
-      if (initial && waiting.installation && !this.sql.exec(
-        "SELECT 1 FROM connector_home_starts WHERE installation = ? AND request = ? AND accountId = ? AND expires > ? AND phase = 'denied'",
-        waiting.installation, waiting.request, accountId, now,
-      ).toArray()[0]) return null;
+      if (initial && !this.ownsWorkspaceStart(waiting, accountId, now)) return null;
       const request = initial ? this.signInWaiting(waiting.request, now) : null;
       if (initial ? !request : !await this.mayManage(browser, waiting.installation, accountId) || this.linkOf(waiting.installation, route)) return null;
       this.sql.exec("DELETE FROM connector_pending WHERE state = ?", stateHash);
@@ -661,7 +665,8 @@ export class ConnectorDirectory extends Directory {
         const codeHash = initial ? await sha256(connectorCode) : "";
         const redirect = this.ctx.storage.transactionSync(() => {
           if (request) {
-            if (!this.signInWaiting(waiting.request, Date.now())) return null;
+            const now = Date.now();
+            if (!this.signInWaiting(waiting.request, now) || !this.ownsWorkspaceStart(waiting, accountId, now)) return null;
             const approved = this.approveSignIn({ requestHash: waiting.request, keyIsTheInnkeepers: true, name: installation, codeHash });
             if (approved.error) return null;
             this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, browser, new URL(request.client_id).hostname, Date.now() + INSTALLATION_SECONDS * 1000);

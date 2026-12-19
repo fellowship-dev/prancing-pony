@@ -571,6 +571,23 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.match(teamChooser, /Choose the first workspace/);
   assert.doesNotMatch(teamChooser, /Allow private chats/);
 
+  assert.equal((await launch(ownerBrowser, "Pending Home choice", "claude-code")).status, 200);
+  const homeTeamChooser = await begin(ownerBrowser.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "home-team-choice");
+  const selectTeam = (cookie) => send("/workspaces/connect", {
+    cookie, headers: { origin }, body: new URLSearchParams({ request: homeTeamChooser.request, workspace: "team" }),
+  });
+  assert.equal((await selectTeam(browser + "; " + bob.cookie)).status, 400);
+  const selectedTeam = await selectTeam(ownerBrowser.cookie);
+  assert.equal(selectedTeam.status, 303);
+  const teamState = new URL(selectedTeam.headers.get("location")).searchParams.get("state");
+  const cancelTeam = (cookie) => send("/workspaces/callback?" + new URLSearchParams({
+    state: teamState, iss: teamOrigin, error: "access_denied",
+  }), { cookie });
+  assert.equal((await cancelTeam(browser + "; " + bob.cookie)).status, 400);
+  const cancelledTeam = await cancelTeam(ownerBrowser.cookie);
+  assert.equal(cancelledTeam.status, 303);
+  assert.equal(new URL(cancelledTeam.headers.get("location")).searchParams.get("error"), "access_denied");
+
   delete edge.CONNECTOR_WORKSPACES.team;
   assert.equal((await launch(ownerBrowser, "Second", "claude-code")).status, 200);
   const recovery = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "fresh-after-expiry");
