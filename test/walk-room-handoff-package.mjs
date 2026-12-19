@@ -163,6 +163,15 @@ try {
   assert.equal((await call("account/profile", owner.cookie, { handle: "room-walk-owner" })).status, 200);
   const store = edge.DIRECTORY.get("directory");
   const installation = "app-" + "4".repeat(20);
+  const inventory = (origin) => connector.fetch(new Request(stage + "/workspaces/agents", {
+    headers: { cookie: owner.cookie, accept: "application/json", ...(origin && { origin }) },
+  }), edge);
+  const emptyInventory = await inventory();
+  assert.equal(emptyInventory.status, 200);
+  assert.deepEqual((await emptyInventory.json()).connections, []);
+  const roomInventory = await inventory(east);
+  assert.equal(roomInventory.status, 403);
+  assert.equal(roomInventory.headers.get("access-control-allow-origin"), null);
 
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const destination = "127.0.0.1:" + server.address().port;
@@ -208,6 +217,7 @@ try {
   const returnLink = 'a[href="' + east + '/?room=review"]';
   const inRoom = 'document.querySelector("#roomTitle")?.textContent.includes("review") && document.querySelector("#log")?.innerText.includes("Package room history 16")';
   const inviteVisible = 'document.querySelector("#homeInvite")?.hidden === false';
+  const barHidden = '!document.querySelector("#agentInvite")?.offsetParent && !document.body.innerText.includes("Bring your agent to the conversation")';
   const readyToJoin = 'document.querySelector("#comeIn")?.offsetParent && !document.querySelector("#comeIn").disabled';
   async function openHome() {
     await inn.click("#openInviteHome");
@@ -245,6 +255,7 @@ try {
   await inn.fill("#splashName", "room-walker");
   await inn.click("#comeIn");
   await inn.see(inRoom + " && " + inviteVisible, phase);
+  assert.equal(await inn.run(barHidden), true);
   const [{ id: originalTab }] = await roomsOpen();
   await inn.shot("01-invited-room");
 
@@ -268,6 +279,7 @@ try {
   await home.click('form:has(#home-sign-in-code) button[type="submit"]');
   await home.see('!!document.querySelector(' + JSON.stringify(bridgeLink) + ')', phase);
   await home.see('document.body.innerText.includes("Connect your first agent")', phase);
+  assert.equal(await inn.run(barHidden), true);
   await home.shot("03-home-agents");
 
   phase = "returning from room review with zero agents";
@@ -353,10 +365,38 @@ try {
     assert.deepEqual(linked, [{ workspace: "east", origin: east, nick: "walk-linked-agent" }]);
     assert.ok(bridgeCalls.some(({ method }) => method === "consumeRoom") && bridgeCalls.some(({ method }) => method === "resumeRoom"));
     assert.equal(proxyError, undefined);
+    const activeInventory = await inventory();
+    assert.equal(activeInventory.status, 200);
+    assert.equal((await activeInventory.json()).connections.some((one) => one.installation === installation && one.status === "Connected"), true);
+    assert.equal(await inn.run(barHidden), true);
+
+    phase = "opening My Agents after receipt cleanup and a reload of the review seat";
+    await entered("/__walk/expire", {}, null, 204);
+    assert.deepEqual(await (await call("invite", owner.cookie)).json(), { selection: null });
+    const timer = await inn.cdp("Page.addScriptToEvaluateOnNewDocument", {
+      source: "const wallTime = Date.now.bind(Date); Date.now = () => wallTime() + 21 * 60_000;",
+    });
+    await reloadOriginal();
+    await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
+    assert.equal(await inn.run(barHidden), true);
+    await inn.shot("08-expired-review-seat");
+    await inn.click("#openInviteHome");
+    await inn.see('location.origin === ' + JSON.stringify(stage) + ' && document.body.innerText.includes("My Agents")', phase);
+    assert.deepEqual((await targets()).map(({ id }) => id), [originalTab]);
+    assert.equal(await inn.run("location.search"), "?pane=agents");
+    await inn.shot("09-home-after-expiry");
+    const history = await inn.cdp("Page.getNavigationHistory");
+    await inn.cdp("Page.navigateToHistoryEntry", { entryId: history.entries[history.currentIndex - 1].id });
+    await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
+    assert.deepEqual((await targets()).map(({ id }) => id), [originalTab]);
+    await inn.cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: timer.identifier });
+
     writeJSON(join(out, "receipt.json"), {
       width, source: readFileSync(join(packageDir, "source-sha"), "utf8").trim(), original: east + "/?room=review",
       ordinaryRoomHidden: true, roomTabsAfterReturn: 1, homeAfterReload: true, zeroAgentReview: true,
-      cancelled: true, approved: true, linked, bridgeCalls, keyboard: width < 800 ? "reduced viewport simulation" : "desktop",
+      cancelled: true, approved: true, linked, bridgeCalls, expiredRouteInOriginalTab: true,
+      inventory: { verifiedZeroOnHome: true, verifiedActiveOnHome: true, crossOriginDenied: true, roomBarHidden: true },
+      keyboard: width < 800 ? "reduced viewport simulation" : "desktop",
     });
   }
 } catch (error) {

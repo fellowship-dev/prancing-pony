@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
-import worker, { WorkspaceHomeInvites } from "../src/index.ts";
+import worker, { Directory, WorkspaceHomeInvites } from "../src/index.ts";
 import { HomeBrowserService, HomeAccountDirectory } from "../home/worker.ts";
 import { sha256 } from "../src/records.ts";
 import { makeEnv, namespace, OWNER, serverOn } from "./inn.mjs";
@@ -277,4 +277,63 @@ test("staging binds a room pass to its exact inn and verified Home session", asy
   assert.deepEqual(await (await world.homeCall("invite", cookie)).json(), {
     selection: { workspace: "team", name: "Team", href: teamOrigin + "/" },
   });
+});
+
+test("an expired review handoff leaves navigation for its exact live room pass after receipt cleanup", async () => {
+  const stage = "https://app-stage.prancingpony.chat";
+  const world = fixture(stage);
+  const alice = await world.signIn("review-navigation@example.test");
+  for (const room of ["review", "control"]) {
+    assert.equal((await world.teamCall("POST", "/api/rooms", OWNER, { name: room, visibility: "private" })).status, 201);
+  }
+  const pass = async (room, name, continuation) => {
+    const invite = await world.teamCall("POST", "/api/invites", OWNER, { only: room, uses: 1 });
+    const joined = await world.teamCall("POST", "/api/invites/redeem", null, {
+      code: invite.data.code, name, continue_home: continuation,
+    });
+    assert.equal(joined.status, 201);
+    return joined.data;
+  };
+  const review = await pass("review", "reviewer", true);
+  const control = await pass("control", "control-reader", false);
+  const receipt = review.home.receipt;
+  const hash = await sha256(receipt);
+  const attempt = "a".repeat(64);
+  const original = await world.complete(alice.cookie, attempt, receipt);
+  assert.equal(original.status, 200);
+  assert.equal((await original.json()).href, teamOrigin + "/?room=review");
+  const read = (key) => world.teamCall("GET", "/api/rooms", key);
+  assert.equal((await read(review.key)).data.review_home_origin, stage);
+  assert.equal((await read(control.key)).data.review_home_origin, undefined);
+  assert.equal((await read(OWNER)).data.review_home_origin, undefined);
+  assert.equal((await read()).status, 401);
+
+  const foreign = await worker.fetch(new Request("https://other.example.test/api/rooms", {
+    headers: { authorization: "Bearer " + review.key },
+  }), world.team);
+  assert.equal(foreign.status, 200);
+  assert.equal((await foreign.json()).review_home_origin, undefined);
+
+  world.teamDirectory.sql.exec("DELETE FROM room_home_routes WHERE room = 'review'");
+  world.teamDirectory.sql.exec("UPDATE home_invite_receipts SET expires_at = 0 WHERE receipt_hash = ?", hash);
+  world.team.DIRECTORY.wakesAs(Directory);
+  const reopened = world.team.DIRECTORY.get("directory");
+  assert.equal((await read(review.key)).data.review_home_origin, stage, "existing review seat with an expired receipt");
+  assert.deepEqual(await (await world.homeCall("invite", alice.cookie)).json(), { selection: null });
+  assert.equal((await world.complete(alice.cookie, attempt, receipt)).status, 409);
+
+  await pass("review", "another-reviewer", true);
+  assert.equal(reopened.sql.exec("SELECT 1 FROM home_invite_receipts WHERE receipt_hash = ?", hash).toArray().length, 0);
+  const recovered = await read(review.key);
+  assert.equal(recovered.data.review_home_origin, stage);
+  assert.deepEqual(recovered.data.rooms.map(({ name }) => name), ["review"]);
+  assert.equal(Object.hasOwn(recovered.data, "agents"), false);
+  assert.equal(Object.hasOwn(recovered.data, "accountId"), false);
+  assert.equal(Object.hasOwn(recovered.data, "receipt"), false);
+
+  world.team.HOME_INVITE_ORIGIN = "https://unrelated.example.test";
+  assert.equal((await read(review.key)).data.review_home_origin, undefined);
+  world.team.HOME_INVITE_ORIGIN = stage;
+  await world.teamCall("POST", "/api/keys/revoke", OWNER, { label: review.label });
+  assert.equal((await read(review.key)).status, 401);
 });

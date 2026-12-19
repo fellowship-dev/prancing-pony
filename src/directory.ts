@@ -280,6 +280,16 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS room_home_routes (
+      holder TEXT PRIMARY KEY, issuance_hash TEXT NOT NULL, origin TEXT NOT NULL, room TEXT NOT NULL
+    )`);
+    if (env.HOME_INVITE_ORIGIN === "https://app-stage.prancingpony.chat") {
+      this.sql.exec(`INSERT OR IGNORE INTO room_home_routes (holder, issuance_hash, origin, room)
+        SELECT receipts.holder, receipts.issuance_hash, receipts.origin, pass.room
+        FROM home_invite_receipts AS receipts
+        JOIN keys ON keys.label = receipts.holder AND keys.hash = receipts.issuance_hash
+        JOIN room_keys AS pass ON pass.label = receipts.holder`);
+    }
     this.sql.exec("CREATE TABLE IF NOT EXISTS pints (holder TEXT PRIMARY KEY, balance INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pint_ledger (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -1377,9 +1387,22 @@ export class Directory extends DurableObject {
       : current.only || current.rooms.length) return null;
     const now = Date.now();
     const expiresAt = now + 20 * 60_000;
-    this.sql.exec("DELETE FROM home_invite_receipts WHERE expires_at <= ?", now);
-    this.sql.exec("INSERT INTO home_invite_receipts VALUES (?, ?, ?, ?, ?, NULL)", receiptHash, issuanceHash, holder, origin, expiresAt);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM home_invite_receipts WHERE expires_at <= ?", now);
+      this.sql.exec("INSERT INTO home_invite_receipts VALUES (?, ?, ?, ?, ?, NULL)", receiptHash, issuanceHash, holder, origin, expiresAt);
+      if (room) {
+        this.sql.exec("INSERT OR REPLACE INTO room_home_routes VALUES (?, ?, ?, ?)", holder, issuanceHash, origin, room);
+      }
+    });
     return expiresAt;
+  }
+
+  hasRoomHomeRoute(holder: string, origin: string, room: string): boolean {
+    if (this.roomIsOver(room) || "archived" in this.archivalOf(room)) return false;
+    return this.sql.exec(`SELECT 1 FROM room_home_routes AS route
+      JOIN keys ON keys.label = route.holder AND keys.hash = route.issuance_hash
+      JOIN room_keys AS pass ON pass.label = route.holder AND pass.room = route.room
+      WHERE route.holder = ? AND route.origin = ? AND route.room = ?`, holder, origin, room).toArray().length === 1;
   }
 
   private personHoldingKey(issuanceHash: string, holder: string): KeyFound | null {
@@ -2051,6 +2074,7 @@ export class Directory extends DurableObject {
     if (linked) this.forgetSeatLink(linked);
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
     this.sql.exec("DELETE FROM home_account_links WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM room_home_routes WHERE holder = ?", label);
     this.endAgentsUnderTheWingOf(label);
     this.rememberTheLabelOfAKeyStillHeld(label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;

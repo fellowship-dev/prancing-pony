@@ -78,7 +78,18 @@ export const ACTIONS: Action[] = [
     doors: [{
       method: "GET",
       path: "/api/rooms",
-      run: async (env, auth, input) => ({ owner: auth.owner, guest: !!auth.guest, ...(chat.allowsAgentFirstInvites(env) && !auth.guest && !auth.only ? { agent_first_invites: true } : {}), rooms: await chat.withNotifyLevels(env, auth, await chat.listRooms(env, auth, input), input), ...(auth.only ? { only: auth.only, your_key: await chat.roomOfYourKey(env, auth) } : {}), sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env), reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null, pints: chat.pintsAreOn(env) ? chat.pintName(env) : null }),
+      run: async (env, auth, input, origin) => {
+        const home = await chat.reviewHomeOrigin(env, auth, origin);
+        return { owner: auth.owner, guest: !!auth.guest,
+          ...(chat.allowsAgentFirstInvites(env) && !auth.guest && !auth.only ? { agent_first_invites: true } : {}),
+          rooms: await chat.withNotifyLevels(env, auth, await chat.listRooms(env, auth, input), input),
+          ...(auth.only ? { only: auth.only, your_key: await chat.roomOfYourKey(env, auth) } : {}),
+          ...(home && { review_home_origin: home }),
+          sockets: offersSockets(env), files: !!env.FILES, speech: !!env.AI, accept_by: chat.whoMayAccept(env),
+          reactions: chat.reactionPalette(env), pint_reaction: chat.pintReaction(env) || null,
+          pints: chat.pintsAreOn(env) ? chat.pintName(env) : null,
+        };
+      },
     }],
     run: async (env, auth, input) => ({ rooms: await chat.withNotifyLevels(env, auth, await chat.listRooms(env, auth, { as: input?.as, closed: input?.closed, archived: input?.archived }), { as: input?.as }) }),
   },

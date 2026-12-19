@@ -173,12 +173,39 @@ const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
 const roomInviteStorage = "pony.room-invite";
 let removeHomeInvite = () => {};
-let showHomeInvite = () => {};
+let reviewHomeRoute = null;
+let reviewHomeTab;
+let showHomeInvite = showReviewHome;
+
+function showReviewHome() {
+  const route = reviewHomeRoute;
+  const visible = route && current.value === route.room;
+  $("homeInvite").hidden = !visible;
+  if (!visible) return;
+  const button = $("openInviteHome");
+  button.textContent = "Open My Agents";
+  $("homeInviteWhat").textContent = "Manage your agents in Pony Home.";
+  button.onclick = () => {
+    if (reviewHomeTab && !reviewHomeTab.closed) {
+      reviewHomeTab.focus();
+      return;
+    }
+    const returnTo = new URL(location.href);
+    returnTo.searchParams.set("room", route.room);
+    history.replaceState(history.state, "", returnTo);
+    location.assign(route.href);
+  };
+}
 
 function keptRoomInvite(invite) {
   try {
-    if (invite) sessionStorage.setItem(roomInviteStorage, JSON.stringify(invite));
-    else return JSON.parse(sessionStorage.getItem(roomInviteStorage) || "null");
+    if (invite) {
+      sessionStorage.setItem(roomInviteStorage, JSON.stringify(invite));
+      return;
+    }
+    const kept = JSON.parse(sessionStorage.getItem(roomInviteStorage) || "null");
+    if (kept && kept.expiresAt > Date.now()) return kept;
+    sessionStorage.removeItem(roomInviteStorage);
   } catch {}
 }
 
@@ -195,6 +222,8 @@ function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
   }
   const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const button = $("openInviteHome");
+  button.textContent = "Continue to The Prancing Pony";
+  $("homeInviteWhat").textContent = "Adds this workspace to your Prancing Pony account. Opens in a new tab.";
   let opened;
   function fromHome(event) {
     if (event.origin !== home.origin || !event.source) return;
@@ -220,6 +249,7 @@ function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
       return;
     }
     opened = window.open(home.href, "_blank");
+    if (room) reviewHomeTab = opened;
     if (!opened) note("Allow the new tab to open, or stay in this workspace.");
   };
   window.addEventListener("message", fromHome);
@@ -234,7 +264,8 @@ function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
     if (room) {
       try { sessionStorage.removeItem(roomInviteStorage); } catch {}
     }
-    showHomeInvite = () => {};
+    showHomeInvite = showReviewHome;
+    showHomeInvite();
     removeHomeInvite = () => {};
   };
 }
@@ -414,7 +445,10 @@ function forgetAsked(...names) {
 
 let sheetOverSettings = false;
 function leaveInnHere() {
+  reviewHomeRoute = null;
+  reviewHomeTab = undefined;
   removeHomeInvite();
+  showHomeInvite();
   innTurn += 1; sheetOverSettings = false;
   holdRooms();
   if (current.value && me) stepOut();
@@ -504,6 +538,10 @@ async function loadRooms() {
   const data = await api("GET", withMe("/api/rooms"));
   if (turn !== innTurn) return;
   owner = data.owner; guest = data.guest; workspaceWide = !guest && !data.only; agentFirstInvites = data.agent_first_invites === true; holdRooms(); listRooms(data.rooms);
+  reviewHomeRoute = !base && data.only && data.review_home_origin === "https://app-stage.prancingpony.chat"
+    ? { room: data.only, href: new URL("/home?pane=agents", data.review_home_origin).href }
+    : null;
+  showHomeInvite();
   currency = data.pints || null; moderatorsJudge = data.accept_by === "moderator";
   palette = (data.reactions || ["👍", "❤️", "😂", "🎉", "👀", "🍺"]).map(String).slice(0, 12);
   offerTools(!guest && !!data.files, !guest && !!data.speech);
