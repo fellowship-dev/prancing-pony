@@ -204,8 +204,6 @@ function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
     }
     if (!room || event.data?.type !== "pony-home-return-room" || event.data.room !== room ||
         !/^[a-f0-9-]{36}$/.test(event.data.request) || !onTheList(room)) return;
-    // After a room reload the opener relationship is still live, even though the
-    // reference to the Home tab is gone from this document.
     if (opened ? sender !== opened : sender.opener !== window) return;
     if (current.value !== room) void openRoom(room);
     window.focus();
@@ -214,7 +212,6 @@ function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
   button.onclick = () => {
     if (opened && !opened.closed) {
       try {
-        // An older Home page can still follow the direct fallback in this tab.
         if (opened.location.origin === location.origin && opened.location.pathname !== "/oauth/authorize") {
           opened.location.replace(home.href);
         }
