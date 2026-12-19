@@ -147,6 +147,9 @@ try {
     const shot = async (name) => {
       await talk("Page.bringToFront");
       await run("document.fonts.ready.then(() => true)");
+      if (reviewWalk) await run(`Promise.allSettled(document.getAnimations()
+        .filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime))
+        .map(animation => animation.finished)).then(() => true)`);
       const { data } = await talk("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(out, name + suffix + ".png"), Buffer.from(data, "base64"));
     };
@@ -256,7 +259,7 @@ try {
           .map(node => node.getAttribute("aria-label") || node.title || node.textContent.trim()).filter(Boolean)`;
         await inn.shot(`d90-1-room-${width}`);
         report.roomControls = await inn.run(controls);
-        report.homeRail = report.roomControls.some(label => label === "Home");
+        report.homeRail = await inn.run('[...document.querySelectorAll("#inns button, #inns a")].some(node => (node.getAttribute("aria-label") || node.textContent.trim()) === "Home")');
         report.roomSetupPrompt = await inn.run('document.querySelector("main").innerText.includes("Bring your agent to the conversation")');
         assert.equal(report.homeRail, false, "baseline has no room-to-Home rail entry");
         assert.equal(report.roomSetupPrompt, false, "baseline has no room setup prompt");
@@ -267,7 +270,10 @@ try {
         await inn.tap(byId("send"));
         await inn.until(`[...document.querySelectorAll("#log .msg:not(.pending) .body")].some(body => body.textContent === ${JSON.stringify(line)})`, "the participant’s stored line");
 
-        if (mobile) await inn.tap(byId("roomsBtn"));
+        if (mobile) {
+          await inn.tap(byId("roomsBtn"));
+          await inn.shot(`d90-1a-open-rail-${width}`);
+        }
         await inn.tap(byId("youBtn"));
         await inn.tap(byId("settingsBtn"));
         await inn.tap(byId("connectAgentBtn"));
@@ -313,7 +319,12 @@ try {
         await openPicker();
         await chooseCodex();
         await closeSetup();
-        assert.equal(await tab.run('document.querySelectorAll(".home-agent-list .home-agent-grant").length'), 0);
+        report.afterCancelAndRetry = await tab.run(`fetch("/workspaces/agents", { headers: { Accept: "application/json" } })
+          .then(async response => {
+            const { connections, setup } = await response.json();
+            return { status: response.status, connections: connections.length, pendingSetup: !!setup };
+          })`);
+        assert.deepEqual(report.afterCancelAndRetry, { status: 200, connections: 0, pendingSetup: false });
 
         await tab.tap(tab.control("Open The Taproom"));
         const returned = await tabOpenedAt(port, (url) => url === innOrigin + "/");
