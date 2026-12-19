@@ -1,0 +1,29 @@
+name: D-90 owner integration baseline
+on:
+  push:
+    branches: [codex/d90-owner-integration-baseline]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run the connector and Home handlers against fixture principals
+        run: |
+          git fetch --no-tags --depth=1 origin af6cfb9d04f31039ddbcc3c30d44a7f9ac4f6566
+          test -z "$(git diff --name-only FETCH_HEAD HEAD -- connector home src web docs)"
+          mkdir evidence
+          D90_EVIDENCE="$PWD/evidence/owner-integration.json" node --import ./test/register.mjs --test test/d90-owner-integration-baseline.test.mjs
+          test -s evidence/owner-integration.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d90-owner-integration-baseline
+          path: evidence
