@@ -19,6 +19,10 @@ jobs:
           mkdir evidence
           D90_EVIDENCE="$PWD/evidence/owner-consent.json" node --import ./test/register.mjs --test             test/d90-owner-consent-proof.test.mjs test/pony-connect.test.mjs test/shared-connector.test.mjs test/home-seat-link.test.mjs
           test -s evidence/owner-consent.json
+      - name: Check connector types
+        run: |
+          npm exec --yes --package typescript@5.9.3 -- tsc -p connector --pretty false > connector-types.txt || true
+          if grep '^connector/' connector-types.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: d90-owner-consent-proof

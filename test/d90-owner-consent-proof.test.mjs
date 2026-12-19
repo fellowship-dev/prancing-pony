@@ -5,7 +5,7 @@ import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
 import { namespace, OWNER, readThroughTheFence, worker } from "./inn.mjs";
-import { approve, innThatSignsIn, knock, pkce, whatThePageWasTold } from "./sign-in.mjs";
+import { approve, CALLBACK, CLAUDE, innThatSignsIn, knock, pkce, whatThePageWasTold } from "./sign-in.mjs";
 
 test("D-90 proof: separate room consent, exact readback, stored reply, revoke and disconnect", async (t) => {
   const { edge, call, signIn } = homeServiceFixture();
@@ -36,6 +36,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   const store = edge.DIRECTORY.get("directory");
   t.mock.method(globalThis, "fetch", async (address) => {
     if (String(address) === codexClient) return Response.json(codexMetadata);
+    if (String(address) === CLAUDE) return Response.json({ client_id: CLAUDE, client_name: "Fixture standalone", redirect_uris: [CALLBACK] });
     assert.equal(String(address), doc, "only synthetic client documents may be fetched");
     return Response.json({ client_id: doc, client_name: "Fixture connector", redirect_uris: [origin + "/workspaces/callback"] });
   });
@@ -175,6 +176,40 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   assert.equal((await tool("read", { workspace: "east", room: "stable" })).result.isError, true);
   assert.equal((await tool("read", { workspace: "west", room: "stable" })).result.isError, undefined);
   await linkWorkspace("east", eastOrigin, east, people[0], "rowan-east-retry");
+  const soloPkce = pkce();
+  const soloStart = await send("/oauth/authorize?" + new URLSearchParams({
+    client_id: CLAUDE, redirect_uri: CALLBACK, state: "fixture-standalone", response_type: "code",
+    code_challenge: soloPkce.challenge, code_challenge_method: "S256", resource: origin + "/mcp", scope: "inn",
+  }));
+  assert.equal(soloStart.status, 200);
+  const soloBrowser = soloStart.headers.get("set-cookie").split(";")[0];
+  const soloRequest = field(await soloStart.text(), "request");
+  const soloConnect = await send("/workspaces/connect", { cookie: soloBrowser, form: { request: soloRequest, workspace: "west" } });
+  assert.equal(soloConnect.status, 303);
+  const soloUrl = new URL(soloConnect.headers.get("location"));
+  assert.equal(soloUrl.origin, westOrigin);
+  const soloApproval = await knock(west.env, "GET", soloUrl.pathname + soloUrl.search, { at: westOrigin });
+  assert.equal(soloApproval.status, 200);
+  const soloPermission = await approve(west.env, {
+    request: whatThePageWasTold(await soloApproval.text()).request, key: people[1].key, name: "fixture-standalone", rooms: ["stable"],
+  }, { at: westOrigin, origin: westOrigin });
+  assert.equal(soloPermission.status, 200, soloPermission.said);
+  const soloBack = await send(soloPermission.back, { cookie: soloBrowser });
+  assert.equal(soloBack.status, 303);
+  const soloCode = new URL(soloBack.headers.get("location")).searchParams.get("code");
+  const soloTokens = await send("/oauth/token", { form: {
+    grant_type: "authorization_code", client_id: CLAUDE, redirect_uri: CALLBACK, code_verifier: soloPkce.verifier,
+    resource: origin + "/mcp", code: soloCode,
+  } });
+  assert.equal(soloTokens.status, 200);
+  const { access_token: soloMarker } = await soloTokens.json();
+  const soloManager = await send("/workspaces", { cookie: soloBrowser });
+  const soloInstallation = (await soloManager.text()).match(/installation=(app-[a-f0-9]{20})/)?.[1];
+  assert.ok(soloInstallation && soloInstallation !== installation);
+  const soloRead = () => send("/mcp", { marker: soloMarker, json: {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read", arguments: { workspace: "west", room: "stable" } },
+  } });
+  assert.equal((await (await soloRead()).json()).result.isError, undefined);
   const before = forwarded.length;
   assert.equal((await send("/workspaces/agents", { cookie: otherSession, form: { installation } })).status, 404);
   assert.equal((await send("/workspaces/agents", { cookie: session, form: { installation } })).status, 204);
@@ -182,6 +217,10 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   assert.equal(store.sql.exec("SELECT count(*) AS n FROM connector_links WHERE installation = ?", installation).one().n, 0);
   assert.deepEqual(await inventory(), []);
   assert.equal((await rpc("tools/list")).status, 401);
+  assert.equal((await (await soloRead()).json()).result.isError, undefined);
+  const soloRevoked = await send("/workspaces/revoke", { cookie: soloBrowser, form: { installation: soloInstallation, workspace: "west" } });
+  assert.equal(soloRevoked.status, 303);
+  assert.equal((await (await soloRead()).json()).result.isError, true);
   const saved = await east.call("GET", "/api/rooms/stable/messages", people[0].key);
   assert.deepEqual(saved.data.messages, stored.data.messages);
 
@@ -190,7 +229,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     installation, workspaces: [exactEast, exactWest], storedReply: stored.data.messages[1],
     checks: ["separate inn consent", "decline leaves management only", "wrong Home account denied",
       "exact room readback", "same display names in both orders", "single revoke preserves other link",
-      "disconnect revokes both links and leaves stored reply"],
+      "disconnect revokes both links and leaves stored reply", "unrelated standalone survives managed disconnect"],
     revoked: forwarded.filter(({ path }) => path === "/oauth/revoke"),
   }, null, 2) + "\n");
 });
