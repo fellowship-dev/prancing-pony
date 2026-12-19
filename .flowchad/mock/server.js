@@ -132,14 +132,16 @@ export const server = {
     'review-back': begin('sam', 'releases', { review: true, invite: 'bar', back: true, agent: AGENT }),
     'review-agent': begin('sam', 'releases', { review: true, invite: 'bar', brought: true, agent: AGENT }),
     'review-reopened': begin('sam', 'releases', { review: true, invite: 'bar', brought: true, agent: AGENT, answered: true }),
-    // Home, opened from the room's invitation: `home` as before, `setup` what Codex has done
+    // Home, opened from the room's invitation: `home` as before, `setup` what Codex has done,
+    // `owned` an agent Codex manages, `joined` Brightwater's approval of it, simulated
     'review-home': begin('sam', 'releases', { review: true, home: 'agents' }),
     'review-home-loading': begin('sam', 'releases', { review: true, home: 'agents', inventory: 'waiting' }),
     'review-home-failing': begin('sam', 'releases', { review: true, home: 'agents', inventory: 'failing' }),
     'review-home-existing': begin('sam', 'releases', { review: true, home: 'agents', owned: true }),
     'review-home-approval': begin('sam', 'releases', { review: true, home: 'agents', setup: 'approval' }),
     'review-home-denied': begin('sam', 'releases', { review: true, home: 'agents', setup: 'denied' }),
-    'review-home-managed': begin('sam', 'releases', { review: true, home: 'agents', setup: 'managed' }),
+    'review-home-managed': begin('sam', 'releases', { review: true, home: 'agents', setup: 'managed', owned: true }),
+    'review-home-joined': begin('sam', 'releases', { review: true, home: 'agents', setup: 'managed', owned: true, joined: true }),
   },
   reads: {
     getNote,

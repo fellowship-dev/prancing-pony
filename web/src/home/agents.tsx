@@ -1,9 +1,10 @@
 import type { Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Glyph } from "../glyph.tsx";
 import { AsyncAction } from "./async-action.tsx";
 import { AgentSetupDialog, Permissions } from "./agent-setup-dialog.tsx";
 import { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
-import type { AgentDestination } from "./home.tsx";
+import { broughtBack, type AgentDestination } from "./home.tsx";
 export { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
 
 export interface AgentWorkspace {
@@ -105,7 +106,13 @@ export interface HomeAgentsProps {
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
   bringTo?: AgentDestination | null;
-  onBring?(agent: OwnedAgent): void;
+  bringStep?(agent: { id: string; name: string }): BringStep | null;
+}
+
+/** The separate workspace approval for an agent Codex manages, and whether the workspace confirmed it. */
+export interface BringStep {
+  href: string;
+  joined: boolean;
 }
 
 const grantStatus = {
@@ -114,7 +121,16 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, bringTo, onBring, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
+function BringAgent({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: AgentDestination; step: BringStep | null }) {
+  if (!step) return null;
+  if (step.joined) return <p class="agent-setup-status"><Glyph shape="check" />{bringTo.workspace} approved {agent.name}. <a class="pony-link" href={broughtBack(bringTo)}>Back to #{bringTo.room}</a></p>;
+  return <>
+    <p>Not in {bringTo.workspace} yet.</p>
+    <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Let {agent.name} into {bringTo.workspace}</a>
+  </>;
+}
+
+function AgentList({ agents, bringTo, bringStep, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
   recoveryRef: Ref<HTMLButtonElement>;
 }) {
@@ -122,7 +138,7 @@ function AgentList({ agents, bringTo, onBring, onAddAgent, onOpenChat, onReconne
     <>
       {guidedSetup && <header class="home-agent-heading">
         <h1>{bringTo ? `Bring an agent to ${bringTo.workspace}` : !inventoryKnown ? "My Agents" : agents.length ? "Your agents" : "Connect your first agent"}</h1>
-        {inventoryKnown && (bringTo ? <p>{agents.length ? `Choose an agent to let into ${bringTo.workspace}, or connect another.` : `Connect Codex and approve it for ${bringTo.workspace}.`} Then go back to #{bringTo.room} and mention it.</p>
+        {inventoryKnown && (bringTo ? <p>{agents.length ? `Choose an agent to let into ${bringTo.workspace}, or connect another.` : `Connect Codex, then let your agent into ${bringTo.workspace}: two approvals.`} Then go back to #{bringTo.room} and mention it.</p>
           : !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>)}
       </header>}
       <button type="button" class="pony-button" data-kind="primary" ref={focusRef} disabled={loadingInventory} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
@@ -139,7 +155,7 @@ function AgentList({ agents, bringTo, onBring, onAddAgent, onOpenChat, onReconne
                 <p>{runtimeNames[agent.runtime]}</p>
                 {chatId !== undefined && <button type="button" onClick={() => onOpenChat(chatId)}>Open chat</button>}
                 {agent.grants.length === 0 && <p>No workspace access</p>}
-                {bringTo && onBring && <button type="button" class="pony-button" data-kind="primary" onClick={() => onBring(agent)}>Let {agent.name} into {bringTo.workspace}</button>}
+                {bringTo && <BringAgent agent={agent} bringTo={bringTo} step={bringStep?.(agent) ?? null} />}
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };

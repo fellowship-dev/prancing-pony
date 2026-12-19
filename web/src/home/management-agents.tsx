@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { HomeAgents, type AgentAttempt, type AgentSetup, type OwnedAgent } from "./agents.tsx";
+import { HomeAgents, type AgentAttempt, type AgentSetup, type BringStep, type OwnedAgent } from "./agents.tsx";
 import { codexConnection } from "./codex-setup.ts";
 import { agentDestination } from "./home.tsx";
 import { AccountWorkspaces } from "./workspaces.tsx";
@@ -8,7 +8,9 @@ const connectionEndpoint = "/workspaces/agents";
 const workspace = { id: "home", name: "Pony account" };
 
 type Progress = { id: string; app: string; name: string; phase: "approval" | "approved" | "denied" | "expired" | "managed" };
-type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
+// D-90 proposal: `workspaces` names the workspaces that approved the connection. The inventory
+// does not send it yet; until it does, no agent is shown as approved for a workspace.
+type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean; workspaces?: string[] };
 type Inventory = { connections: Connection[]; setup: Progress | null };
 type View = { runtime: "codex" | "other"; previous: string } | "picker" | "list";
 
@@ -90,6 +92,18 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
       : connection.status === "Disconnected" ? "disconnected" : "waiting-for-check-in", permissions: [] }],
   }));
 
+  // Management lets Codex run the agent; a workspace is a second approval, on the connector's
+  // Manage workspaces page, which hands over to the inn's own approval page.
+  function bringStep({ id, name }: { id: string; name: string }): BringStep | null {
+    const connections = inventory?.connections ?? [];
+    const connection = connections.find(({ installation }) => installation === id) ?? connections.find((one) => one.name === name);
+    if (!bringTo || !connection) return null;
+    return {
+      href: "/workspaces?" + new URLSearchParams({ installation: connection.installation }),
+      joined: !!connection.workspaces?.includes(bringTo.workspace),
+    };
+  }
+
   async function disconnect({ agentId }: { agentId: string }) {
     const answer = await fetch(connectionEndpoint, {
       method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
@@ -100,7 +114,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   }
 
   return <>
-    <HomeAgents agents={agents} setup={setup} bringTo={bringTo} onBring={tryCodex} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
+    <HomeAgents agents={agents} setup={setup} bringTo={bringTo} bringStep={bringStep} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
       {...(unavailable ? { retryInventory: () => setRevision((value) => value + 1) } : {})}
       onAddAgent={() => show("picker")} onCloseSetup={() => show("list")}
       onChooseRuntime={(runtime) => {

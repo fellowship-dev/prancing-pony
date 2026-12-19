@@ -11,7 +11,8 @@ export async function openHome(mock) {
     '/api/home/account/session': () => ({ accountId: 'fixture-account', pluginConnect: true, signupOnly: true }),
     '/api/home/account/profile': () => ({ profile: store.home === 'profile' ? null : { handle: 'rowan', hasPicture: false } }),
     '/workspaces/agents': () => ({
-      connections: store.owned ? [{ installation: 'inst-rowan', name: 'rowan-codex', app: 'Codex', status: 'Connected', canDisconnect: true }] : [],
+      // `joined`: simulated, the inn confirmed Brightwater's approval of the agent (D-90 proposal)
+      connections: store.owned ? [{ installation: 'inst-rowan', name: 'rowan-codex', app: 'Codex', status: 'Connected', canDisconnect: true, workspaces: store.joined ? ['Brightwater'] : [] }] : [],
       setup: store.setup ? { id: 'setup-1', app: 'Codex', name: 'rowan-codex', phase: store.setup } : null,
     }),
   };

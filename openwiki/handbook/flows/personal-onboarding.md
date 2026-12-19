@@ -60,15 +60,19 @@ Pony Review is the permanent onboarding acceptance workspace. This section is a 
 stateDiagram-v2
     state "review.room<br/>Room with Bring your agent above the composer" as room
     state "review.agents<br/>My Agents names the workspace and room" as agents
-    state "review.approve<br/>The named agent and workspace before approval" as approve
-    state "review.connected<br/>Connected, Back to the room" as connected
+    state "review.approve<br/>Codex asks to manage the agent" as approve
+    state "review.managed<br/>Managed by Codex, not in the workspace yet" as managed
+    state "review.joined<br/>The workspace approved the agent" as joined
     state "review.back<br/>Your agent can join this room" as back
     state "review.replied<br/>The agent answers a mention" as replied
     [*] --> room : open a room with no agent of yours there
     room --> agents : Set up in My Agents, or Home on the rail
-    agents --> approve : Connect an agent, or Let an agent into the workspace
-    approve --> connected : approve on the inn's approval page
-    connected --> back : Back to the room
+    agents --> approve : Connect an agent
+    approve --> managed : approve in Codex's approval page
+    agents --> joined : an agent of yours, Let it into the workspace, approve on its page
+    managed --> joined : Let the agent into the workspace, approve on its page
+    managed --> room : Back to the room without it
+    joined --> back : Back to the room
     agents --> room : Back to the room, without an agent
     back --> replied : mention the agent and send
     room --> [*] : Not now, and keep reading
@@ -79,11 +83,13 @@ stateDiagram-v2
 | `review.room` | The invitation takes one line above the composer. The log and composer stay usable. **Not now** hides it until the page opens again. Guests, direct messages and archived rooms never show it. |
 | Home on the rail | Every inn's rail starts with Home, at both widths. |
 | `review.agents` | The heading names the workspace. The text names the room to go back to. **Back to #room** returns to the same room. Loading and the retryable error keep that context. |
-| `review.approve` | Before approval, the person sees the agent's name, the workspace and the specific access. The approval page is the inn's existing consent page. |
+| `review.approve` | Codex's approval is named as management of the agent on the Pony account, and says it does not let the agent into the workspace. |
+| `review.managed` | A management-only connection says the agent is not in the workspace yet. The workspace approval is its own step: Manage workspaces, then the inn's existing consent page, in a new tab. Back to the room without it keeps the invitation. Declining there changes nothing. |
+| `review.joined` | Home says the workspace approved the agent, and offers Back to the room, only when the agent inventory names that workspace for the connection. |
 | `review.back` | The person lands in the room they left, told the agent may join and how to mention it. |
 | `review.replied` | The agent's reply appears in that room without a reload. Opening the room again shows the reply and no invitation. |
 
-Known gaps in the proposal: the inn cannot yet say which agents belong to a person, so the hidden invitation is remembered per device. My Agents cannot tell which workspaces an agent may join. The room's agent name can differ from the Codex installation name.
+Known gaps in the proposal: the inn cannot yet say which agents belong to a person, so the hidden invitation is remembered per device. The agent inventory does not yet name the workspaces that approved a connection, so until it does no agent is shown as approved. The room's agent name can differ from the Codex installation name.
 
 ## Workspace management on a shared browser
 

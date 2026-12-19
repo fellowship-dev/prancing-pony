@@ -9,7 +9,7 @@ export const source = 'Made from The Prancing Pony’s own page and components (
 export const order = ['review', 'door', 'rooms', 'onboarding', 'phone', 'you'];
 
 export const catchup = [
-  'D-90 Pony Review (proposal, nob/d90-pony-review): a room invites you to bring your agent; setup names the workspace and room and ends back there. Approval and reply are simulated.',
+  'D-90 Pony Review (proposal): bring your agent from a room. Codex management and the workspace are two approvals; the way back waits for the second. Approvals and reply simulated.',
   'The phone version is on main switched off (D-89): a stranger’s page is as it was, and rooms shows it. ?phone=1 switches it on for one device, ?phone=0 off again.',
   'Switched on, D-84 is built as decided: below 760 pixels the page is one screen at a time, with Rooms, Agents and You in a bar at the foot.',
   'The app opens on the room list; in a room the bar hides and the top-left button goes back to the list.',
@@ -24,8 +24,8 @@ export const gaps = [
   'My Agents, which Agents in the bar opens: it is the Pony app’s, another page than this one.',
   'Installing from the browser (Add to Home screen) and the phone’s own notification prompt: the browser’s, not the page’s.',
   'Opening an invitation link, and a refused key: the made-up inn answers only for the inn that is kept.',
-  'Pony Review: the approval page (docs/authorize.html) and Codex itself are outside the mockup. The workspace approval is simulated: Codex is shown starting and finishing. The reply in the room is simulated too: the made-up inn writes rowan-codex’s answer to the mention.',
+  'Pony Review: Codex, Manage workspaces and the inn’s approval page (docs/authorize.html) are outside the mockup. Both approvals are simulated: Codex is shown asking, declined and finished, and Brightwater’s approval is a made-up field of the agent inventory. The reply is simulated too: the made-up inn writes rowan-codex’s answer to the mention.',
   'Pony Review: the invitation hides once this device came back with an approved agent. The inn has no owner of an agent to ask yet, so another device still shows it.',
-  'Pony Review: My Agents cannot tell which workspaces an agent may join, so every agent of yours offers Let … into the workspace.',
+  'Pony Review: the agent inventory does not yet say which workspaces approved an agent. The proposal reads a workspaces field the inventory would need; until it is sent, every agent shows Not in the workspace yet, and none shows the way back as approved.',
   'Pony Review at 1280×800: not in this atlas (it has two phones); see the d90-wide run of the same branch.',
 ];

@@ -26,7 +26,8 @@
   "review.picker": {"*": {"scenario": "review-home", "steps": [{"do": "click", "control": "button:Connect an agent"}]}},
   "review.approve": {"*": {"scenario": "review-home-approval", "steps": []}},
   "review.declined": {"*": {"scenario": "review-home-denied", "steps": []}},
-  "review.connected": {"*": {"scenario": "review-home-managed", "steps": []}},
+  "review.managed": {"*": {"scenario": "review-home-managed", "steps": []}},
+  "review.joined": {"*": {"scenario": "review-home-joined", "steps": []}},
   "review.back": {"*": {"scenario": "review-back", "steps": []}},
   "review.replied": {"*": {"scenario": "review-agent", "steps": [{"do": "fill", "values": {"textbox:Message": "@rowan-codex what is left before Thursday?"}}, {"do": "click", "control": "button:Send"}]}},
   "review.reopened": {"*": {"scenario": "review-reopened", "steps": []}}

@@ -3,14 +3,17 @@
 A proposal for D-90, on `nob/d90-pony-review`, not built on main. Pony Review is the
 permanent onboarding acceptance workspace. A person who opens a room without an agent of
 theirs there is invited to bring one, in the room and without covering it. The invitation
-goes to the existing My Agents setup in Home, which names this workspace and this room, and
-the setup ends with a way back to the same room. Home stays on the rail of every inn.
+goes to the existing My Agents setup in Home, which names this workspace and this room. Two
+approvals follow, and the screens keep them apart: Codex asks to manage the agent on the
+Pony account, then the workspace asks for its own approval of the agent. Only the second
+lets the agent in, and only after the workspace confirms it does Home offer the way back. Home stays on the rail of every inn.
 Switched off unless this device was given `?agentInvite=bar` (or `card`, option A), as the
 phone version is (D-89). The made-up inn is Brightwater, the room #releases, the person sam
 and the agent rowan-codex.
-Two steps are simulated by the made-up inn: the workspace approval (Codex is shown asking,
-declined and finishing; no approval page or Codex runs) and the agent's reply (the inn
-writes rowan-codex's answer to the mention; no agent runs).
+Three steps are simulated by the made-up inn, and nothing is granted: Codex's management
+approval (shown asking, declined and finished; no Codex runs), the workspace's approval
+(Brightwater's confirmation is a made-up inventory field; no approval page opens), and the
+agent's reply (the inn writes rowan-codex's answer to the mention; no agent runs).
 
 - **Value moment:** The agent answers a mention in the room it was brought to, without a reload (`review.replied`).
 
@@ -23,9 +26,10 @@ stateDiagram-v2
     state "review.agents<br/>My Agents, naming the workspace and the room" as agents
     state "review.existing<br/>An agent of yours, without this workspace" as existing
     state "review.picker<br/>Where does your agent run?" as picker
-    state "review.approve<br/>The agent and the workspace, before approval (simulated)" as approve
-    state "review.declined<br/>Approval declined, try again" as declined
-    state "review.connected<br/>Connected, and the way back to the room" as connected
+    state "review.approve<br/>Codex asks to manage the agent (simulated)" as approve
+    state "review.declined<br/>Codex approval declined, try again (simulated)" as declined
+    state "review.managed<br/>Managed by Codex, not in the workspace yet" as managed
+    state "review.joined<br/>The workspace approved the agent (simulated)" as joined
     state "review.back<br/>Back in the room the person came from" as back
     state "review.replied<br/>The agent answers a mention (simulated reply)" as replied
     state "review.reopened<br/>Opened again: the reply stays, no invitation" as reopened
@@ -38,13 +42,17 @@ stateDiagram-v2
     loading --> retry : they do not
     retry --> loading : Try again
     agents --> picker : Connect an agent
-    existing --> approve : Let the agent into the workspace
+    existing --> joined : Let the agent into the workspace, approve on its page
+    existing --> existing : decline on the workspace's page
     picker --> approve : Codex, then Send in Codex
     picker --> agents : Close setup
-    approve --> declined : decline in the approval page
+    approve --> declined : decline in Codex's approval page
     declined --> approve : Try again
-    approve --> connected : approve in the approval page
-    connected --> back : Back to the room
+    approve --> managed : approve in Codex's approval page
+    managed --> joined : Let the agent into the workspace, approve on its page
+    managed --> managed : decline on the workspace's page
+    managed --> room : Back to the room without it
+    joined --> back : Back to the room
     agents --> room : Back to the room, without an agent
     back --> replied : mention the agent and send
     replied --> reopened : open the room again
@@ -75,11 +83,12 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.loading` | My Agents while your agents are asked for | `web/src/home/agents.tsx` |
 | `review.retry` | Agent connections couldn’t load, Try again | `web/src/home/agents.tsx` |
 | `review.agents` | Bring an agent to Brightwater, Connect an agent, Back to #releases | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
-| `review.existing` | An agent of yours with Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
+| `review.existing` | An agent of yours, Not in Brightwater yet, Let rowan-codex into Brightwater (a link to Manage workspaces, in a new tab) | `web/src/home/agents.tsx` |
 | `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
-| `review.approve` | Simulated: Codex opens a page that asks to let rowan-codex into Brightwater, and what it may do there | `web/src/home/agent-setup-dialog.tsx` |
-| `review.declined` | Simulated decline: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
-| `review.connected` | Simulated approval: rowan-codex is connected, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
+| `review.approve` | Simulated: Codex opens a page that asks to let it manage rowan-codex on your Pony account; this does not let it into Brightwater | `web/src/home/agent-setup-dialog.tsx` |
+| `review.declined` | Simulated decline of Codex's approval: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
+| `review.managed` | rowan-codex is connected to Codex and is not in Brightwater yet: Let rowan-codex into Brightwater, Back to #releases without it | `web/src/home/agent-setup-dialog.tsx`, `web/src/home/management-agents.tsx` |
+| `review.joined` | Simulated confirmation: Brightwater approved rowan-codex, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
 | `review.back` | #releases again: your agent can join, mention it with @ | `web/src/agent-invite/invite.tsx` |
 | `review.replied` | The mention and rowan-codex's simulated reply, written by the made-up inn and heard on the open socket | `docs/index.html` |
 | `review.reopened` | The room opened again: the reply is there, the invitation is not | `web/src/agent-invite/invite.tsx` |
@@ -96,17 +105,24 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.loading` | `review.retry` | Home: they do not |
 | `review.retry` | `review.loading` | you: Try again |
 | `review.agents` | `review.picker` | you: Connect an agent |
-| `review.existing` | `review.approve` | you: Let the agent into the workspace |
+| `review.existing` | `review.joined` | you: Let the agent into the workspace, approve on its page (simulated) |
+| `review.existing` | `review.existing` | you: decline on the workspace's page; nothing changes |
 | `review.picker` | `review.approve` | you: Codex, then Send in Codex |
 | `review.picker` | `review.agents` | you: Close setup |
-| `review.approve` | `review.declined` | you: decline in the approval page |
+| `review.approve` | `review.declined` | you: decline in Codex's approval page |
 | `review.declined` | `review.approve` | you: Try again |
-| `review.approve` | `review.connected` | you: approve in the approval page |
-| `review.connected` | `review.back` | you: Back to the room |
+| `review.approve` | `review.managed` | you: approve in Codex's approval page |
+| `review.managed` | `review.joined` | you: Let the agent into the workspace, approve on its page (simulated) |
+| `review.managed` | `review.managed` | you: decline on the workspace's page; nothing changes |
+| `review.managed` | `review.room` | you: Back to the room without it; the invitation is still there |
+| `review.joined` | `review.back` | you: Back to the room |
 | `review.agents` | `review.room` | you: Back to the room, without an agent |
 | `review.back` | `review.replied` | you: mention the agent and send |
 | `review.replied` | `review.reopened` | you: open the room again |
 
-The approval page itself (`docs/authorize.html`, "Let an agent into Brightwater?") is the
-inn's, outside the mockup. Cancel at any step leaves My Agents as it was: no agent and no
+The workspace approval runs on pages outside the mockup: the connector's Manage workspaces
+page (`/workspaces?installation=…`, "Approve Brightwater") hands over to the inn's own
+approval page (`docs/authorize.html`, "Let an agent into Brightwater?"). Home reads the
+result only when the inventory names the workspace (`workspaces` on a connection, which the
+inventory does not send yet: until it does, Home never shows an agent as approved). Cancel at any step leaves My Agents as it was: no agent and no
 setup are added (the D-90 synthetic walk, `test/walk-invite-account.mjs --d90`).
