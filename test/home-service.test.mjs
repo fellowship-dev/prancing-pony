@@ -457,7 +457,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal((await tool(secondAccess, "hello", { workspace: "team" })).isError, true);
 
   const secondInstallation = homeRows.find(({ nick }) => nick === secondHello._meta.nick).installation;
-  store.sql.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", secondInstallation);
+  store.sql.exec("UPDATE oauth_grants SET refresh_expires_at = 0 WHERE label = ?", secondInstallation);
   assert.equal((await send("/oauth/token", { body: new URLSearchParams({
     grant_type: "refresh_token", client_id: CLAUDE_CODE, refresh_token: secondRefresh, resource: origin + "/mcp",
   }) })).status, 400);
@@ -646,6 +646,9 @@ test("verified Home starts two independent OAuth installs without any team works
   const restoredAccess = (await restoreToken.json()).access_token;
   assert.equal((await tool(restoredAccess, "hello", { workspace: "home" }))._meta.nick, expiredRow.id);
   assert.equal(directory.homeAgentFor(secondInstallation), null);
+  const supersededManager = "/workspaces?installation=" + secondInstallation;
+  assert.equal((await send(supersededManager, { cookie: browser + "; " + bob.cookie })).status, 404);
+  assert.equal((await send(supersededManager, { cookie: ownerBrowser.cookie })).status, 200);
   assert.equal((await agents(alice)).filter(({ id }) => id === expiredRow.id).length, 1);
   assert.match((await tool(restoredAccess, "read", { workspace: "home", room })).content[0].text, /Fixture first answer/);
   assert.equal(store.sql.exec("SELECT * FROM connector_links WHERE installation != ?", installation).toArray().length, 0);

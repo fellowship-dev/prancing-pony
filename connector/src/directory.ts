@@ -9,6 +9,7 @@ export const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
 const MINUTE = 60 * 1000;
 // Older connectors must never treat an unfinished recovery as a new agent setup.
 const recoveryKey = (id: string) => id + ":recovery";
+const workspaceOwnerKey = (id: string) => id + ":workspace-owner";
 export const INSTALLATION_SECONDS = 365 * 24 * 60 * 60;
 
 type HomeStart = HomeAgentStart & { installation: string };
@@ -439,6 +440,12 @@ export class ConnectorDirectory extends Directory {
       try {
         const activate = async () => {
           if (pending.previousInstallation && this.liveHomeInstallation(pending.previousInstallation)) return;
+          if (pending.previousInstallation) {
+            // The Home row moves on recovery. Keep the previous workspace connection scoped to the same owner.
+            this.sql.exec(`INSERT OR IGNORE INTO connector_home_activation
+              SELECT ?, browser, ?, ?, ?, expires FROM connector_installations WHERE installation = ? AND expires > ?`,
+              workspaceOwnerKey(pending.previousInstallation), pending.accountId, pending.name, pending.runtime, pending.previousInstallation, Date.now());
+          }
           const installationGrant = { id, clientId, expires };
           const activated = pending.previousInstallation
             ? await home.restoreAgent(pending, installationGrant)
@@ -465,10 +472,12 @@ export class ConnectorDirectory extends Directory {
   private async workspaceAccess(installations: string[], accountId: string): Promise<boolean[]> {
     if (!installations.length) return [];
     const now = Date.now();
-    const pending = installations.map((installation) => this.pendingHomeActivation(installation, now)?.accountId);
+    const retained = installations.map((installation) => this.pendingHomeActivation(installation, now)?.accountId ??
+      this.sql.exec("SELECT accountId FROM connector_home_activation WHERE installation = ? AND expires > ?",
+        workspaceOwnerKey(installation), now).toArray()[0]?.accountId as string | undefined);
     const home = this.env.HOME_BROWSER;
     const owners = home ? await home.workspaceInstallationOwners(installations) : installations.map(() => null);
-    return pending.map((owner, index) => {
+    return retained.map((owner, index) => {
       const required = owner ?? owners[index];
       return required === null || required === accountId;
     });
