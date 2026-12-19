@@ -91,7 +91,7 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.agents` | Bring an agent to Brightwater, Connect an agent, Back to #releases | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
 | `review.existing` | An agent of yours. Agent management: Codex can manage it on your Pony account, which alone lets it into no workspace or room. Workspace access: none approved, Not in Brightwater yet, Let rowan-codex into Brightwater (Manage workspaces, in a new tab) | `web/src/home/agents.tsx` |
 | `review.unrelated` | Simulated: Workspace access lists Northwind: approved, Rooms: #standup; Not in Brightwater yet, Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
-| `review.joined_card` | Simulated: Workspace access lists Brightwater: approved, Rooms: #releases, and Back to #releases; Agent management stays its own section | `web/src/home/agents.tsx` |
+| `review.joined_card` | Simulated: Workspace access, first on the card, lists Brightwater: approved, Rooms: #releases; Agent management stays its own section below; the page's one Back to #releases now returns as brought | `web/src/home/agents.tsx` |
 | `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
 | `review.approve` | Simulated: Codex opens a page that asks to let it manage rowan-codex on your Pony account; this does not let it into Brightwater | `web/src/home/agent-setup-dialog.tsx` |
 | `review.declined` | Simulated decline of Codex's approval: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |

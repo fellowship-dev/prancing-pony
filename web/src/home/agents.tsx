@@ -130,8 +130,7 @@ const grantStatus = {
 
 function BringAgent({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: AgentDestination; step: BringStep | null }) {
   if (!step) return null;
-  if (step.joined) return step.inRoom
-    ? <p><a class="pony-link" href={broughtBack(bringTo)}>Back to #{bringTo.room}</a></p>
+  if (step.joined) return step.inRoom ? null
     : <p>#{bringTo.room} is not among its rooms yet. <a class="pony-link" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a></p>;
   return <>
     {step.known && <p>Not in {bringTo.workspace} yet.</p>}
@@ -180,6 +179,7 @@ function AgentList({ agents, bringTo, bringStep, onAddAgent, onOpenChat, onRecon
                 <p>{runtimeNames[agent.runtime]}</p>
                 {chatId !== undefined && <button type="button" onClick={() => onOpenChat(chatId)}>Open chat</button>}
                 {agent.grants.length === 0 && !agent.workspaces && <p>No workspace access</p>}
+                <WorkspaceAccess agent={agent} bringTo={bringTo} step={bringStep?.(agent) ?? null} />
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };
@@ -199,7 +199,6 @@ function AgentList({ agents, bringTo, bringStep, onAddAgent, onOpenChat, onRecon
                     );
                   })}
                 </ul>
-                <WorkspaceAccess agent={agent} bringTo={bringTo} step={bringStep?.(agent) ?? null} />
                 {recovery ? <>
                   <div role="status">{recovery.expired && "This setup has expired."}</div>
                   <AsyncAction buttonRef={recoveryRef} label={recovery.expired ? "Start a new setup" : "Resume setup"}
@@ -215,7 +214,7 @@ function AgentList({ agents, bringTo, bringStep, onAddAgent, onOpenChat, onRecon
           })}
         </ul>
       )}
-      {bringTo && <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room}</a></p>}
+      {bringTo && <p><a class="pony-link" href={agents.some((agent) => { const step = bringStep?.(agent); return step?.joined && step.inRoom; }) ? broughtBack(bringTo) : bringTo.back}>Back to #{bringTo.room}</a></p>}
     </>
   );
 }
