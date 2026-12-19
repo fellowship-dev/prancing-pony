@@ -1,0 +1,25 @@
+name: D-90 owner consent proof
+on:
+  push:
+    branches: [codex/d90-owner-consent-proof]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          mkdir evidence
+          D90_EVIDENCE="$PWD/evidence/owner-consent.json" node --import ./test/register.mjs --test             test/d90-owner-consent-proof.test.mjs test/pony-connect.test.mjs test/shared-connector.test.mjs test/home-seat-link.test.mjs
+          test -s evidence/owner-consent.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d90-owner-consent-proof
+          path: evidence

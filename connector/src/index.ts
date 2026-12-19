@@ -393,7 +393,10 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
   if (structured) {
     const browser = await browserHash(request);
     const setup = browser ? await store.managementSetup(browser, owner.accountId) : null;
-    return json({ connections: [...exact, ...regular], setup });
+    const connections = [...exact, ...regular];
+    return json({ connections: env.D90_OWNER_PROOF ? await Promise.all(connections.map(async (connection) => ({
+      ...connection, workspaces: await store.confirmedAgentWorkspaces(connection.installation, owner.accountId),
+    }))) : connections, setup });
   }
   if (!legacyPilot) return redirect(personalAgents);
   const disconnect = (installation: string) => form(AGENT_CONNECTIONS, { installation }, "Disconnect");
@@ -427,17 +430,20 @@ async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Re
       : paragraph("Open your agent app and sign in to the Pony connector from this browser.");
     return page("Manage workspaces", (preferred ? paragraph("Selected workspace: " + preferred.name) : "") + content);
   }
-  const selected = kept.find(({ installation: id }) => id === installation);
+  const managed = env.D90_OWNER_PROOF ? await current(env).ownerWorkspaceAgent(installation, accountId) : null;
+  const selected = managed ?? kept.find(({ installation: id }) => id === installation);
   const linked = selected && await current(env).manage(browser, installation, accountId);
   if (!linked) return page("Manage workspaces", paragraph("Open the connection in the browser used to approve it.") + link(MANAGE, "Your connections"), 404);
   const available = workspaces(env).filter(({ id }) => !linked.some((one) => one.id === id));
-  const selectedWorkspace = available.find(({ id }) => id === preferred?.id);
+  const selectedWorkspace = available.find(({ id }) => id === (managed ? workspaceId : preferred?.id));
+  const workspaceLabel = (workspace: { id: string; name: string; origin: string }) =>
+    managed ? `${workspace.name} · ${workspace.id} · ${workspace.origin}` : workspace.name;
   const others = available.filter(({ id }) => id !== selectedWorkspace?.id);
-  return page("Manage workspaces", paragraph(selected.app) + heading("Approved")
+  return page("Manage workspaces", paragraph(managed ? `${managed.name} · ${managed.installation} · ${managed.app}` : selected.app) + heading("Approved")
     + (linked.length ? linked.map(({ id, name, nick }) => paragraph(name + " · " + nick) + form("/workspaces/revoke", { installation, workspace: id }, "Revoke " + name)).join("") : paragraph("No workspaces are approved."))
-    + (selectedWorkspace ? heading("Selected workspace: " + selectedWorkspace.name)
-      + form("/workspaces/connect", { installation, workspace: selectedWorkspace.id }, "Continue to " + selectedWorkspace.name + " approval") : "")
-    + (others.length ? heading("Add a workspace") + others.map(({ id, name }) => form("/workspaces/connect", { installation, workspace: id }, "Approve " + name)).join("") : "")
+    + (selectedWorkspace ? heading("Selected workspace: " + workspaceLabel(selectedWorkspace))
+      + form("/workspaces/connect", { installation, workspace: selectedWorkspace.id }, "Continue to " + workspaceLabel(selectedWorkspace) + " approval") : "")
+    + (others.length ? heading("Add a workspace") + others.map((workspace) => form("/workspaces/connect", { installation, workspace: workspace.id }, "Approve " + workspaceLabel(workspace))).join("") : "")
     + link(MANAGE, "Your connections"));
 }
 
@@ -449,6 +455,10 @@ async function manageAction(request: Request, env: ConnectorEnv, url: URL): Prom
   const workspace = saidOnceIn(fields, "workspace");
   const installation = saidOnceIn(fields, "installation");
   const accountId = await workspaceAccount(request, env, url.origin);
+  if (env.D90_OWNER_PROOF && installation && await current(env).isAgentConnection(installation) &&
+      !await current(env).ownerWorkspaceAgent(installation, accountId)) {
+    return page("Manage workspaces", paragraph("This connection is unavailable."), 404);
+  }
   if (url.pathname === "/workspaces/revoke") {
     const answer = await current(env).removeLink(browser, installation, workspace, accountId);
     if (answer === "ended") return redirect(MANAGE + "?installation=" + installation);
@@ -502,13 +512,19 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
   });
   if (message.method === "ping") return rpc(id, {});
   if (agentConnection) {
-    if (message.method === "tools/list") return rpc(id, { tools: [{
+    const baseTools = [{
       name: "connection_status", description: "Confirm the Pony owner, agent and scope for this connection.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    }] });
-    if (message.method !== "tools/call" || params?.name !== "connection_status") return rpcFail(id, -32601, "Unknown method.");
-    const status = await store.checkInAgent(accessHash);
-    return rpc(id, status ? listOf({ ...status, manage: origin + AGENT_CONNECTIONS }) : { ...listOf({ error: "The agent connection could not be confirmed." }), isError: true });
+    }];
+    const team = env.D90_OWNER_PROOF ? await store.linked(auth.label) : [];
+    if (message.method === "tools/list") return rpc(id, { tools: team.length ? [...baseTools, listTool, ...toolSchema] : baseTools });
+    if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");
+    if (params?.name === "connection_status") {
+      const status = await store.checkInAgent(accessHash);
+      return rpc(id, status ? listOf({ ...status, manage: origin + AGENT_CONNECTIONS }) : { ...listOf({ error: "The agent connection could not be confirmed." }), isError: true });
+    }
+    if (!team.length) return rpcFail(id, -32601, "Unknown method.");
+    if (params?.name === "list_workspaces") return rpc(id, listOf({ workspaces: team, manage: origin + MANAGE }));
   }
   if (message.method === "tools/list") return rpc(id, { tools: [listTool, ...toolSchema] });
   if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");

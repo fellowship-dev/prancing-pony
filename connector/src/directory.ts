@@ -256,6 +256,7 @@ export class ConnectorDirectory extends Directory {
       if (linked && !await pluginHomeBinding(this.env)?.disconnectSeatLink(account, installation)) return false;
       if (!connection && !linked) return false;
       if (connection) {
+        if (this.env.D90_OWNER_PROOF && !await this.endAgentWorkspaceLinks(installation)) return false;
         this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", installation);
         this.endGrantTokens(installation);
       }
@@ -483,8 +484,32 @@ export class ConnectorDirectory extends Directory {
     });
   }
 
+  ownerWorkspaceAgent(installation: string, accountId: string) {
+    if (!this.env.D90_OWNER_PROOF || !pluginHomeBinding(this.env) || !accountId) return null;
+    return this.agentConnections(accountId).find((connection) =>
+      connection.installation === installation && connection.status === "connected") ?? null;
+  }
+
   private async mayManage(browser: string, installation: string, accountId: string): Promise<boolean> {
+    if (this.env.D90_OWNER_PROOF && this.isAgentConnection(installation)) {
+      return !!this.ownerWorkspaceAgent(installation, accountId);
+    }
     return this.owns(browser, installation) && (await this.workspaceAccess([installation], accountId))[0] === true;
+  }
+
+  private workspaceLock(installation: string, workspace: string): string {
+    return this.env.D90_OWNER_PROOF && this.isAgentConnection(installation)
+      ? installation + ":home-consent" : installation + ":" + workspace;
+  }
+
+  private async endAgentWorkspaceLinks(installation: string): Promise<boolean> {
+    const links: Link[] = this.sql.exec("SELECT * FROM connector_links WHERE installation = ?", installation).toArray();
+    for (const linked of links) {
+      const route = this.routes().find(({ id, origin }) => id === linked.workspace && origin === linked.origin);
+      if (!route || !await this.revokeLink(installation, route, linked)) return false;
+    }
+    this.sql.exec("DELETE FROM connector_pending WHERE installation = ?", installation);
+    return true;
   }
 
   private liveHomeInstallation(installation: string) {
@@ -616,7 +641,7 @@ export class ConnectorDirectory extends Directory {
     const state = randomHex(32);
     const challenge = await challengeOf(verifier);
     const stateHash = await sha256(state);
-    return this.lock(request || installation + ":" + route.id, async () => {
+    return this.lock(request || this.workspaceLock(installation, route.id), async () => {
       if (installation ? !await this.mayManage(browser, installation, accountId) || this.linkOf(installation, route)
         : !this.signInWaiting(request, now) || !this.sql.exec("SELECT 1 FROM connector_requests WHERE request = ? AND browser = ? AND expires > ?", request, browser, now).toArray()[0]) return null;
       const start = request ? this.sql.exec("SELECT installation, accountId FROM connector_home_starts WHERE browser IN (?, ?) AND request = ?", browser, recoveryKey(browser), request).toArray()[0] : null;
@@ -644,7 +669,7 @@ export class ConnectorDirectory extends Directory {
     const route = this.routes().find(({ id, origin }) => id === waiting.workspace && origin === waiting.origin);
     if (!route) return null;
     const initial = !!waiting.request;
-    const key = initial ? waiting.request : waiting.installation + ":" + route.id;
+    const key = initial ? waiting.request : this.workspaceLock(waiting.installation, route.id);
     return this.lock(key, async () => {
       const now = Date.now();
       if (!this.sql.exec("SELECT state FROM connector_pending WHERE state = ? AND expires > ?", stateHash, now).toArray()[0]) return null;
@@ -681,7 +706,11 @@ export class ConnectorDirectory extends Directory {
             this.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", installation, browser, new URL(request.client_id).hostname, Date.now() + INSTALLATION_SECONDS * 1000);
             this.sql.exec("DELETE FROM connector_requests WHERE request = ?", waiting.request);
             if (waiting.installation) this.clearHomeStart(waiting.installation);
-          } else if (!this.owns(browser, installation) || this.linkOf(installation, route)) return null;
+          } else {
+            const allowed = this.env.D90_OWNER_PROOF && this.isAgentConnection(installation)
+              ? !!this.ownerWorkspaceAgent(installation, accountId) : this.owns(browser, installation);
+            if (!allowed || this.linkOf(installation, route)) return null;
+          }
           this.sql.exec("INSERT INTO connector_links VALUES (?, ?, ?, ?, ?, ?, ?)", installation, route.id, route.origin, nick, tokens.access, tokens.refresh, tokens.expires);
           return request
             ? addressToGoBackTo({ redirectUri: request.redirect_uri, state: request.state }, this.env.CONNECTOR_ORIGIN, { code: connectorCode })
@@ -698,15 +727,41 @@ export class ConnectorDirectory extends Directory {
   async removeLink(browser: string, installation: string, selected: string, accountId = ""): Promise<"ended" | "unavailable" | "missing"> {
     const route = this.routes().find(({ id }) => id === selected);
     if (!route) return "missing";
-    return this.lock(installation + ":" + selected, async () => {
+    return this.lock(this.workspaceLock(installation, selected), async () => {
       if (!await this.mayManage(browser, installation, accountId)) return "missing";
       this.sql.exec("DELETE FROM connector_pending WHERE installation = ? AND workspace = ?", installation, selected);
       const linked = this.linkOf(installation, route);
       if (!linked) return "missing";
-      const ended = await tokenRequest(route, "/oauth/revoke", { token: linked.refresh }).catch(() => null);
-      if (!ended?.ok) return "unavailable";
-      this.sql.exec("DELETE FROM connector_links WHERE installation = ? AND workspace = ?", installation, selected);
-      return "ended";
+      return await this.revokeLink(installation, route, linked) ? "ended" : "unavailable";
+    });
+  }
+
+  private async revokeLink(installation: string, route: Workspace, linked: Link): Promise<boolean> {
+    const ended = await tokenRequest(route, "/oauth/revoke", { token: linked.refresh }).catch(() => null);
+    if (!ended?.ok) return false;
+    this.sql.exec("DELETE FROM connector_links WHERE installation = ? AND workspace = ? AND origin = ?",
+      installation, route.id, route.origin);
+    return true;
+  }
+
+  async confirmedAgentWorkspaces(installation: string, accountId: string) {
+    return this.lock(installation + ":home-consent", async () => {
+      if (!this.ownerWorkspaceAgent(installation, accountId)) return [];
+      const confirmed: { id: string; origin: string; name: string; nick: string; rooms: string[] }[] = [];
+      for (const route of this.routes()) {
+        try {
+          const answer = await this.callLinkedWorkspace(installation, route, 1, "list_rooms", {});
+          const content = answer.result?.content;
+          if (answer.result?.isError || !Array.isArray(content) || typeof content[0]?.text !== "string" || !answer.nick) continue;
+          const rooms = JSON.parse(content[0].text).rooms;
+          if (!Array.isArray(rooms) || !rooms.every((room) => typeof room?.name === "string")) continue;
+          confirmed.push({ id: route.id, origin: route.origin, name: route.name, nick: answer.nick,
+            rooms: rooms.map(({ name }) => name) });
+        } catch {
+          // An unavailable inn cannot confirm current room access.
+        }
+      }
+      return confirmed;
     });
   }
 
@@ -737,7 +792,7 @@ export class ConnectorDirectory extends Directory {
   async callWorkspace(accessHash: string, selected: string, id: string | number, name: string, args: object): Promise<Answer> {
     const caller = this.appFor(accessHash);
     if (!caller) return { refused: "session" };
-    const home = selected === "home" && homeBinding(this.env);
+    const home = selected === "home" && !this.isAgentConnection(caller.label) && homeBinding(this.env);
     if (home) {
       return this.lock(caller.label + ":home", async () => {
         if (!this.appFor(accessHash)) return { refused: "session" };
@@ -756,20 +811,24 @@ export class ConnectorDirectory extends Directory {
     const route = this.routes().find(({ id: found }) => found === selected);
     if (!route) return { refused: "workspace" };
     const installation: string = caller.label;
-    return this.lock(installation + ":" + route.id, async () => {
+    return this.lock(this.workspaceLock(installation, route.id), async () => {
       if (!this.appFor(accessHash)) return { refused: "session" };
-      let linked = this.linkOf(installation, route);
-      if (linked && linked.expires <= Date.now() + MINUTE) linked = await this.renew(installation, route, linked);
-      if (!linked) return { refused: "workspace" };
-      const answer = await toolRequest(route, linked.access, id, name, args);
-      if (answer.status === 401) {
-        const renewed = await this.renew(installation, route, linked);
-        return { refused: renewed ? "retry" : "workspace" };
-      }
-      if (!answer.ok) return { refused: "unavailable" };
-      const data = await answer.json();
-      if (data?.jsonrpc !== "2.0" || data.id !== id || !data.result || typeof data.result !== "object") return { refused: "unavailable" };
-      return { result: data.result, workspace: route.id, nick: linked.nick };
+      return this.callLinkedWorkspace(installation, route, id, name, args);
     });
+  }
+
+  private async callLinkedWorkspace(installation: string, route: Workspace, id: string | number, name: string, args: object): Promise<Answer> {
+    let linked = this.linkOf(installation, route);
+    if (linked && linked.expires <= Date.now() + MINUTE) linked = await this.renew(installation, route, linked);
+    if (!linked) return { refused: "workspace" };
+    const answer = await toolRequest(route, linked.access, id, name, args);
+    if (answer.status === 401) {
+      const renewed = await this.renew(installation, route, linked);
+      return { refused: renewed ? "retry" : "workspace" };
+    }
+    if (!answer.ok) return { refused: "unavailable" };
+    const data = await answer.json();
+    if (data?.jsonrpc !== "2.0" || data.id !== id || !data.result || typeof data.result !== "object") return { refused: "unavailable" };
+    return { result: data.result, workspace: route.id, nick: linked.nick };
   }
 }

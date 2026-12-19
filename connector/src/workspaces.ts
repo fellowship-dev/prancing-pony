@@ -16,6 +16,7 @@ type Configured = { name: string; origin: string; binding: string; home_invite_b
 export type ConnectorEnv = Env & {
   CONNECTOR_ORIGIN: string;
   OPENAI_APPS_CHALLENGE?: string;
+  D90_OWNER_PROOF?: boolean;
   HOME_ENABLED?: string;
   HOME_PLUGIN_CONNECT?: string;
   HOME_SEAT_LINK_PILOT?: string;
