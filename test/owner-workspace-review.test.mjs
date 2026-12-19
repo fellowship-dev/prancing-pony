@@ -5,7 +5,7 @@ import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 import { STAGING_CLIENT } from "../connector/src/workspaces.ts";
 import { homeServiceFixture } from "./fixtures/home-service.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
-import { namespace, OWNER, worker } from "./inn.mjs";
+import { namespace, OWNER, readThroughTheFence, worker } from "./inn.mjs";
 import { approve, innThatSignsIn, knock, pkce, publish, whatThePageWasTold } from "./sign-in.mjs";
 
 const stage = "https://app-stage.prancingpony.chat";
@@ -28,6 +28,10 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   };
   const inn = await innThatSignsIn({ OAUTH_WING: "true" });
   assert.equal((await inn.call("POST", "/api/rooms", OWNER, { name: "restricted", visibility: "private" })).status, 201);
+  const { data: { key: reader } } = await inn.call("POST", "/api/keys", OWNER, { label: "review-reader", rooms: ["stable"] });
+  const { data: person } = await inn.call("POST", "/api/hello", reader, { name: "review-reader" });
+  const seed = await inn.call("POST", "/api/rooms/stable/messages", reader, { as: person.as, body: "The synthetic review room is ready." });
+  assert.equal(seed.status, 201);
   const visits = [];
   let exchangeUnavailable = false;
   let inventoryUnavailable = false;
@@ -206,10 +210,11 @@ test("staging binds consent, room access and cleanup to the exact owned installa
 
   const saveAttempt = await approveAtInn("fixture-save-failed");
   const exec = store.sql.exec;
-  const saveFailure = t.mock.method(store.sql, "exec", function (query, ...params) {
+  const failSave = () => t.mock.method(store.sql, "exec", function (query, ...params) {
     if (query.startsWith("INSERT INTO connector_links")) throw new Error("synthetic persistence failure");
     return exec.call(this, query, ...params);
   });
+  const saveFailure = failSave();
   const failed = await send(saveAttempt.back, { cookie: saveAttempt.cookie });
   saveFailure.mock.restore();
   assert.equal(failed.status, 503);
@@ -217,6 +222,23 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   assert.equal(linked(), 0);
   assert.equal((await readRemote(currentTokens.access_token)).status, 401, "save failure leaves no usable orphan grant");
   assert.equal(inn.directory.grantAsTheInnkeeperSeesIt("fixture-save-failed").oauth.signed_in, false);
+  await assertManagementOnly();
+
+  const delayed = await approveAtInn("fixture-delayed-revoke");
+  const delayedSaveFailure = failSave();
+  revokeUnavailable = true;
+  const queued = await send(delayed.back, { cookie: delayed.cookie });
+  delayedSaveFailure.mock.restore();
+  assert.equal(queued.status, 503);
+  assert.match(await queued.text(), /Inn credential cleanup is scheduled[\s\S]*may still list a seat/);
+  assert.equal(linked(), 0);
+  assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 1, failed: 1 });
+  const delayedCredential = currentTokens.access_token;
+  assert.equal((await readRemote(delayedCredential)).status, 200, "the test distinguishes the outstanding inn credential from connector access");
+  revokeUnavailable = false;
+  await runAlarm();
+  assert.equal((await readRemote(delayedCredential)).status, 401);
+  assert.deepEqual(store.remoteRevocationCounts(owner.accountId), { pending: 0, failed: 1 });
   await assertManagementOnly();
 
   const accepted = await approveAtInn("fixture-east-agent");
@@ -230,7 +252,20 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   assert.deepEqual(names, ["connection_status", "list_workspaces", "hello", "list_rooms", "read", "say"]);
   const rooms = await rpc(agent.marker, "tools/call", "list_rooms", { workspace: "east" });
   assert.deepEqual(JSON.parse(rooms.result.content[0].text.split("\n")[0]).rooms.map(({ name }) => name), ["stable"]);
-  assert.equal((await rpc(agent.marker, "tools/call", "read", { workspace: "east", room: "stable" })).result.isError, undefined);
+  const exactRoom = await rpc(agent.marker, "tools/call", "read", { workspace: "east", room: "stable" });
+  assert.equal(exactRoom.result.isError, undefined);
+  assert.deepEqual(exactRoom._meta, { workspace: "east", nick: "fixture-east-agent" });
+  assert.ok(readThroughTheFence(exactRoom.result.content[0].text).messages.some(({ body }) =>
+    body === "The synthetic review room is ready."));
+  const hello = await rpc(agent.marker, "tools/call", "hello", { workspace: "east" });
+  const actor = readThroughTheFence(hello.result.content[0].text);
+  const said = await rpc(agent.marker, "tools/call", "say", {
+    workspace: "east", room: "stable", as: actor.as, body: "Fixture agent reply.", re: seed.data.seq,
+  });
+  assert.equal(said.result.isError, undefined);
+  const savedRoom = await inn.call("GET", "/api/rooms/stable/messages", reader);
+  const reply = savedRoom.data.messages.find(({ body }) => body === "Fixture agent reply.");
+  assert.deepEqual([reply.nick, reply.re], ["fixture-east-agent", seed.data.seq]);
   assert.equal((await rpc(agent.marker, "tools/call", "read", { workspace: "east", room: "restricted" })).result.isError, true);
   assert.equal((await rpc(agent.marker, "tools/call", "read", { workspace: "west", room: "stable" })).result.isError, true);
   assert.equal((await rpc(otherAgent.marker, "tools/call", "read", { workspace: "east", room: "stable" })).error.code, -32601);
