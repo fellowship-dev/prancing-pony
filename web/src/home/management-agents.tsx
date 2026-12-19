@@ -8,8 +8,6 @@ const connectionEndpoint = "/workspaces/agents";
 const workspace = { id: "home", name: "Pony account" };
 
 type Progress = { id: string; app: string; name: string; phase: "approval" | "approved" | "denied" | "expired" | "managed" };
-// D-90 proposal: `workspaces` names the workspaces that approved the connection. The inventory
-// does not send it yet; until it does, no agent is shown as approved for a workspace.
 type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean; workspaces?: string[] };
 type Inventory = { connections: Connection[]; setup: Progress | null };
 type View = { runtime: "codex" | "other"; previous: string } | "picker" | "list";
@@ -92,8 +90,6 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
       : connection.status === "Disconnected" ? "disconnected" : "waiting-for-check-in", permissions: [] }],
   }));
 
-  // Management lets Codex run the agent; a workspace is a second approval, on the connector's
-  // Manage workspaces page, which hands over to the inn's own approval page.
   function bringStep({ id, name }: { id: string; name: string }): BringStep | null {
     const connections = inventory?.connections ?? [];
     const connection = connections.find(({ installation }) => installation === id) ?? connections.find((one) => one.name === name);

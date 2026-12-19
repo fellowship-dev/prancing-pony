@@ -109,7 +109,6 @@ export interface HomeAgentsProps {
   bringStep?(agent: { id: string; name: string }): BringStep | null;
 }
 
-/** The separate workspace approval for an agent Codex manages, and whether the workspace confirmed it. */
 export interface BringStep {
   href: string;
   joined: boolean;
