@@ -8,6 +8,7 @@ import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
 import { namespace } from "./inn.mjs";
 
 test("D-90: the managed owner reaches My Agents but cannot start team workspace approval", async (t) => {
+  t.mock.method(globalThis, "fetch", () => assert.fail("The integration fixture must stay in process"));
   const fixture = homeServiceFixture();
   const owner = "fixture-account-a";
   const other = "fixture-account-b";
@@ -105,14 +106,17 @@ test("D-90: the managed owner reaches My Agents but cannot start team workspace 
   assert.equal(otherHome.status, 200);
   assert.deepEqual(await otherHome.json(), { agents: [] });
 
-  const path = "/workspaces?installation=" + managed + "&workspace=east";
+  const path = "/workspaces?installation=" + managed;
+  const direct = await browserRequest(path, owner);
+  assert.equal(direct.status, 404);
+  assert.match(await direct.text(), /Open the connection in the browser used to approve it/);
   const form = { installation: managed, workspace: "east" };
   const refusal = {};
   for (const [title, account, withBrowser] of [
     ["ownerOriginalBrowser", owner, true], ["ownerWithoutConnectorCookie", owner, false],
     ["otherAccountSameBrowser", other, true], ["signedOutSameBrowser", undefined, true],
   ]) {
-    const manage = await browserRequest(path, account, undefined, withBrowser);
+    const manage = await browserRequest(path + "&workspace=east", account, undefined, withBrowser);
     const connect = await browserRequest("/workspaces/connect", account, form, withBrowser);
     const revoke = await browserRequest("/workspaces/revoke", account, form, withBrowser);
     assert.equal(manage.status, 404, title);
@@ -141,6 +145,12 @@ test("D-90: the managed owner reaches My Agents but cannot start team workspace 
   }
   const ordinaryTools = (await rpc("tools/list", {}, teamMarker)).result.tools.map(({ name }) => name);
   assert.ok(ordinaryTools.includes("list_workspaces") && ordinaryTools.includes("list_rooms"));
+  const inventoryAfter = await browserRequest("/workspaces/agents", owner);
+  assert.equal(inventoryAfter.status, 200);
+  assert.deepEqual(await inventoryAfter.json(), managementInventory);
+  const homeAfter = await browserRequest("/api/home/agents", owner);
+  assert.equal(homeAfter.status, 200);
+  assert.deepEqual(await homeAfter.json(), home);
   assert.deepEqual(innCalls, []);
   const untouched = {
     pending: store.sql.exec("SELECT count(*) AS n FROM connector_pending").one().n,
@@ -151,7 +161,7 @@ test("D-90: the managed owner reaches My Agents but cannot start team workspace 
   assert.deepEqual(untouched, { pending: 0, links: 0, connectorGrants: 0, homeGrants: 0 });
   if (process.env.D90_EVIDENCE) {
     writeFileSync(process.env.D90_EVIDENCE, JSON.stringify({
-      managementInventory, home, refusal, ordinaryControl: { manage: ordinary.status, workspaceChoices: ["east", "west"] },
+      managementInventory, home, directManage: direct.status, refusal, readbackUnchanged: true, ordinaryControl: { manage: ordinary.status, workspaceChoices: ["east", "west"] },
       tools, checkIn, refusedTools, innCalls, untouched,
     }, null, 2) + "\n");
   }
