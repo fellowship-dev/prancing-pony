@@ -14,7 +14,9 @@ const cssHash = crypto.subtle.digest("SHA-256", css).then((digest) => btoa(Strin
 const roomReturnScript = `(() => {
   const link = document.querySelector("[data-room-return]");
   const opener = window.opener;
+  let waiting = false;
   function returnToRoom() {
+    if (waiting) return;
     const target = new URL(link.href);
     if (!opener || opener.closed) {
       location.replace(target.href);
@@ -22,6 +24,7 @@ const roomReturnScript = `(() => {
     }
     const room = target.searchParams.get("room");
     const request = crypto.randomUUID();
+    waiting = true;
     function returned(event) {
       if (event.source !== opener || event.origin !== target.origin ||
           event.data?.type !== "pony-home-returned" || event.data.request !== request) return;
@@ -30,8 +33,20 @@ const roomReturnScript = `(() => {
       window.close();
     }
     const fallback = window.setTimeout(() => {
+      waiting = false;
       window.removeEventListener("message", returned);
-      location.replace(target.href);
+      if (opener.closed) {
+        location.replace(target.href);
+        return;
+      }
+      opener.focus();
+      if (!document.querySelector("[data-room-return-help]")) {
+        const help = document.createElement("p");
+        help.setAttribute("data-room-return-help", "");
+        help.setAttribute("role", "status");
+        help.textContent = "Switch to the original room tab to continue.";
+        link.parentElement.after(help);
+      }
     }, 1200);
     window.addEventListener("message", returned);
     opener.postMessage({ type: "pony-home-return-room", room, request }, target.origin);
@@ -40,7 +55,7 @@ const roomReturnScript = `(() => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     returnToRoom();
-  }, { once: true });
+  });
   if (link.hasAttribute("data-room-return-auto")) returnToRoom();
 })();`;
 

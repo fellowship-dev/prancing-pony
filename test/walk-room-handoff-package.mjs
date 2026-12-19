@@ -288,6 +288,14 @@ try {
     assert.equal((await roomsOpen()).length, 1);
     assert.equal((await homeOpen()).length, 1);
     await home.shot("05-home-after-room-reload");
+    phase = "returning from the existing Home popup after the opener reloads";
+    await inn.cdp("Page.reload");
+    await inn.see(inRoom + " && " + inviteVisible, phase);
+    await home.click(bridgeLink);
+    await home.see('!!document.querySelector(' + JSON.stringify(returnLink) + ')', phase);
+    await home.click(returnLink);
+    await singleRoom();
+    home = await openHome();
 
     // The hosted regression above uses the empty account. Consent tests below
     // use a provisioned synthetic management agent and a separate invitation.
