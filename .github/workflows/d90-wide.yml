@@ -1,0 +1,65 @@
+name: d90-wide
+
+# D-90 Pony Review proposal (design review, do not merge): the same mockup screens as the
+# flowchad atlas, taken at 1280x800 on a desktop browser, because the atlas has two phones
+# only. Baseline d6610cf beside this branch. Nothing is deployed or sent.
+on:
+  push:
+    branches: [nob/d90-pony-review]
+    paths:
+      - web/**
+      - docs/index.html
+      - .flowchad/mock/**
+      - .github/workflows/d90-wide.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d90-wide-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLOWCHAD: 4f54259c1514956cf5e657ccd69835819517be15
+      SKILLS: .flowchad/flowchad/.flowchad/skills
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
+      ESBUILD_DIR: ${{ github.workspace }}/../tools
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get flowchad at the commit this app pins
+        run: |
+          git init -q .flowchad/flowchad
+          git -C .flowchad/flowchad fetch -q --depth 1 https://github.com/fellowship-dev/flowchad "$FLOWCHAD"
+          git -C .flowchad/flowchad checkout -q FETCH_HEAD
+      - name: Get the esbuild the page names, and a browser, outside the checkout
+        run: |
+          esbuild=$(node -p "require('./package.json').devDependencies.esbuild")
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund "esbuild@$esbuild" playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Take the screens at 1280x800 on a desktop browser
+        run: |
+          sed -i "s/^export const SIZES = .*/export const SIZES = { '1280x800': { width: 1280, height: 800 } };/" "$SKILLS/flow-atlas/scripts/mockup-atlas.mjs"
+          sed -i "s/hasTouch: true, isMobile: true/hasTouch: false, isMobile: false/" "$SKILLS/flow-atlas/scripts/photograph-mockups.mjs"
+          grep -q "'1280x800'" "$SKILLS/flow-atlas/scripts/mockup-atlas.mjs"
+          grep -q "isMobile: false" "$SKILLS/flow-atlas/scripts/photograph-mockups.mjs"
+          node "$SKILLS/flow-mock/scripts/refs.mjs" --app . --build .flowchad/mock/build.mjs --out out/built \
+            --ref baseline=d6610cff766e1f774b1979ed5ec6cfb055b8859d --ref "proposal=$GITHUB_SHA"
+          node "$SKILLS/flow-atlas/scripts/photograph-mockups.mjs" --refs out/built/refs.json --screens .flowchad/mock/atlas/screens.json --out out/wide
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-wide
+          path: |
+            out/wide
+            out/built/refs.json

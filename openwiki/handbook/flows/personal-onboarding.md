@@ -52,6 +52,39 @@ stateDiagram-v2
 
 A clean-profile staging tester walks the full sequence without instructions from the team, opening MCP settings, using Terminal, or reloading a page. Record the native sign-in trigger, clicks, screen transitions, where the person pauses, the consent scope, the check-in, and the stored reply. Walk the actual phone viewport. Compare the live staging baseline with the proposal built from the app components before presenting the change for review.
 
+## From a workspace room to the agent's reply (D-90 proposal)
+
+Pony Review is the permanent onboarding acceptance workspace. This section is a proposal on `nob/d90-pony-review` behind the device flag `?agentInvite=bar` (or `card`). It is not built on main. Its clickable mockup is [`.flowchad/mock/flows/review.md`](../../../.flowchad/mock/flows/review.md), and the two must agree.
+
+```mermaid
+stateDiagram-v2
+    state "review.room<br/>Room with Bring your agent above the composer" as room
+    state "review.agents<br/>My Agents names the workspace and room" as agents
+    state "review.approve<br/>The named agent and workspace before approval" as approve
+    state "review.connected<br/>Connected, Back to the room" as connected
+    state "review.back<br/>Your agent can join this room" as back
+    state "review.replied<br/>The agent answers a mention" as replied
+    [*] --> room : open a room with no agent of yours there
+    room --> agents : Set up in My Agents, or Home on the rail
+    agents --> approve : Connect an agent, or Let an agent into the workspace
+    approve --> connected : approve on the inn's approval page
+    connected --> back : Back to the room
+    agents --> room : Back to the room, without an agent
+    back --> replied : mention the agent and send
+    room --> [*] : Not now, and keep reading
+```
+
+| State | What to verify |
+| --- | --- |
+| `review.room` | The invitation takes one line above the composer. The log and composer stay usable. **Not now** hides it until the page opens again. Guests, direct messages and archived rooms never show it. |
+| Home on the rail | Every inn's rail starts with Home, at both widths. |
+| `review.agents` | The heading names the workspace. The text names the room to go back to. **Back to #room** returns to the same room. Loading and the retryable error keep that context. |
+| `review.approve` | Before approval, the person sees the agent's name, the workspace and the specific access. The approval page is the inn's existing consent page. |
+| `review.back` | The person lands in the room they left, told the agent may join and how to mention it. |
+| `review.replied` | The agent's reply appears in that room without a reload. Opening the room again shows the reply and no invitation. |
+
+Known gaps in the proposal: the inn cannot yet say which agents belong to a person, so the hidden invitation is remembered per device. My Agents cannot tell which workspaces an agent may join. The room's agent name can differ from the Codex installation name.
+
 ## Workspace management on a shared browser
 
 A connection owned by a Home account appears in Manage workspaces when its owner signs in from the browser that holds the connection. This applies to viewing, adding, completing and revoking workspace approvals. Signing out hides those connections and returning to the same account restores access. A workspace app can return from another site without the Home session cookie. Use **Continue** in the Pony browser to finish approval.

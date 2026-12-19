@@ -14,13 +14,35 @@ const youOpen = (see) => see.sees('#app[data-view="you"]');
 const sheet = (see, title) => see.sees('#sheet h3', title);
 const replying = (see) => see.sees('#replying');
 const inRoom = (see) => !listOpen(see) && !youOpen(see) && see.sees('#log');
+// D-90 (Pony Review, a proposal): told only in the review scenarios, as the phone flows are.
+const review = (rules) => Object.fromEntries(Object.entries(rules).map(([id, rule]) => [id, (see) => !!store.review && rule(see)]));
+const home = (see) => !!store.home && !see.sees('dialog[open]');
+const setup = (see, text) => !!store.home && see.sees('dialog[open]', text);
+const invite = (see, place, text) => see.sees(`#agentInvite[data-place="${place}"]`, text);
+const answered = (see) => see.sees('#log .msg', 'Two things: ines reads');
 
 export const regions = {
   onboarding: {
-    'onboarding.profile': (see) => !!store.home && see.sees('#pony-profile-handle'),
-    'onboarding.agents': (see) => !!store.home && see.sees('.personal-heading, .home-agent-heading') && !see.sees('dialog[open]'),
-    'onboarding.picker': (see) => !!store.home && see.sees('.runtime-cards'),
+    'onboarding.profile': (see) => !!store.home && !store.review && see.sees('#pony-profile-handle'),
+    'onboarding.agents': (see) => !!store.home && !store.review && see.sees('.personal-heading, .home-agent-heading') && !see.sees('dialog[open]'),
+    'onboarding.picker': (see) => !!store.home && !store.review && see.sees('.runtime-cards'),
   },
+  review: review({
+    'review.room': (see) => !store.home && !listOpen(see) && invite(see, 'bar', 'Bring your agent to the conversation'),
+    'review.room_card': (see) => !store.home && !listOpen(see) && invite(see, 'card', 'Bring your agent to the conversation'),
+    'review.rail': (see) => !store.home && listOpen(see) && see.sees('#inns a[aria-label="Home"]'),
+    'review.agents': (see) => home(see) && see.sees('.home-agent-heading h1', 'Bring an agent to Brightwater') && !see.sees('.home-agent-card'),
+    'review.loading': (see) => home(see) && see.sees('[role=status]', 'Loading agent connections'),
+    'review.retry': (see) => home(see) && see.sees('[role=alert]', 'couldn’t load'),
+    'review.existing': (see) => home(see) && see.sees('.home-agent-card button', 'Let rowan-codex into Brightwater'),
+    'review.picker': (see) => setup(see) && see.sees('.runtime-cards'),
+    'review.approve': (see) => setup(see, 'asks to let rowan-codex into Brightwater'),
+    'review.declined': (see) => setup(see, 'Approval declined'),
+    'review.connected': (see) => setup(see, 'Back to #releases'),
+    'review.back': (see) => !store.home && invite(see, 'bar', 'Your agent can join #releases'),
+    'review.replied': (see) => !store.home && !store.answered && answered(see) && !see.sees('#agentInvite'),
+    'review.reopened': (see) => !store.home && !!store.answered && answered(see) && !see.sees('#agentInvite'),
+  }),
   door: phone({ 'door.invitation': (see) => see.sees('#invite'), 'door.key': (see) => see.sees('#keyFields') }),
   rooms: phone({
     'rooms.list': (see) => !oneAtATime(see) && listOpen(see),

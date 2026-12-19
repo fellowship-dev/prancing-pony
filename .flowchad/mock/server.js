@@ -66,6 +66,7 @@ const begin = (who, room, more = {}) => () => {
     wiped: false, // a note was replaced by somebody who was not shown it
     ...more,
   });
+  if (store.answered) { write(room, who, ASKED); write(room, store.agent, ANSWER); }
 };
 const NONE = { note: { note: '', by: '', at: 0 } };
 
@@ -88,7 +89,12 @@ function saveNote({ body }) {
   store.note = { note, by: store.who, at: line.ts };
   return store.note;
 }
-const here = (room) => [...new Set(store.lines[room].map((l) => l.nick).filter((n) => n !== 'sam').concat(store.who))].sort();
+const here = (room) => [...new Set(store.lines[room].map((l) => l.nick).filter((n) => n !== 'sam').concat(store.who, store.agent || []))].sort();
+// D-90: the agent sam brought from My Agents answers a mention of it, as the real one
+// would through the inn; the page hears it on its open socket, without loading again.
+const AGENT = 'rowan-codex';
+const ASKED = `@${AGENT} what is left before Thursday?`;
+const ANSWER = 'Two things: ines reads the last Spanish reminder, and the double-booking fix waits for review. Both are in this room.';
 
 export const server = {
   data: () => store,
@@ -117,6 +123,23 @@ export const server = {
     // `phoneVersion`: this device keeps the phone version switched on (D-89)
     'phone-version': begin('maya', 'releases', { phone: true, owner: true, phoneVersion: true }),
     'phone-version-replying': begin('maya', 'releases', { phone: true, owner: true, phoneVersion: true, replying: 8 }),
+    // D-90, Pony Review (a proposal): sam, a person with no agent here yet. `invite` is the
+    // device flag (?agentInvite=bar or card), `back` the return from Home with ?brought=1,
+    // `agent` an agent sam brought, `answered` its reply already in the room.
+    'review-room': begin('sam', 'releases', { review: true, invite: 'bar' }),
+    'review-room-card': begin('sam', 'releases', { review: true, invite: 'card' }),
+    'review-menu': begin('sam', 'releases', { review: true, invite: 'bar', menu: true }),
+    'review-back': begin('sam', 'releases', { review: true, invite: 'bar', back: true, agent: AGENT }),
+    'review-agent': begin('sam', 'releases', { review: true, invite: 'bar', brought: true, agent: AGENT }),
+    'review-reopened': begin('sam', 'releases', { review: true, invite: 'bar', brought: true, agent: AGENT, answered: true }),
+    // Home, opened from the room's invitation: `home` as before, `setup` what Codex has done
+    'review-home': begin('sam', 'releases', { review: true, home: 'agents' }),
+    'review-home-loading': begin('sam', 'releases', { review: true, home: 'agents', inventory: 'waiting' }),
+    'review-home-failing': begin('sam', 'releases', { review: true, home: 'agents', inventory: 'failing' }),
+    'review-home-existing': begin('sam', 'releases', { review: true, home: 'agents', owned: true }),
+    'review-home-approval': begin('sam', 'releases', { review: true, home: 'agents', setup: 'approval' }),
+    'review-home-denied': begin('sam', 'releases', { review: true, home: 'agents', setup: 'denied' }),
+    'review-home-managed': begin('sam', 'releases', { review: true, home: 'agents', setup: 'managed' }),
   },
   reads: {
     getNote,
@@ -141,7 +164,11 @@ export const server = {
       const lines = after === null ? store.lines[room].slice(-limit) : store.lines[room].filter((l) => l.seq > after).slice(0, limit);
       return { messages: lines, last: store.lines[room].at(-1)?.seq ?? 0, events: [] };
     },
-    say: ({ room, body }) => write(room, store.who, String(body)),
+    say: ({ room, body }) => {
+      const line = write(room, store.who, String(body));
+      if (store.agent && String(body).includes(`@${store.agent}`)) write(room, store.agent, ANSWER);
+      return line;
+    },
     react: ({ room, to, emoji, on }) => {
       const line = store.lines[room].find((l) => l.seq === to); const names = (line.reactions[emoji] || []).filter((n) => n !== store.who);
       line.reactions[emoji] = on ? [...names, store.who] : names; return { on };
@@ -150,7 +177,7 @@ export const server = {
     contracts: () => ({ contracts: [] }),
     taking: ({ room }) => ({ room, one_taker: false, claim_minutes: 0, may_change: store.moderator }),
     tags: () => ({ tags: tagsNow() }),
-    members: () => ({ members: [...new Set(Object.values(store.lines).flat().map((l) => l.nick).concat(store.who))].sort().map((nick) => ({ nick, tags: tagsNow()[nick] || [] })) }),
+    members: () => ({ members: [...new Set(Object.values(store.lines).flat().map((l) => l.nick).concat(store.who, store.agent || []))].sort().map((nick) => ({ nick, tags: tagsNow()[nick] || [] })) }),
     // One code a time, as the real inn makes them; the link is the inn's own.
     invite: ({ label }) => ({ link: `https://brightwater.example/join/${label || 'guest'}-7k2p9qxm`, code: `${label || 'guest'}-7k2p9qxm` }),
     leave: () => ({ left: true }),

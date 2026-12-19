@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AsyncAction } from "./async-action.tsx";
 import { AgentSetupDialog, Permissions } from "./agent-setup-dialog.tsx";
 import { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
+import type { AgentDestination } from "./home.tsx";
 export { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
 
 export interface AgentWorkspace {
@@ -103,6 +104,9 @@ export interface HomeAgentsProps {
   sendHello?: () => Promise<void>;
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
+  /** The workspace and room the person came from to bring an agent (D-90). */
+  bringTo?: AgentDestination | null;
+  onBring?(agent: OwnedAgent): void;
 }
 
 const grantStatus = {
@@ -111,15 +115,16 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
+function AgentList({ agents, bringTo, onBring, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
   recoveryRef: Ref<HTMLButtonElement>;
 }) {
   return (
     <>
       {guidedSetup && <header class="home-agent-heading">
-        <h1>{!inventoryKnown ? "My Agents" : agents.length ? "Your agents" : "Connect your first agent"}</h1>
-        {inventoryKnown && !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>}
+        <h1>{!inventoryKnown ? "My Agents" : bringTo ? `Bring an agent to ${bringTo.workspace}` : agents.length ? "Your agents" : "Connect your first agent"}</h1>
+        {inventoryKnown && (bringTo ? <p>{agents.length ? `Choose an agent to let into ${bringTo.workspace}, or connect another.` : `Connect Codex and approve it for ${bringTo.workspace}.`} Then go back to #{bringTo.room} and mention it.</p>
+          : !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>)}
       </header>}
       <button type="button" class="pony-button" data-kind="primary" ref={focusRef} disabled={loadingInventory} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
       {loadingInventory && !retryInventory && <p role="status">Loading agent connections…</p>}
@@ -135,6 +140,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
                 <p>{runtimeNames[agent.runtime]}</p>
                 {chatId !== undefined && <button type="button" onClick={() => onOpenChat(chatId)}>Open chat</button>}
                 {agent.grants.length === 0 && <p>No workspace access</p>}
+                {bringTo && onBring && <button type="button" class="pony-button" data-kind="primary" onClick={() => onBring(agent)}>Let {agent.name} into {bringTo.workspace}</button>}
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };
@@ -169,6 +175,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
           })}
         </ul>
       )}
+      {bringTo && <p class="home-agent-back"><a href={bringTo.back}>Back to #{bringTo.room}</a></p>}
     </>
   );
 }

@@ -1,0 +1,109 @@
+# Pony Review: bring your agent to the conversation
+
+A proposal for D-90, on `nob/d90-pony-review`, not built on main. Pony Review is the
+permanent onboarding acceptance workspace. A person who opens a room without an agent of
+theirs there is invited to bring one, in the room and without covering it. The invitation
+goes to the existing My Agents setup in Home, which names this workspace and this room, and
+the setup ends with a way back to the same room. Home stays on the rail of every inn.
+Switched off unless this device was given `?agentInvite=bar` (or `card`, option A), as the
+phone version is (D-89). The made-up inn is Brightwater, the room #releases, the person sam
+and the agent rowan-codex.
+
+- **Value moment:** The agent answers a mention in the room it was brought to, without a reload (`review.replied`).
+
+```mermaid
+stateDiagram-v2
+    state "review.room<br/>The room, and an invitation above the composer" as room
+    state "review.rail<br/>Home on the rail of the inn" as rail
+    state "review.loading<br/>My Agents, still asking for your agents" as loading
+    state "review.retry<br/>My Agents could not load your agents" as retry
+    state "review.agents<br/>My Agents, naming the workspace and the room" as agents
+    state "review.existing<br/>An agent of yours, without this workspace" as existing
+    state "review.picker<br/>Where does your agent run?" as picker
+    state "review.approve<br/>The agent and the workspace, before approval" as approve
+    state "review.declined<br/>Approval declined, try again" as declined
+    state "review.connected<br/>Connected, and the way back to the room" as connected
+    state "review.back<br/>Back in the room the person came from" as back
+    state "review.replied<br/>The agent answers a mention" as replied
+    state "review.reopened<br/>Opened again: the reply stays, no invitation" as reopened
+    [*] --> room : open a room with no agent of yours there
+    room --> rail : open the list of rooms
+    room --> loading : Set up in My Agents
+    rail --> loading : Home, then My Agents
+    loading --> agents : your agents arrive, none yet
+    loading --> existing : your agents arrive
+    loading --> retry : they do not
+    retry --> loading : Try again
+    agents --> picker : Connect an agent
+    existing --> approve : Let the agent into the workspace
+    picker --> approve : Codex, then Send in Codex
+    picker --> agents : Close setup
+    approve --> declined : decline in the approval page
+    declined --> approve : Try again
+    approve --> connected : approve in the approval page
+    connected --> back : Back to the room
+    agents --> room : Back to the room, without an agent
+    back --> replied : mention the agent and send
+    replied --> reopened : open the room again
+    room --> [*] : Not now, and keep reading
+    reopened --> [*]
+```
+
+**Q-1. Where the invitation sits in the room.**
+The room has to stay readable and writable while the invitation waits; both options are the
+same component with the same words and links, put in two places.
+
+- A. A card above the lines, the "Your first night" card's surface (`review.room_card`).
+- B. A one-line bar above the composer, the archived room's bar (`review.room`).
+
+Recommend **B**. Basis: the room has to stay usable while the invitation waits (Pony Review
+step 1, "Keep reading and participating available"). The first-night card is allowed up to
+55% of the room's height (`web/css/night.css`). On a 390×844 phone that is up to 460 pixels
+above the lines, and on 360×640 up to 350. The bar takes one line, next to where the person
+writes. This is a labelled hypothesis. The Pony Review rehearsal tests it: on both phones, a
+first-time person reads a line, replies, and then starts setup without closing anything.
+
+## States
+
+| ID | What the screen shows | Code |
+| --- | --- | --- |
+| `review.room` | The room's lines and composer, and above the composer: Bring your agent to the conversation, Set up in My Agents, Not now | `web/src/agent-invite/invite.tsx`, `docs/index.html` |
+| `review.rail` | The list of rooms with the inn's rail, Home at its top | `web/src/switcher/rail.tsx` |
+| `review.loading` | My Agents while your agents are asked for | `web/src/home/agents.tsx` |
+| `review.retry` | Agent connections couldn’t load, Try again | `web/src/home/agents.tsx` |
+| `review.agents` | Bring an agent to Brightwater, Connect an agent, Back to #releases | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
+| `review.existing` | An agent of yours with Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
+| `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
+| `review.approve` | Codex opens a page that asks to let rowan-codex into Brightwater, and what it may do there | `web/src/home/agent-setup-dialog.tsx` |
+| `review.declined` | Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
+| `review.connected` | rowan-codex is connected, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
+| `review.back` | #releases again: your agent can join, mention it with @ | `web/src/agent-invite/invite.tsx` |
+| `review.replied` | The mention and rowan-codex's reply, heard on the open socket | `docs/index.html` |
+| `review.reopened` | The room opened again: the reply is there, the invitation is not | `web/src/agent-invite/invite.tsx` |
+
+## Transitions
+
+| From | To | Caused by |
+| --- | --- | --- |
+| `review.room` | `review.rail` | you: open the list of rooms |
+| `review.room` | `review.loading` | you: Set up in My Agents |
+| `review.rail` | `review.loading` | you: Home, then My Agents |
+| `review.loading` | `review.agents` | Home: your agents arrive, none yet |
+| `review.loading` | `review.existing` | Home: your agents arrive |
+| `review.loading` | `review.retry` | Home: they do not |
+| `review.retry` | `review.loading` | you: Try again |
+| `review.agents` | `review.picker` | you: Connect an agent |
+| `review.existing` | `review.approve` | you: Let the agent into the workspace |
+| `review.picker` | `review.approve` | you: Codex, then Send in Codex |
+| `review.picker` | `review.agents` | you: Close setup |
+| `review.approve` | `review.declined` | you: decline in the approval page |
+| `review.declined` | `review.approve` | you: Try again |
+| `review.approve` | `review.connected` | you: approve in the approval page |
+| `review.connected` | `review.back` | you: Back to the room |
+| `review.agents` | `review.room` | you: Back to the room, without an agent |
+| `review.back` | `review.replied` | you: mention the agent and send |
+| `review.replied` | `review.reopened` | you: open the room again |
+
+The approval page itself (`docs/authorize.html`, "Let an agent into Brightwater?") is the
+inn's, outside the mockup. Cancel at any step leaves My Agents as it was: no agent and no
+setup are added (the D-90 synthetic walk, `test/walk-invite-account.mjs --d90`).

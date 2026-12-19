@@ -55,10 +55,11 @@ const asServed = {
       ]));
       return { contents: 'export default ' + JSON.stringify(marks), loader: 'js' };
     });
-    b.onResolve({ filter: /^pony:(home|account-mark|custom-runtime)$/ }, ({ path: name }) => ({
+    b.onResolve({ filter: /^pony:(home|account-mark|custom-runtime|icon)$/ }, ({ path: name }) => ({
       path: path.join(root, {
         'pony:home': 'web/src/home/landing.tsx',
         'pony:account-mark': 'docs/pony-horseshoe.svg',
+        'pony:icon': 'docs/icon.svg',
         'pony:custom-runtime': 'connector/assets/custom-runtime.webp',
       }[name]),
     }));

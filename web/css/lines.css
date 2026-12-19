@@ -61,9 +61,10 @@ main:not(.archived) .addreact ~ div:last-child::before { content: ""; float: rig
 #peopleList .remove:hover { color: var(--negative); }
 #archivedToggle svg { transition: transform .15s; }
 #archivedToggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-#archivedBar, #dmShut { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-sunken); color: var(--text-muted); font-size: 13px; }
-#archivedBar span, #dmShut span { flex: 1; min-width: 0; }
-#archivedBar button { flex: none; color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; padding: 8px 2px; }
+#archivedBar, #dmShut, #agentInvite[data-place="bar"] { flex: none; display: flex; align-items: center; gap: 10px; margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-sunken); color: var(--text-muted); font-size: 13px; }
+#agentInvite[data-place="bar"] { margin-bottom: 0; }
+#archivedBar span, #dmShut span, #agentInvite[data-place="bar"] span { flex: 1; min-width: 0; }
+#archivedBar button, #agentInvite[data-place="bar"] :is(a, button) { flex: none; color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; padding: 8px 2px; }
 main.archived .addreact, main.archived .choices { display: none; }
 main.archived .chip { cursor: default; }
 #roomTitle .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -3,6 +3,7 @@ import { Glyph } from "../glyph.tsx";
 import { AsyncAction } from "./async-action.tsx";
 import { RuntimePicker, runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
 import type { AgentSetup, HomeAgentsProps } from "./agents.tsx";
+import { broughtBack } from "./home.tsx";
 
 const copyLabels = {
   codex: "Copy Codex command",
@@ -80,7 +81,14 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
       <button type="button" class="pony-button" data-kind="ghost" onClick={() => actions.onAddSecondRuntime(target)}>Connect a second runtime</button>
     </div>
   </>;
-  if (progress.phase === "managed") return <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex.</p>;
+  const bringTo = actions.bringTo;
+  if (progress.phase === "managed") return <>
+    <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex{bringTo ? ` and may join ${bringTo.workspace}` : ""}.</p>
+    {bringTo && <>
+      <a class="pony-button" data-kind="primary" href={broughtBack(bringTo)}>Back to #{bringTo.room}</a>
+      <p>Mention @{attempt.agent.name} there. Its reply appears in the room.</p>
+    </>}
+  </>;
   if (progress.phase === "checked-in") return <>
     <p class="agent-setup-status" role="status"><Glyph shape="check" />
       {actions.chatReady ? "Waiting for your agent to reply…" : "Your agent is ready to chat."}
@@ -90,7 +98,11 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
   </>;
   if (progress.phase === "approved") return <p role="status">Approval saved. Return to {runtime} to finish connecting.</p>;
   const readyToApprove = progress.phase === "approval";
-  if (readyToApprove && actions.approvalInRuntime) return <p role="status">Review access in the browser tab opened by {runtime}.</p>;
+  if (readyToApprove && actions.approvalInRuntime) return bringTo ? <>
+    <p>{runtime} opens a page that asks to let <strong>{attempt.agent.name}</strong> into <strong>{bringTo.workspace}</strong>.</p>
+    <Permissions entries={[`Read and write in the ${bringTo.workspace} rooms you choose`]} />
+    <p role="status">Approve there only if both names are right. Nothing else on your account is shared.</p>
+  </> : <p role="status">Review access in the browser tab opened by {runtime}.</p>;
   if (progress.phase === "expired" && setup.existingAgent) return <>
     <p role="status">This setup has expired. Start a new setup, then open {runtime} to request approval in this browser.</p>
     <AsyncAction attemptId={attempt.id} primary label="Start a new setup"

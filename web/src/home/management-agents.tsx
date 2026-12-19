@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { HomeAgents, type AgentAttempt, type AgentSetup, type OwnedAgent } from "./agents.tsx";
 import { codexConnection } from "./codex-setup.ts";
+import { agentDestination } from "./home.tsx";
 import { AccountWorkspaces } from "./workspaces.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
@@ -21,6 +22,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   const [unavailable, setUnavailable] = useState(false);
   const [revision, setRevision] = useState(0);
   const codex = typeof view === "object" && view.runtime === "codex";
+  const [bringTo] = useState(agentDestination);
 
   useEffect(() => {
     const active = new AbortController();
@@ -98,7 +100,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   }
 
   return <>
-    <HomeAgents agents={agents} setup={setup} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
+    <HomeAgents agents={agents} setup={setup} bringTo={bringTo} onBring={tryCodex} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
       {...(unavailable ? { retryInventory: () => setRevision((value) => value + 1) } : {})}
       onAddAgent={() => show("picker")} onCloseSetup={() => show("list")}
       onChooseRuntime={(runtime) => {

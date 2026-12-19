@@ -3,6 +3,7 @@
 import { mock } from './mock.js';
 import { store } from './server.js';
 import { openHome } from './home.js';
+import ponyIcon from 'pony:icon';
 
 const $ = (id) => document.getElementById(id);
 const soon = (ready, then) => { const look = () => (ready() ? then() : setTimeout(look, 10)); look(); };
@@ -11,6 +12,11 @@ if (store.home) void openHome(mock);
 else void openChatPage();
 
 async function openChatPage() {
+  // Back from Home (D-90): the address Home links to, ?room=…&brought=1
+  if (store.back) history.replaceState(null, '', `${location.pathname}${location.search}&room=${store.room}&brought=1`);
+  // The rail's Home is the inn's own /icon.svg, which the mockup holds itself
+  new MutationObserver(() => { for (const image of document.querySelectorAll('#inns img[src="/icon.svg"]')) image.src = ponyIcon; })
+    .observe(document.body, { subtree: true, childList: true });
   await import('pony:page');
   openRoomMock();
 }

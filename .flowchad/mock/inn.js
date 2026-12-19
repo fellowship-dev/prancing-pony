@@ -55,4 +55,7 @@ export function openInn(mock) {
   };
   if (!store.door) for (const [name, value] of Object.entries(kept)) localStorage.setItem(`pony.${name}`, value);
   if (store.phoneVersion) localStorage.setItem('pony.phone', '1'); else localStorage.removeItem('pony.phone');
+  // D-90: the invitation's device flag, and an agent already brought to this inn
+  if (store.invite) localStorage.setItem('pony.agentInvite', store.invite); else localStorage.removeItem('pony.agentInvite');
+  if (store.brought) localStorage.setItem(`pony.agentBrought.${INN}`, '1'); else localStorage.removeItem(`pony.agentBrought.${INN}`);
 }

@@ -1,5 +1,5 @@
 {
- "from": "The way to each state of flows/ in the made-up inn: a scenario of server.js and the steps from it. \"*\" is every ref that does not name the state; a ref that does not get there by it has not got that state. The phone-version scenarios keep the phone version switched on (D-89); the others keep it off, as a stranger has it.",
+ "from": "The way to each state of flows/ in the made-up inn: a scenario of server.js and the steps from it. \"*\" is every ref that does not name the state; a ref that does not get there by it has not got that state. The phone-version scenarios keep the phone version switched on (D-89); the others keep it off, as a stranger has it. The review scenarios keep the D-90 invitation switched on (?agentInvite=bar, or card for option A).",
  "screens": {
   "door.invitation": {"*": {"scenario": "phone-door", "steps": []}},
   "door.key": {"*": {"scenario": "phone-door", "steps": [{"do": "click", "control": "button:Use a key instead"}]}},
@@ -15,6 +15,20 @@
   "phone.replying": {"*": {"scenario": "phone-version-replying", "steps": [{"do": "click", "control": "button:releases"}]}},
   "you.page": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:You"}]}},
   "you.key": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Save your key"}]}},
-  "you.logout": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Log out on this device, all inns"}]}}
+  "you.logout": {"*": {"scenario": "phone-version", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Log out on this device, all inns"}]}},
+  "review.room": {"*": {"scenario": "review-room", "steps": []}},
+  "review.room_card": {"*": {"scenario": "review-room-card", "steps": []}},
+  "review.rail": {"*": {"scenario": "review-menu", "steps": []}},
+  "review.loading": {"*": {"scenario": "review-home-loading", "steps": []}},
+  "review.retry": {"*": {"scenario": "review-home-failing", "steps": []}},
+  "review.agents": {"*": {"scenario": "review-home", "steps": []}},
+  "review.existing": {"*": {"scenario": "review-home-existing", "steps": []}},
+  "review.picker": {"*": {"scenario": "review-home", "steps": [{"do": "click", "control": "button:Connect an agent"}]}},
+  "review.approve": {"*": {"scenario": "review-home-approval", "steps": []}},
+  "review.declined": {"*": {"scenario": "review-home-denied", "steps": []}},
+  "review.connected": {"*": {"scenario": "review-home-managed", "steps": []}},
+  "review.back": {"*": {"scenario": "review-back", "steps": []}},
+  "review.replied": {"*": {"scenario": "review-agent", "steps": [{"do": "fill", "values": {"textbox:Message": "@rowan-codex what is left before Thursday?"}}, {"do": "click", "control": "button:Send"}]}},
+  "review.reopened": {"*": {"scenario": "review-reopened", "steps": []}}
  }
 }

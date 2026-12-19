@@ -9,11 +9,13 @@ import { mountNight } from "./night/card.tsx";
 import { mountMenus } from "./menus/menu.tsx";
 import { mountPanel } from "./menus/panel.tsx";
 import { mountPhone } from "./phone/phone.tsx";
+import { mountAgentInvite } from "./agent-invite/invite.tsx";
 
 export { agentConnectorAt, apiAt, fromBase64url } from "./api.ts";
 export { Link } from "./socket.ts";
 export { copyOut, el, pointsByTouch, wearTint } from "./dom.ts";
 export { heard, welcomeKeeper } from "./night/night.ts";
+export { offerAgentInvite } from "./agent-invite/invite.tsx";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
 export { LOGO_TYPES, logoRefusal, logoUnfit } from "./pictures.ts";
 export { Notices, tabTitle } from "./notify.ts";
@@ -49,6 +51,9 @@ if (face && display && at && status) mountPanel(face, display, at, status);
 
 const app = document.getElementById("app");
 if (app) mountPhone(app);
+
+const agentInvite = document.getElementById("agentInvite");
+if (agentInvite) mountAgentInvite(agentInvite);
 
 const firstNight = document.getElementById("firstNight");
 if (firstNight) mountNight(firstNight);
