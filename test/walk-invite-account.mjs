@@ -49,8 +49,10 @@ async function listenWith(answer, onUpgrade) {
 
 let answerAccount = () => new Response(null, { status: 503 });
 let answerInn = () => new Response(null, { status: 503 });
-const accountServer = await listenWith((path, how) => {
+let workspaceListGate;
+const accountServer = await listenWith(async (path, how) => {
   asked.push(path);
+  if (path === "/api/home/account/workspaces" && how.method === "GET") await workspaceListGate;
   return answerAccount(path, how);
 }, (path) => asked.push(path + " (upgrade)"));
 const innServer = await listenWith((path, how) => answerInn(path, how), () => {});
@@ -221,10 +223,28 @@ try {
       await tab.until(`${kept} && !(${shows("Remove The Taproom from your account?")})`, "the workspace kept");
       await tab.press("Remove from my account");
       await tab.until(shows("Remove The Taproom from your account?"), "the removal question again");
-      await tab.press("Remove The Taproom");
-      await tab.until(shows("The Taproom is off your account."), "the workspace removed");
+      const refresh = Promise.withResolvers();
+      workspaceListGate = refresh.promise;
+      try {
+        await tab.press("Remove The Taproom");
+        await tab.until(shows("The Taproom is off your account."), "the workspace removed");
+        assert.equal(await tab.run(kept), false, "removal success is shown only after the joined row is gone");
+        assert.equal(await tab.run('!!document.querySelector(".account-workspaces li")'), false);
+        await tab.fits("removal success");
+        await tab.shot(`invite-9-removed-${width}`);
+      } finally {
+        workspaceListGate = undefined;
+        refresh.resolve();
+      }
+
+      await signOut();
+      await signIn(address);
+      await tab.until(shows("Connect your first agent"), "the account after signing in following removal");
+      assert.deepEqual(await tab.run('fetch("/api/home/account/workspaces").then((answer) => answer.json())'),
+        { workspaces: [] }, "removal persists after signing out and in");
       assert.equal(await tab.run(kept), false);
       assert.equal(team.DIRECTORY.get("directory").keyIsAlive(name), true, "the person is still a member of the workspace");
+      console.log(`ok ${width}×${height} removal clears the row before refresh, persists after sign-in, and preserves membership`);
 
       await tab.run("window.opener = null; true");
       await tab.go(accountOrigin + "/home?workspace=" + encodeURIComponent(innOrigin));
@@ -232,7 +252,7 @@ try {
       await tab.until(silent, "the words when the workspace's tab is gone");
       await tab.press("Check again");
       await tab.until(silent, "the same words after checking again");
-      await tab.shot(`invite-9-workspace-tab-gone-${width}`);
+      await tab.shot(`invite-10-workspace-tab-gone-${width}`);
     } finally {
       await opened.cdp("Page.close").catch(() => {});
       opened.leave();
