@@ -73,10 +73,20 @@ const completion = "dialog[open]";
 const card = ".home-agents";
 const positive = (state) => state.links.some(link => link.brought);
 
+const tap = async (expression) => {
+  await until(`Boolean(${expression})`);
+  const point = await run(`(() => {
+    const element = ${expression};
+    element.scrollIntoView({ block: "nearest" });
+    const {x,y,width,height} = element.getBoundingClientRect();
+    return {x:x+width/2,y:y+height/2};
+  })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  }
+};
+
 try {
-  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `if (new URLSearchParams(location.search).get("surface") === "completion") {
-    history.replaceState({ managementSetup: { runtime: "codex", previous: "" } }, "");
-  }` });
   for (const [width, height] of [[390, 844], [1280, 800]]) {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile: width === 390, deviceScaleFactor: 1 });
     const results = [];
@@ -84,19 +94,22 @@ try {
       active = scenario;
       const record = { case: scenario.id, expected: scenario.expected };
       for (const surface of ["card", "completion"]) {
-        view = surface;
+        view = "card";
         const prior = await run("performance.timeOrigin");
         const params = new URLSearchParams({ pane: "agents", bring: "Brightwater", room: "review", back: "https://review-east.example.test/?room=review", surface, scenario: scenario.id });
         await cdp("Page.navigate", { url: page.address + "?" + params });
         await until(`performance.timeOrigin !== ${prior} && document.querySelector(".home-agent-heading h1")?.innerText.includes("Brightwater")`);
         if (scenario.unavailable) {
           await until('document.querySelector(".home-agents [role=alert]")?.innerText.toLowerCase().includes("couldn’t load")');
-        } else if (surface === "completion") {
-          await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Activate"');
-        } else if (!scenario.phase) {
-          await until('!!document.querySelector(".home-agent-card")');
         } else {
-          await until('!document.querySelector(".home-agent-heading + button")?.disabled');
+          await until('Boolean(document.querySelector(".home-agent-heading + button:enabled"))');
+          if (surface === "completion") {
+            await tap('document.querySelector(".home-agent-heading + button:enabled")');
+            await until('!!document.querySelector("dialog[open] .runtime-cards")');
+            view = surface;
+            await tap('document.querySelector(`dialog[open] button[aria-label="Codex"]`)');
+            await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Activate"');
+          }
         }
         const inspectDialog = surface === "completion" && !scenario.unavailable;
         const state = await read(inspectDialog ? completion : card);
