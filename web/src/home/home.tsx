@@ -7,8 +7,6 @@ const hostedHomeOrigin = "https://app.prancingpony.chat";
 export const myAgentsUrl = hostedHomeOrigin + "/home?pane=agents";
 export const homeUrl = hostedHomeOrigin + "/home";
 
-// Where an agent is being brought (D-90): the workspace and room the person came from,
-// and the address that takes them back to that room. Home reads it from its own address.
 export interface AgentDestination {
   workspace: string;
   room: string;
@@ -33,7 +31,6 @@ export function agentDestination(search = location.search): AgentDestination | n
   }
 }
 
-// The way back once an agent was approved: the room then says the agent may join.
 export function broughtBack({ back }: AgentDestination): string {
   const url = new URL(back);
   url.searchParams.set("brought", "1");

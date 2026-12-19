@@ -33,7 +33,7 @@ function InnBadge({ badge, face }: { badge: Badge; face: Face | undefined }) {
 function Rail({ shown, drawnFaces }: { shown: Badge[]; drawnFaces: Record<string, Face> }) {
   return (
     <>
-      <a class="inn" href={homeUrl} title="Home" aria-label="Home"><img class="face" alt="" src="/icon.svg" /></a>
+      <a class="rail-home" href={homeUrl} title="Home" aria-label="Home"><img class="face" alt="" src="/icon.svg" /></a>
       {shown.map((badge) => <InnBadge key={badge.one.id} badge={badge} face={drawnFaces[badge.one.id]} />)}
       <button type="button" class="inn add" title="Add an inn" aria-label="Add an inn" onClick={() => answer.add()}>
         <Glyph shape="plusStrokes" />

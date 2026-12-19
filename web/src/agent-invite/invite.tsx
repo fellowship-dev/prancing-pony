@@ -1,10 +1,3 @@
-// invite.tsx — "Bring your agent to the conversation" (D-90, a proposal behind a flag).
-// A person in a room who has not brought an agent here is sent to the existing My Agents
-// setup in Home, with this workspace and room named, and comes back to the same room.
-// Reading and writing in the room stay as they are: the invitation never covers the log
-// or the composer. Switched on for one device with ?agentInvite=bar or ?agentInvite=card,
-// off with ?agentInvite=0 (as ?phone=1 is, D-89); the two values are options A and B of
-// the design review.
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
 import { myAgentsFor } from "../home/home.tsx";
@@ -15,7 +8,7 @@ type Offer = { workspace: string; room: string; link: string } | { workspace: st
 
 const FLAG = "agentInvite";
 const offer = signal<Offer | null>(null);
-const later = new Set<string>(); // workspaces where "Not now" was chosen, until the page is opened again
+const notNowIn = new Set<string>();
 
 function placeAsked(): Place | null {
   const address = new URL(location.href);
@@ -31,8 +24,6 @@ function placeAsked(): Place | null {
 
 export const invitePlace = placeAsked();
 
-// Home sends the person back with ?brought=1 once an agent was approved for this workspace
-// (broughtBack in ../home/home.tsx), and with the room alone when they leave without one.
 const cameBack = new URLSearchParams(location.search).has("brought");
 const broughtKey = (base: string) => "agentBrought." + base;
 
@@ -46,12 +37,12 @@ export function offerAgentInvite({ base, workspace, room, guest, quiet }: {
     return;
   }
   if (offer.value && "brought" in offer.value && offer.value.room === room) return;
-  if (store.get(broughtKey(base)) || later.has(base)) { offer.value = null; return; }
+  if (store.get(broughtKey(base)) || notNowIn.has(base)) { offer.value = null; return; }
   const back = new URL(location.origin + location.pathname);
   back.searchParams.set("room", room);
   const link = myAgentsFor({ workspace, room, back: back.href });
   offer.value = { workspace, room, link };
-  dismiss = () => { later.add(base); offer.value = null; };
+  dismiss = () => { notNowIn.add(base); offer.value = null; };
 }
 
 let dismiss = () => { offer.value = null; };
@@ -89,7 +80,6 @@ function Invitation({ place }: { place: Place }) {
   );
 }
 
-// One element, put where the chosen option puts it: above the log (A) or above the composer (B).
 export function mountAgentInvite(at: HTMLElement) {
   if (!invitePlace) return;
   at.dataset.place = invitePlace;

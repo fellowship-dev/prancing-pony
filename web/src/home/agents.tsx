@@ -104,7 +104,6 @@ export interface HomeAgentsProps {
   sendHello?: () => Promise<void>;
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
-  /** The workspace and room the person came from to bring an agent (D-90). */
   bringTo?: AgentDestination | null;
   onBring?(agent: OwnedAgent): void;
 }
