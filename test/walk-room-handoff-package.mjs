@@ -81,16 +81,18 @@ const uplink = (request) => local(new URL(request.url).pathname + new URL(reques
   method: request.method, headers: request.headers, body: request.body, ...(request.body && { duplex: "half" }),
 });
 const bridgeCalls = [];
+const handoffResponses = [];
 const invites = Object.fromEntries(["consume", "consumeRoom", "resume", "resumeRoom"].map((method) => [
   method, async (...args) => {
     // The service sees two opaque values and the two configured origins.
     assert.equal(args.length, 4);
     assert.ok(args.slice(0, 2).every((value) => /^[a-f0-9]{64}$/.test(value)));
     assert.deepEqual(args.slice(2), [stage, east]);
-    bridgeCalls.push(method);
     const response = await local("/__walk/invite", body({ method, args }));
     assert.equal(response.status, 200, method);
-    return response.json();
+    const result = await response.json();
+    bridgeCalls.push({ method, result });
+    return result;
   },
 ]));
 edge.CONNECTOR_WORKSPACES = { east: { name: "Review inn", origin: east, binding: "INN_EAST", home_invite_binding: "INN_EAST_HOME" } };
@@ -117,6 +119,9 @@ const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(cer
       method: asked.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined,
     });
     const response = await handler(request);
+    if (asked.headers.host === new URL(stage).host && asked.url === "/api/home/invite") {
+      handoffResponses.push({ method: asked.method, status: response.status, data: await response.clone().json() });
+    }
     const responseHeaders = new Headers(response.headers);
     responseHeaders.delete("content-encoding");
     responseHeaders.delete("content-length");
@@ -262,14 +267,14 @@ try {
   await home.shot("06-return-after-approval");
   const linked = store.sql.exec("SELECT workspace, origin, nick FROM connector_links").toArray();
   assert.deepEqual(linked, [{ workspace: "east", origin: east, nick: "walk-linked-agent" }]);
-  assert.ok(bridgeCalls.includes("consumeRoom") && bridgeCalls.includes("resumeRoom"));
+  assert.ok(bridgeCalls.some(({ method }) => method === "consumeRoom") && bridgeCalls.some(({ method }) => method === "resumeRoom"));
   assert.equal(proxyError, undefined);
   writeJSON(join(out, "receipt.json"), {
     width, source: readFileSync(join(packageDir, "source-sha"), "utf8").trim(), original: east + "/?room=review",
     cancelled: true, approved: true, linked, bridgeCalls, keyboard: "reduced viewport simulation", existingAgent: "synthetic",
   });
 } catch (error) {
-  console.error({ phase, proxyError, workerd: runtimeLog.replace(/[a-f0-9]{24,}/g, "[fixture id]") });
+  console.error({ phase, proxyError, bridgeCalls, handoffResponses, workerd: runtimeLog.replace(/[a-f0-9]{24,}/g, "[fixture id]") });
   throw error;
 } finally {
   tab?.leave();
