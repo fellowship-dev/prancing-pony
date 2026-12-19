@@ -265,7 +265,8 @@ try {
   await backFromConsent("#roomTitle");
   await home.see(inRoom, phase);
   await home.shot("06-return-after-approval");
-  const linked = store.sql.exec("SELECT workspace, origin, nick FROM connector_links").toArray();
+  const linked = store.sql.exec("SELECT workspace, origin, nick FROM connector_links").toArray()
+    .map(({ workspace, origin, nick }) => ({ workspace, origin, nick }));
   assert.deepEqual(linked, [{ workspace: "east", origin: east, nick: "walk-linked-agent" }]);
   assert.ok(bridgeCalls.some(({ method }) => method === "consumeRoom") && bridgeCalls.some(({ method }) => method === "resumeRoom"));
   assert.equal(proxyError, undefined);
