@@ -103,9 +103,9 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     };
     const tool = (name, args) => rpc("tools/call", { name, arguments: args });
     const tools = async () => (await rpc("tools/list")).result.tools.map(({ name }) => name);
-    return { session, browser, tool, tools, marker };
+    return { session, browser, rpc, tool, tools, marker };
   }
-  const { session, browser, tool, tools, marker } = await connectManagement("rowan-codex");
+  const { session, browser, rpc, tool, tools, marker } = await connectManagement("rowan-codex");
   const otherSession = browser + "; " + other.cookie;
   const connected = data(await tool("connection_status", {}));
   const { installation } = connected;
