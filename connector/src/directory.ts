@@ -32,7 +32,7 @@ type Browser = { browser: string; installation: string };
 type WorkspaceConsent = Browser & { workspace: string; origin: string; verifier: string };
 type Pending = WorkspaceConsent & { request: string };
 type OwnerPending = WorkspaceConsent & { owner: string };
-type OwnerConsentOutcome = { kind: "cancelled" | "linked" | "unavailable" | "revoked" | "pending"; workspace: string; origin: string };
+type OwnerConsentOutcome = { kind: "cancelled" | "linked" | "unavailable" | "revoked" | "pending"; workspace: string; origin: string; id: string; receiptHash?: string };
 type Answer = {
   refused?: "session" | "workspace" | "retry" | "unavailable";
   result?: Record<string, unknown>;
@@ -100,6 +100,8 @@ export class ConnectorDirectory extends Directory {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_owner_pending (
         state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL,
         origin TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL, owner TEXT NOT NULL)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_owner_room_returns (
+        state TEXT PRIMARY KEY REFERENCES connector_owner_pending(state) ON DELETE CASCADE, receipt_hash TEXT NOT NULL)`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_agent_revocations (
         installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, refresh TEXT NOT NULL,
         retry_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
@@ -748,7 +750,7 @@ export class ConnectorDirectory extends Directory {
       .some((one) => one.installation === installation && one.status === "connected");
   }
 
-  async startOwnerWorkspaceReview(browser: string, account: string, installation: string, workspace: string, origin: string): Promise<string | null> {
+  async startOwnerWorkspaceReview(browser: string, account: string, installation: string, workspace: string, origin: string, receiptHash?: string): Promise<string | null> {
     if (!workspaceReviewHome(this.env) || !browser || !account) return null;
     const state = randomHex(32);
     const stateHash = await sha256(state);
@@ -760,9 +762,12 @@ export class ConnectorDirectory extends Directory {
           this.sql.exec("SELECT 1 FROM connector_agent_revocations WHERE installation = ? AND workspace = ? AND origin = ?",
             installation, workspace, origin).toArray().length) return null;
       const now = Date.now();
-      this.sql.exec("DELETE FROM connector_owner_pending WHERE expires <= ? OR (installation = ? AND owner = ?)", now, installation, account);
-      this.sql.exec("INSERT INTO connector_owner_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        stateHash, browser, installation, route.id, route.origin, verifier, now + 10 * MINUTE, account);
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM connector_owner_pending WHERE expires <= ? OR (installation = ? AND owner = ?)", now, installation, account);
+        this.sql.exec("INSERT INTO connector_owner_pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          stateHash, browser, installation, route.id, route.origin, verifier, now + 10 * MINUTE, account);
+        if (receiptHash) this.sql.exec("INSERT INTO connector_owner_room_returns VALUES (?, ?)", stateHash, receiptHash);
+      });
       return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
     });
   }
@@ -773,8 +778,9 @@ export class ConnectorDirectory extends Directory {
     if (!account || waiting.owner !== account) return null;
     return this.lock(installation + ":home-consent", async () => {
       if (!this.ownedWorkspaceAgent(installation, account) || this.linkOf(installation, route)) return null;
+      const roomReturn = this.sql.exec("SELECT receipt_hash FROM connector_owner_room_returns WHERE state = ?", stateHash).toArray()[0];
       if (this.sql.exec("DELETE FROM connector_owner_pending WHERE state = ? AND expires > ?", stateHash, Date.now()).rowsWritten !== 1) return null;
-      const destination = { workspace: route.name, origin: route.origin };
+      const destination = { workspace: route.name, origin: route.origin, id: route.id, receiptHash: roomReturn?.receipt_hash as string | undefined };
       if (denied) return { kind: "cancelled", ...destination };
       const outcome: OwnerConsentOutcome = { kind: "unavailable", ...destination };
       try {

@@ -1370,9 +1370,11 @@ export class Directory extends DurableObject {
     return { label: row.label, rooms, homeEligible, name: numbered ? this.takeNextNameFrom(numbered.stem) : chosen || null, ...(cameWith ? { only: cameWith.room } : {}), ...(tags.length ? { tags } : {}) };
   }
 
-  keepHomeInviteReceipt(receiptHash: string, issuanceHash: string, holder: string, origin: string): number | null {
+  keepHomeInviteReceipt(receiptHash: string, issuanceHash: string, holder: string, origin: string, room?: string): number | null {
     const current = this.checkKey(issuanceHash);
-    if (!current || current.label !== holder || current.only || current.oauth || current.rooms.length) return null;
+    if (!current || current.label !== holder || current.oauth) return null;
+    if (room ? current.only !== room || this.roomIsOver(room) || "archived" in this.archivalOf(room)
+      : current.only || current.rooms.length) return null;
     const now = Date.now();
     const expiresAt = now + 20 * 60_000;
     this.sql.exec("DELETE FROM home_invite_receipts WHERE expires_at <= ?", now);
@@ -1415,6 +1417,22 @@ export class Directory extends DurableObject {
       if (receipt.attempt_hash === attemptHash) return true;
       if (alreadyBound) return false;
       return this.bindHomeInviteReceipt(receiptHash, attemptHash);
+    });
+  }
+
+  roomFromHomeInvite(receiptHash: string, attemptHash: string, origin: string, alreadyBound: boolean): string | null {
+    return this.ctx.storage.transactionSync(() => {
+      const receipt: HomeInviteReceipt | undefined = this.sql.exec(
+        "SELECT issuance_hash, holder, attempt_hash FROM home_invite_receipts WHERE receipt_hash = ? AND origin = ? AND expires_at > ?",
+        receiptHash, origin, Date.now(),
+      ).toArray()[0];
+      if (!receipt || (receipt.attempt_hash !== null && receipt.attempt_hash !== attemptHash)) return null;
+      const current = this.checkKey(receipt.issuance_hash);
+      const room = current?.only;
+      if (!room || current.label !== receipt.holder || current.oauth ||
+          this.roomIsOver(room) || "archived" in this.archivalOf(room)) return null;
+      if (receipt.attempt_hash === attemptHash || (!alreadyBound && this.bindHomeInviteReceipt(receiptHash, attemptHash))) return room;
+      return null;
     });
   }
 

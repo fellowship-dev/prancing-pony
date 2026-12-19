@@ -18,7 +18,7 @@ export interface Workspace {
   origin: string;
   clientDocument: string;
   service: { fetch(request: Request): Promise<Response> };
-  invites?: Pick<import("../../src/index.ts").WorkspaceHomeInvites, "consume" | "resume" | "reviewAccountLink" | "linkAccount" | "accountLink" | "unlinkAccount">;
+  invites?: Pick<import("../../src/index.ts").WorkspaceHomeInvites, "consume" | "resume" | "consumeRoom" | "resumeRoom" | "reviewAccountLink" | "linkAccount" | "accountLink" | "unlinkAccount">;
 }
 
 type Configured = { name: string; origin: string; binding: string; home_invite_binding?: string };
@@ -31,7 +31,7 @@ export type ConnectorEnv = Env & {
   HOME_SIGNUP_ONLY?: string;
   HOME_WORKSPACE_LINK?: string;
   HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "agentStart" | "manageAgent" | "reviewSeatLink" | "confirmSeatLink" | "releaseSeatLink" | "disconnectSeatLink" | "activateAgent" | "restoreAgent" | "endInstallation" | "agentInventory" | "workspaceInstallationOwners" | "installedAgent" | "inviteAttempt" | "inviteSelection" | "chatEnabled" | "connectOwner" | "retainConnectAgent" | "workspaceLinkAttempt" | "workspaceAccountHashes" | "keepWorkspaceLink" | "workspaceLinks" | "removeWorkspaceLink">;
+  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "agentStart" | "manageAgent" | "reviewSeatLink" | "confirmSeatLink" | "releaseSeatLink" | "disconnectSeatLink" | "activateAgent" | "restoreAgent" | "endInstallation" | "agentInventory" | "workspaceInstallationOwners" | "installedAgent" | "inviteAttempt" | "roomInviteAttempt" | "inviteSelection" | "chatEnabled" | "connectOwner" | "retainConnectAgent" | "workspaceLinkAttempt" | "workspaceAccountHashes" | "keepWorkspaceLink" | "workspaceLinks" | "removeWorkspaceLink">;
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
 

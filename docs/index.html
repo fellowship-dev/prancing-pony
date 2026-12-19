@@ -173,12 +173,13 @@ const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
 let removeHomeInvite = () => {};
 
-function offerHomeAfterInvite({ origin, receipt, expiresAt }) {
+function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
   let home;
   try { home = new URL("/home", origin); } catch { return; }
   if (home.protocol !== "https:" || home.origin !== origin || origin === location.origin ||
       !/^[0-9a-f]{64}$/.test(receipt) || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
   home.searchParams.set("workspace", location.origin);
+  if (room) home.searchParams.set("pane", "agents");
   const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const button = $("openInviteHome");
   let opened;

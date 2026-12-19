@@ -208,7 +208,7 @@ test("only a successful standard workspace redemption issues a Home receipt", as
   assert.equal((await redeem((await make({ uses: 2 })).code, "disabled")).data.home, undefined);
 });
 
-test("a staging Home session can confirm an empty inventory, while room passes have no Home continuation", async () => {
+test("staging binds a room pass to its exact inn and verified Home session", async () => {
   const stage = "https://app-stage.prancingpony.chat";
   const westOrigin = "https://other.example.test";
   const world = fixture(stage);
@@ -247,9 +247,24 @@ test("a staging Home session can confirm an empty inventory, while room passes h
     const room = await call("POST", "/api/invites/redeem", null, { code: invite.data.code, name, continue_home: true });
     assert.equal(room.status, 201);
     assert.equal(room.data.only, "review");
-    assert.equal(room.data.home, undefined);
+    assert.equal(room.data.home.room, "review");
     assert.equal((await call("GET", "/api/rooms/review/messages", room.data.key)).status, 200);
+    const origin = call === callWest ? westOrigin : teamOrigin;
+    const other = origin === teamOrigin ? westOrigin : teamOrigin;
+    const attempt = "a".repeat(64);
+    assert.equal((await world.complete(cookie, attempt, room.data.home.receipt, other)).status, 409);
+    assert.equal((await world.complete(null, attempt, room.data.home.receipt, origin)).status, 401);
+    const selected = await world.complete(cookie, attempt, room.data.home.receipt, origin);
+    assert.equal(selected.status, 200);
+    assert.deepEqual(await selected.json(), {
+      workspace: origin === teamOrigin ? "team" : "other", name: origin === teamOrigin ? "Team" : "Other",
+      href: origin + "/?room=review", room: "review",
+    });
+    const sameAccount = await world.signIn("review-owner@example.test");
+    assert.equal((await world.complete(sameAccount.cookie, attempt, room.data.home.receipt, origin)).status, 409);
+    assert.deepEqual(await (await world.homeCall("invite", sameAccount.cookie)).json(), { selection: null });
   }
+  west.DIRECTORY.get("directory").sql.exec("UPDATE home_invite_receipts SET expires_at = 0");
   assert.deepEqual(await (await world.homeCall("invite", cookie)).json(), { selection: null });
 
   const standard = await world.redeem(await world.invite(), "standard-reader");
