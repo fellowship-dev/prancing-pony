@@ -72,7 +72,7 @@ async function entered(path, payload, authorization, status = 201) {
   return status !== 204 && response.json();
 }
 
-const { edge, signIn } = homeServiceFixture({ origin: stage });
+const { edge, signIn, call } = homeServiceFixture({ origin: stage });
 edge.HOME_PLUGIN_CONNECT = "true";
 edge.HOME_ASSETS = assetsFrom(resolve("connector/site"));
 edge.DIRECTORY = namespace(ConnectorDirectory, edge);
@@ -141,6 +141,7 @@ try {
   const invitation = await entered("/api/invites", { only: "review", uses: 1 }, keeper);
   const agentInvitation = await entered("/api/invites", { rooms: ["review"], uses: 1 }, keeper);
   const owner = await signIn("room-walk@example.test");
+  assert.equal((await call("account/profile", owner.cookie, { handle: "room-walk-owner" })).status, 200);
   const store = edge.DIRECTORY.get("directory");
   const installation = "app-" + "4".repeat(20);
   const now = Date.now(), expires = now + 600_000;

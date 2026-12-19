@@ -22,7 +22,7 @@ const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
 const AGENT_CONNECTIONS = "/workspaces/agents";
 const OWNER_WORKSPACE_REVIEW = "/workspaces/owner-review";
-const OWNER_ROOM_REVIEW = OWNER_WORKSPACE_REVIEW + "/room";
+const OWNER_ROOM_REVIEW = "/workspaces/owner-review/room";
 const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
@@ -446,7 +446,7 @@ async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: U
           : rooms.length ? "Can reach " + rooms.map((room) => "#" + room).join(", ") + "." : "The inn reports no accessible rooms.")
         + form(OWNER_WORKSPACE_REVIEW, { installation, workspace: id, origin, action: "remove" }, "Remove " + name)).join("");
       const available = routes.filter(({ id }) => !granted.some((link) => link.id === id))
-        .map(({ id, origin, name }) => form(url.pathname, {
+        .map(({ id, origin, name }) => form(roomReview ? OWNER_ROOM_REVIEW : OWNER_WORKSPACE_REVIEW, {
           installation, workspace: id, origin, ...(invitation?.receiptHash && { receipt: invitation.receiptHash }),
         },
           "Review " + name + " · " + id + " · " + origin)).join("");
