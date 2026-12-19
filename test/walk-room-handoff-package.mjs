@@ -147,7 +147,7 @@ try {
   await entered("/__walk/client", { clientId: STAGING_CLIENT, name: "Pony staging",
     redirectUris: [stage + "/workspaces/callback"] }, null, 204);
   await entered("/api/rooms", { name: "review", visibility: "private" }, keeper);
-  await entered("/api/rooms", { name: "control", visibility: "public" }, keeper);
+  await entered("/api/rooms", { name: "control", visibility: "private" }, keeper);
   const { key: writer } = await entered("/api/keys", { label: "walk-writer", rooms: ["review"] }, keeper);
   const { as } = await entered("/api/hello", { name: "walk-writer" }, writer, 200);
   for (let count = 1; count <= 16; count++) {
@@ -216,6 +216,11 @@ try {
     await home.size();
     return home;
   }
+  async function reloadOriginal() {
+    const before = await inn.run("performance.timeOrigin");
+    await inn.cdp("Page.reload");
+    await inn.see("performance.timeOrigin > " + before + " && " + inRoom + " && " + inviteVisible, phase);
+  }
   async function singleRoom() {
     await wait(async () => (await targets()).length === 1 && (await roomsOpen())[0]?.id === originalTab, phase);
     await inn.see(inRoom + " && " + inviteVisible, phase);
@@ -281,16 +286,14 @@ try {
     await singleRoom();
     await inn.shot("04-return-after-review");
     phase = "reloading the original room and opening Home again";
-    await inn.cdp("Page.reload");
-    await inn.see(inRoom + " && " + inviteVisible, phase);
+    await reloadOriginal();
     home = await openHome();
     await home.see('!!document.querySelector(' + JSON.stringify(bridgeLink) + ')', phase);
     assert.equal((await roomsOpen()).length, 1);
     assert.equal((await homeOpen()).length, 1);
     await home.shot("05-home-after-room-reload");
     phase = "returning from the existing Home popup after the opener reloads";
-    await inn.cdp("Page.reload");
-    await inn.see(inRoom + " && " + inviteVisible, phase);
+    await reloadOriginal();
     await home.click(bridgeLink);
     await home.see('!!document.querySelector(' + JSON.stringify(returnLink) + ')', phase);
     await home.click(returnLink);
