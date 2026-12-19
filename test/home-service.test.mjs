@@ -512,7 +512,9 @@ test("verified Home starts two independent OAuth installs without any team works
     assert.equal(callback.searchParams.get("error"), "access_denied");
     assert.equal(callback.searchParams.has("code"), false);
     assert.equal((await status(alice)).phase, "denied");
-    assert.match((await (await call("conversations/read", ownerBrowser.cookie, { room, peek: true })).text(), /Fixture first answer/);
+    const returnedHistory = await call("conversations/read", ownerBrowser.cookie, { room, peek: true });
+    assert.equal(returnedHistory.status, 200);
+    assert.match(await returnedHistory.text(), /Fixture first answer/);
   });
 
   await t.test("Home logout hides the previously linked team identity on a shared browser", async () => {
