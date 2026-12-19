@@ -8,7 +8,7 @@ import { namespace, OWNER, readThroughTheFence, worker } from "./inn.mjs";
 import { approve, innThatSignsIn, knock, pkce, whatThePageWasTold } from "./sign-in.mjs";
 
 test("D-90 proof: separate room consent, exact readback, stored reply, revoke and disconnect", async (t) => {
-  const { edge, signIn } = homeServiceFixture();
+  const { edge, call, signIn } = homeServiceFixture();
   const east = await innThatSignsIn({ OAUTH_WING: "true" });
   const west = await innThatSignsIn({ OAUTH_WING: "true" });
   const eastOrigin = "https://brightwater-east.pony.test";
@@ -43,6 +43,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
   const owner = await signIn("proof-owner@example.test");
   const other = await signIn("proof-other@example.test", "203.0.113.10");
+  assert.equal((await call("account/profile", owner.cookie, { handle: "proof-owner" })).status, 200);
   const callback = codexCallback("127.0.0.1", 45721);
   const { verifier, challenge } = pkce();
   const send = (path, { cookie, form, marker, json } = {}) => connector.fetch(new Request(new URL(path, origin), {

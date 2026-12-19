@@ -753,7 +753,7 @@ export class ConnectorDirectory extends Directory {
           const answer = await this.callLinkedWorkspace(installation, route, 1, "list_rooms", {});
           const content = answer.result?.content;
           if (answer.result?.isError || !Array.isArray(content) || typeof content[0]?.text !== "string" || !answer.nick) continue;
-          const rooms = JSON.parse(content[0].text).rooms;
+          const rooms = JSON.parse(content[0].text.split("\n", 1)[0]).rooms;
           if (!Array.isArray(rooms) || !rooms.every((room) => typeof room?.name === "string")) continue;
           confirmed.push({ id: route.id, origin: route.origin, name: route.name, nick: answer.nick,
             rooms: rooms.map(({ name }) => name) });
