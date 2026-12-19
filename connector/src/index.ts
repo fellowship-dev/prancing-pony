@@ -9,7 +9,7 @@ import { HttpError, sha256 } from "../../src/records.ts";
 import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { accountWorkspaces, WORKSPACE_LINKS } from "./workspace-links.ts";
-import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaces } from "./workspaces.ts";
+import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaceReviewHome, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -21,6 +21,7 @@ const MANAGE = "/workspaces";
 const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
 const AGENT_CONNECTIONS = "/workspaces/agents";
+const OWNER_WORKSPACE_REVIEW = "/workspaces/owner-review";
 const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
@@ -411,6 +412,43 @@ async function workspaceAccount(request: Request, env: ConnectorEnv, origin: str
   return typeof session?.accountId === "string" ? session.accountId : "";
 }
 
+async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = workspaceReviewHome(env);
+  if (!home || url.search) return notHere(request, env);
+  const posting = request.method === "POST";
+  if (posting && (request.headers.get("origin") !== url.origin || ![null, "same-origin"].includes(request.headers.get("sec-fetch-site")))) {
+    return page("Review workspace consent", paragraph("Open this page from My Agents."), 403);
+  }
+  const owner = await home.connectOwner(new Request(url, { method: request.method, headers: request.headers }));
+  if (!owner) return page("Review workspace consent", paragraph("Sign in to your Pony account to review workspace consent.")
+    + link("/home?pane=agents", "Open My Agents"), 401);
+  const store = current(env);
+  const agents = (await store.agentConnections(owner.accountId)).filter(({ installation, status }) =>
+    status === "connected" && !owner.seatLinks.some((seat) => seat.installation === installation));
+  const routes = workspaces(env);
+  const title = "Review workspace consent";
+  const back = link("/home?pane=agents", "Back to My Agents");
+  if (!posting) {
+    const content = agents.length && routes.length ? agents.map(({ installation, name }) => heading(name) + routes
+      .map(({ id, origin, name: workspace }) => form(OWNER_WORKSPACE_REVIEW, { installation, workspace: id, origin },
+        "Review " + workspace + " · " + id + " · " + origin)).join("")).join("")
+      : paragraph("There are no connected management agents and workspaces available to review.");
+    return page(title, paragraph("The inn opens a separate consent page. Use Cancel there to return. This review leaves the agent’s access unchanged.") + content + back);
+  }
+  const fields = await formOf(request);
+  const installation = fields && saidOnceIn(fields, "installation");
+  const workspace = fields && saidOnceIn(fields, "workspace");
+  const origin = fields && saidOnceIn(fields, "origin");
+  if (!fields || [...fields.keys()].length !== 3 || !installation || !workspace || !origin ||
+      !agents.some((agent) => agent.installation === installation)) {
+    return page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
+  }
+  const kept = cookieFrom(request), browser = kept || randomHex(32);
+  const next = await store.startOwnerWorkspaceReview(await sha256(browser), owner.accountId, installation, workspace, origin);
+  return next ? redirect(next, kept ? "" : cookieHeader(browser))
+    : page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
+}
+
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const browser = await browserHash(request);
   const installation = saidOnceIn(url.searchParams, "installation");
@@ -468,6 +506,12 @@ async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<
   const denied = saidOnceIn(url.searchParams, "error") === "access_denied";
   const valid = !!browser && OPAQUE.test(state) && !!issuer && (denied !== /^pony_ac_[a-f0-9]{64}$/.test(code));
   const accountId = valid ? await workspaceAccount(request, env, url.origin) : "";
+  const reviewResult = denied ? !url.searchParams.has("code") : !url.searchParams.has("error");
+  if (workspaceReviewHome(env) && valid && reviewResult && accountId &&
+      await current(env).finishOwnerWorkspaceReview(browser, accountId, state, issuer)) {
+    return page("Workspace consent review", paragraph(denied ? "Workspace consent was cancelled." : "This review cannot complete workspace approval. The agent’s access is unchanged.")
+      + link("/home?pane=agents", "Back to My Agents"), denied ? 200 : 409);
+  }
   const next = valid ? await current(env).finishLink(browser, state, issuer, code, denied, accountId) : null;
   if (next) return redirect(next);
   if (valid && !accountId && homeAccountBinding(env) && request.headers.get("sec-fetch-site") === "cross-site") {
@@ -684,10 +728,12 @@ export default {
           const signupOnly = env.HOME_SIGNUP_ONLY === "true";
           const pluginConnect = !!pluginHomeBinding(env);
           const workspaceLink = signupOnly && !!workspaceLinkBinding(env);
+          const workspaceReview = !!workspaceReviewHome(env) && workspaces(env).length > 0;
           if (!signupOnly && !pluginConnect) return response;
           return json({
             ...await response.json(), ...(signupOnly ? { signupOnly } : {}),
             ...(pluginConnect ? { pluginConnect } : {}), ...(workspaceLink ? { workspaceLink } : {}),
+            ...(workspaceReview ? { workspaceReview } : {}),
           });
         }
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
@@ -759,6 +805,7 @@ export default {
       }
     }
     try {
+      if (url.pathname === OWNER_WORKSPACE_REVIEW && ["GET", "POST"].includes(request.method)) return await reviewOwnerWorkspaces(request, env, url);
       if (url.pathname === "/mcp" && !url.search) return await mcp(request, env, url.origin);
       if (request.method === "GET") {
         const discovery = discoveryDocument(env, url.origin, url.pathname);

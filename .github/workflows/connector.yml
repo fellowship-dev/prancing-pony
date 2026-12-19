@@ -25,7 +25,7 @@ jobs:
         run: node test/home-workerd-smoke.mjs
       - name: Test the shared entry and package the Workers
         run: |
-          node --import ./test/register.mjs --test test/shared-connector.test.mjs test/pony-connect.test.mjs test/connector-client-documents.test.mjs
+          node --import ./test/register.mjs --test test/shared-connector.test.mjs test/pony-connect.test.mjs test/connector-client-documents.test.mjs test/owner-workspace-review.test.mjs
           npm exec --yes --package typescript@5.9.3 -- tsc -p connector --pretty false > connector-types.txt || true
           if grep '^connector/' connector-types.txt; then exit 1; fi
           mkdir -p release

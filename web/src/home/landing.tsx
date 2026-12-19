@@ -84,13 +84,14 @@ async function readMessages(room: string, signal: AbortSignal): Promise<Line[]> 
   return messages;
 }
 
-function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signupOnly, workspaceLink, profile }: {
+function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signupOnly, workspaceLink, workspaceReview, profile }: {
   signOut(): void;
   signingOut: boolean;
   signOutError: string;
   pluginConnect: boolean;
   signupOnly: boolean;
   workspaceLink: boolean;
+  workspaceReview: boolean;
   profile?: { handle: string; hasPicture: boolean };
 }) {
   const [chats, setChats] = useState<HomeChat[] | null>(null);
@@ -231,6 +232,7 @@ function SignedInHome({ signOut, signingOut, signOutError, pluginConnect, signup
             heading.current?.focus();
           }
         }} />}
+      {!accountOnly && section === "agents" && workspaceReview && <p class="home-content"><a class="pony-link" href="/workspaces/owner-review">Review workspace consent</a></p>}
       {!accountOnly && <div class="home-pane" key={section}>{section === "agents" ? signupOnly ? <ManagementAgents key={agentEntryVersion} workspaceHandle={workspaceLink ? profile?.handle : undefined} /> : <AgentConnections key={agentEntryVersion} entry={agentEntry} invitedWorkspace={workspace} knownAgents={knownAgents} onInventory={setKnownAgents} onChat={(id) => {
         setAttempt((previous) => previous + 1);
         openChat(id);

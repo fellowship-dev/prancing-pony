@@ -25,6 +25,7 @@ interface SignedInHome {
   pluginConnect: boolean;
   signupOnly: boolean;
   workspaceLink: boolean;
+  workspaceReview: boolean;
   signOut(): void;
   signingOut: boolean;
   signOutError: string;
@@ -69,7 +70,7 @@ async function readSession() {
   const accountId = result?.accountId;
   if (typeof accountId !== "string" || !accountId) throw new Error(accountUnavailable);
   return { accountId: accountId as string, signupOnly: result?.signupOnly === true, pluginConnect: result?.pluginConnect === true,
-    workspaceLink: result?.workspaceLink === true };
+    workspaceLink: result?.workspaceLink === true, workspaceReview: result?.workspaceReview === true };
 }
 
 async function logout() {
@@ -225,7 +226,7 @@ export function HomeAccountGate({ children, onSignedOut }: HomeAccountGateProps)
     setAskEmail(toEmail);
   };
 
-  if (session) return children({ accountId: session.accountId, pluginConnect: session.pluginConnect, signupOnly: session.signupOnly, workspaceLink: session.workspaceLink, signOut, signingOut: busy, signOutError: error });
+  if (session) return children({ accountId: session.accountId, pluginConnect: session.pluginConnect, signupOnly: session.signupOnly, workspaceLink: session.workspaceLink, workspaceReview: session.workspaceReview, signOut, signingOut: busy, signOutError: error });
 
   const messages = (help: string, longest: string) => <>
     <Said help={help} longest={longest} error={error} notice={session === null ? notice : ""} mark={said} />

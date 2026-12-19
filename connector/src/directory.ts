@@ -2,7 +2,7 @@ import type { HomeAgentStart, PendingHomeSeatInstallation } from "../../home/wor
 import { Directory } from "../../src/directory.ts";
 import { addressToGoBackTo, challengeOf, mcpDoorAt, randomHex, SCOPE } from "../../src/oauth.ts";
 import { sha256 } from "../../src/records.ts";
-import { approvalAt, callbackAt, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaces } from "./workspaces.ts";
+import { approvalAt, callbackAt, homeBinding, pluginHomeBinding, tokenRequest, toolRequest, workspaceReviewHome, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv, Workspace } from "./workspaces.ts";
 
 export const CODEX_CLIENT = "https://chatgpt.com/oauth/codex/client.json";
@@ -88,6 +88,9 @@ export class ConnectorDirectory extends Directory {
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_installations (installation TEXT PRIMARY KEY, browser TEXT NOT NULL, app TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_requests (request TEXT PRIMARY KEY, browser TEXT NOT NULL, expires INTEGER NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending (state TEXT PRIMARY KEY, browser TEXT NOT NULL, installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, request TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL)");
+    if (workspaceReviewHome(env)) this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_owner_reviews (
+      state TEXT PRIMARY KEY, browser TEXT NOT NULL, account TEXT NOT NULL, installation TEXT NOT NULL,
+      workspace TEXT NOT NULL, origin TEXT NOT NULL, expires INTEGER NOT NULL)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_links (installation TEXT NOT NULL, workspace TEXT NOT NULL, origin TEXT NOT NULL, nick TEXT NOT NULL, access TEXT NOT NULL, refresh TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY (installation, workspace))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS connector_pending_unlinks (origin TEXT NOT NULL, holder TEXT NOT NULL, account_hash TEXT NOT NULL, noted_at INTEGER NOT NULL, PRIMARY KEY (origin, holder, account_hash))");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS connector_home_starts (
@@ -606,6 +609,37 @@ export class ConnectorDirectory extends Directory {
 
   async manage(browser: string, installation: string, accountId = ""): Promise<{ id: string; name: string; nick: string }[] | null> {
     return await this.mayManage(browser, installation, accountId) ? this.linked(installation) : null;
+  }
+
+  async startOwnerWorkspaceReview(browser: string, account: string, installation: string, workspace: string, origin: string): Promise<string | null> {
+    if (!workspaceReviewHome(this.env) || !browser || !account) return null;
+    const state = randomHex(32);
+    const stateHash = await sha256(state);
+    // The inn requires PKCE to open consent. This review never exchanges an approval code.
+    const challenge = await challengeOf(randomHex(32));
+    return this.lock(installation + ":home-consent", async () => {
+      const route = this.routes().find((one) => one.id === workspace && one.origin === origin);
+      if (!route || this.sql.exec("SELECT 1 FROM connector_links WHERE installation = ? LIMIT 1", installation).toArray().length ||
+          !this.agentConnections(account).some((one) => one.installation === installation && one.status === "connected")) return null;
+      const now = Date.now();
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM connector_owner_reviews WHERE expires <= ? OR installation = ?", now, installation);
+        this.sql.exec("INSERT INTO connector_owner_reviews VALUES (?, ?, ?, ?, ?, ?, ?)",
+          stateHash, browser, account, installation, route.id, route.origin, now + 10 * MINUTE);
+      });
+      return approvalAt(route, this.env.CONNECTOR_ORIGIN, state, challenge);
+    });
+  }
+
+  async finishOwnerWorkspaceReview(browser: string, account: string, state: string, issuer: string): Promise<boolean> {
+    if (!workspaceReviewHome(this.env) || !browser || !account) return false;
+    const stateHash = await sha256(state);
+    const pending = this.sql.exec(`SELECT installation, workspace FROM connector_owner_reviews
+      WHERE state = ? AND browser = ? AND account = ? AND origin = ? AND expires > ?`,
+      stateHash, browser, account, issuer, Date.now()).toArray()[0];
+    if (!pending || !this.routes().some(({ id, origin }) => id === pending.workspace && origin === issuer)) return false;
+    if (!this.agentConnections(account).some(({ installation, status }) => installation === pending.installation && status === "connected")) return false;
+    return this.sql.exec("DELETE FROM connector_owner_reviews WHERE state = ?", stateHash).rowsWritten === 1;
   }
 
   async startLink(browser: string, installation: string, request: string, selected: string, accountId = ""): Promise<string | null> {
