@@ -30,7 +30,7 @@ type Exchange = Parameters<Directory["exchangeCode"]>[0];
 
 type Browser = { browser: string; installation: string };
 type Pending = Browser & { workspace: string; origin: string; request: string; verifier: string; owner?: string };
-type OwnerConsentOutcome = { kind: "cancelled" | "linked" | "unavailable" | "revoked" | "pending" };
+type OwnerConsentOutcome = { kind: "cancelled" | "linked" | "unavailable" | "revoked" | "pending"; workspace: string; origin: string };
 type Answer = {
   refused?: "session" | "workspace" | "retry" | "unavailable";
   result?: Record<string, unknown>;
@@ -773,8 +773,9 @@ export class ConnectorDirectory extends Directory {
     return this.lock(installation + ":home-consent", async () => {
       if (!this.ownedWorkspaceAgent(installation, account) || this.linkOf(installation, route)) return null;
       if (this.sql.exec("DELETE FROM connector_pending WHERE state = ? AND expires > ?", stateHash, Date.now()).rowsWritten !== 1) return null;
-      if (denied) return { kind: "cancelled" };
-      const outcome: OwnerConsentOutcome = { kind: "unavailable" };
+      const destination = { workspace: route.name, origin: route.origin };
+      if (denied) return { kind: "cancelled", ...destination };
+      const outcome: OwnerConsentOutcome = { kind: "unavailable", ...destination };
       try {
         const saved = await this.exchangeWorkspaceLink(route, code, verifier, (link) => {
           if (!this.ownedWorkspaceAgent(installation, account) || this.linkOf(installation, route)) return null;
@@ -797,7 +798,7 @@ export class ConnectorDirectory extends Directory {
       if (outcome.kind === "unavailable") {
         this.sql.exec(`INSERT OR REPLACE INTO connector_agent_revocation_failures
           (installation, workspace, origin, attempts, last_status, ended_at) VALUES (?, ?, ?, 0, 'unconfirmed', ?)`,
-          installation, workspace, issuer, Date.now());
+          installation, route.id, route.origin, Date.now());
       }
       return outcome;
     });

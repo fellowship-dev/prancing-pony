@@ -539,7 +539,8 @@ async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<
     const cleanup = next.kind === "revoked" ? "The issued inn credential was revoked."
       : next.kind === "pending" ? "Inn credential cleanup is scheduled."
       : "Inn credential cleanup could not be confirmed.";
-    return page("Workspace access", paragraph("The workspace could not be connected. " + cleanup
+    return page("Workspace access", paragraph(next.workspace + " · " + next.origin)
+      + paragraph("The workspace could not be connected. " + cleanup
       + " The inn may still list a seat or count an invitation as used. Ask its innkeeper to check.")
       + link(OWNER_WORKSPACE_REVIEW, "Back to workspace access"), 503);
   }
