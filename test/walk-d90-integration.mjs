@@ -47,8 +47,10 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       }));
       if (asked.method === "POST" && asked.url === "/workspaces/agents") disconnectStatuses.push(answer.status);
       const url = new URL(asked.url, "https://" + asked.headers.host);
-      if (asked.method === "GET" && url.origin === eastOrigin && url.pathname === "/api/rooms/stable/messages" && url.searchParams.has("after")) {
-        browserReads.push({ at: Date.now(), status: answer.status });
+      const roomRead = asked.method === "GET" && url.origin === eastOrigin && url.pathname === "/api/rooms/stable/messages";
+      if (roomRead && answer.ok) {
+        const payload = await answer.clone().json();
+        browserReads.push({ at: Date.now(), cursor: url.searchParams.get("after"), messages: payload.messages });
       }
       if (url.origin === eastOrigin && url.pathname === "/" && answer.ok && answer.headers.get("content-type")?.startsWith("text/html")) {
         const html = await answer.text();
@@ -309,10 +311,11 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     }
     const mention = "@rowan-east can you confirm from the room?";
     phase = relay ? "actual room socket after the original-room return" : "participant mention through the waiting-read fixture";
-    if (relay) await untilNetwork(() => activeRoomSocket && browserReads.length > readsBeforeReturn, phase);
+    if (relay) await untilNetwork(() => activeRoomSocket && browserReads.slice(readsBeforeReturn).some(({ cursor }) => cursor !== null), phase);
     phase = "store participant mention";
 
     await page.type("#text", mention);
+    const readsBeforeMention = browserReads.length;
     await page.tap(element("#send"));
     const posted = await east.call("GET", "/api/rooms/stable/messages", memberKey);
     let sequence = posted.data.messages.find(({ body }) => body === mention)?.seq;
@@ -321,6 +324,10 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       sequence = (await east.call("GET", "/api/rooms/stable/messages", memberKey)).data.messages.find(({ body }) => body === mention)?.seq;
     }
     assert.ok(sequence);
+    if (relay) {
+      phase = "settle the compose-triggered read before measuring the live reply";
+      await untilNetwork(() => browserReads.slice(readsBeforeMention).some(({ cursor }) => cursor !== null), phase);
+    }
     const actor = data(await tool("hello", { workspace: "east" }));
     const reply = "Confirmed from the D-90 browser fixture.";
     const loadedAt = await page.run("performance.timeOrigin");
@@ -356,7 +363,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     let fallbackDelivery = null;
     if (relay) {
       phase = "room socket reconnect after reload";
-      await untilNetwork(() => activeRoomSocket && relay.opened > openedBeforeReload && browserReads.length > readsBeforeReload, phase);
+      await untilNetwork(() => activeRoomSocket && relay.opened > openedBeforeReload && browserReads.slice(readsBeforeReload).some(({ cursor }) => cursor !== null), phase);
       const fallbackReply = "The D-90 fixture replied while the socket was down.";
       const sameDocument = await page.run("performance.timeOrigin");
       await observeLine(fallbackReply);
@@ -370,7 +377,8 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       await page.until(says("#status", "No live connection"), "waiting-read fallback notice");
       await page.until(says("#log", fallbackReply), "fallback read displays the new reply after socket loss", 155000);
       assert.equal(await page.run("performance.timeOrigin"), sameDocument);
-      assert.ok(browserReads.length > readsBeforeDisconnect && browserReads.at(-1).status === 200);
+      assert.ok(browserReads.slice(readsBeforeDisconnect).some(({ cursor, messages }) =>
+        cursor !== null && messages.some(({ body }) => body === fallbackReply)), "the waiting-read response carried the exact fallback reply");
       assert.ok(relay.refused > 0);
       assert.equal(roomFrames.has(fallbackReply), false);
       const fallbackHistory = await east.call("GET", "/api/rooms/stable/messages", memberKey);
