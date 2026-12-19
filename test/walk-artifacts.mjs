@@ -204,8 +204,6 @@ try {
     await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 });
     const inFrame = await run("document.activeElement && document.activeElement.tagName === 'IFRAME'");
     await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    // The keydown closes the sheet and destroys the focused frame. Wait for
-    // teardown so Chrome can deliver the keyup to the room.
     const escapedFromFrame = await soon("document.getElementById('sheet').hidden && !document.querySelector('#sheet iframe')", 3000);
     if (escapedFromFrame) {
       await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
