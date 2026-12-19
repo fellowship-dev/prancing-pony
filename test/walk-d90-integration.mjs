@@ -40,8 +40,20 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
         method: asked.method, headers, ...(pieces.length ? { body: Buffer.concat(pieces) } : {}),
       }));
       if (asked.method === "POST" && asked.url === "/workspaces/agents") disconnectStatuses.push(answer.status);
-      sent.writeHead(answer.status, Object.fromEntries(answer.headers));
-      sent.end(Buffer.from(await answer.arrayBuffer()));
+      const url = new URL(asked.url, "https://" + asked.headers.host);
+      if (url.origin === eastOrigin && url.pathname === "/" && answer.ok && answer.headers.get("content-type")?.startsWith("text/html")) {
+        const html = await answer.text();
+        const root = '<html lang="en">';
+        assert.ok(html.includes(root));
+        const tagged = html.replace(root, '<html lang="en" data-d90-fixture>');
+        const responseHeaders = new Headers(answer.headers);
+        responseHeaders.delete("content-length");
+        sent.writeHead(answer.status, Object.fromEntries(responseHeaders));
+        sent.end(tagged);
+      } else {
+        sent.writeHead(answer.status, Object.fromEntries(answer.headers));
+        sent.end(Buffer.from(await answer.arrayBuffer()));
+      }
     } catch {
       sent.writeHead(500).end();
     }
@@ -119,12 +131,20 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     }
     const page = driver(main);
     await page.size();
+    await page.go(westOrigin + "/?agentInvite=bar&room=stable");
+    await page.until("document.documentElement.dataset.app === '1' && !document.querySelector('#gate').hidden", "ordinary door loaded");
+    assert.equal(await page.run('document.documentElement.hasAttribute("data-d90-fixture")'), false);
+    assert.equal(await page.run('!!document.querySelector("#agentInvite, .rail-home")'), false);
+    assert.equal(await page.run('localStorage.getItem("pony.agentInvite")'), null);
+    await page.shot("00-ordinary-door");
     await page.go(eastOrigin + "/?agentInvite=bar&room=stable");
     await page.tap(element("#useKey"));
     await page.type("#innAddress", eastOrigin);
     await page.type("#key", memberKey);
     await page.tap(element("#enter"));
     await page.until(says("#log", "the blue lantern is lit"), "seeded room and member");
+    await page.until(`${element('.rail-home img')}?.naturalWidth > 0`, "fixture Home rail has a loaded logo");
+    assert.equal(await page.run(`${element(".rail-home")}.getAttribute("aria-label")`), "Home");
     await page.shot("01-original-room");
     const cta = control("#agentInvite a", "Set up in My Agents");
     const invitation = new URL(await page.run(`${cta}.href`));
@@ -328,7 +348,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     assert.equal(new URL(await page.run(`${back}.href`)).searchParams.get("brought"), "1");
     await page.shot("15-survivor-readback-after-recovery");
     const report = {
-      width, roomCtaWorkspaceId: null, resolvedWorkspace: "east", managerInstallation: installation,
+      width, fixtureOptIn: { ordinaryDoorClean: true, fixtureHomeLogoLoaded: true }, roomCtaWorkspaceId: null, resolvedWorkspace: "east", managerInstallation: installation,
       browserHomeRedirect: redirects, canceledWithoutGrant: true,
       managerSelectedWorkspaceExplicitly: "east", confirmed,
       returnSuccessMarker: returnLink.searchParams.has("brought"), invitationRemained: false,

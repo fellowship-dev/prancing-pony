@@ -30,10 +30,10 @@ function InnBadge({ badge, face }: { badge: Badge; face: Face | undefined }) {
   );
 }
 
-function Rail({ shown, drawnFaces }: { shown: Badge[]; drawnFaces: Record<string, Face> }) {
+function Rail({ shown, drawnFaces, showHome }: { shown: Badge[]; drawnFaces: Record<string, Face>; showHome: boolean }) {
   return (
     <>
-      <a class="rail-home" href={homeUrl} title="Home" aria-label="Home"><img class="face" alt="" src="/icon.svg" /></a>
+      {showHome && <a class="rail-home" href={homeUrl} title="Home" aria-label="Home"><img class="face" alt="" src="/icon.svg" /></a>}
       {shown.map((badge) => <InnBadge key={badge.one.id} badge={badge} face={drawnFaces[badge.one.id]} />)}
       <button type="button" class="inn add" title="Add an inn" aria-label="Add an inn" onClick={() => answer.add()}>
         <Glyph shape="plusStrokes" />
@@ -42,10 +42,10 @@ function Rail({ shown, drawnFaces }: { shown: Badge[]; drawnFaces: Record<string
   );
 }
 
-export function mountRail(at: HTMLElement) {
+export function mountRail(at: HTMLElement, showHome: boolean) {
   at.replaceChildren();
   effect(() => {
     const shown = badges.value, drawnFaces = faces.value;
-    if (shown) render(<Rail shown={shown} drawnFaces={drawnFaces} />, at);
+    if (shown) render(<Rail shown={shown} drawnFaces={drawnFaces} showHome={showHome} />, at);
   });
 }

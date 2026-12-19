@@ -9,13 +9,13 @@ import { mountNight } from "./night/card.tsx";
 import { mountMenus } from "./menus/menu.tsx";
 import { mountPanel } from "./menus/panel.tsx";
 import { mountPhone } from "./phone/phone.tsx";
-import { mountAgentInvite } from "./agent-invite/invite.tsx";
+import { d90Fixture, mountAgentInvite } from "./agent-invite/invite.tsx";
 
 export { agentConnectorAt, apiAt, fromBase64url } from "./api.ts";
 export { Link } from "./socket.ts";
 export { copyOut, el, pointsByTouch, wearTint } from "./dom.ts";
 export { heard, welcomeKeeper } from "./night/night.ts";
-export { offerAgentInvite } from "./agent-invite/invite.tsx";
+export { d90Fixture, offerAgentInvite } from "./agent-invite/invite.tsx";
 export { LineText, jobAddress, jobNamedIn } from "./richtext.ts";
 export { LOGO_TYPES, logoRefusal, logoUnfit } from "./pictures.ts";
 export { Notices, tabTitle } from "./notify.ts";
@@ -41,7 +41,7 @@ const gate = document.getElementById("gate");
 if (gate) mountDoor(gate);
 
 const rail = document.getElementById("inns");
-if (rail) mountRail(rail);
+if (rail) mountRail(rail, d90Fixture);
 
 mountRooms();
 mountMenus();
@@ -52,8 +52,7 @@ if (face && display && at && status) mountPanel(face, display, at, status);
 const app = document.getElementById("app");
 if (app) mountPhone(app);
 
-const agentInvite = document.getElementById("agentInvite");
-if (agentInvite) mountAgentInvite(agentInvite);
+mountAgentInvite();
 
 const firstNight = document.getElementById("firstNight");
 if (firstNight) mountNight(firstNight);

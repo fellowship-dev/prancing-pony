@@ -22,7 +22,8 @@ function placeAsked(): Place | null {
   return kept === "bar" || kept === "card" ? kept : null;
 }
 
-export const invitePlace = placeAsked();
+export const d90Fixture = document.documentElement.hasAttribute("data-d90-fixture");
+const invitePlace = d90Fixture ? placeAsked() : null;
 
 const cameBack = new URLSearchParams(location.search).has("brought");
 const broughtKey = (base: string) => "agentBrought." + base;
@@ -80,10 +81,16 @@ function Invitation({ place }: { place: Place }) {
   );
 }
 
-export function mountAgentInvite(at: HTMLElement) {
+export function mountAgentInvite() {
   if (!invitePlace) return;
+  const before = document.getElementById(invitePlace === "card" ? "log" : "composer");
+  if (!before) return;
+  const at = document.createElement("section");
+  at.id = "agentInvite";
+  at.hidden = true;
+  at.setAttribute("aria-label", "Bring your agent");
   at.dataset.place = invitePlace;
-  if (invitePlace === "card") document.getElementById("log")?.before(at);
+  before.before(at);
   effect(() => { at.hidden = !offer.value; });
   render(<Invitation place={invitePlace} />, at);
 }
