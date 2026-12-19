@@ -1,0 +1,43 @@
+name: D-90 pinned browser integration
+on:
+  push:
+    branches: [codex/d90-browser-integration-acceptance]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [390, 1280]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build pinned frontend only
+        run: |
+          test -z "$(git diff --name-only 26f7dc5a12d74fef917f0b25f8f9cc5bb94205c3 HEAD -- connector home src web docs)"
+          git worktree add --detach "$RUNNER_TEMP/screens" f89e6122d5da5f41bca9a995ace1cd3355166e79
+          cd "$RUNNER_TEMP/screens"
+          npm install --no-audit --no-fund
+          npm run build:page
+          npm run build:home
+      - name: Walk the unmodified screens through the pinned handlers
+        env:
+          D90_WIDTH: ${{ matrix.width }}
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          CHROME="$PWD/chrome-here" D90_UI_DIR="$RUNNER_TEMP/screens" D90_EVIDENCE="$PWD/evidence"             node --import ./test/register.mjs --test test/d90-owner-consent-proof.test.mjs
+          test -s evidence/integration.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-${{ matrix.width }}
+          path: evidence

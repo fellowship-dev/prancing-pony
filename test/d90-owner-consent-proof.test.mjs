@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import test from "node:test";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
-import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
+import { homeServiceFixture, origin as defaultOrigin } from "./fixtures/home-service.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
 import { namespace, OWNER, readThroughTheFence, worker } from "./inn.mjs";
-import { approve, CALLBACK, CLAUDE, innThatSignsIn, knock, pkce, whatThePageWasTold } from "./sign-in.mjs";
+const browserFetch = globalThis.fetch;
+const { approve, CALLBACK, CLAUDE, innThatSignsIn, knock, pkce, whatThePageWasTold } = await import("./sign-in.mjs");
+const origin = process.env.D90_UI_DIR ? "https://app.pony.test" : defaultOrigin;
 
 test("D-90 proof: separate room consent, exact readback, stored reply, revoke and disconnect", async (t) => {
-  const { edge, call, signIn } = homeServiceFixture();
+  const { edge, call, signIn } = homeServiceFixture({ origin });
   const east = await innThatSignsIn({ OAUTH_WING: "true" });
   const west = await innThatSignsIn({ OAUTH_WING: "true" });
   const eastOrigin = "https://brightwater-east.pony.test";
@@ -35,6 +37,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const store = edge.DIRECTORY.get("directory");
   t.mock.method(globalThis, "fetch", async (address) => {
+    if (process.env.D90_UI_DIR && /^http:\/\/127\.0\.0\.1:\d+\/json$/.test(String(address))) return browserFetch(address);
     if (String(address) === codexClient) return Response.json(codexMetadata);
     if (String(address) === CLAUDE) return Response.json({ client_id: CLAUDE, client_name: "Fixture standalone", redirect_uris: [CALLBACK] });
     assert.equal(String(address), doc, "only synthetic client documents may be fetched");
@@ -107,6 +110,24 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     assert.equal((await send(manages, { cookie })).status, 404);
     assert.equal((await action("connect", "east", cookie)).status, 404);
     assert.equal((await action("revoke", "east", cookie)).status, 404);
+  }
+
+  if (process.env.D90_UI_DIR) {
+    const { assetsFrom } = await import("./inn.mjs");
+    const { join } = await import("node:path");
+    const { walkD90Integration } = await import("./walk-d90-integration.mjs");
+    edge.HOME_ASSETS = assetsFrom(join(process.env.D90_UI_DIR, "connector/site"));
+    edge.HOME_SIGNUP_ONLY = "true";
+    const fixture = east.env;
+    fixture.ASSETS = assetsFrom(join(process.env.D90_UI_DIR, "site"));
+    fixture.SOCKETS = "false";
+    await east.call("POST", "/api/rooms", OWNER, { name: "side-room", visibility: "private" });
+    const { data: { key } } = await east.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable", "side-room"] });
+    const { data: member } = await east.call("POST", "/api/hello", key, { name: "fixture-owner" });
+    const seed = await east.call("POST", "/api/rooms/stable/messages", key, { as: member.as, body: "D-90: the blue lantern is lit." });
+    assert.equal(seed.status, 201);
+    await walkD90Integration({ edge, origin, east, eastOrigin, west, westOrigin, session, installation, memberKey: key, tool, data, inventory });
+    return;
   }
 
   async function openApproval(workspace, at, inn) {
