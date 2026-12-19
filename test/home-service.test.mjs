@@ -532,6 +532,8 @@ test("verified Home starts two independent OAuth installs without any team works
     assert.equal((await call("account/logout", ownerBrowser.cookie, {})).status, 204);
     const nextOwner = await signIn("bob@example.test", "203.0.113.45");
     const nextBrowser = nextOwner.cookie + "; " + browser;
+    const workspaceList = async () => JSON.parse((await tool(access, "list_workspaces", {})).content[0].text).workspaces.map(({ id }) => id);
+    assert.deepEqual(await workspaceList(), ["home", "team"], "Home logout does not change runtime grants");
     const managementVisibility = [];
     for (const cookie of [browser, nextBrowser, nextBrowser]) {
       const manager = await send(manageTeam, { cookie });
@@ -541,12 +543,21 @@ test("verified Home starts two independent OAuth installs without any team works
       const revoke = await send("/workspaces/revoke", { cookie, headers: { origin },
         body: new URLSearchParams({ installation, workspace: "team" }) });
       assert.equal(revoke.status, 404);
+      assert.equal((await startTeam(cookie)).status, 400);
     }
+    assert.deepEqual(await workspaceList(), ["home", "team"], "refused browser actions preserve runtime listing");
+    assert.equal((await tool(access, "hello", { workspace: "team" }))._meta.nick, "team-agent");
     assert.equal((await call("account/logout", nextBrowser, {})).status, 204);
     alice = await signIn("alice@example.test", "203.0.113.46");
     ownerBrowser = { cookie: alice.cookie + "; " + browser };
     assert.equal((await (await send(manageTeam, { cookie: ownerBrowser.cookie })).text()).includes("team-agent"), true);
     assert.deepEqual(managementVisibility, [false, false, false], "signed-out, account B, and account B reload must hide A's linked identity");
+    assert.match(await (await send("/workspaces", { cookie: ownerBrowser.cookie })).text(), new RegExp(installation));
+    const revoke = await send("/workspaces/revoke", { cookie: ownerBrowser.cookie, headers: { origin },
+      body: new URLSearchParams({ installation, workspace: "team" }) });
+    assert.equal(revoke.status, 303);
+    assert.deepEqual(await workspaceList(), ["home"]);
+    assert.equal((await tool(access, "hello", { workspace: "team" })).isError, true);
   });
 
   const choose = async (state) => {

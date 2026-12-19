@@ -668,6 +668,7 @@ test("verified Home consent links an existing connector without sharing its team
   const { start, finish } = sharedApproval(east, west, fixture);
   const first = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-first" });
   const second = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-second" });
+  const standalone = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-standalone" });
   const letters = [];
   const home = makeEnv({
     HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: APP, HOME_ACCOUNT_KEY: "56".repeat(32),
@@ -698,6 +699,14 @@ test("verified Home consent links an existing connector without sharing its team
   const alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
   const combined = (session, app) => session + "; " + app.cookie;
+  const standalonePage = await fixture.call("/workspaces?installation=" + standalone.installation, { cookie: standalone.cookie });
+  assert.equal(standalonePage.status, 200);
+  assert.match(await standalonePage.text(), /team-standalone/);
+  assert.deepEqual(JSON.parse(output(await fixture.tool(standalone.token, "list_workspaces"))).workspaces.map(({ id }) => id), ["west"]);
+  assert.equal((await fixture.browserPost("/workspaces/revoke", standalone.cookie, {
+    installation: standalone.installation, workspace: "west",
+  })).status, 303);
+  assert.deepEqual(JSON.parse(output(await fixture.tool(standalone.token, "list_workspaces"))).workspaces, []);
   const prepare = (session, app, name) => post(combined(session, app), "agents/prepare", {
     installation: app.installation, name, runtime: "other",
   });
@@ -783,7 +792,7 @@ test("verified Home consent links an existing connector without sharing its team
   assert.equal(JSON.parse(output(await fixture.tool(first.token, "hello", { workspace: "home" }))).nick, agent.id);
   home.DIRECTORY.wakesAs(home.DIRECTORY.get("directory").constructor);
   assert.match(output(await fixture.tool(first.token, "read", { workspace: "home", room })), /Private reply/);
-  assert.equal((await fixture.browserPost("/workspaces/revoke", first.cookie, {
+  assert.equal((await fixture.browserPost("/workspaces/revoke", combined(alice, first), {
     installation: first.installation, workspace: "west",
   })).status, 303);
   assert.equal((await fixture.tool(first.token, "hello", { workspace: "west" })).isError, true);
