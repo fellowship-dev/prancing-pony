@@ -1,0 +1,41 @@
+name: D-90 configured-origin browser proof
+on:
+  push:
+    branches: [codex/d90-integrated-origin-proof]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [390, 1280]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the integrated proof
+        run: |
+          npm install --no-audit --no-fund
+          npm run build:page
+          npm run build:home
+      - name: Walk the actual room and connector handlers
+        env:
+          D90_WIDTH: ${{ matrix.width }}
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          CHROME="$PWD/chrome-here" D90_UI_DIR="$PWD" D90_EVIDENCE="$PWD/evidence" \
+            node --import ./test/register.mjs --test test/d90-owner-consent-proof.test.mjs
+          test -s evidence/integration.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-${{ matrix.width }}
+          path: evidence

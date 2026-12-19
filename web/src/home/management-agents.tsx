@@ -1,13 +1,14 @@
 import { useEffect, useState } from "preact/hooks";
-import { HomeAgents, type AgentAttempt, type AgentSetup, type OwnedAgent } from "./agents.tsx";
+import { HomeAgents, verifiedWorkspace, type AgentAttempt, type AgentSetup, type BringStep, type OwnedAgent, type WorkspaceApproval } from "./agents.tsx";
 import { codexConnection } from "./codex-setup.ts";
+import { agentDestination } from "./home.tsx";
 import { AccountWorkspaces } from "./workspaces.tsx";
 
 const connectionEndpoint = "/workspaces/agents";
 const workspace = { id: "home", name: "Pony account" };
 
 type Progress = { id: string; app: string; name: string; phase: "approval" | "approved" | "denied" | "expired" | "managed" };
-type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean };
+type Connection = { installation: string; name: string; app: string; status: string; canDisconnect: boolean; workspaces?: WorkspaceApproval[] };
 type Inventory = { connections: Connection[]; setup: Progress | null };
 type View = { runtime: "codex" | "other"; previous: string } | "picker" | "list";
 
@@ -21,6 +22,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   const [unavailable, setUnavailable] = useState(false);
   const [revision, setRevision] = useState(0);
   const codex = typeof view === "object" && view.runtime === "codex";
+  const [bringTo] = useState(agentDestination);
 
   useEffect(() => {
     const active = new AbortController();
@@ -83,10 +85,30 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
       };
   const agents: OwnedAgent[] = (inventory?.connections ?? []).map((connection) => ({
     id: connection.installation, name: connection.name, runtime: "codex",
-    managementStatus: connection.status, canDisconnect: connection.canDisconnect,
+    managementStatus: connection.status, canDisconnect: connection.canDisconnect, ...(connection.workspaces ? { workspaces: connection.workspaces } : {}),
     grants: [{ id: "home-management", workspace, status: connection.status === "Connected" ? "connected"
       : connection.status === "Disconnected" ? "disconnected" : "waiting-for-check-in", permissions: [] }],
   }));
+
+  function bringStep({ id }: { id: string; name: string }): BringStep | null {
+    const connections = inventory?.connections ?? [];
+    const connection = connections.find(({ installation }) => installation === id);
+    if (!bringTo || !connection) return null;
+    const origin = new URL(bringTo.back).origin;
+    const known = !!connection.workspaces && !!bringTo.workspaceId;
+    const match = known ? connection.workspaces?.find((workspace) => workspace.id === bringTo.workspaceId && workspace.origin === origin) ?? null : null;
+    const approval = match && verifiedWorkspace(match) ? match : null;
+    return {
+      href: "/workspaces?" + new URLSearchParams({ installation: connection.installation, ...(bringTo.workspaceId ? { workspace: bringTo.workspaceId } : {}) }),
+      supported: known,
+      known,
+      match,
+      unverified: !!match && !approval,
+      joined: !!approval,
+      inRoom: !!approval?.rooms.includes(bringTo.room),
+      sameName: !!connection.workspaces?.some((workspace) => workspace !== match && workspace.name === bringTo.workspace),
+    };
+  }
 
   async function disconnect({ agentId }: { agentId: string }) {
     const answer = await fetch(connectionEndpoint, {
@@ -98,8 +120,9 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   }
 
   return <>
-    <HomeAgents agents={agents} setup={setup} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
+    <HomeAgents agents={agents} setup={setup} bringTo={bringTo} bringStep={bringStep} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
       {...(unavailable ? { retryInventory: () => setRevision((value) => value + 1) } : {})}
+      recheckWorkspaces={() => setRevision((value) => value + 1)}
       onAddAgent={() => show("picker")} onCloseSetup={() => show("list")}
       onChooseRuntime={(runtime) => {
         if (runtime === "codex") tryCodex();

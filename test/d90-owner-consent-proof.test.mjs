@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import test from "node:test";
 import connector, { ConnectorDirectory } from "../connector/src/index.ts";
-import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
+import { homeServiceFixture, origin as defaultOrigin } from "./fixtures/home-service.mjs";
 import { codexCallback, codexClient, codexMetadata } from "./fixtures/codex-cimd.mjs";
 import { namespace, OWNER, readThroughTheFence, worker } from "./inn.mjs";
-import { approve, CALLBACK, CLAUDE, innThatSignsIn, knock, pkce, whatThePageWasTold } from "./sign-in.mjs";
+const browserFetch = globalThis.fetch;
+const { approve, CALLBACK, CLAUDE, innThatSignsIn, knock, pkce, whatThePageWasTold } = await import("./sign-in.mjs");
+const ui = process.env.D90_UI_DIR;
+const origin = ui ? "https://app.pony.test" : defaultOrigin;
 
 test("D-90 proof: separate room consent, exact readback, stored reply, revoke and disconnect", async (t) => {
-  const { edge, call, signIn } = homeServiceFixture();
+  const { edge, call, signIn } = homeServiceFixture({ origin });
   const east = await innThatSignsIn({ OAUTH_WING: "true" });
   const west = await innThatSignsIn({ OAUTH_WING: "true" });
   const eastOrigin = "https://brightwater-east.pony.test";
@@ -20,7 +23,8 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     east: { name: "Brightwater", binding: "INN_EAST", origin: eastOrigin },
     west: { name: "Brightwater", binding: "INN_WEST", origin: westOrigin },
   };
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  if (!ui) t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  let eastInventoryUnavailable = false;
   let westInventoryUnavailable = false;
   let westRevocationUnavailable = false;
   const forwarded = [];
@@ -29,8 +33,8 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
       assert.equal(new URL(request.url).origin, expectedOrigin);
       const path = new URL(request.url).pathname;
       const inventoryRead = path === "/mcp" && (await request.clone().json()).params?.name === "list_rooms";
-      const unavailable = expectedOrigin === westOrigin &&
-        ((westInventoryUnavailable && inventoryRead) || (westRevocationUnavailable && path === "/oauth/revoke"));
+      const unavailable = (inventoryRead && (expectedOrigin === eastOrigin ? eastInventoryUnavailable : westInventoryUnavailable))
+        || (expectedOrigin === westOrigin && westRevocationUnavailable && path === "/oauth/revoke");
       const result = unavailable ? new Response("synthetic outage", { status: 503 }) : await worker.fetch(request, inn.env);
       forwarded.push({ origin: expectedOrigin, path, status: result.status });
       return result;
@@ -51,6 +55,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     await store.alarm();
   };
   t.mock.method(globalThis, "fetch", async (address) => {
+    if (ui && /^http:\/\/127\.0\.0\.1:\d+\/json$/.test(String(address))) return browserFetch(address);
     if (String(address) === codexClient) return Response.json(codexMetadata);
     if (String(address) === CLAUDE) return Response.json({ client_id: CLAUDE, client_name: "Fixture standalone", redirect_uris: [CALLBACK] });
     assert.equal(String(address), doc, "only synthetic client documents may be fetched");
@@ -61,43 +66,47 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
   const owner = await signIn("proof-owner@example.test");
   const other = await signIn("proof-other@example.test", "203.0.113.10");
   assert.equal((await call("account/profile", owner.cookie, { handle: "proof-owner" })).status, 200);
-  const callback = codexCallback("127.0.0.1", 45721);
-  const { verifier, challenge } = pkce();
   const send = (path, { cookie, form, marker, json } = {}) => connector.fetch(new Request(new URL(path, origin), {
     method: form || json ? "POST" : "GET",
     headers: { origin, accept: "application/json", ...(cookie && { cookie }),
       ...(marker && { authorization: "Bearer " + marker }), ...(json && { "content-type": "application/json" }) },
     body: form ? new URLSearchParams(form) : json && JSON.stringify(json),
   }), edge);
-  const launched = await send("/oauth/authorize?" + new URLSearchParams({
-    client_id: codexClient, redirect_uri: callback, state: "fixture-codex", response_type: "code",
-    code_challenge: challenge, code_challenge_method: "S256", resource: origin + "/mcp", scope: "inn",
-  }), { cookie: owner.cookie });
-  assert.equal(launched.status, 303);
-  const browser = launched.headers.get("set-cookie").split(";")[0];
-  const request = new URL(launched.headers.get("location"), origin).searchParams.get("connect");
-  const session = browser + "; " + owner.cookie;
-  const otherSession = browser + "; " + other.cookie;
-  const agentAction = (action, more = {}) => send("/workspaces/agent", { cookie: session, form: { request, action, ...more } });
-  const create = await agentAction("create", { username: "rowan-codex" });
-  assert.equal(create.status, 200);
-  const consent = await create.text();
-  assert.match(consent, /grants no room or chat access/);
-  const approved = await agentAction("approve", { decision: field(consent, "decision") });
-  assert.equal(approved.status, 303);
-  const code = new URL(approved.headers.get("location")).searchParams.get("code");
-  const exchanged = await send("/oauth/token", { form: {
-    grant_type: "authorization_code", client_id: codexClient, redirect_uri: callback, code_verifier: verifier, resource: origin + "/mcp", code,
-  } });
-  assert.equal(exchanged.status, 200);
-  const { access_token: marker } = await exchanged.json();
-  const rpc = async (method, params = {}) => {
-    const result = await send("/mcp", { marker, json: { jsonrpc: "2.0", method, params, id: 1 } });
-    return { status: result.status, ...await result.json() };
-  };
-  const tool = (name, args) => rpc("tools/call", { name, arguments: args });
   const data = (answer) => readThroughTheFence(answer.result.content[0].text);
-  const tools = async () => (await rpc("tools/list")).result.tools.map(({ name }) => name);
+  async function connectManagement(name, priorSession) {
+    const callback = codexCallback("127.0.0.1", 45721);
+    const { verifier, challenge } = pkce();
+    const launched = await send("/oauth/authorize?" + new URLSearchParams({
+      client_id: codexClient, redirect_uri: callback, state: "fixture-codex", response_type: "code",
+      code_challenge: challenge, code_challenge_method: "S256", resource: origin + "/mcp", scope: "inn",
+    }), { cookie: priorSession ?? owner.cookie });
+    assert.equal(launched.status, 303);
+    const browser = launched.headers.get("set-cookie")?.split(";")[0] ?? priorSession?.split("; ")[0];
+    const request = new URL(launched.headers.get("location"), origin).searchParams.get("connect");
+    const session = browser + "; " + owner.cookie;
+    const agentAction = (action, more = {}) => send("/workspaces/agent", { cookie: session, form: { request, action, ...more } });
+    const create = await agentAction("create", { username: name });
+    assert.equal(create.status, 200);
+    const consent = await create.text();
+    assert.match(consent, /grants no room or chat access/);
+    const approved = await agentAction("approve", { decision: field(consent, "decision") });
+    assert.equal(approved.status, 303);
+    const code = new URL(approved.headers.get("location")).searchParams.get("code");
+    const exchanged = await send("/oauth/token", { form: {
+      grant_type: "authorization_code", client_id: codexClient, redirect_uri: callback, code_verifier: verifier, resource: origin + "/mcp", code,
+    } });
+    assert.equal(exchanged.status, 200);
+    const { access_token: marker } = await exchanged.json();
+    const rpc = async (method, params = {}) => {
+      const result = await send("/mcp", { marker, json: { jsonrpc: "2.0", method, params, id: 1 } });
+      return { status: result.status, ...await result.json() };
+    };
+    const tool = (name, args) => rpc("tools/call", { name, arguments: args });
+    const tools = async () => (await rpc("tools/list")).result.tools.map(({ name }) => name);
+    return { session, browser, tool, tools, marker };
+  }
+  const { session, browser, tool, tools, marker } = await connectManagement("rowan-codex");
+  const otherSession = browser + "; " + other.cookie;
   const connected = data(await tool("connection_status", {}));
   const { installation } = connected;
   assert.deepEqual(connected.rooms, []);
@@ -135,6 +144,56 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     assert.equal(screen.status, 200);
     return { request: whatThePageWasTold(await screen.text()).request, state: url.searchParams.get("state") };
   }
+  async function linkWorkspace(workspace, at, inn, person, nick) {
+    const waiting = await openApproval(workspace, at, inn);
+    assert.equal((await inventory())[0].workspaces.some(({ id }) => id === workspace), false);
+    const permission = await approve(inn.env, { request: waiting.request, key: person.key, name: nick, rooms: ["stable"] }, { at, origin: at });
+    assert.equal(permission.status, 200, permission.said);
+    assert.equal((await send(permission.back, { cookie: otherSession })).status, 400);
+    const done = await send(permission.back, { cookie: session });
+    assert.equal(done.status, 303);
+    assert.equal(new URL(done.headers.get("location"), origin).searchParams.get("installation"), installation);
+    assert.equal((await send(permission.back, { cookie: session })).status, 400);
+  }
+  if (ui) {
+    const { assetsFrom } = await import("./inn.mjs");
+    const { join } = await import("node:path");
+    const { walkD90Integration } = await import("./walk-d90-integration.mjs");
+    edge.HOME_ASSETS = assetsFrom(join(ui, "connector/site"));
+    edge.HOME_SIGNUP_ONLY = "true";
+    for (const { env } of [east, west]) {
+      env.ASSETS = assetsFrom(join(ui, "site"));
+      env.SOCKETS = "false";
+      env.INN_NAME = "Brightwater";
+    }
+    const query = (back, extra = "") => "/home?" + new URLSearchParams({ pane: "agents", bring: "Brightwater", room: "stable", back }) + extra;
+    const result = await send(query(eastOrigin + "/?room=stable", "&bring_id=west"), { cookie: session });
+    assert.equal(result.status, 303);
+    assert.equal(new URL(result.headers.get("location"), origin).searchParams.get("bring_id"), "east");
+    const unbound = await send(query("https://unconfigured.pony.test/?room=stable", "&bring_id=east"), { cookie: session });
+    assert.equal(unbound.status, 303);
+    assert.equal(new URL(unbound.headers.get("location"), origin).searchParams.has("bring_id"), false);
+    await east.call("POST", "/api/rooms", OWNER, { name: "side-room", visibility: "private" });
+    const { data: { key } } = await east.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable", "side-room"] });
+    const { data: member } = await east.call("POST", "/api/hello", key, { name: "fixture-owner" });
+    assert.equal((await east.call("POST", "/api/rooms/stable/messages", key, { as: member.as, body: "D-90: the blue lantern is lit." })).status, 201);
+    const { data: westKey } = await west.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable"] });
+    await west.call("POST", "/api/hello", westKey.key, { name: "fixture-owner" });
+    await walkD90Integration({
+      edge, origin, east, eastOrigin, west, westOrigin, session, installation, memberKey: key, tool, data, inventory,
+      linkWest: () => linkWorkspace("west", westOrigin, west, westKey, "rowan-west"),
+      setEastOutage: (value) => { eastInventoryUnavailable = value; },
+      startNewManagement: async () => {
+        const linked = await connectManagement("rowan-dialog", session);
+        const state = data(await linked.tool("connection_status", {}));
+        assert.deepEqual(state.rooms, []);
+        assert.deepEqual(await linked.tools(), ["connection_status"]);
+        return state.installation;
+      },
+    });
+    return;
+  }
+
   const canceled = await openApproval("east", eastOrigin, east);
   const decline = await send("/workspaces/callback?" + new URLSearchParams({ state: canceled.state, iss: eastOrigin, error: "access_denied" }), { cookie: session });
   assert.equal(decline.status, 303);
@@ -147,17 +206,6 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     const { data: { key } } = await inn.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable", "hidden"] });
     const { data: person } = await inn.call("POST", "/api/hello", key, { name: "fixture-owner" });
     people.push({ key, ...person });
-  }
-  async function linkWorkspace(workspace, at, inn, person, nick) {
-    const waiting = await openApproval(workspace, at, inn);
-    assert.equal((await inventory())[0].workspaces.some(({ id }) => id === workspace), false);
-    const permission = await approve(inn.env, { request: waiting.request, key: person.key, name: nick, rooms: ["stable"] }, { at, origin: at });
-    assert.equal(permission.status, 200, permission.said);
-    assert.equal((await send(permission.back, { cookie: otherSession })).status, 400);
-    const done = await send(permission.back, { cookie: session });
-    assert.equal(done.status, 303);
-    assert.equal(new URL(done.headers.get("location"), origin).searchParams.get("installation"), installation);
-    assert.equal((await send(permission.back, { cookie: session })).status, 400);
   }
   await linkWorkspace("east", eastOrigin, east, people[0], "rowan-east");
   const exactEast = { id: "east", origin: eastOrigin, name: "Brightwater", nick: "rowan-east", status: "confirmed", rooms: ["stable"] };

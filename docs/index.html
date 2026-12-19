@@ -65,6 +65,7 @@
     <button id="pill" hidden></button>
     <div id="status" hidden></div>
     <div id="replying" hidden><span></span><button class="icon" type="button" id="replyOff" aria-label="Stop replying" style="display:flex;width:28px;height:28px"><svg viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button></div>
+    <section id="agentInvite" hidden aria-label="Bring your agent"></section>
     <form id="composer" data-rows="1"></form>
     <div id="archivedBar" hidden><span>This room is archived. It can be read, and takes nothing new until a moderator or the innkeeper brings it back.</span><button type="button" id="bringBack" hidden>Bring it back</button></div>
     <div id="dmShut" hidden><span></span></div>
@@ -118,7 +119,7 @@
 <div id="sheet" hidden role="dialog" aria-modal="true"></div>
 
 <script type="module">
-import { agentConnectorAt, answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheMenus, answerInTheRooms, answerOnThePhone, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, copyOut, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, heard, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, landOnList, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerTheDoor, offerTools, onPhone, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLine, showLines, showMe, showMenu, showRooms, showView, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint, welcomeKeeper } from "/app/main.js";
+import { agentConnectorAt, answerAtTheDoor, answerInTheComposer, answerInTheLog, answerInTheMenus, answerInTheRooms, answerOnThePhone, answerOnTheRail, applyReaction, archived, archivedHere, archivedWord, bareName, bridge, busy, carryOver, changeLine, checkInns, clearComposer, clearLog, copyOut, current, drawInns, dropDoor, el, findInLog, focusBox, forgetEveryInn, forgetKept, forgetNotes, forgetRoom, headRoom, heard, hideDoor, holdRooms, hostOf, INNS_CHECKED_EVERY_MS, innAt, innFromPush, innHere, innsKept, innToOpen, isArchiveOpen, jobAddress, jobNamedIn, keepDoor, keepInn, keepName, keepPinned, keepRedeemed, keepRoom, keepSeen, keptDoor, landOnList, lineAt, LineText, Link, listRooms, LOGO_TYPES, logoRefusal, logoUnfit, markRooms, mentioned, missOne, nameAt, newMark, noteAnswer, Notices, offerAgentInvite, offerTheDoor, offerTools, onPhone, onTheList, people, pinned, pointsByTouch, pushScopeOf, quoteOf, recognise, roomAt, rooms, sameDoor, seenAt, showDoor, showInvitation, showLine, showLines, showMe, showMenu, showRooms, showView, splashed, startLine, store, tabTitle, takeBack, tell, toBottom, unmark, unread, upgradeToInns, wearTint, welcomeKeeper } from "/app/main.js";
 const $ = (id) => document.getElementById(id);
 const touch = pointsByTouch();
 
@@ -339,7 +340,7 @@ async function open(known, landIn = []) {
   if (stale()) return;
   if (!asked && !landIn.length) landOnList();
   if (toOpen && asked === toOpen.name && askedJob()) openWork(askedJob());
-  forgetAsked("room", "job");
+  forgetAsked("room", "job", "brought");
   timers.push(setInterval(checkUnread, 20000), setInterval(loadPeople, 30000), setInterval(refreshRooms, ROOMS_REFRESHED_EVERY_MS), setInterval(checkInns, INNS_CHECKED_EVERY_MS));
   checkUnread(); checkInns();
 }
@@ -525,6 +526,7 @@ async function openRoom(name) {
   const room = rooms.value.find((r) => r.name === name) || archived.value.find((r) => r.name === name) || { name, topic: "" };
   archivedHere.value = !!room.archived; dmShut = whyDmTakesNothing(room);
   headRoom(room);
+  offerAgentInvite({ base, workspace: inn ? inn.name : "", room: name, guest, quiet: !!room.dm || !!room.archived });
   $("workBtn").hidden = !!room.dm; $("leaveDmBtn").hidden = !isGroupDm(room);
   $("closeBtn").hidden = !owner;
   noteAnswer.value = null; noteUnread = false; noteReadIn = null; replyTo(null); showWhetherArchived(); loadNote(name);

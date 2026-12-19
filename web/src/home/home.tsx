@@ -5,6 +5,39 @@ import type { Shape } from "../shapes.ts";
 const startWorkspaceUrl = "https://prancingpony.chat/start";
 const hostedHomeOrigin = "https://app.prancingpony.chat";
 export const myAgentsUrl = hostedHomeOrigin + "/home?pane=agents";
+export const homeUrl = hostedHomeOrigin + "/home";
+
+export interface AgentDestination {
+  workspace: string;
+  workspaceId?: string;
+  room: string;
+  back: string;
+}
+
+export function myAgentsFor({ workspace, workspaceId, room, back }: AgentDestination): string {
+  return myAgentsUrl + "&" + new URLSearchParams({ bring: workspace, ...(workspaceId ? { bring_id: workspaceId } : {}), room, back });
+}
+
+export function agentDestination(search = location.search): AgentDestination | null {
+  const asked = new URLSearchParams(search);
+  const workspace = asked.get("bring")?.trim() ?? "", room = asked.get("room")?.trim() ?? "", back = asked.get("back") ?? "";
+  const workspaceId = asked.get("bring_id") ?? "";
+  if (!workspace || !room || workspace.length > 80 || room.length > 80) return null;
+  try {
+    const url = new URL(back);
+    if (url.protocol !== "https:" || url.searchParams.get("room") !== room) return null;
+    url.searchParams.delete("brought");
+    return { workspace, ...(/^[a-z0-9][a-z0-9-]{0,39}$/.test(workspaceId) ? { workspaceId } : {}), room, back: url.href };
+  } catch {
+    return null;
+  }
+}
+
+export function broughtBack({ back }: AgentDestination): string {
+  const url = new URL(back);
+  url.searchParams.set("brought", "1");
+  return url.href;
+}
 
 export type HomeSection = "chats" | "friends" | "agents";
 

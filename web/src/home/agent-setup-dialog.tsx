@@ -3,6 +3,7 @@ import { Glyph } from "../glyph.tsx";
 import { AsyncAction } from "./async-action.tsx";
 import { RuntimePicker, runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
 import type { AgentSetup, HomeAgentsProps } from "./agents.tsx";
+import { broughtBack } from "./home.tsx";
 
 const copyLabels = {
   codex: "Copy Codex command",
@@ -80,7 +81,33 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
       <button type="button" class="pony-button" data-kind="ghost" onClick={() => actions.onAddSecondRuntime(target)}>Connect a second runtime</button>
     </div>
   </>;
-  if (progress.phase === "managed") return <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex.</p>;
+  const bringTo = actions.bringTo;
+  const step = bringTo && actions.bringStep?.(attempt.agent);
+  if (progress.phase === "managed") return !bringTo || !step
+    ? <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex.</p>
+    : step.joined && step.inRoom ? <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{bringTo.workspace} approved {attempt.agent.name}, with #{bringTo.room} among its rooms.</p>
+      <a class="pony-button" data-kind="primary" href={broughtBack(bringTo)}>Back to #{bringTo.room}</a>
+      <p>Mention @{attempt.agent.name} there. Its reply appears in the room.</p>
+    </> : step.joined ? <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{bringTo.workspace} approved {attempt.agent.name}. #{bringTo.room} is not among its rooms yet.</p>
+      <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a>
+      <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
+    </> : step.unverified ? <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex. Codex can manage it on your Pony account.</p>
+      <p>Couldn’t verify access to {bringTo.workspace}, {new URL(bringTo.back).host}.</p>
+      {actions.recheckWorkspaces && <button type="button" class="pony-button" data-kind="primary" onClick={actions.recheckWorkspaces}>Try again</button>}
+      <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room}</a></p>
+    </> : !step.supported ? <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex. Codex can manage it on your Pony account.</p>
+      <p>Workspace access is not available yet.</p>
+      <a class="pony-button" data-kind="primary" href={bringTo.back}>Back to #{bringTo.room}</a>
+    </> : <>
+      <p class="agent-setup-status" role="status"><Glyph shape="check" />{attempt.agent.name} is connected to Codex. Codex can manage it on your Pony account.</p>
+      <p>{step.known && <strong>{attempt.agent.name} is not in {step.sameName ? `this ${bringTo.workspace}, ${new URL(bringTo.back).host},` : bringTo.workspace} yet. </strong>}{bringTo.workspace} asks for its own approval, in a new tab.</p>
+      <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Let {attempt.agent.name} into {bringTo.workspace}</a>
+      <p><a class="pony-link" href={bringTo.back}>Back to #{bringTo.room} without it</a></p>
+    </>;
   if (progress.phase === "checked-in") return <>
     <p class="agent-setup-status" role="status"><Glyph shape="check" />
       {actions.chatReady ? "Waiting for your agent to reply…" : "Your agent is ready to chat."}
@@ -90,7 +117,10 @@ function Activation({ setup, actions }: { setup: SetupView; actions: HomeAgentsP
   </>;
   if (progress.phase === "approved") return <p role="status">Approval saved. Return to {runtime} to finish connecting.</p>;
   const readyToApprove = progress.phase === "approval";
-  if (readyToApprove && actions.approvalInRuntime) return <p role="status">Review access in the browser tab opened by {runtime}.</p>;
+  if (readyToApprove && actions.approvalInRuntime) return bringTo ? <>
+    <p>{runtime} opens a page that asks to let it manage <strong>{attempt.agent.name}</strong> on your Pony account.</p>
+    <p role="status">This does not let {attempt.agent.name} into {bringTo.workspace}. That is the next step, with its own approval.</p>
+  </> : <p role="status">Review access in the browser tab opened by {runtime}.</p>;
   if (progress.phase === "expired" && setup.existingAgent) return <>
     <p role="status">This setup has expired. Start a new setup, then open {runtime} to request approval in this browser.</p>
     <AsyncAction attemptId={attempt.id} primary label="Start a new setup"

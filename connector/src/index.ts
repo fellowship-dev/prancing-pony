@@ -559,6 +559,25 @@ async function serveHome(request: Request, env: ConnectorEnv, url: URL): Promise
     return new Response(null, { status: 405, headers: { ...PRIVATE, allow: "GET, HEAD" } });
   }
   const shell = url.pathname === "/home";
+  if (shell && env.D90_OWNER_PROOF && url.searchParams.get("pane") === "agents" && url.searchParams.has("bring")) {
+    const back = URL.parse(saidOnceIn(url.searchParams, "back"));
+    const room = saidOnceIn(url.searchParams, "room");
+    const configured = back && !back.username && !back.password && back.pathname === "/" &&
+      room && saidOnceIn(back.searchParams, "room") === room
+      ? workspaces(env).find(({ origin }) => origin === back.origin)
+      : undefined;
+    const canonical = new URLSearchParams(url.searchParams);
+    canonical.delete("bring_id");
+    if (configured) {
+      canonical.set("bring", configured.name);
+      canonical.set("bring_id", configured.id);
+    }
+    const suppliedIds = url.searchParams.getAll("bring_id");
+    if (canonical.get("bring") !== url.searchParams.get("bring") ||
+        suppliedIds.length !== (configured ? 1 : 0) || (configured && suppliedIds[0] !== configured.id)) {
+      return redirect(url.pathname + "?" + canonical);
+    }
+  }
   const asset = new URL(shell ? "/home.html" : url.pathname, url.origin);
   try {
     const response = await env.HOME_ASSETS.fetch(new Request(asset, { method: request.method }));

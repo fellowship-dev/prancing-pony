@@ -4,10 +4,11 @@ import { HomeBrowserService, HomeAccountDirectory } from "../../home/worker.ts";
 import { makeEnv, namespace } from "../inn.mjs";
 
 export const origin = "https://app.prancingpony.chat";
-const base = origin + "/api/home/";
 const cookieOf = (response) => response.headers.get("set-cookie").split(";")[0];
 
-export function homeServiceFixture() {
+export function homeServiceFixture({ origin: accountOrigin = origin } = {}) {
+  const origin = accountOrigin;
+  const base = origin + "/api/home/";
   const letters = [];
   const env = makeEnv({
     HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: origin, HOME_ACCOUNT_KEY: "21".repeat(32),

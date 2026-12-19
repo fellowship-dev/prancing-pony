@@ -1,8 +1,10 @@
 import type { Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Glyph } from "../glyph.tsx";
 import { AsyncAction } from "./async-action.tsx";
 import { AgentSetupDialog, Permissions } from "./agent-setup-dialog.tsx";
 import { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
+import { broughtBack, type AgentDestination } from "./home.tsx";
 export { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
 
 export interface AgentWorkspace {
@@ -28,7 +30,14 @@ export interface OwnedAgent {
   managementStatus?: string;
   canDisconnect?: boolean;
   grants: readonly AgentGrant[];
+  workspaces?: readonly WorkspaceApproval[];
 }
+
+export type WorkspaceApproval = {
+  id: string;
+  origin: string;
+  name: string;
+} & ({ status: "confirmed"; rooms: readonly string[] } | { status: "unverified"; rooms: null });
 
 export interface AgentAttempt {
   id: string;
@@ -103,6 +112,20 @@ export interface HomeAgentsProps {
   sendHello?: () => Promise<void>;
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
+  bringTo?: AgentDestination | null;
+  bringStep?(agent: { id: string; name: string }): BringStep | null;
+  recheckWorkspaces?: () => void;
+}
+
+export interface BringStep {
+  href: string;
+  supported: boolean;
+  known: boolean;
+  match: WorkspaceApproval | null;
+  unverified: boolean;
+  joined: boolean;
+  inRoom: boolean;
+  sameName: boolean;
 }
 
 const grantStatus = {
@@ -111,15 +134,51 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
+function BringAgent({ agent, bringTo, step }: { agent: OwnedAgent; bringTo: AgentDestination; step: BringStep | null }) {
+  if (!step) return null;
+  if (!step.supported) return <p>Workspace access is not available yet.</p>;
+  if (step.unverified || (step.joined && step.inRoom)) return null;
+  if (step.joined) return <a class="pony-link" href={step.href} target="_blank" rel="noopener">Review {bringTo.workspace} access</a>;
+  return <>
+    {step.known && <p>Not in {step.sameName ? `this ${bringTo.workspace}, ${new URL(bringTo.back).host},` : bringTo.workspace} yet.</p>}
+    <a class="pony-button" data-kind="primary" href={step.href} target="_blank" rel="noopener">Let {agent.name} into {bringTo.workspace}</a>
+  </>;
+}
+
+export function verifiedWorkspace(workspace: WorkspaceApproval): workspace is WorkspaceApproval & { status: "confirmed" } {
+  return workspace.status === "confirmed" && Array.isArray(workspace.rooms);
+}
+
+function WorkspaceAccess({ agent, bringTo, step, recheck }: { agent: OwnedAgent; bringTo: AgentDestination | null | undefined; step: BringStep | null; recheck: (() => void) | undefined }) {
+  if (!agent.workspaces && !bringTo) return null;
+  return (
+    <div class="home-agent-grant">
+      <h4>Workspace access</h4>
+      {agent.workspaces && (agent.workspaces.length ? <ul>
+        {agent.workspaces.map((workspace) => <li key={workspace.id + workspace.origin}>
+          {!verifiedWorkspace(workspace)
+            ? <p role="status">Couldn’t verify access to {workspace.name}, {new URL(workspace.origin).host}.</p>
+            : <p><Glyph shape="check" />{workspace.name}, {new URL(workspace.origin).host}: approved</p>}
+          {bringTo && step?.joined && workspace === step.match && <p>{step.inRoom ? `Can reach #${bringTo.room}` : `#${bringTo.room} is not among its rooms yet`}</p>}
+        </li>)}
+      </ul> : <p>No workspace has approved {agent.name}.</p>)}
+      {recheck && agent.workspaces?.some((workspace) => !verifiedWorkspace(workspace)) &&
+        <button type="button" class="pony-button" data-kind="ghost" onClick={recheck}>Check again</button>}
+      {bringTo && <BringAgent agent={agent} bringTo={bringTo} step={step} />}
+    </div>
+  );
+}
+
+function AgentList({ agents, bringTo, bringStep, recheckWorkspaces, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
   recoveryRef: Ref<HTMLButtonElement>;
 }) {
   return (
     <>
       {guidedSetup && <header class="home-agent-heading">
-        <h1>{!inventoryKnown ? "My Agents" : agents.length ? "Your agents" : "Connect your first agent"}</h1>
-        {inventoryKnown && !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>}
+        <h1>{bringTo ? `Bring an agent to ${bringTo.workspace}` : !inventoryKnown ? "My Agents" : agents.length ? "Your agents" : "Connect your first agent"}</h1>
+        {inventoryKnown && (bringTo ? <p>{agents.length ? `Choose an agent to let into ${bringTo.workspace}, or connect another.` : `Connect Codex, then let your agent into ${bringTo.workspace}: two approvals.`} Then go back to #{bringTo.room} and mention it.</p>
+          : !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>)}
       </header>}
       <button type="button" class="pony-button" data-kind="primary" ref={focusRef} disabled={loadingInventory} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
       {loadingInventory && !retryInventory && <p role="status">Loading agent connections…</p>}
@@ -134,7 +193,8 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
                 <h3>{agent.name}</h3>
                 <p>{runtimeNames[agent.runtime]}</p>
                 {chatId !== undefined && <button type="button" onClick={() => onOpenChat(chatId)}>Open chat</button>}
-                {agent.grants.length === 0 && <p>No workspace access</p>}
+                {agent.grants.length === 0 && !agent.workspaces && <p>No workspace access</p>}
+                <WorkspaceAccess agent={agent} bringTo={bringTo} step={bringStep?.(agent) ?? null} recheck={recheckWorkspaces} />
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };
@@ -144,7 +204,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
                       <li key={JSON.stringify([grant.workspace.id, grant.id])} class="home-agent-grant">
                         <h4>{management ? "Agent management" : grant.workspace.name}</h4>
                         <p>{management ? agent.managementStatus ?? grantStatus[grant.status] : grantStatus[grant.status]}</p>
-                        {!disconnected && (management ? <p>No room access</p> : <Permissions entries={grant.permissions} />)}
+                        {!disconnected && (management ? <p>Codex can manage {agent.name} on your Pony account. This alone lets it into no workspace or room.</p> : <Permissions entries={grant.permissions} />)}
                         {management && (disconnected || agent.canDisconnect === false) ? null : disconnected && agent.canReconnect === false ? <p>{disconnectedAgentHelp(agent)}</p> : <AsyncAction
                           label={management ? "Disconnect from Agent management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}
@@ -169,6 +229,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
           })}
         </ul>
       )}
+      {bringTo && <p><a class="pony-link" href={agents.some((agent) => { const step = bringStep?.(agent); return step?.joined && step.inRoom; }) ? broughtBack(bringTo) : bringTo.back}>Back to #{bringTo.room}</a></p>}
     </>
   );
 }
