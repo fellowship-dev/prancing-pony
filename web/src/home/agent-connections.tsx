@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { HomeAgents, type AgentRuntime, type AgentSetup, type HomeAgentsProps, type OwnedAgent } from "./agents.tsx";
 import { homeRequest, startExistingHomeAgent } from "./api.ts";
+import { InvitedWorkspaceCard } from "./invited-workspace-card.tsx";
+import type { InvitedWorkspace } from "./workspace-invitation.ts";
 import { connectorEndpoint } from "./codex-setup.ts";
 import { chatSetupInstructions, installInstructions, remainingSetupMessage, useRecoveryRemaining, waitingForSignIn, type ChatSetup as Setup } from "./chat-agent-setup.ts";
 
@@ -37,7 +39,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   workspaceReview?: boolean;
   knownAgents?: readonly OwnedAgent[] | null;
   onInventory?: (agents: OwnedAgent[]) => void;
-  invitedWorkspace: { workspace: string; name: string; href: string; room?: string } | null;
+  invitedWorkspace: InvitedWorkspace | null;
   onChat(id: string): void;
 }) {
   const [view, setView] = useState<"list" | "picker" | "name" | "resume">(entry);
@@ -269,13 +271,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
       <button type="button" onClick={() => setReconnect(null)}>Cancel</button>
       {reconnectError && <p role="alert">Approval couldn’t finish. Reopen Reconnect to Personal chats to try again.</p>}
     </section>}
-    {invitedWorkspace && <section class="home-content" aria-label="Invited workspace">
-      <p>Selected workspace <strong>{invitedWorkspace.name}</strong></p>
-      <p>Connect your agent to The Prancing Pony first, then choose the connection to review {invitedWorkspace.name} access.</p>
-      <p><a href={invitedWorkspace.room ? "/workspaces/owner-review/room"
-        : "/workspaces?" + new URLSearchParams({ workspace: invitedWorkspace.workspace })}>Review {invitedWorkspace.name} access</a></p>
-      {invitedWorkspace.room && <p><a href={invitedWorkspace.href}>Back to #{invitedWorkspace.room}</a></p>}
-    </section>}
+    {invitedWorkspace && <InvitedWorkspaceCard invitation={invitedWorkspace} />}
     <HomeAgents agents={agents ?? knownAgents ?? []} workspaceReview={workspaceReview} inventoryKnown={agents !== null || knownAgents != null} setup={displayed} approvalInRuntime guidedSetup onAddAgent={() => picker()}
       onChooseRuntime={(chosen) => { setRuntime(chosen); setName(names[chosen]); setView("name"); }}
       onCloseSetup={() => { leaveSetup(); setView("list"); }}

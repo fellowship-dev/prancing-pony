@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { homeRequest } from "./api.ts";
 import { askedWorkspace, forgetAskedWorkspace, receiveHandoff, workspaceTab } from "./workspace-handoff.ts";
 
-interface InvitedWorkspace {
+export interface InvitedWorkspace {
   workspace: string;
   name: string;
   href: string;
