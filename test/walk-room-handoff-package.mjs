@@ -111,12 +111,16 @@ const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(cer
     for await (const chunk of asked) chunks.push(chunk);
     const headers = new Headers(asked.headers);
     headers.set("cf-connecting-ip", "203.0.113.60");
+    headers.set("accept-encoding", "identity");
     if (asked.headers.host === new URL(east).host) assert.doesNotMatch(headers.get("cookie") ?? "", /__Host-pony-home=/);
     const request = new Request("https://" + asked.headers.host + asked.url, {
       method: asked.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined,
     });
     const response = await handler(request);
-    sent.writeHead(response.status, Object.fromEntries(response.headers));
+    const responseHeaders = new Headers(response.headers);
+    responseHeaders.delete("content-encoding");
+    responseHeaders.delete("content-length");
+    sent.writeHead(response.status, Object.fromEntries(responseHeaders));
     sent.end(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
     proxyError = error.message;
@@ -143,6 +147,9 @@ try {
     await entered("/api/rooms/review/messages", { as, body: "Package room history " + count }, writer);
   }
   const invitation = await entered("/api/invites", { only: "review", uses: 1 }, keeper);
+  const invitationHTML = await local("/join/" + invitation.code, { headers: { accept: "text/html" } });
+  assert.match(invitationHTML.headers.get("content-type"), /text\/html/);
+  assert.match(await invitationHTML.text(), /id="homeInvite"/);
   const agentInvitation = await entered("/api/invites", { rooms: ["review"], uses: 1 }, keeper);
   const owner = await signIn("room-walk@example.test");
   assert.equal((await call("account/profile", owner.cookie, { handle: "room-walk-owner" })).status, 200);
@@ -177,7 +184,14 @@ try {
         await run("document.querySelector(" + JSON.stringify(selector) + ").focus()");
         await cdp("Input.insertText", { text: value });
       },
-      see: (expression, desc) => wait(() => run(expression).catch(() => false), desc),
+      see: async (expression, desc) => {
+        try {
+          return await wait(() => run(expression).catch(() => false), desc);
+        } catch (error) {
+          const visible = await run('document.body?.innerText.slice(0, 400) ?? ""').catch(() => "");
+          throw new Error(desc + " – visible text: " + visible.replace(/[a-f0-9]{24,}/g, "[fixture id]"), { cause: error });
+        }
+      },
       shot: async (name) => {
         await cdp("Page.bringToFront");
         await run("document.fonts.ready.then(() => true)");
@@ -255,7 +269,7 @@ try {
     cancelled: true, approved: true, linked, bridgeCalls, keyboard: "reduced viewport simulation", existingAgent: "synthetic",
   });
 } catch (error) {
-  console.error({ phase, proxyError, workerd: runtimeLog });
+  console.error({ phase, proxyError, workerd: runtimeLog.replace(/[a-f0-9]{24,}/g, "[fixture id]") });
   throw error;
 } finally {
   tab?.leave();
