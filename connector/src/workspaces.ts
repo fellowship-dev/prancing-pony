@@ -22,7 +22,7 @@ export type ConnectorEnv = Env & {
   HOME_SIGNUP_ONLY?: string;
   HOME_WORKSPACE_LINK?: string;
   HOME_ASSETS?: { fetch(request: Request): Promise<Response> };
-  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "manageAgent" | "reviewSeatLink" | "confirmSeatLink" | "releaseSeatLink" | "disconnectSeatLink" | "activateAgent" | "endInstallation" | "agentInventory" | "installedAgent" | "inviteAttempt" | "inviteSelection" | "chatEnabled" | "connectOwner" | "retainConnectAgent" | "workspaceLinkAttempt" | "workspaceAccountHashes" | "keepWorkspaceLink" | "workspaceLinks" | "removeWorkspaceLink">;
+  HOME_BROWSER?: Pick<HomeBrowserService, "browser" | "agentStart" | "manageAgent" | "reviewSeatLink" | "confirmSeatLink" | "releaseSeatLink" | "disconnectSeatLink" | "activateAgent" | "restoreAgent" | "endInstallation" | "agentInventory" | "workspaceInstallationOwners" | "installedAgent" | "inviteAttempt" | "inviteSelection" | "chatEnabled" | "connectOwner" | "retainConnectAgent" | "workspaceLinkAttempt" | "workspaceAccountHashes" | "keepWorkspaceLink" | "workspaceLinks" | "removeWorkspaceLink">;
   CONNECTOR_WORKSPACES: Record<string, Configured>;
 };
 

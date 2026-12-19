@@ -1,28 +1,26 @@
 .personal-section-title { font: var(--weight-display) var(--text-md)/var(--leading-tight) var(--font-display); }
-.home-start-workspace { display: block; padding: var(--space-2) var(--space-3); color: var(--text-link); }
 .personal-profile { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
-.personal-profile img { border-radius: var(--radius-round); }
-.personal-main { overflow-y: auto; min-width: 0; padding: clamp(1rem, 5vw, 4rem); overflow-wrap: anywhere; }
-.personal-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-bottom: var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
-.personal-heading h1, .personal-heading h2, .personal-heading p { margin: 0 0 var(--space-1); }
-.personal-heading h1, .personal-heading h2 { font-family: var(--font-display); }
-.personal-heading p, .personal-main li p { color: var(--text-muted); }
-.personal-main .primary { width: auto; min-height: 44px; padding-inline: var(--space-4); }
-.personal-connections { padding: 0; list-style: none; }
-.personal-connections li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); border-bottom: var(--line-hair) solid var(--border); padding-block: var(--space-2); }
-.personal-connections li p { margin: 0; }
-.runtime-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-2); margin-block: var(--space-4); }
-.runtime-card { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-2); text-align: start; color: var(--text); background: var(--surface-page); border: var(--line-hair) solid var(--border-control); border-radius: var(--radius-md); }
-button.runtime-card:hover { border-color: var(--text-link); }
+.personal-profile img { border-radius: var(--radius-round); flex: none; }
+.personal-profile > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-app main > .head h2 { display: block; flex: 0 1 auto; min-width: 6ch; }
+@media (max-width: 760px) {
+  .home-app main > .head h2 { flex: none; max-width: 52%; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-md); }
+  .home-app .personal-profile { flex: 0 5 auto; }
+}
+.home-agent-heading h1 { margin: 0 0 var(--space-1); font-family: var(--font-display); }
+.home-agent-heading p { margin-block: 0 var(--space-3); }
+.home-agents .account-workspaces { margin-top: var(--space-4); }
+.runtime-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--space-2); margin-block: var(--space-4); grid-auto-rows: 1fr; }
+.runtime-card { display: grid; gap: var(--space-1); min-width: 0; padding: var(--space-2); text-align: start; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-content: center; min-height: 5.5rem; }
 .runtime-card strong { font-size: 1rem; }
 .runtime-card small { color: var(--text-muted); }
-.runtime-pending { border-color: var(--border); }
-.runtime-picture { min-height: 7rem; display: grid; place-items: center; border-radius: var(--radius-sm); background: #39281c; color: #ffcb86; font: 700 3rem/1 var(--font-display); }
-.runtime-custom { width: 100%; height: 7rem; object-fit: cover; }
-.runtime-terminal span { border: 2px solid currentColor; padding: .08em .18em; border-radius: var(--radius-sm); font: 600 .7em/1 var(--font-mono); }
-.runtime-claude { background: #5a3125; color: #ffc4a2; }
-.runtime-dot { background: #303645; color: #cbd6fb; }
-.runtime-duet { background: #41314d; color: #f4c9fa; }
-.runtime-setup textarea.field { display: block; min-height: 5rem; height: auto; resize: vertical; }
-.runtime-setup .primary { min-inline-size: 12rem; }
-.runtime-setup [role=status] { min-height: 1.5em; }
+.runtime-mark { grid-area: 1 / 2 / span 2; width: clamp(2rem, 7vw, 2.75rem); height: auto; align-self: center; }
+.runtime-custom { grid-area: 1 / 2 / span 2; width: clamp(2rem, 7vw, 4rem); height: auto; max-height: 4rem; align-self: center; border-radius: var(--radius-sm); object-fit: contain; }
+
+.runtime-card > strong { grid-area: 1 / 1; }
+.runtime-card > small { grid-area: 2 / 1; }
+.home-pane { display: contents; }
+@media (prefers-reduced-motion: no-preference) {
+  .home-pane > *, .home-agent-dialog-content { animation: home-pane-in var(--dur-hover) var(--ease-default) both; }
+}
+@keyframes home-pane-in { from { opacity: 0; } }

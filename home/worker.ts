@@ -59,6 +59,7 @@ interface HomeAgentInventory {
   name: string;
   runtime: string;
   managementOnly?: true;
+  hasChatGrant?: boolean;
   firstCallAt: number | null;
   firstReplyAt: number | null;
   grants: { id: string; workspace: { id: string; name: string }; status: string; permissions: string[] }[];
@@ -94,7 +95,10 @@ export interface HomeAgentStart {
   accountId: string;
   name: string;
   runtime: string;
+  previousInstallation?: string;
 }
+
+type AgentStartResult = { status: 200; start: HomeAgentStart } | { status: 400 | 401 | 404 };
 
 function agentDetails({ name, runtime }: Record<string, unknown>) {
   return typeof name === "string" && !!name.trim() && name.length <= 60 && !/[\x00-\x1f\x7f]/.test(name) &&
@@ -164,6 +168,11 @@ export class HomeBrowserService extends WorkerEntrypoint {
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).browser(request, trustedNetwork, liveInstallations);
   }
 
+  async agentStart(request: Request, fields: Record<string, unknown>): Promise<AgentStartResult> {
+    const env: HomeEnv = this.env;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).agentStart(request, fields);
+  }
+
   async manageAgent(request: Request, installation: HomeInstallation): Promise<Response> {
     const env: HomeEnv = this.env;
     if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN) return missing();
@@ -186,6 +195,12 @@ export class HomeBrowserService extends WorkerEntrypoint {
     const env: HomeEnv = this.env;
     if (!enabled(env)) return false;
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).activateAgent(start, installation);
+  }
+
+  async restoreAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!enabled(env)) return false;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).restoreAgent(start, installation);
   }
 
   async releaseSeatLink(accountId: string, installation: string): Promise<void> {
@@ -219,6 +234,11 @@ export class HomeBrowserService extends WorkerEntrypoint {
     const env: HomeEnv = this.env;
     if (!enabled(env) || new URL(request.url).origin !== env.HOME_ORIGIN || request.headers.has("upgrade")) return { status: 404 };
     return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).agentInventory(request);
+  }
+
+  async workspaceInstallationOwners(installations: string[]): Promise<(string | null)[]> {
+    const env: HomeEnv = this.env;
+    return env.HOME_ACCOUNTS.get(env.HOME_ACCOUNTS.idFromName("home")).workspaceInstallationOwners(installations);
   }
 
   async installedAgent(installation: string, call?: { name: string; args: Record<string, unknown> }) {
@@ -369,6 +389,20 @@ export class HomeAccountDirectory extends DurableObject {
       installation.clientId, homeResource(env), installation.expires, true);
   }
 
+  async restoreAgent(start: HomeAgentStart, installation: HomeInstallation): Promise<boolean> {
+    const env: HomeEnv = this.env;
+    if (!this.#accounts || !enabled(env) || !start.previousInstallation || installation.expires <= Date.now()) return false;
+    const store = directory(env);
+    const owner = await store.provisionHomeHolder(start.accountId);
+    return !!owner && store.restoreHomeAgent(start.accountId, owner.keyHash, start.previousInstallation, installation.id,
+      installation.clientId, homeResource(env), installation.expires);
+  }
+
+  async workspaceInstallationOwners(installations: string[]): Promise<(string | null)[]> {
+    const store = directory(this.env);
+    return Promise.all(installations.map(async (installation) => (await store.homeAgentFor(installation))?.accountId ?? null));
+  }
+
   async installedAgent(installation: string, call?: { name: string; args: Record<string, unknown> }) {
     const env: HomeEnv = this.env;
     if (!this.#accounts || !enabled(env)) return null;
@@ -433,9 +467,10 @@ export class HomeAccountDirectory extends DurableObject {
     const store = directory(this.env);
     const rows = await store.homeAgentsFor(session.accountId);
     const agents: HomeAgentInventory[] = await Promise.all(rows.map(async ({ installation, holder, name, runtime, keyHash, firstCallAt, firstReplyAt }) => {
-      const active = keyHash && await store.checkKey(keyHash);
+      const [active, chatGrant] = await Promise.all([keyHash && store.checkKey(keyHash), store.grantOf(holder)]);
       const status = !active ? "disconnected" : firstCallAt === null ? "waiting-for-check-in" : "connected";
-      return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, grants: [{ id: "home", workspace, status, permissions }] };
+      return { installation, id: holder, name, runtime, firstCallAt, firstReplyAt, hasChatGrant: !!chatGrant,
+        grants: chatGrant ? [{ id: "home", workspace, status, permissions }] : [] };
     }));
     const linked: LinkedHomeSeat[] = await store.linkedHomeSeats(session.accountId);
     for (const { installation, id, name, runtime, disconnectedAt } of linked) {
@@ -454,16 +489,35 @@ export class HomeAccountDirectory extends DurableObject {
       ? answer(200, { disconnected: true }) : missing();
   }
 
+  async agentStart(request: Request, input?: Record<string, unknown>): Promise<AgentStartResult> {
+    const env: HomeEnv = this.env;
+    const url = new URL(request.url);
+    if (!this.#accounts || !enabled(env) || url.origin !== env.HOME_ORIGIN || url.pathname !== "/api/home/agents/start" ||
+        request.method !== "POST" || url.search || request.headers.has("upgrade")) return { status: 404 };
+    const session = await this.#accounts.authenticate(request);
+    if (!session) return { status: 401 };
+    const fields = input ?? await fieldsOf(request);
+    if ("agentId" in fields) {
+      if (Object.keys(fields).length !== 1 || typeof fields.agentId !== "string") return { status: 404 };
+      const existing = (await directory(env).homeAgentsFor(session.accountId)).find(({ holder }) => holder === fields.agentId);
+      return existing ? { status: 200, start: {
+        accountId: session.accountId, name: existing.name, runtime: existing.runtime, previousInstallation: existing.installation,
+      } } : { status: 404 };
+    }
+    const details = agentDetails(fields);
+    return details ? { status: 200, start: { accountId: session.accountId, ...details } } : { status: 400 };
+  }
+
   async browser(request: Request, trustedNetwork: string, liveInstallations: string[] = []): Promise<Response> {
     const env: HomeEnv = this.env;
     const url = new URL(request.url);
     if (!this.#accounts || !browserEnabled(env, url) || request.headers.has("upgrade")) return missing();
     if (url.pathname === "/api/home/agents/start" && request.method === "POST" && !url.search) {
-      const session = await this.#accounts.authenticate(request);
-      if (!session) return answer(401, { error: "Sign in to your account." });
-      const details = agentDetails(await fieldsOf(request));
-      return details ? answer(200, { accountId: session.accountId, ...details })
-        : answer(400, { error: "Choose an agent name and runtime." });
+      const result = await this.agentStart(request);
+      if (result.status === 200) return answer(200, { ...result.start });
+      if (result.status === 401) return answer(401, { error: "Sign in to your account." });
+      if (result.status === 400) return answer(400, { error: "Choose an agent name and runtime." });
+      return missing();
     }
     if (isHomeAccountPath(url.pathname)) {
       const response = await this.#accounts.handle(request, trustedNetwork);

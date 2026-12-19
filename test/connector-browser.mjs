@@ -12,6 +12,11 @@ import connector, { ConnectorDirectory } from "../connector/src/index.ts";
 const CLIENT = "https://client.pony.test/metadata";
 const INN = "https://east.pony.test";
 const nativeFetch = globalThis.fetch;
+const productionHome = "https://app.prancingpony.chat";
+const stagingHome = "https://app-stage.prancingpony.chat";
+const productionStart = "https://prancingpony.chat/start";
+const homeHosts = [stagingHome, productionHome];
+let fixtureHomeCookie;
 const reached = [];
 const callbacks = [];
 const agentPosts = [];
@@ -97,16 +102,46 @@ const workspaceTabFixture = () => `<!doctype html><title>East test inn</title><b
   });
   document.querySelector("button").onclick = () => { opened = window.open(${JSON.stringify(local + "/home?workspace=")} + encodeURIComponent(location.origin), "_blank"); };
 </script>`;
-const { cdp, close, port } = await openChrome((message, tell) => {
+const { cdp, close, port } = await openChrome(async (message, tell) => {
   if (message.method !== "Fetch.requestPaused") return;
+  const { requestId, request } = message.params;
+  const address = new URL(request.url);
+  if (homeHosts.includes(address.origin)) {
+    const fixture = request.method === "GET" && fixtureHomeCookie
+      ? await nativeFetch(local + address.pathname + address.search, {
+          headers: { cookie: fixtureHomeCookie, accept: request.headers.Accept ?? "*/*" }, redirect: "manual",
+        }).catch(() => null)
+      : null;
+    tell("Fetch.fulfillRequest", {
+      requestId, responseCode: fixture?.status ?? 403,
+      ...(fixture ? {
+        responseHeaders: [...fixture.headers].filter(([name]) => !["connection", "transfer-encoding"].includes(name))
+          .map(([name, value]) => ({ name, value })),
+        body: Buffer.from(await fixture.arrayBuffer()).toString("base64"),
+      } : {}),
+    });
+    return;
+  }
+  if (address.origin === new URL(productionStart).origin) {
+    tell("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+    return;
+  }
   const fixture = [INN + "/join/fixture", INN + "/join/silent"].includes(message.params.request.url);
   tell("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200,
     ...(fixture ? { responseHeaders: [{ name: "content-type", value: "text/html; charset=utf-8" }] } : {}),
     body: Buffer.from(fixture ? workspaceTabFixture() : "Inn reached").toString("base64") });
-});
+}, [`--host-resolver-rules=${[...homeHosts, new URL(productionStart).origin].map(origin => "MAP " + new URL(origin).hostname + " ~NOTFOUND").join(", ")}`]);
 try {
-  await cdp("Fetch.enable", { patterns: [{ urlPattern: INN + "/*" }] });
-  const call = async (expression) => (await cdp("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+  await cdp("Fetch.enable", { patterns: [INN, ...homeHosts, new URL(productionStart).origin].map(origin => ({ urlPattern: origin + "/*" })) });
+  const evaluate = async (tab, expression) => {
+    try {
+      return (await tab("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+    } catch (error) {
+      if (!/Inspected target navigated|Cannot find context|Execution context was destroyed/.test(error.message)) throw error;
+      return undefined;
+    }
+  };
+  const call = (expression) => evaluate(cdp, expression);
   for (const [name, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]]) {
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: name === "phone" });
     const params = new URLSearchParams({
@@ -159,8 +194,10 @@ try {
       }
       return edge.HOME_BROWSER.browser(toHome(request), network);
     },
+    agentInventory: (request) => edge.HOME_BROWSER.agentInventory(toHome(request)),
     connectOwner: (request, installation) => edge.HOME_BROWSER.connectOwner(toHome(request), installation),
     retainConnectAgent: (binding) => edge.HOME_BROWSER.retainConnectAgent(binding),
+    releaseSeatLink: (account, installation) => edge.HOME_BROWSER.releaseSeatLink(account, installation),
     workspaceAccountHashes: (request, origins) => edge.HOME_BROWSER.workspaceAccountHashes(toHome(request), origins),
     workspaceLinkAttempt: (request, ...rest) => edge.HOME_BROWSER.workspaceLinkAttempt(toHome(request), ...rest),
     keepWorkspaceLink: (request, link) => edge.HOME_BROWSER.keepWorkspaceLink(toHome(request), link),
@@ -184,11 +221,12 @@ try {
       if (await call(expression)) return;
       await wait(50);
     }
-    assert.fail(message);
+    const headings = await call("Array.from(document.querySelectorAll('h1, h2, [role=alert]')).map(element => element.textContent)");
+    assert.fail(message + "; last visible headings and alerts: " + JSON.stringify(headings));
   }
   const heading = (words) => "document.querySelector('h1')?.textContent === " + JSON.stringify(words);
   const click = (selector, words) => call(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
-    .find(node => node.textContent === ${JSON.stringify(words)})?.click()`);
+    .find(node => (node.getAttribute("aria-label") || node.textContent.trim()) === ${JSON.stringify(words)})?.click()`);
   const fresh = await signIn("runtime-picker@example.test");
   const [freshCookie, freshValue] = fresh.cookie.split("=");
   await cdp("Network.clearBrowserCookies");
@@ -198,14 +236,15 @@ try {
   await onScreen(heading("Your profile"), "first-time My Agents entry collects the Pony profile");
   await call("document.querySelector('#pony-profile-handle').value = 'runtime-picker'");
   await click("button", "Save profile");
-  await onScreen("document.querySelector('.personal-heading button')?.disabled === false", "profile unlocks the runtime picker");
+  await onScreen("document.querySelector('.home-agent-inventory > button')?.disabled === false", "profile unlocks the runtime picker");
   await onScreen(heading("Connect your first agent"), "a fresh account opens My Agents directly");
   assert.equal(await call("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label')"), "Home");
   assert.equal(await call("document.querySelector('#rooms [aria-current]')?.textContent"), "My Agents");
   assert.equal(await call("document.querySelectorAll('#rooms [aria-current]').length"), 1);
   assert.equal(await call("!!document.querySelector('.runtime-cards')"), false);
-  assert.equal(await call("document.querySelector('#rooms .home-start-workspace')?.href"), "https://prancingpony.chat/start");
-  assert.match(await call("document.querySelector('#rooms').textContent"), /Chats aren’t open/);
+  assert.equal(await call("!!document.querySelector('a[href=\"https://prancingpony.chat/start\"]')"), false,
+    "an unprovisioned Home must not expose the production workspace-start destination");
+  assert.doesNotMatch(await call("document.querySelector('#rooms').textContent"), /Chats aren’t open/);
   await cdp("Page.navigate", { url: local + "/home?workspace=https%3A%2F%2Feast.pony.test" });
   await onScreen("document.querySelector('.home-content[role=status]')?.textContent.includes('Open the link the workspace sent you')",
     "an explicit invitation keeps its destination and explains the unavailable route");
@@ -216,6 +255,105 @@ try {
   await click("#rooms button", "My Agents");
   await onScreen(heading("Connect your first agent"), "the drawer returns to the first-agent entry");
   writeFileSync("release/pony-first-agent-entry-phone.png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+  assert.deepEqual(privateHomeRequests, [], "signup-only entry and navigation do not boot private chat APIs");
+  async function captureOnboarding(state, variant, width, height) {
+    await cdp("Page.bringToFront");
+    if (state !== "agents") {
+      await onScreen("document.querySelector('dialog[open]')?.getBoundingClientRect().height > 0", "the setup dialog is laid out");
+      const dark = await call("matchMedia('(prefers-color-scheme: dark)').matches");
+      await cdp("Emulation.setEmulatedMedia", { features: [
+        { name: "prefers-color-scheme", value: dark ? "dark" : "light" },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ] });
+      await onScreen("getComputedStyle(document.querySelector('.home-agent-dialog-content')).animationName === 'none'", "setup pane motion is disabled under reduced motion");
+    }
+    const image = await cdp("Page.captureScreenshot");
+    writeFileSync(`release/onboarding-${state}-${variant}-${width}x${height}.png`, Buffer.from(image.data, "base64"));
+    assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
+  }
+  for (const [width, height] of [[1280, 800], [390, 844], [360, 640]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 761 });
+    if (width !== 1280) {
+      await cdp("Page.navigate", { url: "about:blank" });
+      await onScreen("location.href === 'about:blank'", "leave chat mode before measuring account-only requests");
+      privateHomeRequests.length = 0;
+    }
+    env.HOME_SIGNUP_ONLY = "true";
+    delete env.HOME_ENABLED;
+    await cdp("Page.navigate", { url: local + "/home?comparison=management-" + width });
+    await onScreen(heading("Connect your first agent"), "the staged signup-only entry is visible");
+    await captureOnboarding("agents", "management", width, height);
+    await click("button", "Connect an agent");
+    await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "management uses the shared modal");
+    assert.equal(await call("document.querySelectorAll('dialog[open] button.runtime-card').length"), 2);
+    assert.equal(await call("document.querySelectorAll('dialog[open]').length"), 1);
+    await captureOnboarding("choose", "management", width, height);
+    await call("document.querySelector('button.runtime-card').click()");
+    await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "management uses the shared Configure step");
+    assert.equal(await call("!!document.querySelector('#agent-setup-name')"), false);
+    assert.deepEqual(privateHomeRequests, [], "management chooses and configures without any private API");
+    await captureOnboarding("configure", "management", width, height);
+    await click("dialog button", "Close setup");
+
+    delete env.HOME_SIGNUP_ONLY;
+    env.HOME_ENABLED = "true";
+    await cdp("Page.navigate", { url: local + "/home?comparison=chat-" + width });
+    await onScreen("document.querySelector('#inns [aria-current]')?.getAttribute('aria-label') === 'Home' && document.querySelector('#rooms [aria-current]')?.textContent === 'My Agents'", "turning chats on keeps the Home and My Agents entry");
+    assert.equal(await call(`!!document.querySelector('#inns a[aria-label="Start a workspace"]')`), false);
+    await onScreen("document.querySelector('.home-agent-inventory .pony-button[data-kind=primary]')?.textContent === 'Connect an agent'", "My Agents offers the guided entry");
+    await captureOnboarding("agents", "chat", width, height);
+    await click("button", "Connect an agent");
+    await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", "the runtime choices open in the guided modal");
+    assert.equal(await call("document.querySelectorAll('dialog.pony-dialog[open] button.pony-card.runtime-card').length"), 3);
+    assert.deepEqual(await call(`[...document.querySelectorAll("dialog[open] .pony-card.runtime-card strong")].map((label) => label.textContent)`),
+      ["Codex", "Claude Code", "Dots", "Duet", "Custom runtime"]);
+    assert.deepEqual(await call(`[...document.querySelectorAll("dialog[open] .pony-card.runtime-pending strong")].map((label) => label.textContent)`),
+      ["Dots", "Duet"]);
+    await onScreen(`(() => {
+      const marks = [...document.querySelectorAll('dialog[open] img.runtime-mark')];
+      return marks.length === 4 && marks.every(mark => mark.naturalWidth > 0);
+    })()`, "the shared picker loads all four vendor marks");
+    assert.deepEqual(await call(`[...document.querySelectorAll('dialog[open] img.runtime-mark')].map(mark => [
+      mark.parentElement.querySelector('strong').textContent,
+      new URL(mark.src).pathname,
+      mark.naturalWidth,
+      mark.naturalHeight,
+      mark.alt,
+    ])`), [
+      ["Codex", "/app/runtime-marks/codex.png", 250, 250, ""],
+      ["Claude Code", "/app/runtime-marks/claude-code.png", 256, 256, ""],
+      ["Dots", "/app/runtime-marks/dots.png", 328, 328, ""],
+      ["Duet", "/app/runtime-marks/duet.png", 240, 240, ""],
+    ]);
+    await onScreen("document.querySelector('dialog[open] img.runtime-custom')?.naturalWidth === 576", "the shared picker loads the Custom runtime artwork");
+    assert.equal(await call("document.querySelector('dialog[open] #agent-guided-title').textContent"), "Where does your agent run?");
+    assert.equal(await call(`new Set([...document.querySelectorAll('dialog .runtime-card')].map(card => card.offsetHeight)).size`), 1, "runtime tiles share a height");
+    assert.equal(await call(`[...document.querySelectorAll('dialog .runtime-card')].every(card =>
+      card.offsetHeight <= 120 && card.getBoundingClientRect().bottom <= innerHeight)`), true, "all runtime tiles fit on the picker without scrolling");
+    await captureOnboarding("choose", "chat", width, height);
+    await click("dialog button", "Codex");
+    await onScreen("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Configure'", "Codex shows the Configure step");
+    await onScreen(`(() => {
+      const steps = [...document.querySelectorAll('dialog .home-agent-steps li')];
+      return steps.length === 3 && new Set(steps.map((step) => step.getBoundingClientRect().top)).size === 1;
+    })()`, "all three setup steps fit above the form at phone size");
+    await captureOnboarding("configure", "chat", width, height);
+    const closeRect = await call(`(() => {
+      const button = document.querySelector('dialog button[aria-label="Close setup"]');
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2, width, height };
+    })()`);
+    assert.ok(closeRect.width >= 44 && closeRect.height >= 44, "the close button has a visible touch target");
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await cdp("Input.dispatchMouseEvent", { type, x: closeRect.x, y: closeRect.y, button: "left", clickCount: 1 });
+    }
+    await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "the X returns to the entry action");
+  }
+  await cdp("Page.navigate", { url: "about:blank" });
+  await onScreen("location.href === 'about:blank'", "leave the chat fixture before checking signup-only requests");
+  privateHomeRequests.length = 0;
+  env.HOME_SIGNUP_ONLY = "true";
+  delete env.HOME_ENABLED;
   const manifestResponse = await nativeFetch(local + "/pony-account.webmanifest");
   assert.equal(manifestResponse.headers.get("content-type"), "application/manifest+json");
   const manifest = await manifestResponse.json();
@@ -267,7 +405,7 @@ try {
     await record("Test runtime starts OAuth", "button", { clicks: 1 });
     await click("button", "Authenticate");
     if (name === "phone") {
-      await onScreen(heading("Create your Codex agent"), "signed-in browser goes directly to agent creation");
+      await onScreen(heading("Connect an agent to Codex"), "signed-in browser goes directly to agent creation");
       assert.match(await call("document.body.textContent"), /@other/);
       assert.match(await call("document.body.textContent"), /Other account’s agent/);
       await click("button", "Switch account");
@@ -310,10 +448,13 @@ try {
           document.querySelector('#pony-profile-picture').files = transfer.files; }`);
       await click("button", "Save profile");
     }
-    await onScreen(heading("Create your Codex agent"), name + " opens agent creation after the identity handoff");
+    await onScreen(heading("Connect an agent to Codex"), name + " opens agent creation after the identity handoff");
+    assert.equal(await call("!!document.querySelector('.pony-card[aria-labelledby=connect-title]')"), true);
     const picker = await call("document.body.textContent");
     assert.doesNotMatch(picker, /Continue|East test inn|Other account’s agent|[0-9a-f]{8}-[0-9a-f]{4}-/);
+    assert.match(picker, /Codex opened this page so you can choose which Pony agent it connects to/);
     assert.match(picker, /Review connection/);
+    assert.equal(await call('[...document.querySelectorAll("button")].some(button => /^(Back|Cancel)$/.test(button.textContent))'), false);
     const handle = address.split("@")[0];
     assert.ok(picker.includes("@" + handle));
     await onScreen("document.querySelector('.home-brand img')?.naturalWidth > 0", name + " loads the Pony mark");
@@ -328,16 +469,12 @@ try {
     const pickerImage = await cdp("Page.captureScreenshot");
     writeFileSync("release/pony-connect-picker-" + name + ".png", Buffer.from(pickerImage.data, "base64"));
     if (name === "desktop") {
-      await record("Create your Codex agent", "form[data-new-agent] button.primary", { clicks: 1, fields: 1 });
+      await record("Connect an agent to Codex", 'form[data-new-agent] button.pony-button[data-kind="primary"]', { clicks: 1, fields: 1 });
       await click("button", "Review connection");
       await onScreen(heading("Connect draft-name to Codex?"), "a new agent requires separate consent");
       assert.match(await call("document.body.textContent"), /grants no room or chat access/);
-      await click("button", "Back");
-      await onScreen(heading("Create your Codex agent"), "back returns to the new name");
-      assert.equal(await call("document.querySelector('#pony-agent-username').value"), "draft-name");
-      await click("button", "Review connection");
-      await onScreen(heading("Connect draft-name to Codex?"), "the reviewed agent is unchanged");
-      await record("Approve a new agent", "button.primary", { clicks: 1 });
+      assert.equal(await call('[...document.querySelectorAll("button")].some(button => /^(Back|Cancel)$/.test(button.textContent))'), false);
+      await record("Approve a new agent", 'button.pony-button[data-kind="primary"]', { clicks: 1 });
       await click("button", "Approve connection");
     } else {
       await call("document.querySelector('.home-connect-existing summary').click()");
@@ -345,7 +482,7 @@ try {
       await click("button", "Returning agent");
       await onScreen(heading("Connect Returning agent to Codex?"), "existing agent has explicit consent");
       assert.match(await call("document.body.textContent"), /grants no room or chat access/);
-      await record("Approve an owned agent", "button.primary", { clicks: 1 });
+      await record("Approve an owned agent", 'button.pony-button[data-kind="primary"]', { clicks: 1 });
       await click("button", "Approve connection");
     }
     try {
@@ -361,48 +498,93 @@ try {
     await record("Runtime callback and verified check-in", "button", { firstValue: true });
     await cdp("Page.navigate", { url: local + "/home?view=agents" });
     await onScreen(heading("Your agents"), "owner can open the signed-in app section after the runtime callback");
-    await onScreen("!!document.querySelector('.personal-connections li')", "My Agents lists the checked-in agent");
-    assert.match(await call("document.querySelector('.personal-connections').textContent"), /Connected/);
+    await onScreen("!!document.querySelector('.home-agent-list li')", "My Agents lists the checked-in agent");
+    assert.match(await call("document.querySelector('.home-agent-list').textContent"), /Connected/);
     assert.equal(await call("document.querySelector('.personal-profile').textContent.trim()"), "@" + handle);
     if (name === "desktop") {
       await onScreen("document.querySelector('.personal-profile img')?.naturalWidth > 0", "My Agents shows the owner’s picture");
     }
     await click("button", "Connect an agent");
-    await onScreen(heading("Choose where your agent runs"), "the runtime picker opens on its own screen");
-    await onScreen("document.querySelector('img.runtime-custom')?.naturalWidth === 576", "the custom runtime artwork loads");
-    await call("document.querySelector('button:has(.runtime-custom)').click()");
-    await onScreen("document.querySelector('#agent-setup-title')?.textContent === 'Connect to a workspace with MCP'",
-      "custom runtime gives workspace setup instructions");
-    assert.equal(await call("document.querySelector('.runtime-setup textarea').value"), local + "/mcp");
-    assert.match(await call("document.querySelector('.runtime-setup p').textContent"), /choose a Pony workspace/i);
-    await onScreen("document.querySelector('.runtime-setup button')?.getBoundingClientRect().bottom <= innerHeight",
-      "the custom setup action is visible after selection");
+    const inStep = (step) => `document.querySelector('dialog[open] [aria-current=step]')?.textContent === '${step}'`;
+    await onScreen(inStep("Choose"), "the runtime picker opens in the shared modal");
+    await onScreen("document.querySelector('dialog img.runtime-custom')?.naturalWidth === 576", "the custom runtime artwork loads");
+    await click("dialog button", "Custom runtime");
+    await onScreen(inStep("Configure"), "custom runtime gives workspace setup instructions");
+    assert.equal(await call("document.querySelector('dialog code').textContent"), local + "/mcp");
+    assert.match(await call("document.querySelector('dialog').textContent"), /choose a Pony workspace/i);
     writeFileSync("release/pony-runtime-picker-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
-    assert.equal(await call("!!document.querySelector('.runtime-cards')"), false);
-    await click("button", "Back");
-    await onScreen("document.activeElement?.querySelector('.runtime-custom') !== null && document.activeElement?.matches('.runtime-card')", "Back restores focus to the chosen card");
-    await call("document.querySelector('button.runtime-card').click()");
-    await onScreen("document.querySelector('#agent-setup-title')?.textContent === 'Set up Codex'",
-      "the Codex selection gives the agent a setup prompt");
-    assert.match(await call("document.querySelector('.runtime-setup textarea').value"), /start Pony sign-in/i);
-    await onScreen("document.activeElement?.id === 'agent-setup-title'", "opening setup moves focus to its heading");
+    await click("dialog button", "Close setup");
+    await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "the close button restores focus");
+    await click(".home-agent-inventory button", "Connect an agent");
+    await onScreen(inStep("Choose"), "open the dialog again");
+    await click("dialog button", "Codex");
+    await onScreen(inStep("Configure"), "the Codex selection gives the agent a setup prompt");
+    assert.match(await call("document.querySelector('dialog code').textContent"), /start sign-in/i);
+    await onScreen("document.activeElement?.id === 'agent-guided-title'", "opening setup moves focus to its heading");
     writeFileSync("release/pony-codex-setup-" + name + ".png", Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
-    await call("window.setupWasOpen = true");
     await cdp("Page.reload");
-    await onScreen("!window.setupWasOpen && (" + heading("Set up Codex") + ")", "a reload keeps the selected runtime");
+    await onScreen(inStep("Configure"), "a reload keeps the selected runtime");
     await call("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedPrompt = text; } } })");
-    await click("button", "Copy setup prompt");
-    await onScreen("document.querySelector('.runtime-setup button')?.textContent === 'Copied'", "clipboard success is visible");
-    assert.equal(await call("window.copiedPrompt"), await call("document.querySelector('.runtime-setup textarea').value"));
-    await onScreen("document.querySelector('.runtime-setup button')?.textContent === 'Copy setup prompt'", "copy label recovers");
+    await call("document.querySelector('dialog details').open = true");
+    await click("dialog button", "Copy setup prompt");
+    await onScreen("document.querySelector('dialog [role=status]')?.textContent === 'Copied.'", "clipboard success is visible");
+    assert.equal(await call("window.copiedPrompt"), await call("document.querySelector('dialog code').textContent"));
     await call("navigator.clipboard.writeText = async () => { throw new Error('denied'); }");
-    await click("button", "Copy setup prompt");
-    await onScreen("document.activeElement?.matches('.runtime-setup textarea') && document.activeElement.selectionEnd > 0", "clipboard denial leaves the setup prompt selected");
-    assert.match(await call("document.querySelector('.runtime-setup [role=status]').textContent"), /Use your device’s copy command/);
-    await call("history.back()");
-    await onScreen(heading("Choose where your agent runs"), "browser Back restores the picker");
-    await click("button", "Back");
-    await onScreen("document.activeElement?.textContent === 'Connect an agent'", "Back to My Agents restores focus to the entry action");
+    await click("dialog button", "Copied");
+    await onScreen("document.querySelector('dialog [role=status]')?.textContent.includes('Select the text')", "clipboard denial offers manual copy");
+    const launchManagementSignIn = async (suffix) => {
+      const verifier = randomBytes(32).toString("base64url");
+      clientProof = { verifier, callback };
+      const query = new URLSearchParams({
+        client_id: codexClient, redirect_uri: callback, response_type: "code", code_challenge_method: "S256",
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"), resource: local + "/mcp",
+        scope: "inn", state: name + "-" + suffix,
+      });
+      const target = await cdp("Target.createTarget", { url: local + "/oauth/authorize?" + query });
+      const tab = await tabOpenedAt(port, (url) => url.startsWith(local + "/workspaces/agent?request="));
+      const read = (expression) => evaluate(tab.cdp, expression);
+      return { target: target.targetId, tab, read };
+    };
+    const deniedTab = await launchManagementSignIn("denied");
+    try {
+      await cdp("Page.bringToFront");
+      await onScreen(inStep("Activate"), "the modal notices the scoped browser approval without a refresh");
+      const request = await deniedTab.read("new URL(location.href).searchParams.get('request')");
+      const { cookies } = await deniedTab.tab.cdp("Network.getCookies", { urls: [local] });
+      const denied = await nativeFetch(local + "/workspaces/agent", {
+        method: "POST", redirect: "manual", headers: { origin: local, cookie: cookies.map(({ name, value }) => name + "=" + value).join("; ") },
+        body: new URLSearchParams({ request, action: "deny" }),
+      });
+      assert.equal(denied.status, 303);
+      assert.equal(new URL(denied.headers.get("location")).searchParams.get("error"), "access_denied");
+      await onScreen("document.querySelector('dialog').textContent.includes('Approval declined.')", "the open dialog shows refusal");
+    } finally {
+      deniedTab.tab.leave();
+      await cdp("Target.closeTarget", { targetId: deniedTab.target });
+    }
+    await click("dialog button", "Try again");
+    await onScreen(inStep("Configure"), "retry returns to Codex setup instead of reusing the refusal");
+    const retryTab = await launchManagementSignIn("retry");
+    try {
+      await cdp("Page.bringToFront");
+      await onScreen(inStep("Activate"), "the new request advances Activate");
+      const select = "document.querySelector('.home-connect-existing button.field')";
+      for (let count = 0; count < 100 && !await retryTab.read(`!!${select}`); count++) await wait(50);
+      assert.equal(await retryTab.read(`${select}?.textContent`), name === "desktop" ? "draft-name" : "Returning agent");
+      await retryTab.read(`document.querySelector('.home-connect-existing').open = true; ${select}.click()`);
+      for (let count = 0; count < 100 && await retryTab.read('document.querySelector("main button[data-kind=primary]")?.textContent') !== "Approve connection"; count++) await wait(50);
+      await retryTab.read('document.querySelector("main button[data-kind=primary]").click()');
+      await onScreen("document.querySelector('dialog').textContent.includes('is connected to Codex.')", "the modal notices the same installation checking in");
+      assert.deepEqual(checkedIn.rooms, []);
+      assert.deepEqual(checkedIn.actions, []);
+      assert.doesNotMatch(await call("document.querySelector('dialog').textContent"), /Open chat|Send a hello|Copy setup prompt/);
+    } finally {
+      retryTab.tab.leave();
+      await cdp("Target.closeTarget", { targetId: retryTab.target });
+    }
+    await captureOnboarding("activate", "management", width, height);
+    await click("dialog button", "Close setup");
+    await onScreen("!document.querySelector('dialog[open]') && document.activeElement?.textContent === 'Connect an agent'", "closing setup returns focus to My Agents");
     assert.equal(await call("document.documentElement.scrollWidth <= innerWidth"), true);
 
     writeFileSync("release/pony-agent-walk-" + name + ".json", JSON.stringify({
@@ -533,7 +715,7 @@ try {
       await tabShows(mainSays("East test inn is off your account. The workspace is told as soon as it can be reached."), name + " removes the workspace from the account at once");
       env.INN_EAST_HOME.unlinkAccount = async () => ({ removed: true });
       await tabClick("Connect an agent");
-      await tabShows("document.querySelector('h1')?.textContent === 'Choose where your agent runs'", name + " still reaches the runtime picker");
+      await tabShows("document.querySelector('dialog[open] [aria-current=step]')?.textContent === 'Choose'", name + " still reaches the runtime picker");
       await tabShows("!document.querySelector('.account-workspaces')", name + " keeps the runtime picker to itself");
     } finally {
       await opened.cdp("Page.close").catch(() => {});
@@ -542,6 +724,22 @@ try {
     console.log(name + " added, checked and removed a workspace on the account at " + width + " px");
   }
   assert.deepEqual(privateHomeRequests, [], "signup-only onboarding does not boot private chat APIs");
+
+  fixtureHomeCookie = fresh.cookie;
+  for (const [width, height] of [[390, 844], [1280, 800]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 761 });
+    for (const [host, name] of [[stagingHome, "stage"], [productionHome, "production"]]) {
+      await cdp("Page.navigate", { url: host + "/home?pane=agents" });
+      await onScreen(`location.origin === ${JSON.stringify(host)} && document.querySelector(".home-agent-inventory > button")?.disabled === false`,
+        name + " fixture loads My Agents inventory");
+      assert.deepEqual(await call(`[...document.querySelectorAll('a')].filter(a => a.href === ${JSON.stringify(productionStart)})
+        .map(a => [a.closest("nav")?.id, a.getAttribute("aria-label")])`),
+        name === "production" ? [["inns", "Start a workspace"]] : []);
+      if (width < 761) await call("document.querySelector('#roomsBtn').click()");
+      await captureOnboarding("agents", "workspace-start-" + name, width, height);
+    }
+  }
+
 } finally {
   await close();
   server.closeAllConnections();

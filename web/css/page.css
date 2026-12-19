@@ -1,3 +1,4 @@
+@import "../../design/tokens.css";
 @import "tokens.css";
 @import "fonts.css";
 @import "base.css";
@@ -8,6 +9,8 @@
 @import "sheet.css";
 @import "inns.css";
 @import "night.css";
+@import "../../design/components/actions.css";
+@import "../../design/components/surfaces.css";
 @import "home.css";
 @import "personal-agents.css";
 @import "workspaces.css";

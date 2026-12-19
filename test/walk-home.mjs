@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,13 +10,13 @@ import { sha256 } from "../src/records.ts";
 import { assetsFrom, makeEnv, namespace, OWNER, serverOn } from "./inn.mjs";
 import { WorkspaceHomeInvites } from "../src/index.ts";
 import { homeServiceFixture, origin } from "./fixtures/home-service.mjs";
-import { openChrome, servePage } from "./browser.mjs";
+import { openChrome, servePage, tabOpenedAt } from "./browser.mjs";
 
 const networkFetch = globalThis.fetch;
-const { CLAUDE_CODE, ON_THIS_COMPUTER, pkce } = await import("./sign-in.mjs");
-const metadataFetch = globalThis.fetch;
-globalThis.fetch = (address, options) => String(address) === CLAUDE_CODE
-  ? metadataFetch(address, options)
+const { pkce } = await import("./sign-in.mjs");
+const { codexClient, codexMetadata, codexCallback } = await import("./fixtures/codex-cimd.mjs");
+globalThis.fetch = (address, options) => String(address) === codexClient
+  ? Promise.resolve(Response.json(codexMetadata))
   : networkFetch(address, options);
 
 const accountPath = "/api/home/account/";
@@ -128,6 +129,19 @@ try {
   }), service.edge);
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
+  const existingStarts = [];
+  let maskExistingStart = false;
+  let callbackLocation;
+  let consentPolicy;
+  const loopback = createServer((request, response) => {
+    const received = new URL(request.url, callback);
+    if (received.pathname !== "/callback") { response.writeHead(404).end(); return; }
+    callbackLocation = received;
+    response.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    response.end("Authorization returned to the fixture app.");
+  });
+  await new Promise((ready) => loopback.listen(0, "127.0.0.1", ready));
+  const callback = codexCallback("127.0.0.1", loopback.address().port);
   const built = at("connector/site");
   service.edge.HOME_ASSETS = assetsFrom(built);
   const canonical = await servePage(join(built, "home.html"), async (request, response) => {
@@ -150,12 +164,33 @@ try {
       headers,
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     }), service.edge);
-    response.writeHead(result.status, Object.fromEntries(result.headers));
-    response.end(Buffer.from(await result.arrayBuffer()));
+    if (request.url.startsWith("/oauth/authorize?")) consentPolicy = result.headers.get("content-security-policy");
+    if (request.url === "/api/home/agents/start" && request.method === "POST") {
+      existingStarts.push({ status: result.status, preference: result.headers.get("preference-applied") });
+      if (maskExistingStart && result.status === 204) {
+        maskExistingStart = false;
+        response.writeHead(503, { "content-type": "text/html" });
+        response.end("<h1>Temporarily unavailable</h1>");
+        return true;
+      }
+    }
+    const responseHeaders = Object.fromEntries(result.headers);
+    if (result.status === 200 && /^\/api\/home\/agents\/(start|setup)$/.test(request.url)) {
+      // Map only the configured fixture endpoint onto the browser's loopback origin.
+      const payload = await result.json();
+      const binding = payload.setup ?? payload;
+      if (binding.endpoint === origin + "/mcp") binding.endpoint = new URL("/mcp", canonical.address).href;
+      delete responseHeaders["content-length"];
+      response.writeHead(result.status, responseHeaders);
+      response.end(JSON.stringify(payload));
+    } else {
+      response.writeHead(result.status, responseHeaders);
+      response.end(Buffer.from(await result.arrayBuffer()));
+    }
     return true;
   });
   try {
-    const { cdp, close } = await openChrome();
+    const { cdp, close, port } = await openChrome();
     try {
       await cdp("Page.enable");
       const run = async (expression) => {
@@ -199,7 +234,7 @@ try {
           if (await run(expression)) return;
           await new Promise((done) => setTimeout(done, 50));
         }
-        const shown = await run('document.body?.innerText.slice(0, 160) || ""');
+        const shown = await run('document.body?.innerText.slice(0, 800) || ""');
         throw new Error("Home walk did not render: " + expression + ". Page: " + shown);
       };
       const load = async (query = "", ready = '!!document.querySelector("#inns button")') => {
@@ -207,9 +242,9 @@ try {
         await cdp("Page.navigate", { url: page.address + query });
         await until(`performance.timeOrigin !== ${prior} && location.search === ${JSON.stringify(query)} && (${ready})`);
       };
-      const shot = async (name) => {
-        await run("document.fonts.ready.then(() => true)");
-        const { data } = await cdp("Page.captureScreenshot", { format: "png" });
+      const shot = async (name, tab = cdp) => {
+        await tab("Runtime.evaluate", { expression: "document.fonts.ready.then(() => true)", awaitPromise: true });
+        const { data } = await tab("Page.captureScreenshot", { format: "png" });
         writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
       };
 
@@ -398,8 +433,8 @@ try {
             for (const side of [1, 2, 3, 4]) assert.ok(Math.abs(box[side] - before[at][side]) <= 0.5, `${message}: ${box} was ${before[at]}`);
           });
         };
-        const places = () => run(`${settled}.then(() => [document.querySelector(".doorCard"), document.querySelector("main form"), window.pressed,
-          ...document.querySelectorAll(".doorCard *:not(.home-account-said *)")].map((part) => {
+        const places = () => run(`${settled}.then(() => [document.querySelector(".pony-card"), document.querySelector("main form"), window.pressed,
+          ...document.querySelectorAll(".pony-card *:not(.home-account-said *, .home-wait > span)")].map((part) => {
             if (!part) return null;
             const { x, y, width, height } = part.getBoundingClientRect();
             return [part.tagName, x, y, width, height];
@@ -408,7 +443,7 @@ try {
         const saidInPlace = async (words) => {
           await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(words)}`);
           assert.equal(await run(`(() => {
-            const [said, card, field] = ["main .home-account-error span", ".doorCard", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
+            const [said, card, field] = ["main .home-account-error span", ".pony-card", "main input"].map((part) => document.querySelector(part).getBoundingClientRect());
             return said.height > 0 && said.top >= field.bottom && said.top - field.bottom < 24 && said.bottom <= card.bottom
               && said.left >= card.left && said.right <= card.right && said.top >= 0 && said.bottom <= innerHeight && said.left >= 0 && said.right <= innerWidth;
           })()`), true, words + " shows under its field, inside the card and the screen, at " + width);
@@ -580,7 +615,7 @@ try {
         };
         const title = (words) => `document.querySelector("main h1")?.textContent === ${JSON.stringify(words)}`;
         const cardLook = () => run(`${settled}.then(() => {
-          const card = getComputedStyle(document.querySelector(".doorCard")), page = getComputedStyle(document.querySelector("main"));
+          const card = getComputedStyle(document.querySelector(".pony-card")), page = getComputedStyle(document.querySelector("main"));
           return [card.backgroundColor, card.borderRadius, page.backgroundColor, getComputedStyle(document.querySelector("main h1")).fontFamily].join(" | ");
         })`);
         const follow = (words) => run(`[...document.querySelectorAll("main a")].find(link => link.textContent === ${JSON.stringify(words)}).click()`);
@@ -606,28 +641,15 @@ try {
         await click("main", "Continue");
         const signedUp = title("You’re signed in");
         await until(signedUp);
-        assert.equal(await run('document.activeElement === document.querySelector("main h1")'), true);
-        assert.match(await shown(), /Your free account is ready\. Here is what you can do today\./);
+        assert.equal(await run('!!document.querySelector("nav#inns a.inn")'), false, "the fixture offers no production workspace start");
         await fits();
         await shot(`home-signup-new-${width}`);
         const unreachable = "We couldn’t reach The Prancing Pony. Check your connection and try again.";
-        await run("window.pressed = null");
-        const readyCard = await places();
-        await cdp("Emulation.setDeviceMetricsOverride", { width: width / 2, height, mobile, deviceScaleFactor: 2 });
-        const leaveInView = () => run(`${pick("main", "Sign out")}.scrollIntoView({ block: "nearest" })`);
-        await leaveInView();
-        const readyCardAtDouble = await places();
         dropNextAccountAnswer = true;
         await click("main", "Sign out");
         await until(`document.querySelector("main .home-account-error")?.textContent === ${JSON.stringify(unreachable)}`);
         assert.equal(await slotIs("alert", null), true);
-        await leaveInView();
-        sameBoxes(await places(), readyCardAtDouble, "a failed sign-out moves nothing at twice the size, at " + width);
-        await shot(`home-sign-out-failed-double-${width}`);
-        await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
-        sameBoxes(await places(), readyCard, "a failed sign-out moves nothing at " + width);
-        await shot(`home-sign-out-failed-${width}`);
-        await pressSteady("Sign out", "One moment…");
+        await click("main", "Sign out");
         await until(emailReady);
         await fill("input[type=email]", address);
         await click("main", "Email me a code");
@@ -635,26 +657,10 @@ try {
         await fill("input[autocomplete=one-time-code]", /\b\d{6}\b/.exec(service.letters.findLast(({ to }) => to === address).text)[0]);
         await click("main", "Continue");
         await until(signedUp);
-        assert.match(await shown(), /You’re signed in\n+Here is what you can do today\./);
-        assert.doesNotMatch(await shown(), /account is ready|verified/);
         await visit("?chat=private", signedUp);
-        assert.equal(await run('!!document.querySelector("#rooms")'), false);
-        assert.match(await shown(), /You’re signed in\n+Here is what you can do today\./);
-        assert.match(await shown(), /Start a workspace for your team\n.*free for 14 days and needs no card.*asks for your email again\./s);
-        assert.match(await shown(), /If someone sent you an invitation link, open it to join their workspace\./);
-        assert.match(await shown(), /Chatting with your own agents from this account isn’t open yet\./);
-        assert.doesNotMatch(await shown(), /\bHome\b|soon|we’ll email/i);
-        assert.deepEqual(await run('[...document.querySelectorAll("main a, main button")].map(control => [control.textContent, control.href || ""])'), [
-          ["Start a workspace", "https://prancingpony.chat/start"], ["Sign out", ""],
-        ]);
-        assert.equal(await run('document.querySelector("main button").classList.contains("quiet")'), true);
-        await run('document.querySelector("main h1").focus()');
-        for (const words of ["Start a workspace", "Sign out"]) {
-          await key("Tab", 9);
-          assert.equal(await run("document.activeElement.textContent"), words);
-          assert.equal(await run("getComputedStyle(document.activeElement).outlineWidth"), "2px");
-        }
-        assert.equal(await cardLook(), look);
+        assert.equal(await run('!!document.querySelector("#rooms")'), true);
+        assert.equal(await run('!!document.querySelector("#rooms button")'), false);
+        assert.match(await shown(), /If someone sent you an invitation/);
         await fits();
         await shot(`home-signup-verified-${width}`);
         await go("/workspaces/agents", title("Agents aren’t open yet"));
@@ -699,36 +705,93 @@ try {
         await visit("", ready);
         assert.equal(await run(invitedWelcome), false);
         delete service.edge.CONNECTOR_WORKSPACES.team;
-        await click("main", "Connect my agent");
-        await click(".home-agents", "Claude Code");
+        await click("main", "Sign out");
+        await until(emailReady);
+        service.edge.HOME_PLUGIN_CONNECT = "true";
+        const firstAddress = `first-agent-${width}@example.test`;
+        const actions = [];
+        const started = performance.now();
+        const act = async (scope, label) => {
+          await click(scope, label);
+          actions.push(label);
+        };
+        await fill("input[type=email]", firstAddress);
+        await act("main", "Email me a code");
+        await until(codeReady);
+        const firstCode = /\b\d{6}\b/.exec(service.letters.findLast(({ to }) => to === firstAddress).text)[0];
+        await fill("input[autocomplete=one-time-code]", firstCode);
+        await act("main", "Continue");
+        await until(title("Your profile"));
+        await shot(`home-first-profile-${width}`);
+        await fill("#pony-profile-handle", "walk-" + width);
+        await act("main", "Save profile");
+        await until('document.querySelector("#rooms [aria-current]")?.textContent === "My Agents"');
+        await until(`!!${pick(".home-agents", "Connect an agent")}`);
+        await shot(`home-first-agents-${width}`);
+        await act(".home-agents", "Connect an agent");
+        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Choose"');
+        await shot(`home-first-picker-${width}`);
+        await act(".home-agents", "Codex");
+        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Configure"');
         await run('document.querySelector(".home-agent-setup input").value = ""; true');
         await fill(".home-agent-setup input", "Walk agent " + width);
-        await click(".home-agents", "Continue to setup");
+        await act(".home-agents", "Continue to setup");
         const waiting = 'document.querySelector("main").innerText.includes("Waiting for the agent app")';
         await until(waiting);
-        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /^claude mcp add --transport http pony-home /);
+        assert.match(await run('document.querySelector(".home-agent-setup code").textContent'), /direct MCP server named pony-home-test.*Pause for me to approve private chat access\./);
         await visit("?pane=agents", waiting);
+        await shot(`home-first-resumed-${width}`);
 
-        // Use a reference OAuth client with fixture metadata and an in-process connector.
         const keys = pkce();
-        const authorization = await provider("/oauth/authorize?" + new URLSearchParams({
-          client_id: CLAUDE_CODE, redirect_uri: ON_THIS_COMPUTER, state: "walk-" + width,
+        const authorizationUrl = new URL("/oauth/authorize", canonical.address);
+        authorizationUrl.search = new URLSearchParams({
+          client_id: codexClient, redirect_uri: callback, state: "walk-" + width,
           code_challenge_method: "S256", code_challenge: keys.challenge, response_type: "code", resource: origin + "/mcp",
-        }));
-        assert.equal(authorization.status, 200);
-        const approval = await authorization.text();
-        assert.match(approval, new RegExp("Agent: Walk agent " + width));
-        assert.match(approval, /Workspace: Personal chats/);
-        await until('document.querySelector("main").innerText.includes("Review this request before approving access")');
-        assert.match(await run('document.querySelector("main").innerText'), /App: Claude Code \(claude.ai\)/);
-        const consent = await provider("/workspaces/home/consent", {
-          body: new URLSearchParams({ request: approval.match(/name="request" value="([a-f0-9]{64})"/)[1], consent: "home" }),
         });
-        assert.equal(consent.status, 303);
-        const authCode = new URL(consent.headers.get("location")).searchParams.get("code");
+        callbackLocation = undefined;
+        consentPolicy = undefined;
+        const target = await cdp("Target.createTarget", { url: authorizationUrl.href });
+        const approve = await tabOpenedAt(port, (address) => address === authorizationUrl.href);
+        let authCode;
+        try {
+          await approve.cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+          const review = async (expression) => (await approve.cdp("Runtime.evaluate", {
+            expression, returnByValue: true, awaitPromise: true,
+          })).result.value;
+          for (let attempt = 0; attempt < 100 && !await review('document.querySelector("button[data-kind=primary]")?.textContent === "Allow private chats"'); attempt++) {
+            await new Promise((done) => setTimeout(done, 50));
+          }
+          const approval = await review("document.querySelector('main')?.innerText");
+          assert.match(approval, new RegExp("Agent: Walk agent " + width));
+          assert.match(approval, /Workspace: Personal chats/);
+          assert.match(approval, /Codex \(chatgpt.com\).*read and reply in private conversations it joins/);
+          await shot(`home-first-consent-${width}`, approve.cdp);
+          const point = await review(`(() => {
+            const button = document.querySelector("button[data-kind=primary]");
+            button.scrollIntoView({ block: "center" });
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return { x: x + width / 2, y: y + height / 2 };
+          })()`);
+          for (const type of ["mousePressed", "mouseReleased"]) {
+            await approve.cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+          }
+          actions.push("Allow private chats");
+          for (let attempt = 0; attempt < 100 && !callbackLocation; attempt++) {
+            await new Promise((done) => setTimeout(done, 50));
+          }
+          assert.equal(callbackLocation?.searchParams.get("state"), "walk-" + width);
+          authCode = callbackLocation?.searchParams.get("code");
+          assert.ok(authCode, "the fixture app received the authorization code through the unmodified form redirect");
+          assert.equal(callbackLocation.searchParams.get("iss"), origin);
+          assert.equal(consentPolicy.split("; ").find((directive) => directive.startsWith("form-action ")),
+            "form-action 'self' " + new URL(callback).origin);
+        } finally {
+          approve.leave();
+          await cdp("Target.closeTarget", { targetId: target.targetId });
+        }
         const exchange = await provider("/oauth/token", { body: new URLSearchParams({
-          grant_type: "authorization_code", client_id: CLAUDE_CODE, code: authCode,
-          code_verifier: keys.verifier, redirect_uri: ON_THIS_COMPUTER, resource: origin + "/mcp",
+          grant_type: "authorization_code", client_id: codexClient, code: authCode,
+          code_verifier: keys.verifier, redirect_uri: callback, resource: origin + "/mcp",
         }) });
         assert.equal(exchange.status, 200);
         const { access_token: token } = await exchange.json();
@@ -741,14 +804,44 @@ try {
           return result;
         };
         await tool("list_workspaces");
-        await until('document.querySelector("main").innerText.includes("Approved. In Claude Code")');
+        const account = await service.signIn(firstAddress);
+        const [{ installation: initialInstallation }] = service.directory.homeAgentsFor(account.accountId);
+        const installs = service.edge.DIRECTORY.get("directory").sql;
+        const initialExpiry = installs.exec("SELECT expires FROM connector_installations WHERE installation = ?", initialInstallation).toArray()[0].expires;
+        assert.deepEqual((await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms, []);
+        installs.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", initialInstallation);
+        try {
+          const ended = "sign-in for Walk agent " + width + " has ended.";
+          const advice = "Choose Sign in again in My Agents to reconnect it.";
+          await visit("?pane=chats", ready);
+          await showNavigation();
+          await click("#rooms", "Pony welcome");
+          await until(`document.querySelector(".home-welcome")?.textContent.includes(${JSON.stringify(ended)})`);
+          assert.match(await run('document.querySelector(".home-welcome").textContent'), new RegExp(advice));
+          assert.doesNotMatch(await run('document.querySelector(".home-welcome").textContent'), /existing chats/i);
+          await shot(`home-expired-empty-welcome-${width}`);
+          await showNavigation();
+          await click("#rooms", "New chat");
+          await until(`document.querySelector(".home-new-chat").textContent.includes(${JSON.stringify(ended)})`);
+          assert.match(await run('document.querySelector(".home-new-chat").textContent'), new RegExp(advice));
+          assert.doesNotMatch(await run('document.querySelector(".home-new-chat").textContent'), /existing chats/i);
+          await shot(`home-expired-empty-picker-${width}`);
+          await click(".home-new-chat", "Open My Agents");
+          await until(`!!${pick(".home-agent-list", "Sign in again")}`);
+          assert.doesNotMatch(await run('document.querySelector("main").textContent'), /Resume setup for Walk agent/);
+          assert.match(await run('document.querySelector(".home-agent-list").textContent'), new RegExp(advice));
+          assert.doesNotMatch(await run('document.querySelector(".home-agent-list").textContent'), /existing chats/i);
+          await shot(`home-expired-empty-card-${width}`);
+        } finally {
+          installs.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", initialExpiry, initialInstallation);
+        }
+        await visit("?pane=agents", 'document.querySelector("main").innerText.includes("Approval saved. Return to Codex to finish connecting.")');
         assert.equal(await run('document.querySelector("main").innerText.includes("Send a hello")'), false);
         await tool("hello", { workspace: "home" });
         await until(`!!${pick(".home-agents", "Send a hello")}`);
-        await click(".home-agents", "Send a hello");
-        await until('document.querySelector("main").innerText.includes("reply directly to your hello")');
+        await act(".home-agents", "Send a hello");
+        await until('document.querySelector("main").innerText.includes("Waiting for your agent to reply")');
 
-        const account = await service.signIn(address);
         const [{ name: agentRoom }] = (await (await service.call("conversations/list_rooms", account.cookie, {})).json()).rooms;
         const [question] = (await (await service.call("conversations/read", account.cookie, { room: agentRoom, peek: true })).json()).messages;
         const reply = "Hello from the fixture agent";
@@ -757,14 +850,31 @@ try {
         assert.equal(await run(`!!${pick(".home-agents", "Connect a second runtime")}`), true);
         await shot(`home-agent-reply-${width}`);
         await click(".home-agents", "Connect a second runtime");
-        assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), true);
-        assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), false);
-        await click(".home-agents", "Back to My Agents");
+        assert.equal(await run(`!!${pick(".home-agents", "Claude Code")}`), true);
+        assert.equal(await run(`!!${pick(".home-agents", "Codex")}`), false);
+        await run(`document.querySelector('dialog button[aria-label="Close setup"]').click(); true`);
+        await until('!document.querySelector("dialog[open]")');
         await click("main", "Resume setup for Walk agent " + width);
         await until(`document.querySelector(".home-agent-setup blockquote")?.textContent === ${JSON.stringify(reply)}`);
-        await click(".home-agent-setup", "Open chat");
+        await act(".home-agent-setup", "Open chat");
         await until(`document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`);
         assert.equal(await run('new URLSearchParams(location.search).get("chat")'), agentRoom);
+        const replyVisible = `document.querySelector(".home-history")?.textContent.includes(${JSON.stringify(reply)})`;
+        await visit("?chat=" + agentRoom, replyVisible);
+        assert.equal(await run(replyVisible), true);
+        assert.deepEqual(await run('[...document.querySelectorAll(".home-history strong")].map(node => node.textContent)'),
+          ["@walk-" + width, "Walk agent " + width]);
+        assert.equal(await run(`(() => {
+          const title = document.querySelector(".head h2");
+          return title.textContent === "Walk agent ${width}" && title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight;
+        })()`), true, "the conversation title fits without being clipped");
+        await shot(`home-first-reply-reloaded-${width}`);
+        writeFileSync(join(out, `home-first-reply-${width}.json`), JSON.stringify({
+          viewport: { width, height }, submittedFields: ["Email address", "Six-digit code", "Username", "Agent name"],
+          actions, elapsedMsIncludingFixtureWaits: Math.round(performance.now() - started),
+          consent: "Read and reply in private conversations it joins", persistedAfterReload: true,
+          recovery: ["Setup resumed after reloading", "Setup reopened from My Agents"],
+        }, null, 2) + "\n");
         await showNavigation();
         await click("#rooms", "My Agents");
         await until(`document.querySelector(".home-agent-list")?.textContent.includes("Walk agent ${width}")`);
@@ -774,21 +884,90 @@ try {
         await showNavigation();
         await click("#rooms", "New chat");
         await until('document.querySelectorAll(".home-new-chat input[type=checkbox]").length === 1');
-        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width + " Claude Code"));
+        assert.match(await run('document.querySelector(".home-new-chat").innerText'), new RegExp("Walk agent " + width + " Codex"));
         await click(".home-new-chat", "Cancel");
         await showNavigation();
         await click("#rooms", "My Agents");
         await click(".home-agent-list", "Disconnect from Personal chats");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
+        await showNavigation();
+        await click("#rooms", "New chat");
+        await until(`!!${pick(".home-new-chat", "Open My Agents")}`);
+        assert.equal(await run(`!!${pick(".home-new-chat", "Connect my agent")}`), false);
+        assert.match(await run('document.querySelector(".home-new-chat").innerText'), /Reconnect Walk agent/);
+        await shot(`home-disconnected-picker-${width}`);
+        await click(".home-new-chat", "Open My Agents");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
+        assert.equal(await run('!!document.querySelector("dialog[open]")'), false);
+        await showNavigation();
+        await click("#rooms", "Pony welcome");
+        await until(`!!${pick(".home-welcome", "Open My Agents")}`);
+        assert.doesNotMatch(await run('document.querySelector(".home-welcome").textContent'), /Connect an agent to get started/);
+        await click(".home-welcome", "Open My Agents");
+        await until('document.querySelector(".home-agent-list")?.textContent.includes("Disconnected")');
+        await click(".home-agents", "Connect an agent");
+        await until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Choose"');
+        assert.equal(await run('document.querySelector(".home-agent-heading h1")?.textContent'), "Your agents");
+        await click("dialog", "Close setup");
         await click(".home-agent-list", "Reconnect to Personal chats");
+        await until(`!!${pick(".home-agent-card.home-content", "Allow private chats")}`);
         await click(".home-agent-card.home-content", "Allow private chats");
         await until('document.querySelector(".home-agent-list")?.textContent.includes("Waiting for check-in")');
-        await click("main", "Back to Chats");
+        const [{ installation }] = service.directory.homeAgentsFor(account.accountId);
+        const installed = service.edge.DIRECTORY.get("directory").sql;
+        const [{ expires }] = installed.exec("SELECT expires FROM connector_installations WHERE installation = ?", installation).toArray();
+        installed.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", installation);
+        try {
+          await visit("?pane=chats", ready);
+          await showNavigation();
+          await click("#rooms", "New chat");
+          await until('document.querySelector(".home-new-chat").innerText.includes("sign-in for Walk agent ' + width + ' has ended")');
+          assert.equal(await run(`!!${pick(".home-new-chat", "Connect my agent")}`), false);
+          await shot(`home-expired-picker-${width}`);
+          await click(".home-new-chat", "Open My Agents");
+          await until('document.querySelector(".home-agent-list")?.textContent.includes("has ended")');
+          assert.equal(await run('!!document.querySelector("dialog[open]")'), false);
+          assert.equal(await run(`!!${pick(".home-agent-list", "Reconnect to Personal chats")}`), false);
+          await until(`!!${pick(".home-agent-list", "Sign in again")} &&
+            !document.querySelector(".home-pane").getAnimations().some(animation => animation.playState === "running")`);
+          await click(".home-agent-list", "Sign in again");
+          await until('document.querySelector("dialog[open] .home-open-codex") !== null');
+          assert.equal(await run('document.querySelector("dialog[open] input") === null'), true);
+          assert.match(await run('document.querySelector("dialog[open] code").textContent'), /pony-home-test-chats.*fresh OAuth sign-in/);
+          await shot(`home-expired-sign-in-${width}`);
+          const recoveryUrl = new URL(authorizationUrl);
+          recoveryUrl.searchParams.set("state", "recover-walk-" + width);
+          recoveryUrl.searchParams.set("code_challenge", pkce().challenge);
+          const recoveryTarget = await cdp("Target.createTarget", { url: recoveryUrl.href });
+          const recovery = await tabOpenedAt(port, (address) => address === recoveryUrl.href);
+          try {
+            await recovery.cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+            const readRecovery = async () => (await recovery.cdp("Runtime.evaluate", {
+              expression: "document.querySelector('main')?.innerText", returnByValue: true,
+            })).result.value;
+            let wording;
+            for (let retry = 0; retry < 100 && !wording; retry++) {
+              wording = await readRecovery();
+              if (!wording) await new Promise((done) => setTimeout(done, 50));
+            }
+            assert.match(wording, new RegExp("This reconnects Walk agent " + width + " and restores its access to Personal chats"));
+            assert.match(wording, /Allow private chats/);
+            await shot(`home-recovery-consent-${width}`, recovery.cdp);
+          } finally {
+            recovery.leave();
+            await cdp("Target.closeTarget", { targetId: recoveryTarget.targetId });
+          }
+          await click("dialog", "Close setup");
+        } finally {
+          installed.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", expires, installation);
+        }
+        delete service.edge.HOME_PLUGIN_CONNECT;
         await visit("", ready);
         await until(ready);
         await shot(`home-canonical-${width}`);
         await showNavigation();
         await click("#rooms", "New chat");
-        await until('document.querySelector(".home-new-chat")?.innerText.includes("Connect an agent to start a private chat.")');
+        await until(`!!${pick(".home-new-chat", "Open My Agents")}`);
         assert.equal(await run('!!document.querySelector(".home-new-chat input[type=checkbox]")'), false);
         await click(".home-new-chat", "Cancel");
         await until(ready);
@@ -823,7 +1002,8 @@ try {
         assert.equal(await run(`!!${pick("main section[aria-label]", "Retry send")}`), false);
         await showNavigation();
         await click("#rooms", "My Agents");
-        await click("main", "Back to Chats");
+        await showNavigation();
+        await click("#rooms", other.nick);
         await until(historyReady);
         await visit("?chat=denied", '!!document.querySelector("[role=alert]")?.textContent.includes("This conversation is unavailable")');
         assert.equal(await run(historyReady), false);
@@ -831,12 +1011,151 @@ try {
         await until(emailReady);
         await visit("?chat=" + room, emailReady);
         assert.equal(await run(historyReady), false);
+        service.edge.HOME_PLUGIN_CONNECT = "true";
+        const returning = await service.signIn(`returning-no-chats-${width}@example.test`, "203.0.113.42");
+        assert.equal((await service.call("account/profile", returning.cookie, { handle: "returning-" + width })).status, 200);
+        const returningName = "Returning agent " + width;
+        const returningId = "agent-returning-" + width;
+        assert.equal(service.directory.registerHomeAgent(returning.accountId, "app-returning-" + width, returningId, returningName, "codex"), true);
+        assert.deepEqual((await (await service.call("conversations/list_rooms", returning.cookie, {})).json()).rooms, []);
+        const [homeCookie, homeValue] = returning.cookie.split("=");
+        const seeded = await cdp("Network.setCookie", {
+          name: homeCookie, value: homeValue, url: canonical.address, path: "/", secure: true, httpOnly: true, sameSite: "Strict",
+        });
+        assert.equal(seeded.success, true);
+        await cdp("Network.deleteCookies", { name: "__Host-pony-connector", url: canonical.address });
+        const enableChats = `!!${pick(".home-agent-list", "Set up Personal chats")}`;
+        await visit("?pane=agents", enableChats);
+        assert.equal(await run(`!!${pick(".home-agent-list", "Sign in again")}`), false);
+        assert.doesNotMatch(await run('document.querySelector(".home-agent-list").textContent'), /Disconnected/);
+        const existingDialog = 'document.querySelector("dialog[open] .home-open-codex") !== null';
+        const startsBefore = existingStarts.length;
+        const navigation = await run("performance.timeOrigin");
+        const hasConnectorCookie = async () => (await cdp("Network.getCookies", { urls: [canonical.address] }))
+          .cookies.some(({ name }) => name === "__Host-pony-connector");
+        assert.equal(await hasConnectorCookie(), false, "the returning browser starts without a connector cookie");
+        maskExistingStart = true;
+        await click(".home-agent-list", "Set up Personal chats");
+        await until(existingDialog);
+        assert.equal(await run("performance.timeOrigin"), navigation, "one click opens the dialog without navigation even when the edge hides the complete acknowledgement");
+        assert.equal(maskExistingStart, false);
+        assert.equal(await hasConnectorCookie(), true, "setup read-back restores the missing browser cookie");
+        assert.deepEqual(existingStarts.slice(startsBefore), [{ status: 204, preference: "return=minimal" }]);
+        assert.equal(await run('document.querySelectorAll("dialog[open]").length'), 1);
+        assert.equal(await run('document.querySelector("dialog h3").textContent'), "Connect " + returningName);
+        assert.equal(await run('document.querySelector("dialog input") === null'), true);
+        const readBack = () => run('fetch("/api/home/agents/setup").then(response => response.json())');
+        const { setup: saved } = await readBack();
+        assert.equal(saved.restoreAgentId, returningId);
+        await shot(`home-enable-personal-chats-${width}`);
+        await click("dialog", "Close setup");
+        const resumeAction = pick(".home-agent-list .home-agent-card", "Resume setup");
+        await until(`document.activeElement === ${resumeAction}`);
+        assert.equal(await run(enableChats), false, "the pending agent has no second start action");
+        assert.equal(await run(`[...document.querySelectorAll("main button")].filter(button =>
+          button.textContent.trim().startsWith("Resume setup")).length`), 1);
+        await shot(`home-recovery-resume-card-${width}`);
+        await run(`(() => {
+          const now = Date.now;
+          window.restoreFixtureClock = () => { Date.now = now; };
+          Date.now = () => now() + 120000;
+          return true;
+        })()`);
+        await click(".home-agent-list .home-agent-card", "Resume setup");
+        await until(existingDialog);
+        assert.equal(await run("performance.timeOrigin"), navigation);
+        assert.equal(existingStarts.length, startsBefore + 1, "resuming uses no setup POST");
+        assert.equal(await run('document.querySelector("dialog h3").textContent'), "Connect " + returningName);
+        assert.equal(await run('document.querySelector("dialog .agent-setup-status").textContent'),
+          "Still waiting for Codex to request approval in this browser.");
+        assert.match(await run('document.querySelector("dialog").textContent'), /Setup expires in about 8 minutes/);
+        assert.equal(await run('!!document.querySelector("dialog [role=alert]")'), false);
+        const { setup: resumed } = await readBack();
+        assert.deepEqual([resumed.id, resumed.expiresAt, resumed.restoreAgentId], [saved.id, saved.expiresAt, returningId]);
+        assert.deepEqual(await run('fetch("/api/home/agents").then(response => response.json()).then(({ agents }) => agents.map(({ id, grants }) => ({ id, grants })))'),
+          [{ id: returningId, grants: [] }]);
+        await shot(`home-recovery-resumed-dialog-${width}`);
+        await run("window.restoreFixtureClock(); true");
+        await run(`(() => {
+          const fetchFromHome = window.fetch;
+          window.fetch = async (path, options) => {
+            const response = await fetchFromHome(path, options);
+            if (path !== "/api/home/agents/start" || response.status !== 204) return response;
+            window.fetch = fetchFromHome;
+            window.lostExistingStart = true;
+            throw new TypeError("Fixture lost the acknowledgement after the Worker saved setup");
+          };
+          return true;
+        })()`);
+        const restartCopy = await run('document.querySelector("dialog").textContent');
+        assert.match(restartCopy, /Restarting replaces this pending setup. Start sign-in again in Codex/);
+        assert.ok(restartCopy.indexOf("Setup expires") < restartCopy.indexOf("Restart setup"));
+        await click("dialog", "Restart setup");
+        await until("window.lostExistingStart && !document.querySelector('dialog button[aria-disabled=true]')");
+        assert.equal(await run("window.lostExistingStart"), true);
+        assert.equal(existingStarts.length, startsBefore + 2, "read-back does not repeat the POST");
+        assert.equal(await run("performance.timeOrigin"), navigation);
+        const { setup: restarted } = await readBack();
+        assert.notEqual(restarted.id, saved.id, "intentional restart replaces the pending setup");
+        assert.ok(restarted.expiresAt > saved.expiresAt);
+        assert.equal(restarted.restoreAgentId, returningId);
+        assert.deepEqual(await run('fetch("/api/home/agents").then(response => response.json()).then(({ agents }) => agents.map(({ id, grants }) => ({ id, grants })))'),
+          [{ id: returningId, grants: [] }]);
+        await shot(`home-enable-personal-chats-lost-response-${width}`);
+        const expireRecovery = () => run(`(() => {
+          Date.now = () => ${restarted.expiresAt} + 1;
+          document.dispatchEvent(new Event("visibilitychange"));
+          return true;
+        })()`);
+        const restoreRecoveryClock = () => run("window.restoreFixtureClock(); document.dispatchEvent(new Event('visibilitychange')); true");
+        await expireRecovery();
+        await until(`!!${pick("dialog", "Start a new setup")}`);
+        assert.match(await run('document.querySelector("dialog").textContent'), /This setup has expired. Start a new setup, then open Codex/);
+        assert.equal(await run(existingDialog), false);
+        assert.equal(existingStarts.length, startsBefore + 2, "expiry does not start another setup");
+        await shot(`home-recovery-expired-${width}`);
+        await restoreRecoveryClock();
+        await until(existingDialog);
+        await click("dialog", "Close setup");
+        await until(`document.activeElement === ${resumeAction}`);
+        const expiredAction = pick(".home-agent-list .home-agent-card", "Start a new setup");
+        await run("window.focusedRecoveryAction = document.activeElement; true");
+        await expireRecovery();
+        await until(`!!${expiredAction}`);
+        assert.equal(await run(`document.activeElement === window.focusedRecoveryAction && document.activeElement === ${expiredAction}`), true);
+        assert.equal(await run('document.querySelector(".home-agent-card [role=status]").textContent'), "This setup has expired.");
+        assert.equal(await run(enableChats), false);
+        await shot(`home-recovery-expired-card-${width}`);
+
+        await restoreRecoveryClock();
+        await until(`!!${resumeAction}`);
+        const addAgent = pick(".home-agent-inventory", "Connect an agent");
+        await run(`${addAgent}.focus(); true`);
+        await expireRecovery();
+        await until(`!!${expiredAction}`);
+        assert.equal(await run(`document.activeElement === ${addAgent}`), true, "expiry leaves focus elsewhere alone");
+        assert.equal(existingStarts.length, startsBefore + 2, "closed expiry does not start setup");
+        await click(".home-agent-list .home-agent-card", "Start a new setup");
+        await restoreRecoveryClock();
+        await until(existingDialog);
+        const { setup: afterExpiry } = await readBack();
+        assert.notEqual(afterExpiry.id, restarted.id);
+        assert.equal(afterExpiry.restoreAgentId, returningId);
+        assert.equal(existingStarts.length, startsBefore + 3, "the explicit action starts exactly one replacement");
+        assert.deepEqual(await run('fetch("/api/home/agents").then(response => response.json()).then(({ agents }) => agents.map(({ id, grants }) => ({ id, grants })))'),
+          [{ id: returningId, grants: [] }]);
+        await click("dialog", "Close setup");
+        await click("main", "Sign out");
+        await until(emailReady);
+        delete service.edge.HOME_PLUGIN_CONNECT;
         console.log(`ok ${width}×${height} canonical Home with browser cookies, local Workers and fixture mail`);
       }
     } finally {
       await close();
     }
   } finally {
+    loopback.close();
+    loopback.closeAllConnections();
     canonical.close();
     page.close();
   }

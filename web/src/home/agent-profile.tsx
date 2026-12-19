@@ -30,7 +30,7 @@ export function ResumeAgentConnect({ request, signOut, signingOut, signOutError 
     history.replaceState(null, "", "/home?connect=" + request);
     signOut();
   }} signingOut={signingOut} signOutError={signOutError} />;
-  return <main class="home-account"><section class="doorCard">
+  return <main class="home-account"><section class="pony-card">
     <p role="status">Opening agent setup…</p>
   </section></main>;
 }
@@ -43,7 +43,7 @@ export function PonyProfileSetup({ finish, signOut, signingOut, signOutError }: 
   const [photo, setPhoto] = useState("");
   const pictureInput = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
-  return <main class="home-account"><section class="doorCard" aria-labelledby="pony-profile-heading">
+  return <main class="home-account"><section class="pony-card" aria-labelledby="pony-profile-heading">
     <img class="home-account-mark" src="/pony-horseshoe.svg" alt="" width="48" height="48" />
     <h1 id="pony-profile-heading">Your profile</h1>
     <form onSubmit={async (event) => {
@@ -83,9 +83,9 @@ export function PonyProfileSetup({ finish, signOut, signingOut, signOutError }: 
           setPhoto(selected ? URL.createObjectURL(selected) : "");
         }} />
       </div>
-      <button class="primary" type="submit" disabled={busy || signingOut}>Save profile</button>
+      <button class="pony-button" data-kind="primary" data-wide="" type="submit" disabled={busy || signingOut}>Save profile</button>
     </form>
-    <button class="quiet" type="button" disabled={busy || signingOut} onClick={() => {
+    <button class="pony-button" data-kind="ghost" type="button" disabled={busy || signingOut} onClick={() => {
       signOut();
     }}>Switch account</button>
     {(error || signOutError) && <p role="alert">{error || signOutError}</p>}

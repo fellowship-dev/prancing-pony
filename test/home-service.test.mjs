@@ -167,7 +167,7 @@ test("verified Home starts two independent OAuth installs without any team works
   edge.CONNECTOR_WORKSPACES = {};
   edge.DIRECTORY = namespace(ConnectorDirectory, edge);
   const store = edge.DIRECTORY.get("directory");
-  const alice = await signIn("alice@example.test");
+  let alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
   const home = edge.HOME_BROWSER;
   const activationEntered = Promise.withResolvers();
@@ -184,7 +184,7 @@ test("verified Home starts two independent OAuth installs without any team works
     body,
   }), edge);
   const launch = (owner, name, runtime) => call("agents/start", owner?.cookie, { name, runtime });
-  async function begin(browser, client, callback, state, overrides = {}, expected = 200) {
+  async function begin(browser, client, callback, state, overrides = {}, expected = 200, consentPage = true) {
     const keys = pkce();
     const response = await send("/oauth/authorize?" + new URLSearchParams({
       response_type: "code", client_id: client, redirect_uri: callback,
@@ -192,7 +192,7 @@ test("verified Home starts two independent OAuth installs without any team works
       ...overrides,
     }), { cookie: browser });
     assert.equal(response.status, expected);
-    if (expected !== 200) return response;
+    if (expected !== 200 || !consentPage) return response;
     const page = await response.text();
     assert.match(page, /Allow private chats/);
     assert.doesNotMatch(page, /first workspace|invitation/i);
@@ -253,6 +253,7 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.doesNotMatch(anotherAccount.page, /Agent: First/);
   const denied = await begin(browser + "; " + alice.cookie, CLAUDE, CALLBACK, "denied");
   assert.match(denied.page, /Agent: First/);
+  assert.doesNotMatch(denied.page, /restores its access to Personal chats/);
   assert.equal((await status(alice)).phase, "approval");
   assert.equal((await status(alice)).appName, "Claude (claude.ai)");
   assert.equal((await consent(abandoned, browser, alice)).status, 400);
@@ -323,15 +324,59 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal(activation.mock.callCount(), 0);
   const slow = tool(access, "list_workspaces", {});
   await activationEntered.promise;
-  assert.deepEqual(await agents(alice), []);
-  await rpc(access, "ping", {});
-  activationReleased.resolve();
+  const pendingManager = "/workspaces?installation=" + pendingInstallation;
+  const ownerCookies = browser + "; " + alice.cookie;
+  const otherCookies = browser + "; " + bob.cookie;
+  const pendingVisible = async (cookie) =>
+    (await (await send("/workspaces", { cookie })).text()).includes(pendingInstallation);
+  try {
+    await t.test("workspace access stays owner-bound through pending activation and its expiry", async () => {
+      assert.deepEqual(await agents(alice), []);
+      assert.equal((await send(pendingManager, { cookie: ownerCookies })).status, 200);
+      assert.equal(await pendingVisible(ownerCookies), true);
+      for (const cookie of [browser, otherCookies]) {
+        assert.equal((await send(pendingManager, { cookie })).status, 404);
+        assert.equal(await pendingVisible(cookie), false);
+      }
+      await rpc(access, "ping", {});
+      const [{ browser: bound, expires }] = store.sql.exec(
+        "SELECT browser, expires FROM connector_installations WHERE installation = ?", pendingInstallation,
+      ).toArray();
+      const [{ expires: activationExpires }] = store.sql.exec(
+        "SELECT expires FROM connector_home_activation WHERE installation = ?", pendingInstallation,
+      ).toArray();
+      assert.equal(activationExpires, expires, "pending ownership and connector access expire together after exchange");
+      const standalone = "app-0123456789abcdef0123";
+      const standaloneManager = "/workspaces?installation=" + standalone;
+      store.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", standalone, bound, "standalone.fixture", expires);
+      try {
+        assert.equal((await send(standaloneManager, { cookie: browser })).status, 200);
+        store.sql.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", pendingInstallation);
+        store.sql.exec("UPDATE connector_home_activation SET expires = 0 WHERE installation = ?", pendingInstallation);
+        for (const cookie of [ownerCookies, otherCookies, browser]) {
+          assert.equal((await send(pendingManager, { cookie })).status, 404);
+          assert.equal(await pendingVisible(cookie), false);
+          assert.equal((await send(standaloneManager, { cookie })).status, 200);
+        }
+      } finally {
+        store.sql.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", expires, pendingInstallation);
+        store.sql.exec("UPDATE connector_home_activation SET expires = ? WHERE installation = ?", activationExpires, pendingInstallation);
+        store.sql.exec("DELETE FROM connector_installations WHERE installation = ?", standalone);
+      }
+    });
+  } finally {
+    activationReleased.resolve();
+  }
   assert.deepEqual(JSON.parse((await slow).content[0].text).workspaces, []);
   assert.equal(activation.mock.callCount(), 1);
   activation.mock.restore();
   const listed = await tool(access, "list_workspaces", {});
   const firstHome = JSON.parse(listed.content[0].text).workspaces;
   assert.deepEqual(firstHome.map(({ id }) => id), ["home"]);
+  assert.equal((await send(pendingManager, { cookie: ownerCookies })).status, 200);
+  assert.equal(await pendingVisible(ownerCookies), true);
+  assert.equal((await send(pendingManager, { cookie: otherCookies })).status, 404);
+  assert.equal(await pendingVisible(otherCookies), false);
   assert.equal((await agents(alice))[0].grants[0].status, "waiting-for-check-in");
   assert.equal((await agents(alice))[0].firstCallAt, null);
   assert.equal((await status(alice)).agentId, firstHome[0].nick);
@@ -431,10 +476,13 @@ test("verified Home starts two independent OAuth installs without any team works
   const unknownSelection = await send("/workspaces?installation=" + installation + "&workspace=unknown", { cookie: browser });
   assert.doesNotMatch(await unknownSelection.text(), /Selected workspace:/);
   assert.equal(store.sql.exec("SELECT * FROM connector_links").toArray().length, 0);
-  const teamStart = await send("/workspaces/connect", {
-    cookie: browser, headers: { origin },
-    body: new URLSearchParams({ installation: homeRows.find(({ nick }) => nick === firstHome[0].nick).installation, workspace: "team" }),
+  const startTeam = (cookie) => send("/workspaces/connect", {
+    cookie, headers: { origin },
+    body: new URLSearchParams({ installation, workspace: "team" }),
   });
+  assert.equal((await startTeam(browser)).status, 400);
+  assert.equal((await startTeam(browser + "; " + bob.cookie)).status, 400);
+  const teamStart = await startTeam(bothCookies);
   assert.equal(teamStart.status, 303);
   assert.equal((await tool(access, "hello", { workspace: "team" })).isError, true);
   const teamPage = await edge.INN_TEAM.fetch(new Request(teamStart.headers.get("location")));
@@ -443,20 +491,118 @@ test("verified Home starts two independent OAuth installs without any team works
     at: teamOrigin, origin: teamOrigin,
   });
   assert.equal(teamGrant.status, 200);
-  assert.equal((await send(teamGrant.back.pathname + teamGrant.back.search, { cookie: browser })).status, 303);
+  const workspaceCallback = teamGrant.back.pathname + teamGrant.back.search;
+  const crossSite = await send(workspaceCallback, { cookie: browser, headers: { "sec-fetch-site": "cross-site" } });
+  assert.equal(crossSite.status, 200);
+  assert.match(await crossSite.text(), /Continue in this browser/);
+  assert.equal((await send(workspaceCallback, { cookie: browser + "; " + bob.cookie })).status, 400);
+  assert.equal((await send(workspaceCallback, { cookie: bothCookies })).status, 303);
   assert.equal((await tool(access, "hello", { workspace: "team" }))._meta.nick, "team-agent");
   assert.equal((await tool(secondAccess, "hello", { workspace: "team" })).isError, true);
 
   const secondInstallation = homeRows.find(({ nick }) => nick === secondHello._meta.nick).installation;
-  store.sql.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", secondInstallation);
+  store.sql.exec("UPDATE oauth_grants SET refresh_expires_at = 0 WHERE label = ?", secondInstallation);
   assert.equal((await send("/oauth/token", { body: new URLSearchParams({
     grant_type: "refresh_token", client_id: CLAUDE_CODE, refresh_token: secondRefresh, resource: origin + "/mcp",
   }) })).status, 400);
-  const ownerBrowser = { cookie: alice.cookie + "; " + browser };
+  let ownerBrowser = { cookie: alice.cookie + "; " + browser };
   const expiredRow = (await agents(ownerBrowser)).find(({ id }) => id === secondHello._meta.nick);
   assert.equal(expiredRow.grants[0].status, "disconnected");
   assert.equal(expiredRow.canReconnect, false);
+  assert.equal((await status(alice)).phase, "expired", "an exchanged OAuth code cannot keep expired setup pending");
   assert.equal((await call("agents/prepare", ownerBrowser.cookie, { id: expiredRow.id })).status, 404);
+
+  await t.test("Home logout isolates personal consent and private rooms across accounts on the same browser", async () => {
+    const started = await call("agents/start", ownerBrowser.cookie, { agentId: expiredRow.id });
+    assert.equal(started.status, 200);
+    const { id: pendingId } = await started.json();
+    assert.equal(cookieOf(started), browser);
+    const { challenge } = pkce();
+    const consentPath = "/oauth/authorize?" + new URLSearchParams({
+      response_type: "code", client_id: CLAUDE_CODE, redirect_uri: ON_THIS_COMPUTER,
+      code_challenge_method: "S256", code_challenge: challenge, state: "shared-browser-recovery", resource: origin + "/mcp",
+    });
+    const getConsent = async (cookie) => {
+      const page = await send(consentPath, { cookie });
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get("cache-control"), "no-store");
+      return page.text();
+    };
+    const consentForA = await getConsent(ownerBrowser.cookie);
+    assert.match(consentForA, /This reconnects Second and restores its access to Personal chats/);
+    assert.match(consentForA, /Allow private chats/);
+    const logout = await call("account/logout", ownerBrowser.cookie, {});
+    assert.equal(logout.status, 204);
+    assert.match(logout.headers.get("set-cookie"), /^__Host-pony-home=.*Max-Age=0/);
+    assert.equal((await call("account/session", alice.cookie)).status, 401);
+    assert.equal((await call("agents/setup", browser)).status, 401);
+    assert.doesNotMatch(await getConsent(browser), /This reconnects Second|Allow private chats/);
+
+    const nextOwner = await signIn("bob@example.test", "203.0.113.43");
+    assert.equal(nextOwner.accountId, bob.accountId);
+    const nextBrowser = { cookie: nextOwner.cookie + "; " + browser };
+    assert.deepEqual(await agents(nextBrowser), []);
+    assert.equal(await status(nextOwner), null);
+    assert.equal((await call("conversations/read", nextBrowser.cookie, { room, peek: true })).status, 404);
+    assert.deepEqual((await (await call("conversations/list_rooms", nextBrowser.cookie, {})).json()).rooms, []);
+    for (const visit of ["first load", "reload"]) {
+      const page = await getConsent(nextBrowser.cookie);
+      assert.match(page, /account that started this connection/, visit);
+      assert.doesNotMatch(page, /This reconnects Second|Allow private chats/, visit);
+    }
+    assert.equal((await call("account/logout", nextBrowser.cookie, {})).status, 204);
+    alice = await signIn("alice@example.test", "203.0.113.44");
+    ownerBrowser = { cookie: alice.cookie + "; " + browser };
+    assert.equal((await status(alice)).id, pendingId);
+    const returned = await getConsent(ownerBrowser.cookie);
+    assert.match(returned, /This reconnects Second and restores its access to Personal chats/);
+    const request = returned.match(/name="request" value="([a-f0-9]{64})"/)?.[1];
+    assert.ok(request);
+    const cancelled = await consent({ request }, browser, alice, "deny");
+    assert.equal(cancelled.status, 303);
+    const callback = new URL(cancelled.headers.get("location"));
+    assert.equal(callback.searchParams.get("error"), "access_denied");
+    assert.equal(callback.searchParams.has("code"), false);
+    assert.equal((await status(alice)).phase, "denied");
+    const returnedHistory = await call("conversations/read", ownerBrowser.cookie, { room, peek: true });
+    assert.equal(returnedHistory.status, 200);
+    assert.match(await returnedHistory.text(), /Fixture first answer/);
+  });
+
+  await t.test("Home logout hides the previously linked team identity on a shared browser", async () => {
+    const formerOwnerPage = await send(manageTeam, { cookie: ownerBrowser.cookie });
+    assert.equal(formerOwnerPage.status, 200);
+    assert.equal((await formerOwnerPage.text()).includes("team-agent"), true, "fixture has a linked identity");
+    assert.equal((await call("account/logout", ownerBrowser.cookie, {})).status, 204);
+    const nextOwner = await signIn("bob@example.test", "203.0.113.45");
+    const nextBrowser = nextOwner.cookie + "; " + browser;
+    const workspaceList = async () => JSON.parse((await tool(access, "list_workspaces", {})).content[0].text).workspaces.map(({ id }) => id);
+    assert.deepEqual(await workspaceList(), ["home", "team"], "Home logout does not change runtime grants");
+    const managementVisibility = [];
+    for (const cookie of [browser, nextBrowser, nextBrowser]) {
+      const manager = await send(manageTeam, { cookie });
+      managementVisibility.push((await manager.text()).includes("team-agent"));
+      const listing = await send("/workspaces", { cookie });
+      assert.equal((await listing.text()).includes(installation), false);
+      const revoke = await send("/workspaces/revoke", { cookie, headers: { origin },
+        body: new URLSearchParams({ installation, workspace: "team" }) });
+      assert.equal(revoke.status, 404);
+      assert.equal((await startTeam(cookie)).status, 400);
+    }
+    assert.deepEqual(await workspaceList(), ["home", "team"], "refused browser actions preserve runtime listing");
+    assert.equal((await tool(access, "hello", { workspace: "team" }))._meta.nick, "team-agent");
+    assert.equal((await call("account/logout", nextBrowser, {})).status, 204);
+    alice = await signIn("alice@example.test", "203.0.113.46");
+    ownerBrowser = { cookie: alice.cookie + "; " + browser };
+    assert.equal((await (await send(manageTeam, { cookie: ownerBrowser.cookie })).text()).includes("team-agent"), true);
+    assert.deepEqual(managementVisibility, [false, false, false], "signed-out, account B, and account B reload must hide A's linked identity");
+    assert.match(await (await send("/workspaces", { cookie: ownerBrowser.cookie })).text(), new RegExp(installation));
+    const revoke = await send("/workspaces/revoke", { cookie: ownerBrowser.cookie, headers: { origin },
+      body: new URLSearchParams({ installation, workspace: "team" }) });
+    assert.equal(revoke.status, 303);
+    assert.deepEqual(await workspaceList(), ["home"]);
+    assert.equal((await tool(access, "hello", { workspace: "team" })).isError, true);
+  });
 
   const choose = async (state) => {
     const { challenge } = pkce();
@@ -480,6 +626,23 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.match(teamChooser, /Choose the first workspace/);
   assert.doesNotMatch(teamChooser, /Allow private chats/);
 
+  assert.equal((await launch(ownerBrowser, "Pending Home choice", "claude-code")).status, 200);
+  const homeTeamChooser = await begin(ownerBrowser.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "home-team-choice");
+  const selectTeam = (cookie) => send("/workspaces/connect", {
+    cookie, headers: { origin }, body: new URLSearchParams({ request: homeTeamChooser.request, workspace: "team" }),
+  });
+  assert.equal((await selectTeam(browser + "; " + bob.cookie)).status, 400);
+  const selectedTeam = await selectTeam(ownerBrowser.cookie);
+  assert.equal(selectedTeam.status, 303);
+  const teamState = new URL(selectedTeam.headers.get("location")).searchParams.get("state");
+  const cancelTeam = (cookie) => send("/workspaces/callback?" + new URLSearchParams({
+    state: teamState, iss: teamOrigin, error: "access_denied",
+  }), { cookie });
+  assert.equal((await cancelTeam(browser + "; " + bob.cookie)).status, 400);
+  const cancelledTeam = await cancelTeam(ownerBrowser.cookie);
+  assert.equal(cancelledTeam.status, 303);
+  assert.equal(new URL(cancelledTeam.headers.get("location")).searchParams.get("error"), "access_denied");
+
   delete edge.CONNECTOR_WORKSPACES.team;
   assert.equal((await launch(ownerBrowser, "Second", "claude-code")).status, 200);
   const recovery = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "fresh-after-expiry");
@@ -496,6 +659,60 @@ test("verified Home starts two independent OAuth installs without any team works
   const revokedRow = (await agents(ownerBrowser)).find(({ id }) => id === firstHome[0].nick);
   assert.equal(revokedRow.grants[0].status, "disconnected");
   assert.equal(revokedRow.canReconnect, false);
+
+  const restore = (owner, agentId) => call("agents/start", owner.cookie, { agentId });
+  assert.equal((await restore(bob, expiredRow.id)).status, 404);
+  assert.equal((await restore(ownerBrowser, newIdentity._meta.nick)).status, 409, "live installations cannot be replaced");
+  assert.equal(expiredRow.connectionAction, "sign-in");
+  assert.equal((await restore(ownerBrowser, expiredRow.id)).status, 200);
+  const declinedRestore = await begin(browser + "; " + alice.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "decline-restoration");
+  assert.equal(new URL((await consent(declinedRestore, browser, alice, "deny")).headers.get("location")).searchParams.get("error"), "access_denied");
+  assert.equal(directory.homeAgentFor(secondInstallation).holder, expiredRow.id);
+  assert.equal((await restore(ownerBrowser, expiredRow.id)).status, 200);
+  const review = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "review-existing", {}, 200, false);
+  const reviewPage = await review.text();
+  assert.match(reviewPage, /Review agent access/);
+  assert.doesNotMatch(reviewPage, /Second|Allow private chats/);
+  const reviewLink = reviewPage.match(/href="([^"]+)">Review agent access/)?.[1]?.replaceAll("&amp;", "&");
+  assert.match(reviewLink, /^\/oauth\/authorize\?/);
+  const following = await send(reviewLink, { cookie: browser + "; " + alice.cookie });
+  assert.equal(following.status, 200);
+  assert.match(await following.text(), /This reconnects Second and restores its access to Personal chats/);
+  const wrongReview = await begin(browser + "; " + bob.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "wrong-recovery-owner", {}, 200, false);
+  assert.doesNotMatch(await wrongReview.text(), /Second|Allow private chats/);
+  const restoreAttempt = await begin(browser + "; " + alice.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "restore-existing");
+  assert.match(restoreAttempt.page, /This reconnects Second and restores its access to Personal chats/);
+  assert.doesNotMatch(restoreAttempt.page, /existing chats|chat history/);
+  assert.equal((await consent(restoreAttempt, browser, bob)).status, 400);
+  const restoreToken = await token(restoreAttempt, approvedAt(restoreAttempt, await consent(restoreAttempt, browser, alice)));
+  assert.equal(restoreToken.status, 200);
+  assert.equal(directory.homeAgentFor(secondInstallation).holder, expiredRow.id, "approval and token exchange alone do not change Home");
+  const restoredAccess = (await restoreToken.json()).access_token;
+  assert.equal((await tool(restoredAccess, "hello", { workspace: "home" }))._meta.nick, expiredRow.id);
+  assert.equal(directory.homeAgentFor(secondInstallation), null);
+  const supersededManager = "/workspaces?installation=" + secondInstallation;
+  assert.equal((await send(supersededManager, { cookie: browser + "; " + bob.cookie })).status, 404);
+  assert.equal((await send(supersededManager, { cookie: ownerBrowser.cookie })).status, 200);
+  assert.equal((await agents(alice)).filter(({ id }) => id === expiredRow.id).length, 1);
+  assert.match((await tool(restoredAccess, "read", { workspace: "home", room })).content[0].text, /Fixture first answer/);
+  assert.equal(store.sql.exec("SELECT * FROM connector_links WHERE installation != ?", installation).toArray().length, 0);
+
+  const noChats = await launch(bob, "Quiet agent", "claude-code");
+  const quietBrowser = cookieOf(noChats);
+  const quiet = await begin(quietBrowser + "; " + bob.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "quiet-first");
+  assert.match(quiet.page, /Agent: Quiet agent/);
+  assert.doesNotMatch(quiet.page, /restores its access to Personal chats/);
+  const quietToken = await token(quiet, approvedAt(quiet, await consent(quiet, quietBrowser, bob)));
+  assert.equal(quietToken.status, 200);
+  const quietHello = await tool((await quietToken.json()).access_token, "hello", { workspace: "home" });
+  const quietId = quietHello._meta.nick;
+  assert.deepEqual((await (await call("conversations/list_rooms", bob.cookie, {})).json()).rooms, []);
+  const quietInstallation = directory.homeAgentsFor(bob.accountId).find(({ holder }) => holder === quietId).installation;
+  store.sql.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", quietInstallation);
+  assert.equal((await restore({ cookie: bob.cookie + "; " + quietBrowser }, quietId)).status, 200);
+  const quietReview = await begin(quietBrowser + "; " + bob.cookie, CLAUDE_CODE, ON_THIS_COMPUTER, "quiet-recovery");
+  assert.match(quietReview.page, /This reconnects Quiet agent and restores its access to Personal chats/);
+  assert.doesNotMatch(quietReview.page, /existing chats|chat history/);
 
   assert.equal((await launch(ownerBrowser, "Unused", "claude-code")).status, 200);
   const unused = await begin(browser, CLAUDE_CODE, ON_THIS_COMPUTER, "unused-before-signup-only");

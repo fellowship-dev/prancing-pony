@@ -63,6 +63,7 @@ can do:
 
 | Worker | Setting | What it does | If unset |
 |---|---|---|---|
+| Connector | `HOME_PLUGIN_CONNECT` | The exact text `true` opens the guided My Agents flow when Home accounts are available. In sign-up-only mode Codex may manage the chosen agent without room access. With personal chats enabled, private-chat consent is offered in the same shell. | The supported account experience without personal plugin connections |
 | Connector and account Worker, both | `HOME_WORKSPACE_LINK` | The exact text `true` lets a person who joined a hosted workspace by invitation [add that workspace to their account](home-accounts.md#add-a-workspace-to-an-account) with one confirmation, see it listed after signing in again, and remove it. Works in sign-up-only mode; opens no chat. The workspace needs `HOME_INVITE_ORIGIN` and the connector a `home_invite_binding` for it | The account keeps no workspace; the four routes under `/api/home/account/workspaces` answer 404 as any unknown account path does |
 
 What the inn is bound to, in `wrangler.jsonc`:

@@ -94,6 +94,8 @@ export const server = {
   data: () => store,
   scenarios: {
     reader: begin('sam', 'releases'),
+    'home-profile': begin('sam', 'releases', { home: 'profile' }),
+    'home-agents': begin('sam', 'releases', { home: 'agents' }),
     'reader-no-note': begin('sam', 'releases', NONE),
     moderator: begin('maya', 'releases'),
     'moderator-no-note': begin('maya', 'releases', NONE),

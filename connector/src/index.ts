@@ -1,4 +1,4 @@
-import { fieldsOf, isHomeAccountPath, UNAVAILABLE } from "../../home/src/accounts.ts";
+import { browserOf, fieldsOf, isHomeAccountPath, UNAVAILABLE } from "../../home/src/accounts.ts";
 import { Refused } from "../../start/src/http.ts";
 import { SENDER_NAME } from "../../start/src/mail.ts";
 import { TOOLS } from "../../src/actions.ts";
@@ -77,6 +77,12 @@ const browserHash = async (request: Request): Promise<string> => {
   const cookie = cookieFrom(request);
   return cookie ? sha256(cookie) : "";
 };
+
+// An authenticated Home session can recover the same browser identity if start loses its Set-Cookie.
+async function recoveryBrowser(request: Request, origin: string): Promise<string> {
+  const homeBrowser = browserOf(request);
+  return homeBrowser ? sha256(JSON.stringify(["pony-home-recovery-browser-v1", origin, homeBrowser])) : "";
+}
 
 async function seatLinkDoor(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const home = pluginHomeBinding(env);
@@ -182,13 +188,39 @@ async function start(request: Request, env: ConnectorEnv, url: URL): Promise<Res
     if (home && homeStart && await home.chatEnabled().catch(() => false)) {
       if (routes.length) await store.bindBrowser(requestHash, browserId);
       const accountId = await signedInHomeAccount(home, request, url.origin).catch(() => undefined);
-      const agent = accountId === homeStart.accountId ? paragraph("Agent: " + homeStart.name) : "";
-      return page("Connect to The Prancing Pony", agent
-        + paragraph("Workspace: Personal chats")
+      const sameAccount = accountId === homeStart.accountId;
+      const guided = !!pluginHomeBinding(env);
+      const cookie = cookieHeader(browser);
+      const callbackOrigin = new URL(saidOnceIn(url.searchParams, "redirect_uri")).origin;
+      const render = (title: string, content: string) =>
+        guided ? connectPage(title, content, callbackOrigin, 200, "", cookie) : page(title, content, 200, cookie, callbackOrigin);
+      let restoringChat = false;
+      if (homeStart.previousInstallation) {
+        if (!sameAccount) {
+          // The first navigation from a runtime may omit the Strict Home account cookie.
+          return render("Review access for your agent", accountId
+            ? paragraph("Return to My Agents in the Pony account that started this connection.") + link("/home?pane=agents", "Open My Agents")
+            : paragraph("Continue in this browser to review which agent will get access to Personal chats.")
+              + link(url.pathname + url.search, "Review agent access") + link("/home?pane=agents", "Open My Agents"));
+        }
+        const inventory = await home.agentInventory(new Request(request.url, { headers: request.headers }));
+        const existing = inventory.status === 200 && inventory.agents.find(
+          ({ installation }) => installation === homeStart.previousInstallation,
+        );
+        if (!existing) return homeRestart();
+        restoringChat = existing.hasChatGrant === true;
+      }
+      const title = restoringChat ? "Reconnect your agent" : "Connect to The Prancing Pony";
+      const introduction = restoringChat
+        ? paragraph("This reconnects " + homeStart.name + " and restores its access to Personal chats.")
+        : (guided ? paragraph((app.name || app.host) + " opened this page so you can choose whether your agent may join your private Pony chats.") : "")
+          + (sameAccount ? paragraph("Agent: " + homeStart.name) : "");
+      const content = introduction + paragraph("Workspace: Personal chats")
         + paragraph("Allow " + appName + " to read and reply in private conversations it joins.")
-        + returnToApp + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats")
-        + form(HOME_CONSENT, { request: requestId, consent: "deny" }, "Cancel")
-        + (teamForms ? heading("Choose a team workspace") + teamForms : ""), 200, cookieHeader(browser));
+        + (guided && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT ? paragraph("After you approve, finish in Codex, then return to the Pony tab to see your connection.") : returnToApp)
+        + form(HOME_CONSENT, { request: requestId, consent: "home" }, "Allow private chats", guided ? "primary" : "quiet")
+        + (teamForms ? heading("Choose a team workspace") + teamForms : "");
+      return render(title, content);
     }
     if (state && pluginHomeBinding(env) && saidOnceIn(url.searchParams, "client_id") === CODEX_CLIENT) {
       await store.startAgentSignIn(browserId, requestHash, appName, back.host);
@@ -264,7 +296,6 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
     if (cookie) response.headers.set("set-cookie", cookie);
     return response;
   }
-  const cancel = formFor({ action: "deny" }, "Cancel");
   const app = attempt.runtime === "codex" ? "Codex" : attempt.app;
   if (owner.profile === undefined && !posting) return connectPage("Agent setup is temporarily unavailable",
     paragraph("Try again from the Pony plugin in a moment."), attempt.callbackOrigin, 503);
@@ -282,19 +313,21 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
       : '<span class="home-connect-avatar" aria-hidden="true">' + escapeHtml(owner.profile.handle[0].toUpperCase()) + "</span>")
     + '<strong>@' + escapeHtml(owner.profile.handle) + "</strong>"
     + formFor({ action: "switch" }, "Switch account") + "</aside>";
+  await store.noteAgentOwner(browser, requestHash, owner.accountId);
+  const intro = paragraph(app + " opened this page so you can choose which Pony agent it connects to.");
   const choices = owner.agents;
   const agentLabel = (agent: { id: string; name: string }) => choices.filter(({ name }) => name === agent.name).length === 1
     ? agent.name : agent.name + " · " + agent.id.slice(-6);
   const owned = choices.map((agent) => formFor({ action: "select", agent: agent.id }, agentLabel(agent), "field")).join("");
   const existing = (open: boolean) => '<details class="home-connect-existing"' + (open ? " open" : "") + '><summary><span class="open-list">Link an existing agent <span aria-hidden="true">›</span></span>'
-    + '<span class="back-to-create">← New agent</span></summary>'
+    + '<span class="back-to-create">Use a new agent</span></summary>'
     + heading("Link an existing agent") + (owned || paragraph("You don’t have any other agents yet.")) + "</details>";
-  const creation = (draft: string, error = "", open = false) => connectPage("Create your " + app + " agent",
-    (error ? '<p role="alert">' + escapeHtml(error) + "</p>" : "")
-    + newAgentForm(requestId, draft) + existing(open) + cancel, attempt.callbackOrigin, error ? 400 : 200, profile);
+  const creation = (draft: string, error = "", open = false) => connectPage("Connect an agent to " + app,
+    intro + (error ? '<p role="alert">' + escapeHtml(error) + "</p>" : "")
+    + newAgentForm(requestId, draft) + existing(open), attempt.callbackOrigin, error ? 400 : 200, profile);
   const suggested = owner.profile.handle + "-codex";
   const existingOnly = () => connectPage("Connect an existing agent",
-    (owned || paragraph("Switch to the account that owns this agent.")) + cancel, attempt.callbackOrigin, 200, profile);
+    intro + (owned || paragraph("Switch to the account that owns this agent.")), attempt.callbackOrigin, 200, profile);
   if (!posting) return owner.reserved ? existingOnly() : creation(suggested);
   if (action === "back") {
     const draft = await store.reviseAgentChoice(browser, requestHash, field("decision"), owner.accountId, owner.session);
@@ -317,8 +350,7 @@ async function connectAgent(request: Request, env: ConnectorEnv, url: URL): Prom
   return connectPage("Connect " + name + " to " + app + "?",
     (create ? paragraph("This creates a new Pony agent and connects it to " + app + ".") : "")
     + agentConnectionScope
-    + formFor({ action: "approve", decision }, "Approve connection", "primary")
-    + formFor({ action: "back", decision }, "Back") + cancel, attempt.callbackOrigin, 200, profile);
+    + formFor({ action: "approve", decision }, "Approve connection", "primary"), attempt.callbackOrigin, 200, profile);
 }
 
 async function manageAgentConnections(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
@@ -345,7 +377,7 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
     const linked = owner.seatLinks.some((seat) => seat.installation === installation);
     const ended = await store.disconnectAgent(owner.accountId, installation, linked);
     if (!ended) return page("My Agents", paragraph("This connection is unavailable."), 404);
-    return redirect(legacyPilot ? AGENT_CONNECTIONS : personalAgents);
+    return structured ? new Response(null, { status: 204, headers: PRIVATE }) : redirect(legacyPilot ? AGENT_CONNECTIONS : personalAgents);
   }
   const connections = await store.agentConnections(owner.accountId);
   const linkedInstalls = new Set(owner.seatLinks.map(({ installation }) => installation));
@@ -358,7 +390,11 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
       : active?.status === "connected" ? "Connected" : active ? "Waiting for check-in" : "Waiting for app sign-in";
     return { installation, app: "Codex", name, status, canDisconnect: disconnectedAt === null };
   });
-  if (structured) return json({ connections: [...exact, ...regular] });
+  if (structured) {
+    const browser = await browserHash(request);
+    const setup = browser ? await store.managementSetup(browser, owner.accountId) : null;
+    return json({ connections: [...exact, ...regular], setup });
+  }
   if (!legacyPilot) return redirect(personalAgents);
   const disconnect = (installation: string) => form(AGENT_CONNECTIONS, { installation }, "Disconnect");
   const entries = [
@@ -369,10 +405,17 @@ async function manageAgentConnections(request: Request, env: ConnectorEnv, url: 
   return page("My Agents", entries.length ? entries.join("") : paragraph("There are no active agent connections for this Pony account."));
 }
 
+async function workspaceAccount(request: Request, env: ConnectorEnv, origin: string): Promise<string> {
+  const home = homeAccountBinding(env);
+  const session = home && await accountSession(home, request, origin).catch(() => undefined);
+  return typeof session?.accountId === "string" ? session.accountId : "";
+}
+
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const browser = await browserHash(request);
   const installation = saidOnceIn(url.searchParams, "installation");
-  const kept = await current(env).installations(browser);
+  const accountId = await workspaceAccount(request, env, url.origin);
+  const kept = await current(env).installations(browser, accountId);
   const workspaceId = saidOnceIn(url.searchParams, "workspace");
   const invited = workspaceId ? await resumeHomeInvite(request, env, url) : null;
   const preferred = invited?.id === workspaceId ? invited : null;
@@ -385,7 +428,7 @@ async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Re
     return page("Manage workspaces", (preferred ? paragraph("Selected workspace: " + preferred.name) : "") + content);
   }
   const selected = kept.find(({ installation: id }) => id === installation);
-  const linked = selected && await current(env).manage(browser, installation);
+  const linked = selected && await current(env).manage(browser, installation, accountId);
   if (!linked) return page("Manage workspaces", paragraph("Open the connection in the browser used to approve it.") + link(MANAGE, "Your connections"), 404);
   const available = workspaces(env).filter(({ id }) => !linked.some((one) => one.id === id));
   const selectedWorkspace = available.find(({ id }) => id === preferred?.id);
@@ -405,14 +448,15 @@ async function manageAction(request: Request, env: ConnectorEnv, url: URL): Prom
   if (!fields) return page("Manage workspaces", paragraph("The workspace request was incomplete."), 400);
   const workspace = saidOnceIn(fields, "workspace");
   const installation = saidOnceIn(fields, "installation");
+  const accountId = await workspaceAccount(request, env, url.origin);
   if (url.pathname === "/workspaces/revoke") {
-    const answer = await current(env).removeLink(browser, installation, workspace);
+    const answer = await current(env).removeLink(browser, installation, workspace, accountId);
     if (answer === "ended") return redirect(MANAGE + "?installation=" + installation);
     return page("Manage workspaces", paragraph(answer === "unavailable" ? "The inn could not revoke this grant. Try again." : "This workspace is unavailable for this connection.") + link(MANAGE, "Your connections"), answer === "unavailable" ? 503 : 404);
   }
   const requested = saidOnceIn(fields, "request");
   if ((requested && !OPAQUE.test(requested)) || (installation && !APP_ID.test(installation))) return page("Manage workspaces", paragraph("The workspace request was incomplete."), 400);
-  const next = await current(env).startLink(browser, installation, requested ? await sha256(requested) : "", workspace);
+  const next = await current(env).startLink(browser, installation, requested ? await sha256(requested) : "", workspace, accountId);
   return next ? redirect(next) : page("Manage workspaces", paragraph("This approval is unavailable. Start again from your agent app or workspace list.") + link(MANAGE, "Your connections"), 400);
 }
 
@@ -422,9 +466,15 @@ async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<
   const code = saidOnceIn(url.searchParams, "code");
   const issuer = saidOnceIn(url.searchParams, "iss");
   const denied = saidOnceIn(url.searchParams, "error") === "access_denied";
-  const next = browser && OPAQUE.test(state) && issuer && (denied !== /^pony_ac_[a-f0-9]{64}$/.test(code))
-    ? await current(env).finishLink(browser, state, issuer, code, denied) : null;
-  return next ? redirect(next) : page("Workspace approval", paragraph("This approval could not be completed. Open your agent app or workspace list and try again.") + link(MANAGE, "Your connections"), 400);
+  const valid = !!browser && OPAQUE.test(state) && !!issuer && (denied !== /^pony_ac_[a-f0-9]{64}$/.test(code));
+  const accountId = valid ? await workspaceAccount(request, env, url.origin) : "";
+  const next = valid ? await current(env).finishLink(browser, state, issuer, code, denied, accountId) : null;
+  if (next) return redirect(next);
+  if (valid && !accountId && homeAccountBinding(env) && request.headers.get("sec-fetch-site") === "cross-site") {
+    return page("Workspace approval", paragraph("Continue in this browser to finish workspace approval.")
+      + link(url.pathname + url.search, "Continue"));
+  }
+  return page("Workspace approval", paragraph("This approval could not be completed. Open your agent app or workspace list and try again.") + link(MANAGE, "Your connections"), 400);
 }
 
 async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise<Response> {
@@ -483,6 +533,7 @@ function isHomeAsset(path: string): boolean {
   return path === "/app/home.js" || path === "/app/custom-runtime.webp" || path === "/app/page.css" || path === "/icon.svg" || path === "/pony-horseshoe.svg" ||
     path === "/icon-180.png" || path === "/pony-account.webmanifest" ||
     ["/pony-install-192.png", "/pony-install-512.png", "/pony-install-maskable.png"].includes(path) ||
+    /^\/app\/runtime-marks\/(codex|claude-code|dots|duet)\.png$/.test(path) ||
     path.startsWith("/app/vendor/");
 }
 
@@ -594,22 +645,50 @@ export default {
         if (value !== null) headers.set(name, value);
       }
       try {
-        const forwarded = new Request(request, { headers });
-        if (account) {
-          const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
-          if (env.HOME_SIGNUP_ONLY !== "true" || !response.ok || url.pathname !== "/api/home/account/session") return response;
-          return json({
-            ...await response.json(), signupOnly: true, ...(pluginHomeBinding(env) ? { pluginConnect: true } : {}),
-            ...(workspaceLinkBinding(env) ? { workspaceLink: true } : {}),
-          });
-        }
         if (url.pathname === HOME_START) {
           if (request.method !== "POST" || url.search || origin !== url.origin || headers.has("upgrade")) return json({ error: "not found" }, 404);
-          const verified = await home.browser(forwarded, "");
-          if (!verified.ok) return verified;
-          const browser = cookieFrom(request) || randomHex(32);
-          const setup = await current(env).startHome(await sha256(browser), await verified.json());
-          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, { "set-cookie": cookieHeader(browser) });
+          // Keep both streams at the connector. Home only needs the authenticated request and decoded fields.
+          const { replaceSetup, ...fields } = await fieldsOf(request);
+          const verified = await home.agentStart(new Request(url, { method: "POST", headers }), fields);
+          if (verified.status === 400) return json({ error: "Choose an agent name and runtime." }, 400);
+          if (verified.status !== 200) return homeAgentError(verified.status);
+          const { start } = verified;
+          const browser = cookieFrom(request) ||
+            (start.previousInstallation ? await recoveryBrowser(request, url.origin) : "") || randomHex(32);
+          const store = current(env);
+          const boundBrowser = await sha256(browser);
+          let replaceInstallation: string | undefined;
+          if (replaceSetup !== undefined) {
+            if (!start.previousInstallation || typeof replaceSetup !== "string" || !OPAQUE.test(replaceSetup)) return homeAgentError(404);
+            const prior = await store.homeSetup(boundBrowser, start.accountId);
+            if (prior && prior.previousInstallation === start.previousInstallation && await sha256(prior.installation) === replaceSetup) {
+              replaceInstallation = prior.installation;
+            } else {
+              return json({ error: "This setup has changed. Reopen My Agents to continue." }, 409);
+            }
+          }
+          const setup = await store.startHome(boundBrowser, start, replaceInstallation);
+          if (!setup) return json({ error: replaceInstallation ? "This setup has changed. Reopen My Agents to continue."
+            : "This agent still has a live sign-in. Reconnect from its original browser." }, 409);
+          const cookie = { "set-cookie": cookieHeader(browser) };
+          if (start.previousInstallation && request.headers.get("prefer") === "return=minimal") {
+            return new Response(null, { status: 204, headers: { ...PRIVATE, ...cookie, "preference-applied": "return=minimal" } });
+          }
+          return json({ endpoint: url.origin + "/mcp", expiresAt: setup.expires, id: await sha256(setup.installation) }, 200, cookie);
+        }
+        const forwarded = new Request(request, { headers });
+        const inventoryRequest = () => new Request(url, { method: request.method, headers });
+        if (account) {
+          const response = await home.browser(forwarded, request.headers.get("cf-connecting-ip") || "");
+          if (!response.ok || url.pathname !== "/api/home/account/session") return response;
+          const signupOnly = env.HOME_SIGNUP_ONLY === "true";
+          const pluginConnect = !!pluginHomeBinding(env);
+          const workspaceLink = signupOnly && !!workspaceLinkBinding(env);
+          if (!signupOnly && !pluginConnect) return response;
+          return json({
+            ...await response.json(), ...(signupOnly ? { signupOnly } : {}),
+            ...(pluginConnect ? { pluginConnect } : {}), ...(workspaceLink ? { workspaceLink } : {}),
+          });
         }
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
           const session = await home.browser(new Request(url.origin + "/api/home/account/session", { headers }), "");
@@ -617,10 +696,12 @@ export default {
           const { accountId, signupOnly } = await session.json();
           if (signupOnly) return homeAgentError(404);
           const store = current(env);
-          const setup = await store.homeSetup(await browserHash(request), accountId);
+          const existingBrowser = cookieFrom(request);
+          const browser = existingBrowser || await recoveryBrowser(request, url.origin);
+          const setup = await store.homeSetup(browser ? await sha256(browser) : "", accountId);
           if (!setup) return json({ setup: null });
           const { installation, runtime, name, expires, appName, request: pending, phase } = setup;
-          const inventory = await home.agentInventory(forwarded);
+          const inventory = await home.agentInventory(inventoryRequest());
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           const agent = inventory.agents.find((row) => row.installation === installation);
           const [state] = await store.homeInstallationStates([installation], "");
@@ -628,21 +709,26 @@ export default {
           const expired = phase !== "denied" && !state?.live &&
             (expires <= now || (phase === "approval" && !await store.signInWaiting(pending, now)) ||
              (phase === "approved" && !await store.homeCodePending(installation, now)));
+          const restoring = setup.previousInstallation && inventory.agents.find((row) => row.installation === setup.previousInstallation);
           return json({ setup: {
+            ...(restoring ? { restoreAgentId: restoring.id } : {}),
             id: await sha256(installation), runtime, name, expiresAt: expires, appName,
             phase: expired ? "expired" : phase, endpoint: url.origin + "/mcp",
-            agentId: state?.live ? agent?.id : undefined,
-          } });
+            agentId: state?.live || expired ? agent?.id : undefined,
+          } }, 200, existingBrowser ? {} : { "set-cookie": cookieHeader(browser) });
         }
         if (url.pathname === "/api/home/agents" && request.method === "GET" && !url.search) {
-          const inventory = await home.agentInventory(forwarded);
+          const inventory = await home.agentInventory(inventoryRequest());
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           if (!inventory.agents.length) return json({ agents: [] });
           const states = await current(env).homeInstallationStates(inventory.agents.map(({ installation }) => installation), await browserHash(request));
-          return json({ agents: inventory.agents.map(({ installation, grants, managementOnly, ...agent }, index) => {
+          return json({ agents: inventory.agents.map(({ installation, grants, managementOnly, hasChatGrant, ...agent }, index) => {
             const { live, inThisBrowser } = states[index];
             const scoped = live ? grants : grants.map((grant) => ({ ...grant, status: "disconnected" }));
-            return { ...agent, grants: scoped, canReconnect: !managementOnly && inThisBrowser && scoped.some(({ status }) => status === "disconnected") };
+            const disconnected = !managementOnly && scoped.some(({ status }) => status === "disconnected");
+            return { ...agent, grants: scoped, ...(managementOnly ? { canDisconnect: false } : {}), canReconnect: disconnected && inThisBrowser,
+              ...(disconnected && live && !inThisBrowser ? { reconnectFromOriginalBrowser: true } : {}),
+              ...(!live ? { connectionAction: managementOnly ? "separate-chat" : hasChatGrant === false ? "enable-chats" : "sign-in" } : {}) };
           }) });
         }
         if (url.pathname === "/api/home/agents/prepare" || url.pathname === "/api/home/agents/approve") {
@@ -651,7 +737,7 @@ export default {
           let selected = installation;
           if (id !== undefined) {
             if (typeof id !== "string" || installation !== undefined) return homeAgentError(404);
-            const inventory = await home.agentInventory(forwarded);
+            const inventory = await home.agentInventory(inventoryRequest());
             if (inventory.status !== 200) return homeAgentError(inventory.status);
             selected = inventory.agents.find((agent) => agent.id === id && !agent.managementOnly)?.installation;
           }
@@ -660,7 +746,7 @@ export default {
         }
         if (request.method === "POST" && !url.search &&
             (url.pathname === "/api/home/conversations/dm" || url.pathname === "/api/home/conversations/workspace_members")) {
-          const inventory = await home.agentInventory(forwarded);
+          const inventory = await home.agentInventory(inventoryRequest());
           if (inventory.status !== 200) return homeAgentError(inventory.status);
           const installations = inventory.agents.filter(({ managementOnly }) => !managementOnly).map(({ installation }) => installation);
           const states = installations.length ? await current(env).homeInstallationStates(installations, "") : [];
