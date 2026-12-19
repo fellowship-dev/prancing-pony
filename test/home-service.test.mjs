@@ -324,15 +324,59 @@ test("verified Home starts two independent OAuth installs without any team works
   assert.equal(activation.mock.callCount(), 0);
   const slow = tool(access, "list_workspaces", {});
   await activationEntered.promise;
-  assert.deepEqual(await agents(alice), []);
-  await rpc(access, "ping", {});
-  activationReleased.resolve();
+  const pendingManager = "/workspaces?installation=" + pendingInstallation;
+  const ownerCookies = browser + "; " + alice.cookie;
+  const otherCookies = browser + "; " + bob.cookie;
+  const pendingVisible = async (cookie) =>
+    (await (await send("/workspaces", { cookie })).text()).includes(pendingInstallation);
+  try {
+    await t.test("workspace access stays owner-bound through pending activation and its expiry", async () => {
+      assert.deepEqual(await agents(alice), []);
+      assert.equal((await send(pendingManager, { cookie: ownerCookies })).status, 200);
+      assert.equal(await pendingVisible(ownerCookies), true);
+      for (const cookie of [browser, otherCookies]) {
+        assert.equal((await send(pendingManager, { cookie })).status, 404);
+        assert.equal(await pendingVisible(cookie), false);
+      }
+      await rpc(access, "ping", {});
+      const [{ browser: bound, expires }] = store.sql.exec(
+        "SELECT browser, expires FROM connector_installations WHERE installation = ?", pendingInstallation,
+      ).toArray();
+      const [{ expires: activationExpires }] = store.sql.exec(
+        "SELECT expires FROM connector_home_activation WHERE installation = ?", pendingInstallation,
+      ).toArray();
+      assert.equal(activationExpires, expires, "pending ownership and connector access expire together after exchange");
+      const standalone = "app-0123456789abcdef0123";
+      const standaloneManager = "/workspaces?installation=" + standalone;
+      store.sql.exec("INSERT INTO connector_installations VALUES (?, ?, ?, ?)", standalone, bound, "standalone.fixture", expires);
+      try {
+        assert.equal((await send(standaloneManager, { cookie: browser })).status, 200);
+        store.sql.exec("UPDATE connector_installations SET expires = 0 WHERE installation = ?", pendingInstallation);
+        store.sql.exec("UPDATE connector_home_activation SET expires = 0 WHERE installation = ?", pendingInstallation);
+        for (const cookie of [ownerCookies, otherCookies, browser]) {
+          assert.equal((await send(pendingManager, { cookie })).status, 404);
+          assert.equal(await pendingVisible(cookie), false);
+          assert.equal((await send(standaloneManager, { cookie })).status, 200);
+        }
+      } finally {
+        store.sql.exec("UPDATE connector_installations SET expires = ? WHERE installation = ?", expires, pendingInstallation);
+        store.sql.exec("UPDATE connector_home_activation SET expires = ? WHERE installation = ?", activationExpires, pendingInstallation);
+        store.sql.exec("DELETE FROM connector_installations WHERE installation = ?", standalone);
+      }
+    });
+  } finally {
+    activationReleased.resolve();
+  }
   assert.deepEqual(JSON.parse((await slow).content[0].text).workspaces, []);
   assert.equal(activation.mock.callCount(), 1);
   activation.mock.restore();
   const listed = await tool(access, "list_workspaces", {});
   const firstHome = JSON.parse(listed.content[0].text).workspaces;
   assert.deepEqual(firstHome.map(({ id }) => id), ["home"]);
+  assert.equal((await send(pendingManager, { cookie: ownerCookies })).status, 200);
+  assert.equal(await pendingVisible(ownerCookies), true);
+  assert.equal((await send(pendingManager, { cookie: otherCookies })).status, 404);
+  assert.equal(await pendingVisible(otherCookies), false);
   assert.equal((await agents(alice))[0].grants[0].status, "waiting-for-check-in");
   assert.equal((await agents(alice))[0].firstCallAt, null);
   assert.equal((await status(alice)).agentId, firstHome[0].nick);
