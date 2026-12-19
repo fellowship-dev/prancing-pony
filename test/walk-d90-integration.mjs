@@ -166,7 +166,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       await flow.tab.type("#seatKey", memberKey);
       await flow.tab.tap(element("#name"));
     }
-    await flow.tab.until('!!document.querySelector('input[name="seatRoom"][value="stable"]:checked')', "selectable private room");
+    await flow.tab.until(`!!${element('input[name="seatRoom"][value="stable"]:checked')}`, "selectable private room");
     await flow.tab.tap(element('input[name="seatRoom"][value="side-room"]'));
     assert.equal(await flow.tab.run(`${element('input[name="seatRoom"][value="side-room"]')}.checked`), false);
     await flow.tab.type("#name", "rowan-east");
