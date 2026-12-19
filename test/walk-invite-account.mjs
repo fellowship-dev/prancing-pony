@@ -218,6 +218,7 @@ try {
       if (removal !== "regular") {
         const anyway = removal === "anyway";
         const workspaceInvites = edge.INN_TAPROOM_HOME;
+        const unlinkAccount = workspaceInvites.unlinkAccount;
         const refresh = Promise.withResolvers();
         const notice = anyway
           ? "The Taproom is off your account. The workspace is told as soon as it can be reached."
@@ -231,10 +232,7 @@ try {
           "keyboard focus on the removal question and its membership terms");
         try {
           if (anyway) {
-            edge.INN_TAPROOM_HOME = {
-              accountLink: (...args) => workspaceInvites.accountLink(...args),
-              async unlinkAccount() { throw new Error("the fixture workspace did not answer"); },
-            };
+            workspaceInvites.unlinkAccount = async () => { throw new Error("the fixture workspace did not answer"); };
           } else {
             team.HOME_INVITE_ORIGIN = "https://other.pony.test";
           }
@@ -275,7 +273,7 @@ try {
         } finally {
           workspaceListGate = undefined;
           refresh.resolve(false);
-          edge.INN_TAPROOM_HOME = workspaceInvites;
+          workspaceInvites.unlinkAccount = unlinkAccount;
           team.HOME_INVITE_ORIGIN = accountOrigin;
         }
         continue;
