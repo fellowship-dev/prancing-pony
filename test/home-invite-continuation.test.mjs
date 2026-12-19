@@ -247,7 +247,7 @@ test("staging binds a room pass to its exact inn and verified Home session", asy
     const room = await call("POST", "/api/invites/redeem", null, { code: invite.data.code, name, continue_home: true });
     assert.equal(room.status, 201);
     assert.equal(room.data.only, "review");
-    assert.equal(room.data.home.room, "review");
+    assert.equal(room.data.home?.room, "review");
     assert.equal((await call("GET", "/api/rooms/review/messages", room.data.key)).status, 200);
     const origin = call === callWest ? westOrigin : teamOrigin;
     const other = origin === teamOrigin ? westOrigin : teamOrigin;

@@ -1,0 +1,80 @@
+name: staging room handoff
+
+on:
+  push:
+    branches: [codex/d90-room-handoff-contract-ci]
+    paths: [.github/workflows/room-handoff.yml, src/**, connector/**, home/**, docs/**, web/**, test/**, wrangler.jsonc]
+  pull_request:
+    paths: [.github/workflows/room-handoff.yml, src/**, connector/**, home/**, docs/**, web/**, test/**, wrangler.jsonc]
+
+permissions:
+  contents: read
+
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The old room route fails and the fixed route and standard control pass
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/pre-room" 7cb799f64bccbc3dddd9881d29799568c16f7597
+          cp test/home-invite-continuation.test.mjs "$RUNNER_TEMP/pre-room/test/"
+          cd "$RUNNER_TEMP/pre-room"
+          if node --import ./test/register.mjs --test --test-name-pattern 'staging binds a room pass' test/home-invite-continuation.test.mjs > "$RUNNER_TEMP/old.log" 2>&1; then
+            cat "$RUNNER_TEMP/old.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/old.log"
+          grep -F "+ undefined" "$RUNNER_TEMP/old.log"
+          grep -F -- "- 'review'" "$RUNNER_TEMP/old.log"
+          cd "$GITHUB_WORKSPACE"
+          node --import ./test/register.mjs --test test/home-invite-continuation.test.mjs test/owner-workspace-review.test.mjs
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [360, 390]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - name: Package the inn Worker with its matching page assets
+        run: |
+          npm run build:home
+          mkdir -p "$RUNNER_TEMP/inn-package"
+          npx --no-install wrangler deploy --config wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/inn-package"
+          cp -a site "$RUNNER_TEMP/inn-package/site"
+          test -s "$RUNNER_TEMP/inn-package/index.js"
+          test -s "$RUNNER_TEMP/inn-package/site/index.html"
+          test -s "$RUNNER_TEMP/inn-package/site/app/main.js"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/inn-package/source-sha"
+      - name: Walk the packaged room through cancellation and approval
+        env:
+          PONY_ROOM_PACKAGE: ${{ runner.temp }}/inn-package
+          PONY_ROOM_WIDTH: ${{ matrix.width }}
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/walk-room-handoff-package.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-handoff-${{ matrix.width }}
+          path: |
+            room-handoff-evidence
+            ${{ runner.temp }}/inn-package/source-sha
+          if-no-files-found: error
