@@ -254,7 +254,7 @@ test("staging binds consent, room access and cleanup to the exact owned installa
   assert.deepEqual(JSON.parse(rooms.result.content[0].text.split("\n")[0]).rooms.map(({ name }) => name), ["stable"]);
   const exactRoom = await rpc(agent.marker, "tools/call", "read", { workspace: "east", room: "stable" });
   assert.equal(exactRoom.result.isError, undefined);
-  assert.deepEqual(exactRoom._meta, { workspace: "east", nick: "fixture-east-agent" });
+  assert.deepEqual(exactRoom.result._meta, { workspace: "east", nick: "fixture-east-agent" });
   assert.ok(readThroughTheFence(exactRoom.result.content[0].text).messages.some(({ body }) =>
     body === "The synthetic review room is ready."));
   const hello = await rpc(agent.marker, "tools/call", "hello", { workspace: "east" });
