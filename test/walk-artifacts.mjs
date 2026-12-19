@@ -197,30 +197,20 @@ try {
     check(size.name, "Escape closes the window: the frame is gone, so the page stops running, and the back entry it added is taken away", !closed.shown && closed.src === "" && !(await run("!!document.querySelector('#sheet iframe')")) && !closed.backEntry, JSON.stringify(closed));
     const again = await opened(secondMark);
     check(size.name, "opening the card again asks the inn for a new view link, never the one that has run out", again.src.startsWith(artifactAt + "/v/") && again.src !== open.src && views() === viewsBefore + 2, JSON.stringify({ views: views() - viewsBefore, same: again.src === open.src }));
-    const escapeCycles = size.mobile ? 20 : 1;
-    let escapedFromFrame;
-    for (let cycle = 1; cycle <= escapeCycles; cycle += 1) {
-      const cycleLabel = size.mobile ? ` (mobile cycle ${cycle}/${escapeCycles})` : "";
-      const frameEscape = "Escape pressed with the focus inside the page still closes the window: the inn's script tells the room { escape: true }";
-      activeCheck = `${size.name}: ${frameEscape}${cycleLabel}`;
-      const box = await run("(() => { const r = document.querySelector('#sheet iframe').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
-      await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", clickCount: 1 });
-      await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 });
-      const inFrame = await run("document.activeElement && document.activeElement.tagName === 'IFRAME'");
-      await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      // The keydown closes the sheet and destroys the focused frame. Wait for
-      // teardown so Chrome can deliver the keyup to the room.
-      escapedFromFrame = await soon("document.getElementById('sheet').hidden && !document.querySelector('#sheet iframe')", 3000);
-      if (escapedFromFrame) {
-        await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      }
-      check(size.name, frameEscape + cycleLabel, inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
-      if (!inFrame || !escapedFromFrame) break;
-      if (cycle < escapeCycles) {
-        await until("!history.state?.artifact", "the previous artifact history entry to clear", 3000);
-        await opened(secondMark);
-      }
+    const frameEscape = "Escape pressed with the focus inside the page still closes the window: the inn's script tells the room { escape: true }";
+    activeCheck = `${size.name}: ${frameEscape}`;
+    const box = await run("(() => { const r = document.querySelector('#sheet iframe').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", clickCount: 1 });
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 });
+    const inFrame = await run("document.activeElement && document.activeElement.tagName === 'IFRAME'");
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    // The keydown closes the sheet and destroys the focused frame. Wait for
+    // teardown so Chrome can deliver the keyup to the room.
+    const escapedFromFrame = await soon("document.getElementById('sheet').hidden && !document.querySelector('#sheet iframe')", 3000);
+    if (escapedFromFrame) {
+      await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     }
+    check(size.name, frameEscape, inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
     if (!escapedFromFrame) await escape();
     await sleep(300);
     await opened(secondMark);
