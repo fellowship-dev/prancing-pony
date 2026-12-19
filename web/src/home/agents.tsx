@@ -121,7 +121,7 @@ function AgentList({ agents, bringTo, onBring, onAddAgent, onOpenChat, onReconne
   return (
     <>
       {guidedSetup && <header class="home-agent-heading">
-        <h1>{!inventoryKnown ? "My Agents" : bringTo ? `Bring an agent to ${bringTo.workspace}` : agents.length ? "Your agents" : "Connect your first agent"}</h1>
+        <h1>{bringTo ? `Bring an agent to ${bringTo.workspace}` : !inventoryKnown ? "My Agents" : agents.length ? "Your agents" : "Connect your first agent"}</h1>
         {inventoryKnown && (bringTo ? <p>{agents.length ? `Choose an agent to let into ${bringTo.workspace}, or connect another.` : `Connect Codex and approve it for ${bringTo.workspace}.`} Then go back to #{bringTo.room} and mention it.</p>
           : !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>)}
       </header>}
