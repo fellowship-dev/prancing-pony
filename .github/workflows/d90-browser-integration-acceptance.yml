@@ -1,7 +1,7 @@
 name: D-90 configured-origin browser proof
 on:
   push:
-    branches: [codex/d90-integrated-origin-proof, codex/d90-combined-ci-proof, codex/d90-workerd-rollback-proof, codex/d90-room-visual-proof]
+    branches: [codex/d90-integrated-origin-proof, codex/d90-combined-ci-proof, codex/d90-workerd-rollback-proof, codex/d90-room-visual-proof, codex/d90-live-socket-proof]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,19 @@ jobs:
           npm install --no-audit --no-fund
           npm run build:page
           npm run build:home
+      - name: Start the disposable East Workerd inn for live socket delivery
+        if: github.ref_name == 'codex/d90-live-socket-proof'
+        shell: bash
+        run: |
+          mkdir evidence
+          node test/fixtures/d90-live-inn.mjs --write-config "$RUNNER_TEMP/d90-live.json"
+          ./node_modules/.bin/wrangler dev --local --config "$RUNNER_TEMP/d90-live.json" --ip 127.0.0.1 --port 18796 --persist-to "$RUNNER_TEMP/d90-live-state" > evidence/workerd.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18796/api/info > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS -X POST http://127.0.0.1:18796/__d90/seed-client > /dev/null
+          echo "D90_LIVE_INN=http://127.0.0.1:18796" >> "$GITHUB_ENV"
       - name: Walk the actual room and connector handlers
         env:
           D90_WIDTH: ${{ matrix.width }}

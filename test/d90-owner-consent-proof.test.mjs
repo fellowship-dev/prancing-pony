@@ -12,10 +12,12 @@ const origin = ui ? "https://app.pony.test" : defaultOrigin;
 
 test("D-90 proof: separate room consent, exact readback, stored reply, revoke and disconnect", async (t) => {
   const { edge, call, signIn } = homeServiceFixture({ origin });
-  const east = await innThatSignsIn({ OAUTH_WING: "true" });
   const west = await innThatSignsIn({ OAUTH_WING: "true" });
   const eastOrigin = "https://brightwater-east.pony.test";
   const westOrigin = "https://brightwater-west.pony.test";
+  const east = ui && process.env.D90_LIVE_INN
+    ? (await import("./fixtures/d90-live-inn.mjs")).liveInn(eastOrigin, browserFetch)
+    : await innThatSignsIn({ OAUTH_WING: "true" });
   const doc = "https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client.json";
   edge.D90_OWNER_PROOF = true;
   edge.HOME_PLUGIN_CONNECT = "true";
@@ -35,7 +37,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
       const inventoryRead = path === "/mcp" && (await request.clone().json()).params?.name === "list_rooms";
       const unavailable = (inventoryRead && (expectedOrigin === eastOrigin ? eastInventoryUnavailable : westInventoryUnavailable))
         || (expectedOrigin === westOrigin && westRevocationUnavailable && path === "/oauth/revoke");
-      const result = unavailable ? new Response("synthetic outage", { status: 503 }) : await worker.fetch(request, inn.env);
+      const result = unavailable ? new Response("synthetic outage", { status: 503 }) : await (inn.fetch ? inn.fetch(request) : worker.fetch(request, inn.env));
       forwarded.push({ origin: expectedOrigin, path, status: result.status });
       return result;
     } };
@@ -170,6 +172,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     edge.HOME_ASSETS = assetsFrom(join(ui, "connector/site"));
     edge.HOME_SIGNUP_ONLY = "true";
     for (const { env } of [east, west]) {
+      if (!env) continue;
       env.ASSETS = assetsFrom(join(ui, "site"));
       env.SOCKETS = "false";
       env.INN_NAME = "Brightwater";
@@ -181,7 +184,8 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     const unbound = await send(query("https://unconfigured.pony.test/?room=stable", "&bring_id=east"), { cookie: session });
     assert.equal(unbound.status, 303);
     assert.equal(new URL(unbound.headers.get("location"), origin).searchParams.has("bring_id"), false);
-    await east.call("POST", "/api/rooms", OWNER, { name: "side-room", visibility: "private" });
+    if (east.local) assert.equal((await east.call("POST", "/api/rooms", OWNER, { name: "stable", visibility: "private" })).status, 201);
+    assert.equal((await east.call("POST", "/api/rooms", OWNER, { name: "side-room", visibility: "private" })).status, 201);
     const { data: { key } } = await east.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable", "side-room"] });
     const { data: member } = await east.call("POST", "/api/hello", key, { name: "fixture-owner" });
     assert.equal((await east.call("POST", "/api/rooms/stable/messages", key, { as: member.as, body: "D-90: the blue lantern is lit." })).status, 201);

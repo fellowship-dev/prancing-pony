@@ -7,6 +7,7 @@ import { join } from "node:path";
 import connector from "../connector/src/index.ts";
 import { openChrome, tabOpenedAt } from "./browser.mjs";
 import { worker } from "./inn.mjs";
+import { relayRoomSocket } from "./fixtures/d90-live-inn.mjs";
 
 const element = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
 const says = (selector, text) => `${element(selector)}?.innerText.includes(${JSON.stringify(text)})`;
@@ -24,10 +25,15 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     "-days", "1", "-subj", "/CN=pony.test", "-addext", "subjectAltName=DNS:*.pony.test"], { stdio: "ignore" });
   const routes = new Map([
     [new URL(origin).host, (request) => connector.fetch(request, edge)],
-    [new URL(eastOrigin).host, (request) => worker.fetch(request, east.env)],
+    [new URL(eastOrigin).host, (request) => east.fetch ? east.fetch(request) : worker.fetch(request, east.env)],
     [new URL(westOrigin).host, (request) => worker.fetch(request, west.env)],
   ]);
   const disconnectStatuses = [];
+  const browserReads = [];
+  const roomFrames = new Map();
+  const roomSocketIds = new Set();
+  let activeRoomSocket = null;
+  let phase = "loading an ordinary door and the opted-in room";
   const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, async (asked, sent) => {
     const handler = routes.get(asked.headers.host);
     if (!handler) { sent.writeHead(404).end(); return; }
@@ -41,6 +47,9 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       }));
       if (asked.method === "POST" && asked.url === "/workspaces/agents") disconnectStatuses.push(answer.status);
       const url = new URL(asked.url, "https://" + asked.headers.host);
+      if (asked.method === "GET" && url.origin === eastOrigin && url.pathname === "/api/rooms/stable/messages" && url.searchParams.has("after")) {
+        browserReads.push({ at: Date.now(), status: answer.status });
+      }
       if (url.origin === eastOrigin && url.pathname === "/" && answer.ok && answer.headers.get("content-type")?.startsWith("text/html")) {
         const html = await answer.text();
         const root = '<html lang="en">';
@@ -58,14 +67,29 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       sent.writeHead(500).end();
     }
   });
+  const relay = east.local ? relayRoomSocket(server, eastOrigin, east.local) : null;
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const port = server.address().port;
   const redirects = [];
   let chrome;
   try {
     chrome = await openChrome((message, tell) => {
-      if (message.method !== "Fetch.requestPaused") return;
-      const { request, requestId } = message.params;
+      const { method, params } = message;
+      if (method === "Network.webSocketCreated") {
+        const room = new URL(params.url);
+        if (room.host === new URL(eastOrigin).host && room.pathname === "/api/rooms/stable/ws") roomSocketIds.add(params.requestId);
+      } else if (method === "Network.webSocketHandshakeResponseReceived" && roomSocketIds.has(params.requestId) && params.response.status === 101) {
+        activeRoomSocket = params.requestId;
+      } else if (method === "Network.webSocketClosed" && params.requestId === activeRoomSocket) {
+        activeRoomSocket = null;
+      } else if (method === "Network.webSocketFrameReceived" && roomSocketIds.has(params.requestId)) {
+        try {
+          const { type, message: line } = JSON.parse(params.response.payloadData);
+          if (type === "message" && typeof line?.body === "string") roomFrames.set(line.body, Date.now());
+        } catch {}
+      }
+      if (method !== "Fetch.requestPaused") return;
+      const { request, requestId } = params;
       const target = new URL(request.url);
       redirects.push(target.pathname);
       tell("Fetch.fulfillRequest", {
@@ -150,6 +174,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     const invitation = new URL(await page.run(`${cta}.href`));
     assert.equal(invitation.searchParams.get("room"), "stable");
     assert.equal(invitation.searchParams.get("bring_id"), null, "characterize the first missing contract field");
+    phase = "room invitation and separate East consent";
     await page.tap(cta);
     await page.until(says("main", "Bring an agent to"), "room CTA opens fixture Home");
     await page.until(says(".home-agent-card", "rowan-codex"), "existing management agent card");
@@ -221,6 +246,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     await page.until(says(".home-agent-card", "Can reach #stable"), "Home refreshed its actual inventory");
     await page.shot("07-home-after-approval");
 
+    phase = "partial inventory outage and recovery";
     setEastOutage(true);
     await main("Page.reload");
     const unknown = "Couldn’t verify access to Brightwater, brightwater-east.pony.test";
@@ -253,6 +279,8 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     assert.equal(returnLink.origin, eastOrigin);
     assert.equal(returnLink.searchParams.get("room"), "stable");
     assert.equal(returnLink.searchParams.get("brought"), "1");
+    phase = "return from My Agents to the original room";
+    const readsBeforeReturn = browserReads.length;
     await page.tap(back);
     await page.until(says("#log", "the blue lantern is lit"), "return to the original room");
     await page.until(says("#agentInvite", "Your agent can join #stable"), "setup invitation replaced by the success notice");
@@ -261,7 +289,29 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     await page.tap(control("#agentInvite button", "Done"));
     await page.until(`!${element("#agentInvite")}.checkVisibility()`, "dismissed success notice");
 
+    async function untilNetwork(predicate, reason, ms = 12000) {
+      const end = Date.now() + ms;
+      while (!predicate() && Date.now() < end) await new Promise((done) => setTimeout(done, 25));
+      assert.ok(predicate(), reason);
+    }
+    async function observeLine(body) {
+      await page.run(`(() => {
+        window.fixtureRenderAt = null;
+        const log = document.querySelector("#log");
+        const observer = new MutationObserver(() => {
+          if (!log.innerText.includes(${JSON.stringify(body)})) return;
+          window.fixtureRenderAt = Date.now();
+          observer.disconnect();
+        });
+        observer.observe(log, { subtree: true, childList: true, characterData: true });
+        return true;
+      })()`);
+    }
     const mention = "@rowan-east can you confirm from the room?";
+    phase = relay ? "actual room socket after the original-room return" : "participant mention through the waiting-read fixture";
+    if (relay) await untilNetwork(() => activeRoomSocket && browserReads.length > readsBeforeReturn, phase);
+    phase = "store participant mention";
+
     await page.type("#text", mention);
     await page.tap(element("#send"));
     const posted = await east.call("GET", "/api/rooms/stable/messages", memberKey);
@@ -273,12 +323,27 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     assert.ok(sequence);
     const actor = data(await tool("hello", { workspace: "east" }));
     const reply = "Confirmed from the D-90 browser fixture.";
+    const loadedAt = await page.run("performance.timeOrigin");
+    await observeLine(reply);
+    const liveReadsBeforeSend = browserReads.length;
+    phase = relay ? "fixture MCP reply on an open Workerd room socket" : "fixture MCP reply via the waiting read";
+    const sentAt = Date.now();
     const wrote = await tool("say", { workspace: "east", room: "stable", as: actor.as, body: reply, re: sequence });
     assert.equal(wrote.result.isError, undefined);
-    const loadedAt = await page.run("performance.timeOrigin");
-    await page.until(says("#log", reply), "real room catch-up displays a fixture agent reply without a reload", 155000);
+    await page.until(says("#log", reply), phase, relay ? 5000 : 155000);
     assert.equal(await page.run("performance.timeOrigin"), loadedAt);
+    const sendToRenderMs = await page.run("window.fixtureRenderAt") - sentAt;
+    let liveDelivery = null;
+    if (relay) {
+      assert.ok(roomFrames.has(reply), "Chrome received the exact fixture reply in a room socket frame");
+      assert.equal(browserReads.length, liveReadsBeforeSend, "no waiting read delivered the live reply");
+      assert.ok(sendToRenderMs >= 0 && sendToRenderMs <= 5000);
+      liveDelivery = { sendToRenderMs, sendToFrameMs: roomFrames.get(reply) - sentAt, roomReadsBetweenSendAndRender: 0 };
+    }
     await page.shot("09-visible-reply");
+    phase = "persist the original socket reply after reopening";
+    const openedBeforeReload = relay?.opened;
+    const readsBeforeReload = browserReads.length;
     await page.go(eastOrigin + "/?room=stable");
     await page.until(`performance.timeOrigin !== ${loadedAt} && ${says("#log", reply)}`, "persistent reply after reopening room");
     await page.shot("10-reopened-room");
@@ -288,6 +353,39 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     assert.equal(saved.re, sequence);
     assert.equal(await page.run(`!!${cta}`), false, "setup invitation stays dismissed after reopening");
 
+    let fallbackDelivery = null;
+    if (relay) {
+      phase = "room socket reconnect after reload";
+      await untilNetwork(() => activeRoomSocket && relay.opened > openedBeforeReload && browserReads.length > readsBeforeReload, phase);
+      const fallbackReply = "The D-90 fixture replied while the socket was down.";
+      const sameDocument = await page.run("performance.timeOrigin");
+      await observeLine(fallbackReply);
+      const readsBeforeDisconnect = browserReads.length;
+      phase = "real socket disconnect and waiting-read fallback";
+      relay.disconnect();
+      await untilNetwork(() => !activeRoomSocket, "Chrome detected the disconnected socket");
+      const fallbackSentAt = Date.now();
+      const fallbackWrote = await tool("say", { workspace: "east", room: "stable", as: actor.as, body: fallbackReply, re: sequence });
+      assert.equal(fallbackWrote.result.isError, undefined);
+      await page.until(says("#status", "No live connection"), "waiting-read fallback notice");
+      await page.until(says("#log", fallbackReply), "fallback read displays the new reply after socket loss", 155000);
+      assert.equal(await page.run("performance.timeOrigin"), sameDocument);
+      assert.ok(browserReads.length > readsBeforeDisconnect && browserReads.at(-1).status === 200);
+      assert.ok(relay.refused > 0);
+      assert.equal(roomFrames.has(fallbackReply), false);
+      const fallbackHistory = await east.call("GET", "/api/rooms/stable/messages", memberKey);
+      const fallbackSaved = fallbackHistory.data.messages.find(({ body }) => body === fallbackReply);
+      assert.equal(fallbackSaved.nick, "rowan-east");
+      assert.equal(fallbackSaved.re, sequence);
+      fallbackDelivery = {
+        sendToRenderMs: await page.run("window.fixtureRenderAt") - fallbackSentAt,
+        refusedStableUpgrades: relay.refused, successfulWaitingRead: true, storedSequence: fallbackSaved.seq,
+      };
+      await page.shot("10a-real-socket-loss-waiting-read");
+    }
+
+
+    phase = "guided setup, outage and disconnect readback";
     // The setup dialog needs a fresh management connection.
     await page.go(homeDestination);
     await page.tap(control("main button", "Connect an agent"));
@@ -355,10 +453,14 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
       workspaceOutage: { card: eastUnverified, unaffectedWorkspace: westOnly[0], dialog: dialogUnknown, bothRecovered: true },
       disconnectDuringOutage: { status: disconnectStatuses[0], disconnectedInstallation: dialogInstallation,
         oldMcpStatus: 401, remaining: recovered.connections[0], remoteCleanup: recovered.remoteRevocations },
-      replySource: "fixture-mcp-say", replyWithoutReload: true, replyPersistedAfterReopen: true, reply: { seq: saved.seq, re: saved.re, nick: saved.nick, body: saved.body },
+      replySource: "fixture-mcp-say", liveDelivery, fallbackDelivery, replyWithoutReload: true, replyPersistedAfterReopen: true, reply: { seq: saved.seq, re: saved.re, nick: saved.nick, body: saved.body },
     };
     writeFileSync(join(out, "integration.json"), JSON.stringify(report, null, 2) + "\n");
+  } catch (error) {
+    writeFileSync(join(out, "first-failure.json"), JSON.stringify({ width, phase }, null, 2) + "\n");
+    throw error;
   } finally {
+    relay?.close();
     await chrome?.close();
     server.closeAllConnections();
     server.close();
