@@ -1,13 +1,22 @@
 import type { HomeBrowserService } from "../../home/worker.ts";
 import { mcpDoorAt, SCOPE } from "../../src/oauth.ts";
 
-const CLIENT_DOCUMENT = "https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client.json";
+const CLIENT_DOCUMENTS = "https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/";
+export const PRODUCTION_CLIENT = CLIENT_DOCUMENTS + "connector-client.json";
+export const STAGING_CLIENT = CLIENT_DOCUMENTS + "connector-client-stage.json";
+const STAGING_ORIGIN = "https://app-stage.prancingpony.chat";
+
+// An inn sends approval codes only to the callbacks the client document lists. Staging signs in to inns as its own
+// client, chosen by its exact origin; every other origin keeps the production client, whose callback only production serves.
+export const clientDocumentFor = (connectorOrigin: string): string =>
+  connectorOrigin === STAGING_ORIGIN ? STAGING_CLIENT : PRODUCTION_CLIENT;
 export const CALLBACK = "/workspaces/callback";
 
 export interface Workspace {
   id: string;
   name: string;
   origin: string;
+  clientDocument: string;
   service: { fetch(request: Request): Promise<Response> };
   invites?: Pick<import("../../src/index.ts").WorkspaceHomeInvites, "consume" | "resume" | "reviewAccountLink" | "linkAccount" | "accountLink" | "unlinkAccount">;
 }
@@ -40,6 +49,7 @@ export const workspaceLinkBinding = (env: ConnectorEnv) =>
 export function workspaces(env: ConnectorEnv): Workspace[] {
   const routes = Object.entries(env.CONNECTOR_WORKSPACES);
   const used = new Set<string>();
+  const clientDocument = clientDocumentFor(env.CONNECTOR_ORIGIN);
   return routes.map(([id, { name, origin, binding, home_invite_binding }]) => {
     const url = new URL(origin);
     const service = env[binding];
@@ -50,7 +60,7 @@ export function workspaces(env: ConnectorEnv): Workspace[] {
     }
     used.add(origin);
     const invites = home_invite_binding && /^INN_[A-Z0-9_]+$/.test(home_invite_binding) && env[home_invite_binding];
-    return { id, name, origin, service, ...(typeof invites?.consume === "function" ? { invites } : {}) };
+    return { id, name, origin, clientDocument, service, ...(typeof invites?.consume === "function" ? { invites } : {}) };
   });
 }
 
@@ -59,7 +69,7 @@ export const callbackAt = (origin: string): string => origin + CALLBACK;
 export function approvalAt(workspace: Workspace, origin: string, state: string, challenge: string): string {
   const url = new URL("/oauth/authorize", workspace.origin);
   url.search = new URLSearchParams({
-    client_id: CLIENT_DOCUMENT, redirect_uri: callbackAt(origin), response_type: "code", state,
+    client_id: workspace.clientDocument, redirect_uri: callbackAt(origin), response_type: "code", state,
     code_challenge: challenge, code_challenge_method: "S256", resource: mcpDoorAt(workspace.origin), scope: SCOPE,
   }).toString();
   return url.href;
@@ -68,7 +78,7 @@ export function approvalAt(workspace: Workspace, origin: string, state: string, 
 export async function tokenRequest(workspace: Workspace, path: "/oauth/token" | "/oauth/revoke", form: Record<string, string>): Promise<Response> {
   return workspace.service.fetch(new Request(workspace.origin + path, {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
-    body: new URLSearchParams({ ...form, client_id: CLIENT_DOCUMENT, resource: mcpDoorAt(workspace.origin) }),
+    body: new URLSearchParams({ ...form, client_id: workspace.clientDocument, resource: mcpDoorAt(workspace.origin) }),
   }));
 }
 

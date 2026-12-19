@@ -1,0 +1,5 @@
+{
+  "client_id": "https://raw.githubusercontent.com/fellowship-dev/prancing-pony/main/.github/connector-client-stage.json",
+  "client_name": "The Prancing Pony shared connector (staging)",
+  "redirect_uris": ["https://app-stage.prancingpony.chat/workspaces/callback"]
+}
