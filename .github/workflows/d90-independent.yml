@@ -43,7 +43,9 @@ jobs:
           fi
           npm run build:page
           npm run build:home
-          CHROME="$root/chrome-here" node --import ./test/register.mjs test/walk-invite-account.mjs "$root/evidence" "--independent-$TARGET"
+          for width in 360 390 1280; do
+            CHROME="$root/chrome-here" D90_WIDTH="$width" node --import ./test/register.mjs test/walk-invite-account.mjs "$root/evidence" "--independent-$TARGET"
+          done
       - name: Open the Home menu in both mock builds
         if: matrix.target == 'mock'
         run: |

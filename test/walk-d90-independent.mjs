@@ -32,8 +32,10 @@ export async function inspectD90({ inn, innOrigin, accountOrigin, width, mobile,
   const original = "review";
   const waitRoom = (tab, name) => tab.until(room(name), "room " + name);
   const openRoom = async (flag = "") => {
+    const previous = await inn.run("performance.timeOrigin");
     await inn.go(innOrigin + "/?room=review" + flag);
-    await inn.until(`${room(original)} && ${content("#log", "the blue lantern is lit")}`, "seeded review history");
+    await inn.until(`performance.timeOrigin !== ${previous} && ${room(original)} && ${content("#log", "the blue lantern is lit")}`, "seeded review history");
+    await inn.until(`${shown("#status")} && ${content("#status", "No live connection")}`, "the waiting-reads status");
   };
   const capture = async (key) => {
     await inn.shot(`${width}-${key}`);
@@ -71,6 +73,9 @@ export async function inspectD90({ inn, innOrigin, accountOrigin, width, mobile,
       await openRoom("&agentInvite=" + variant);
       await inn.until(shown("#agentInvite a"), variant + " invitation");
       await capture(variant);
+    }
+    for (const variant of ["card", "bar"]) {
+      await openRoom("&agentInvite=" + variant);
       const line = `Independent ${variant} composer check at ${width}px.`;
       await inn.tap(select("#text"));
       await inn.type("#text", line);

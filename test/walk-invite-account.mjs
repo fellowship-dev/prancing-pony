@@ -173,7 +173,10 @@ try {
   const mainText = 'document.querySelector("main").innerText';
   const shows = (words) => `${mainText}.includes(${JSON.stringify(words)})`;
 
-  const widths = [[1280, 800, false], [390, 844, true], ...(independent ? [[360, 640, true]] : [])];
+  const requestedWidth = Number(process.env.D90_WIDTH);
+  const widths = independent ? [[1280, 800, false], [390, 844, true], [360, 640, true]]
+    .filter(([width]) => width === requestedWidth) : [[1280, 800, false], [390, 844, true]];
+  assert.ok(widths.length, "independent run needs a supported D90_WIDTH");
   const removalCases = reviewWalk ? ["regular"] : ["regular", "anyway", "gone"];
   for (const [index, { removal, width, height, mobile }] of removalCases.flatMap((removal) =>
     widths.map(([width, height, mobile]) => ({ removal, width, height, mobile }))).entries()) {
