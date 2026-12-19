@@ -1,5 +1,6 @@
 import { store } from './server.js';
 import ponyMark from 'pony:account-mark';
+import ponyIcon from 'pony:icon';
 import customRuntime from 'pony:custom-runtime';
 import runtimeMarks from 'pony:runtime-marks';
 
@@ -29,6 +30,7 @@ export async function openHome(mock) {
   document.body.replaceChildren(root);
   const images = {
     '/pony-horseshoe.svg': ponyMark,
+    '/icon.svg': ponyIcon,
     '/app/custom-runtime.webp': customRuntime,
     ...runtimeMarks,
   };

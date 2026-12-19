@@ -8,6 +8,9 @@ the setup ends with a way back to the same room. Home stays on the rail of every
 Switched off unless this device was given `?agentInvite=bar` (or `card`, option A), as the
 phone version is (D-89). The made-up inn is Brightwater, the room #releases, the person sam
 and the agent rowan-codex.
+Two steps are simulated by the made-up inn: the workspace approval (Codex is shown asking,
+declined and finishing; no approval page or Codex runs) and the agent's reply (the inn
+writes rowan-codex's answer to the mention; no agent runs).
 
 - **Value moment:** The agent answers a mention in the room it was brought to, without a reload (`review.replied`).
 
@@ -20,11 +23,11 @@ stateDiagram-v2
     state "review.agents<br/>My Agents, naming the workspace and the room" as agents
     state "review.existing<br/>An agent of yours, without this workspace" as existing
     state "review.picker<br/>Where does your agent run?" as picker
-    state "review.approve<br/>The agent and the workspace, before approval" as approve
+    state "review.approve<br/>The agent and the workspace, before approval (simulated)" as approve
     state "review.declined<br/>Approval declined, try again" as declined
     state "review.connected<br/>Connected, and the way back to the room" as connected
     state "review.back<br/>Back in the room the person came from" as back
-    state "review.replied<br/>The agent answers a mention" as replied
+    state "review.replied<br/>The agent answers a mention (simulated reply)" as replied
     state "review.reopened<br/>Opened again: the reply stays, no invitation" as reopened
     [*] --> room : open a room with no agent of yours there
     room --> rail : open the list of rooms
@@ -74,11 +77,11 @@ first-time person reads a line, replies, and then starts setup without closing a
 | `review.agents` | Bring an agent to Brightwater, Connect an agent, Back to #releases | `web/src/home/agents.tsx`, `web/src/home/management-agents.tsx` |
 | `review.existing` | An agent of yours with Let rowan-codex into Brightwater | `web/src/home/agents.tsx` |
 | `review.picker` | The runtime picker of the existing setup | `web/src/home/agent-setup-dialog.tsx` |
-| `review.approve` | Codex opens a page that asks to let rowan-codex into Brightwater, and what it may do there | `web/src/home/agent-setup-dialog.tsx` |
-| `review.declined` | Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
-| `review.connected` | rowan-codex is connected, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
+| `review.approve` | Simulated: Codex opens a page that asks to let rowan-codex into Brightwater, and what it may do there | `web/src/home/agent-setup-dialog.tsx` |
+| `review.declined` | Simulated decline: Approval declined, Try again | `web/src/home/agent-setup-dialog.tsx` |
+| `review.connected` | Simulated approval: rowan-codex is connected, Back to #releases | `web/src/home/agent-setup-dialog.tsx` |
 | `review.back` | #releases again: your agent can join, mention it with @ | `web/src/agent-invite/invite.tsx` |
-| `review.replied` | The mention and rowan-codex's reply, heard on the open socket | `docs/index.html` |
+| `review.replied` | The mention and rowan-codex's simulated reply, written by the made-up inn and heard on the open socket | `docs/index.html` |
 | `review.reopened` | The room opened again: the reply is there, the invitation is not | `web/src/agent-invite/invite.tsx` |
 
 ## Transitions
