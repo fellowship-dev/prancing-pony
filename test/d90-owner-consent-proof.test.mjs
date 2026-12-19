@@ -121,6 +121,7 @@ test("D-90 proof: separate room consent, exact readback, stored reply, revoke an
     const fixture = east.env;
     fixture.ASSETS = assetsFrom(join(process.env.D90_UI_DIR, "site"));
     fixture.SOCKETS = "false";
+    fixture.INN_NAME = "Brightwater";
     await east.call("POST", "/api/rooms", OWNER, { name: "side-room", visibility: "private" });
     const { data: { key } } = await east.call("POST", "/api/keys", OWNER, { label: "fixture-owner", rooms: ["stable", "side-room"] });
     const { data: member } = await east.call("POST", "/api/hello", key, { name: "fixture-owner" });

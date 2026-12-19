@@ -100,7 +100,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
         for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
       };
       const type = async (selector, value) => {
-        await run(`${element(selector)}.focus(); true`);
+        await run(`${element(selector)}.focus(); ${element(selector)}.select(); true`);
         await cdp("Input.insertText", { text: value });
       };
       const shot = async (name) => {
@@ -132,7 +132,7 @@ export async function walkD90Integration({ edge, origin, east, eastOrigin, west,
     await page.until(says("main", "Bring an agent to"), "room CTA opens fixture Home");
     await page.until(says(".home-agent-card", "rowan-codex"), "existing management agent card");
     await page.shot("02-my-agents");
-    const approveAgent = control("main a", "Let rowan-codex into The Prancing Pony");
+    const approveAgent = control("main a", "Let rowan-codex into Brightwater");
     const linkToManage = await page.run(`${approveAgent}?.href`);
     const manager = new URL(linkToManage);
     assert.equal(manager.searchParams.get("installation"), installation);
