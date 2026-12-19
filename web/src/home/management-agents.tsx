@@ -15,7 +15,7 @@ export function clearManagementSetup() {
   if (history.state?.managementSetup) history.replaceState({ ...history.state, managementSetup: null }, "");
 }
 
-export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string | undefined }) {
+export function ManagementAgents({ workspaceHandle, workspaceReview = false }: { workspaceHandle: string | undefined; workspaceReview?: boolean }) {
   const [view, setView] = useState<View>(() => history.state?.managementSetup ?? "list");
   const [inventory, setInventory] = useState<Inventory>();
   const [unavailable, setUnavailable] = useState(false);
@@ -98,7 +98,7 @@ export function ManagementAgents({ workspaceHandle }: { workspaceHandle: string 
   }
 
   return <>
-    <HomeAgents agents={agents} setup={setup} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
+    <HomeAgents agents={agents} workspaceReview={workspaceReview} setup={setup} guidedSetup managementOnly loadingInventory={!inventory} availableRuntimes={["codex", "other"]}
       {...(unavailable ? { retryInventory: () => setRevision((value) => value + 1) } : {})}
       onAddAgent={() => show("picker")} onCloseSetup={() => show("list")}
       onChooseRuntime={(runtime) => {

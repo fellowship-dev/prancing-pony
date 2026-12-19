@@ -96,6 +96,7 @@ export interface HomeAgentsProps {
   approvalInRuntime?: boolean;
   guidedSetup?: boolean;
   managementOnly?: boolean;
+  workspaceReview?: boolean;
   availableRuntimes?: readonly AgentRuntime[];
   retryInventory?: () => void;
   loadingInventory?: boolean;
@@ -111,7 +112,7 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
+function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, workspaceReview, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
   recoveryRef: Ref<HTMLButtonElement>;
 }) {
@@ -134,7 +135,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
                 <h3>{agent.name}</h3>
                 <p>{runtimeNames[agent.runtime]}</p>
                 {chatId !== undefined && <button type="button" onClick={() => onOpenChat(chatId)}>Open chat</button>}
-                {agent.grants.length === 0 && <p>No workspace access</p>}
+                {agent.grants.length === 0 && <p>{workspaceReview ? "No Personal chats access" : "No workspace access"}</p>}
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };
@@ -144,7 +145,7 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAcc
                       <li key={JSON.stringify([grant.workspace.id, grant.id])} class="home-agent-grant">
                         <h4>{management ? "Agent management" : grant.workspace.name}</h4>
                         <p>{management ? agent.managementStatus ?? grantStatus[grant.status] : grantStatus[grant.status]}</p>
-                        {!disconnected && (management ? <p>No room access</p> : <Permissions entries={grant.permissions} />)}
+                        {!disconnected && (management ? <p>{workspaceReview ? "Agent management alone grants no room access." : "No room access"}</p> : <Permissions entries={grant.permissions} />)}
                         {management && (disconnected || agent.canDisconnect === false) ? null : disconnected && agent.canReconnect === false ? <p>{disconnectedAgentHelp(agent)}</p> : <AsyncAction
                           label={management ? "Disconnect from Agent management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}

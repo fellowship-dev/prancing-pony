@@ -9,7 +9,7 @@ import { HttpError, sha256 } from "../../src/records.ts";
 import { CODEX_CLIENT, ConnectorDirectory, INSTALLATION_SECONDS } from "./directory.ts";
 import { accountPage, agentConnectionScope, connectPage, escapeHtml, form, heading, link, newAgentForm, page, paragraph, seatLinkProofForm, PRIVATE } from "./page.ts";
 import { accountWorkspaces, WORKSPACE_LINKS } from "./workspace-links.ts";
-import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaces } from "./workspaces.ts";
+import { CALLBACK, homeAccountBinding, homeBinding, pluginHomeBinding, workspaceLinkBinding, workspaceReviewHome, workspaces } from "./workspaces.ts";
 import type { ConnectorEnv } from "./workspaces.ts";
 
 export { ConnectorDirectory };
@@ -21,6 +21,7 @@ const MANAGE = "/workspaces";
 const HOME_START = "/api/home/agents/start";
 const HOME_SETUP = "/api/home/agents/setup";
 const AGENT_CONNECTIONS = "/workspaces/agents";
+const OWNER_WORKSPACE_REVIEW = "/workspaces/owner-review";
 const SEAT_LINK = "/workspaces/home/seat-link";
 const AGENT_CONNECT = "/workspaces/agent";
 const HOME_CONSENT = "/workspaces/home/consent";
@@ -39,6 +40,7 @@ const toolSchema = TOOLS.map(({ name, description, inputSchema }) => {
 });
 
 const permittedTools = new Set(TOOLS.map(({ name }) => name));
+const ownerRoomTools = toolSchema.filter(({ name }) => ["hello", "list_rooms", "read", "say"].includes(name));
 const listTool = {
   name: "list_workspaces",
   description: "List the workspaces approved for this connection and the agent’s name in each.",
@@ -411,6 +413,64 @@ async function workspaceAccount(request: Request, env: ConnectorEnv, origin: str
   return typeof session?.accountId === "string" ? session.accountId : "";
 }
 
+async function reviewOwnerWorkspaces(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
+  const home = workspaceReviewHome(env);
+  if (!home || url.search) return notHere(request, env);
+  const posting = request.method === "POST";
+  if (posting && (request.headers.get("origin") !== url.origin || ![null, "same-origin"].includes(request.headers.get("sec-fetch-site")))) {
+    return page("Review workspace consent", paragraph("Open this page from My Agents."), 403);
+  }
+  const owner = await home.connectOwner(new Request(url, { method: request.method, headers: request.headers }));
+  if (!owner) return page("Review workspace consent", paragraph("Sign in to your Pony account to review workspace consent.")
+    + link("/home?pane=agents", "Open My Agents"), 401);
+  const store = current(env);
+  const agents = (await store.agentConnections(owner.accountId)).filter(({ installation, status }) =>
+    status === "connected" && !owner.seatLinks.some((seat) => seat.installation === installation));
+  const routes = workspaces(env);
+  const title = "Workspace access";
+  const back = link("/home?pane=agents", "Back to My Agents");
+  if (!posting) {
+    const content = await Promise.all(agents.map(async ({ installation, name }) => {
+      const granted = await store.ownerWorkspaceReadback(installation, owner.accountId);
+      const approved = granted.map(({ id, origin, name, nick, rooms }) => heading(name)
+        + paragraph(id + " · " + origin + " · @" + nick)
+        + paragraph(rooms === null ? "Couldn’t verify room access just now."
+          : rooms.length ? "Can reach " + rooms.map((room) => "#" + room).join(", ") + "." : "The inn reports no accessible rooms.")
+        + form(OWNER_WORKSPACE_REVIEW, { installation, workspace: id, origin, action: "remove" }, "Remove " + name)).join("");
+      const available = routes.filter(({ id }) => !granted.some((link) => link.id === id))
+        .map(({ id, origin, name }) => form(OWNER_WORKSPACE_REVIEW, { installation, workspace: id, origin },
+          "Review " + name + " · " + id + " · " + origin)).join("");
+      return heading(name) + approved + available;
+    }));
+    const { pending, failed } = await store.remoteRevocationCounts(owner.accountId);
+    const cleanup = (pending ? paragraph("Inn credential cleanup pending for " + pending + (pending === 1 ? " grant." : " grants.")) : "")
+      + (failed ? paragraph("Inn credential cleanup could not be confirmed for " + failed + (failed === 1 ? " grant." : " grants.") + " Ask the innkeeper to check for retained seats.") : "");
+    return page(title, paragraph("Each workspace asks for separate approval at its own inn.")
+      + (content.join("") || paragraph("There are no connected management agents.")) + cleanup + back);
+  }
+  const fields = await formOf(request);
+  const installation = fields && saidOnceIn(fields, "installation");
+  const workspace = fields && saidOnceIn(fields, "workspace");
+  const origin = fields && saidOnceIn(fields, "origin");
+  const action = fields && saidOnceIn(fields, "action");
+  const removing = action === "remove";
+  if (!fields || [...fields.keys()].length !== (removing ? 4 : 3) || (fields.has("action") && !removing) ||
+      !installation || !workspace || !origin || !agents.some((agent) => agent.installation === installation)) {
+    return page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
+  }
+  if (removing) {
+    const removed = await store.removeOwnerWorkspace(owner.accountId, installation, workspace, origin);
+    return removed
+      ? page(title, paragraph("Workspace access ended for this connection. Inn credential cleanup is scheduled. The inn may still list the agent’s seat. Ask its innkeeper to remove it.")
+        + link(OWNER_WORKSPACE_REVIEW, "Check cleanup"), 202)
+      : page(title, paragraph("This workspace access is unavailable."), 404);
+  }
+  const kept = cookieFrom(request), browser = kept || randomHex(32);
+  const next = await store.startOwnerWorkspaceReview(await sha256(browser), owner.accountId, installation, workspace, origin);
+  return next ? redirect(next, kept ? "" : cookieHeader(browser))
+    : page(title, paragraph("This agent or workspace is unavailable for review.") + back, 404);
+}
+
 async function manage(request: Request, env: ConnectorEnv, url: URL): Promise<Response> {
   const browser = await browserHash(request);
   const installation = saidOnceIn(url.searchParams, "installation");
@@ -468,8 +528,22 @@ async function callback(request: Request, env: ConnectorEnv, url: URL): Promise<
   const denied = saidOnceIn(url.searchParams, "error") === "access_denied";
   const valid = !!browser && OPAQUE.test(state) && !!issuer && (denied !== /^pony_ac_[a-f0-9]{64}$/.test(code));
   const accountId = valid ? await workspaceAccount(request, env, url.origin) : "";
-  const next = valid ? await current(env).finishLink(browser, state, issuer, code, denied, accountId) : null;
-  if (next) return redirect(next);
+  const ownerReturn = denied ? !url.searchParams.has("code") : !url.searchParams.has("error");
+  const next = valid ? await current(env).finishLink(browser, state, issuer, code, denied, accountId, ownerReturn) : null;
+  if (typeof next === "string") return redirect(next);
+  if (next?.kind === "linked") return redirect(OWNER_WORKSPACE_REVIEW);
+  if (next?.kind === "cancelled") {
+    return page("Workspace access", paragraph("Workspace consent was cancelled.") + link(OWNER_WORKSPACE_REVIEW, "Back to workspace access"));
+  }
+  if (next) {
+    const cleanup = next.kind === "revoked" ? "The issued inn credential was revoked."
+      : next.kind === "pending" ? "Inn credential cleanup is scheduled."
+      : "Inn credential cleanup could not be confirmed.";
+    return page("Workspace access", paragraph(next.workspace + " · " + next.origin)
+      + paragraph("The workspace could not be connected. " + cleanup
+      + " The inn may still list a seat or count an invitation as used. Ask its innkeeper to check.")
+      + link(OWNER_WORKSPACE_REVIEW, "Back to workspace access"), 503);
+  }
   if (valid && !accountId && homeAccountBinding(env) && request.headers.get("sec-fetch-site") === "cross-site") {
     return page("Workspace approval", paragraph("Continue in this browser to finish workspace approval.")
       + link(url.pathname + url.search, "Continue"));
@@ -502,13 +576,19 @@ async function mcp(request: Request, env: ConnectorEnv, origin: string): Promise
   });
   if (message.method === "ping") return rpc(id, {});
   if (agentConnection) {
+    const scoped = await store.managedWorkspaceLinks(auth.label);
     if (message.method === "tools/list") return rpc(id, { tools: [{
       name: "connection_status", description: "Confirm the Pony owner, agent and scope for this connection.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    }] });
-    if (message.method !== "tools/call" || params?.name !== "connection_status") return rpcFail(id, -32601, "Unknown method.");
-    const status = await store.checkInAgent(accessHash);
-    return rpc(id, status ? listOf({ ...status, manage: origin + AGENT_CONNECTIONS }) : { ...listOf({ error: "The agent connection could not be confirmed." }), isError: true });
+    }, ...(scoped.length ? [listTool, ...ownerRoomTools] : [])] });
+    if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");
+    if (params?.name === "connection_status") {
+      const status = await store.checkInAgent(accessHash);
+      return rpc(id, status ? listOf({ ...status, manage: origin + AGENT_CONNECTIONS, ...(scoped.length ? { workspaces: scoped } : {}) })
+        : { ...listOf({ error: "The agent connection could not be confirmed." }), isError: true });
+    }
+    if (params?.name === "list_workspaces" && scoped.length) return rpc(id, listOf({ workspaces: scoped, manage: origin + OWNER_WORKSPACE_REVIEW }));
+    if (!scoped.length || !ownerRoomTools.some(({ name }) => name === params?.name)) return rpcFail(id, -32601, "Unknown method.");
   }
   if (message.method === "tools/list") return rpc(id, { tools: [listTool, ...toolSchema] });
   if (message.method !== "tools/call") return rpcFail(id, -32601, "Unknown method.");
@@ -684,10 +764,12 @@ export default {
           const signupOnly = env.HOME_SIGNUP_ONLY === "true";
           const pluginConnect = !!pluginHomeBinding(env);
           const workspaceLink = signupOnly && !!workspaceLinkBinding(env);
+          const workspaceReview = !!workspaceReviewHome(env) && workspaces(env).length > 0;
           if (!signupOnly && !pluginConnect) return response;
           return json({
             ...await response.json(), ...(signupOnly ? { signupOnly } : {}),
             ...(pluginConnect ? { pluginConnect } : {}), ...(workspaceLink ? { workspaceLink } : {}),
+            ...(workspaceReview ? { workspaceReview } : {}),
           });
         }
         if (url.pathname === HOME_SETUP && request.method === "GET" && !url.search) {
@@ -759,6 +841,7 @@ export default {
       }
     }
     try {
+      if (url.pathname === OWNER_WORKSPACE_REVIEW && ["GET", "POST"].includes(request.method)) return await reviewOwnerWorkspaces(request, env, url);
       if (url.pathname === "/mcp" && !url.search) return await mcp(request, env, url.origin);
       if (request.method === "GET") {
         const discovery = discoveryDocument(env, url.origin, url.pathname);

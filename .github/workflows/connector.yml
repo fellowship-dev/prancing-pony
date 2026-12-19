@@ -25,7 +25,7 @@ jobs:
         run: node test/home-workerd-smoke.mjs
       - name: Test the shared entry and package the Workers
         run: |
-          node --import ./test/register.mjs --test test/shared-connector.test.mjs test/pony-connect.test.mjs test/connector-client-documents.test.mjs
+          node --import ./test/register.mjs --test test/shared-connector.test.mjs test/pony-connect.test.mjs test/connector-client-documents.test.mjs test/owner-workspace-review.test.mjs
           npm exec --yes --package typescript@5.9.3 -- tsc -p connector --pretty false > connector-types.txt || true
           if grep '^connector/' connector-types.txt; then exit 1; fi
           mkdir -p release
@@ -49,4 +49,28 @@ jobs:
         with:
           name: pony-connector-workers
           path: release/
+          if-no-files-found: error
+
+  owner-rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - name: Replay staged owner consent and standalone chooser across rollback
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/pre-owner-consent" 8bd0084f4f3e3502db3dd9e9516c6ed52b2725ce
+          mkdir -p evidence
+          set -o pipefail
+          PONY_ROLLBACK_CHECKOUT="$RUNNER_TEMP/pre-owner-consent" node test/owner-workspace-rollback.mjs | tee evidence/owner-rollback.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pony-owner-workspace-rollback
+          path: evidence/owner-rollback.json
           if-no-files-found: error

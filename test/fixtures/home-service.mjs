@@ -4,25 +4,25 @@ import { HomeBrowserService, HomeAccountDirectory } from "../../home/worker.ts";
 import { makeEnv, namespace } from "../inn.mjs";
 
 export const origin = "https://app.prancingpony.chat";
-const base = origin + "/api/home/";
 const cookieOf = (response) => response.headers.get("set-cookie").split(";")[0];
 
-export function homeServiceFixture() {
+export function homeServiceFixture({ origin: homeOrigin = origin } = {}) {
+  const base = homeOrigin + "/api/home/";
   const letters = [];
   const env = makeEnv({
-    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: origin, HOME_ACCOUNT_KEY: "21".repeat(32),
+    HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: homeOrigin, HOME_ACCOUNT_KEY: "21".repeat(32),
     HOME_EMAIL: { async send(letter) { letters.push(letter); return { messageId: "fixture" }; } },
     HOME_MAIL_FROM: "codes@example.test", HOME_MAIL_REPLY_TO: "help@example.test", OWNER_TOKEN: undefined,
   });
   env.HOME_ACCOUNTS = namespace(HomeAccountDirectory, env);
   const edge = {
-    CONNECTOR_ORIGIN: origin, CONNECTOR_WORKSPACES: {}, HOME_ENABLED: "true",
+    CONNECTOR_ORIGIN: homeOrigin, CONNECTOR_WORKSPACES: {}, HOME_ENABLED: "true",
     HOME_BROWSER: new HomeBrowserService({}, env),
   };
   const request = (path, cookie, body, headers = {}, url = base) => new Request(url + path, {
     method: body === undefined ? "GET" : "POST",
     headers: {
-      origin, "content-type": "application/json", "cf-connecting-ip": "203.0.113.9",
+      origin: homeOrigin, "content-type": "application/json", "cf-connecting-ip": "203.0.113.9",
       ...(cookie ? { cookie } : {}), ...headers,
     },
     body: body === undefined ? undefined : JSON.stringify(body),

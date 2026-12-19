@@ -43,6 +43,9 @@ export const homeAccountBinding = (env: ConnectorEnv) =>
 export const pluginHomeBinding = (env: ConnectorEnv) =>
   env.HOME_PLUGIN_CONNECT === "true" ? homeAccountBinding(env) : undefined;
 
+export const workspaceReviewHome = (env: ConnectorEnv) =>
+  clientDocumentFor(env.CONNECTOR_ORIGIN) === STAGING_CLIENT ? pluginHomeBinding(env) : undefined;
+
 export const workspaceLinkBinding = (env: ConnectorEnv) =>
   env.HOME_WORKSPACE_LINK === "true" ? homeAccountBinding(env) : undefined;
 
