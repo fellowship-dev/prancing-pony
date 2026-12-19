@@ -13,6 +13,7 @@ import { assetsFrom, makeEnv, namespace, OWNER, serverOn, worker } from "./inn.m
 
 const at = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
 const out = resolve(process.argv[2] || "walk-invite-out");
+const reviewWalk = process.argv.includes("--d90");
 const folder = mkdtempSync(join(tmpdir(), "pony-invite-"));
 const keyFile = join(folder, "key.pem");
 const certFile = join(folder, "cert.pem");
@@ -67,6 +68,15 @@ const innOrigin = "https://taproom.pony.test:" + innServer.address().port;
 
 const team = makeEnv({ ROOM_INVITES: "true", SOCKETS: "false", INN_NAME: "The Taproom", HOME_INVITE_ORIGIN: accountOrigin, ASSETS: assetsFrom(at("site")) });
 const keeper = serverOn(team);
+if (reviewWalk) {
+  team.OAUTH = "true";
+  assert.equal((await keeper("POST", "/api/rooms", OWNER, { name: "review" })).status, 201);
+  assert.equal((await keeper("POST", "/api/rooms", OWNER, { name: "side-room" })).status, 201);
+  const host = (await keeper("POST", "/api/hello", OWNER, { name: "fixture-host" })).data;
+  assert.equal((await keeper("POST", "/api/rooms/review/messages", OWNER, {
+    as: host.as, body: "D-90 fixture history: the blue lantern is lit.",
+  })).status, 201);
+}
 answerInn = (path, how) => worker.fetch(new Request(innOrigin + path, how), team);
 
 const home = makeEnv({
@@ -104,6 +114,22 @@ try {
       throw new Error("The walk did not reach: " + what + ". The page shows: " + await run('document.body?.innerText.slice(0, 400) || ""').catch(() => "nothing"));
     };
     const control = (words) => `[...document.querySelectorAll("button, a")].find((one) => one.textContent.trim() === ${JSON.stringify(words)})`;
+    const tap = async (selector) => {
+      await talk("Page.bringToFront");
+      const hit = `(() => {
+        const element = ${selector};
+        if (!element || element.disabled || !element.getClientRects().length) return null;
+        element.scrollIntoView({ block: "nearest" });
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2, y = box.top + box.height / 2;
+        return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      })()`;
+      await until(hit, "an actionable control: " + selector);
+      const point = await run(hit);
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await talk("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+      }
+    };
     const press = (words) => run(`${control(words)}.click()`);
     const enter = async (words) => {
       await run(`${control(words)}.focus()`);
@@ -126,13 +152,13 @@ try {
     };
     const size = (width, height, mobile) => talk("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
     const fits = async (what) => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true, what + " fits the width");
-    return { run, until, press, enter, type, shot, size, fits, go: (url) => talk("Page.navigate", { url }) };
+    return { run, until, tap, control, press, enter, type, shot, size, fits, go: (url) => talk("Page.navigate", { url }) };
   };
   const mainText = 'document.querySelector("main").innerText';
   const shows = (words) => `${mainText}.includes(${JSON.stringify(words)})`;
 
   const widths = [[1280, 800, false], [390, 844, true]];
-  const removalCases = ["regular", "anyway", "gone"];
+  const removalCases = reviewWalk ? ["regular"] : ["regular", "anyway", "gone"];
   for (const [index, { removal, width, height, mobile }] of removalCases.flatMap((removal) =>
     widths.map(([width, height, mobile]) => ({ removal, width, height, mobile }))).entries()) {
     network = "203.0.113." + (30 + index);
@@ -214,6 +240,101 @@ try {
       assert.doesNotMatch(await tab.run(mainText), /\bHome\b|soon|we’ll email/i);
       await tab.fits("the kept workspace");
       await tab.shot(`invite-5-kept-${width}`);
+
+      if (reviewWalk) {
+        const report = {};
+        const byId = (id) => `document.getElementById(${JSON.stringify(id)})`;
+        const visible = (id) => `!!${byId(id)}?.getClientRects().length`;
+        const roomTitle = (room) => `document.querySelector("#roomTitle")?.textContent.toLowerCase().includes(${JSON.stringify(room)})`;
+        const historyShows = (line) => `document.querySelector("#log")?.innerText.includes(${JSON.stringify(line)})`;
+        const roomRow = (room) => `[...document.querySelectorAll("#roomList .row")].find(row => row.querySelector(".name")?.textContent === ${JSON.stringify(room)})`;
+        await inn.go(innOrigin + "/?room=review");
+        await inn.until(`${roomTitle("review")} && ${historyShows("the blue lantern is lit")}`, "the seeded review room");
+        await inn.fits("the seeded review room");
+        const controls = `[...document.querySelectorAll("#inns button, #inns a, main button, main a")]
+          .filter(node => node.getClientRects().length && !node.disabled)
+          .map(node => node.getAttribute("aria-label") || node.title || node.textContent.trim()).filter(Boolean)`;
+        await inn.shot(`d90-1-room-${width}`);
+        report.roomControls = await inn.run(controls);
+        report.homeRail = report.roomControls.some(label => label === "Home");
+        report.roomSetupPrompt = await inn.run('document.querySelector("main").innerText.includes("Bring your agent to the conversation")');
+        assert.equal(report.homeRail, false, "baseline has no room-to-Home rail entry");
+        assert.equal(report.roomSetupPrompt, false, "baseline has no room setup prompt");
+        assert.equal(await inn.run(visible("openInviteHome")), false, "invite-only handoff is gone on an ordinary room visit");
+        report.firstMissing = "Home in the room rail (D-90 step 1); room CTA also absent (step 2)";
+        const line = `Synthetic participant message at ${width}px.`;
+        await inn.type("#text", line);
+        await inn.tap(byId("send"));
+        await inn.until(`[...document.querySelectorAll("#log .msg:not(.pending) .body")].some(body => body.textContent === ${JSON.stringify(line)})`, "the participant’s stored line");
+
+        if (mobile) await inn.tap(byId("roomsBtn"));
+        await inn.tap(byId("youBtn"));
+        await inn.tap(byId("settingsBtn"));
+        await inn.tap(byId("connectAgentBtn"));
+        await inn.until('document.querySelector("#sheet").innerText.includes("Copy MCP address")', "existing workspace MCP setup");
+        report.workspaceSetup = await inn.run('document.querySelector("#sheet").innerText');
+        await inn.shot(`d90-2-workspace-setup-${width}`);
+        await inn.tap(inn.control("Done"));
+        await inn.tap(byId("settingsBack"));
+        if (mobile && !await inn.run('document.querySelector("#rooms").classList.contains("open")')) await inn.tap(byId("roomsBtn"));
+        await inn.tap(roomRow("side-room"));
+        await inn.until(roomTitle("side-room"), "another last-visited room");
+        await inn.go("about:blank");
+        await inn.until('location.href === "about:blank"', "the workspace tab set aside");
+
+        // Home was opened by the real invitation handoff above. It remains a separate tab.
+        await tab.shot(`d90-3-linked-home-${width}`);
+        report.homeSections = await tab.run('[...document.querySelectorAll("#rooms button")].map(button => button.textContent.trim()).filter(Boolean)');
+        if (mobile) await tab.tap(byId("roomsBtn"));
+        await tab.tap(tab.control("Friends"));
+        await tab.until(shows("Friends aren’t available yet."), "Home Friends section");
+        if (mobile) await tab.tap(byId("roomsBtn"));
+        await tab.tap(tab.control("My Agents"));
+        await tab.until(shows("Connect your first agent"), "My Agents after clicking through Home");
+        const openPicker = async () => {
+          await tab.tap(tab.control("Connect an agent"));
+          await tab.until('!!document.querySelector("dialog[open]") && document.querySelector("dialog[open]").innerText.includes("Codex")', "the existing runtime picker");
+        };
+        await openPicker();
+        report.picker = await tab.run('document.querySelector("dialog[open]").innerText');
+        await tab.shot(`d90-4-picker-${width}`);
+        const chooseCodex = async () => {
+          await tab.tap('document.querySelector(`dialog[open] button[aria-label="Codex"]`)');
+          await tab.until('document.querySelector("dialog[open] [aria-current=step]")?.textContent === "Configure"', "Codex configuration");
+        };
+        await chooseCodex();
+        report.codexSetup = await tab.run('document.querySelector("dialog[open]").innerText');
+        await tab.shot(`d90-5-codex-setup-${width}`);
+        const closeSetup = async () => {
+          await tab.tap('document.querySelector(`dialog[open] button[aria-label="Close setup"]`)');
+          await tab.until('!document.querySelector("dialog[open]")', "closed setup");
+        };
+        await closeSetup();
+        await openPicker();
+        await chooseCodex();
+        await closeSetup();
+        assert.equal(await tab.run('document.querySelectorAll(".home-agent-list .home-agent-grant").length'), 0);
+
+        await tab.tap(tab.control("Open The Taproom"));
+        const returned = await tabOpenedAt(port, (url) => url === innOrigin + "/");
+        const reopened = driver(returned.cdp, suffix);
+        try {
+          await reopened.size(width, height, mobile);
+          await reopened.until(roomTitle("side-room"), "the Home link opening the last-visited room");
+          await reopened.shot(`d90-6-return-side-room-${width}`);
+          if (mobile && !await reopened.run('document.querySelector("#rooms").classList.contains("open")')) await reopened.tap(byId("roomsBtn"));
+          await reopened.tap(roomRow("review"));
+          await reopened.until(`${roomTitle("review")} && ${historyShows(line)}`, "explicitly reopening the seeded room and finding the participant line");
+          await reopened.shot(`d90-7-review-reopened-${width}`);
+        } finally {
+          await returned.cdp("Page.close").catch(() => {});
+          returned.leave();
+        }
+        report.return = "Open The Taproom opened the workspace root at the last-visited side-room. Review reopened manually with the participant line intact.";
+        writeFileSync(join(out, `d90-${width}.json`), JSON.stringify(report, null, 2) + "\n");
+        console.log(`ok D-90 ${width}px: ${report.firstMissing}; ${report.return}`);
+        continue;
+      }
 
       if (removal !== "regular") {
         const anyway = removal === "anyway";
@@ -367,7 +488,7 @@ try {
     console.log(`ok ${width}×${height} an invitation continued into an account, in sign-up-only mode`);
   }
 
-  assert.deepEqual(asked.filter((path) => path.includes("(upgrade)") || (path.startsWith("/api/home/") && !path.startsWith("/api/home/account/"))), [],
+  if (!reviewWalk) assert.deepEqual(asked.filter((path) => path.includes("(upgrade)") || (path.startsWith("/api/home/") && !path.startsWith("/api/home/account/"))), [],
     "nothing on these screens asks for private chat, agents or the closed invitation route");
   assert.deepEqual(asked.filter((path) => /[0-9a-f]{32}/.test(path)), [], "no handoff value, key or invitation code is ever in an account address");
 } catch (error) {

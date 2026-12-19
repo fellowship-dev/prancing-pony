@@ -1,0 +1,41 @@
+name: D-90 synthetic browser evidence
+
+on:
+  push:
+    branches: [codex/d90-synthetic-walk]
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [workspace, personal-home]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: |
+          npm run build:page
+          npm run build:home
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+      - name: Walk the synthetic workspace and its linked Home
+        if: matrix.fixture == 'workspace'
+        run: CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/walk-invite-account.mjs d90-out --d90
+      - name: Walk independent personal Home and fixture Codex approval
+        if: matrix.fixture == 'personal-home'
+        run: CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/walk-home.mjs d90-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d90-${{ matrix.fixture }}
+          path: d90-out
