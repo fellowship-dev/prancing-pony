@@ -399,7 +399,7 @@ try {
 
     const onMyAgents = 'location.origin === ' + JSON.stringify(stage) + ' && document.body.innerText.includes("My Agents")';
     const expiredDialog = 'document.querySelector("dialog[open]")?.innerText.includes("Approval link expired.")';
-    const findButton = (label) => `[...document.querySelectorAll('.home-agents button')].find(button =>
+    const findButton = (label) => `[...document.querySelectorAll('main button')].find(button =>
       (button.getAttribute("aria-label") || button.textContent.trim()) === ${JSON.stringify(label)})`;
     const connect = findButton("Connect an agent");
     const resume = findButton("Resume setup for Expired Codex");
