@@ -49,6 +49,8 @@ jobs:
             build: fixed
           - width: 390
             build: legacy
+          - width: 390
+            build: expired-legacy
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,9 +61,13 @@ jobs:
           PONY_ROOM_BUILD: ${{ matrix.build }}
         run: |
           source="$GITHUB_WORKSPACE"
-          if [ "$PONY_ROOM_BUILD" = legacy ]; then
+          case "$PONY_ROOM_BUILD" in
+            legacy) revision=4f87c1b71b8f108d58b8f2c1d746994f70c41923 ;;
+            expired-legacy) revision=02d86897b08a91e0fc0dad65160b788ed335cc6b ;;
+          esac
+          if [ -n "${revision:-}" ]; then
             source="$RUNNER_TEMP/legacy-walk"
-            git worktree add --detach "$source" 4f87c1b71b8f108d58b8f2c1d746994f70c41923
+            git worktree add --detach "$source" "$revision"
             cp test/walk-room-handoff-package.mjs "$source/test/"
           fi
           echo "PONY_ROOM_SOURCE=$source" >> "$GITHUB_ENV"
