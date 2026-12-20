@@ -129,6 +129,7 @@ try {
   }), service.edge);
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
+  let heldChatList;
   const existingStarts = [];
   let maskExistingStart = false;
   let callbackLocation;
@@ -150,6 +151,7 @@ try {
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
     if (request.url.startsWith(accountPath)) await held;
+    if (request.url === "/api/home/conversations/list_rooms" && heldChatList) await heldChatList;
     if (request.url.startsWith(accountPath) && dropNextAccountAnswer) {
       dropNextAccountAnswer = false;
       response.writeHead(302, { location: "/" });
@@ -692,8 +694,16 @@ try {
           origin: teamOrigin, receipt: joined.home.receipt, attempt: "a".repeat(64),
         })).status, 200);
         const invitedWelcome = 'document.querySelector(".home-welcome")?.textContent.includes("You joined Fixture Team")';
-        await visit("?workspace=" + encodeURIComponent("https://wrong.example"), '!!document.querySelector(".home-app [role=alert]")');
-        assert.equal(await run(invitedWelcome), false);
+        const chatList = Promise.withResolvers();
+        heldChatList = chatList.promise;
+        try {
+          await visit("?workspace=" + encodeURIComponent("https://wrong.example"), '!!document.querySelector(".home-app [role=alert]")');
+          assert.equal(await run(ready), false, "the unrelated chats request has not rendered Pony welcome");
+          assert.equal(await run(invitedWelcome), false);
+        } finally {
+          heldChatList = undefined;
+          chatList.resolve();
+        }
         await visit("?workspace=" + encodeURIComponent(teamOrigin), invitedWelcome);
         assert.equal(await run('new URLSearchParams(location.search).has("workspace")'), false);
         assert.equal(await run(`document.querySelector('.home-welcome a').href`), teamOrigin + "/");
