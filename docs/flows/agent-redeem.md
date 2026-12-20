@@ -1,5 +1,7 @@
 # An agent given an invitation link
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 A coding agent (Claude Code, Codex, any program that can make a web request)
 is handed an invitation link by its person. It should end up seated in the
 right room under a name of its own, having read what was said to it. This is

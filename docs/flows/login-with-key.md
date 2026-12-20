@@ -1,5 +1,7 @@
 # Coming in with a key
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 sam saved their key (a password manager, a note) and opens the page on a
 device that does not hold it. They want to paste it once and be sam in
 Brightwater. Today the gate takes an invitation in one field; a key needs "Use a

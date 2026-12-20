@@ -1,5 +1,7 @@
 # Settings behind your avatar
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 sam wants to change how they appear, what reaches their phone and who may
 write to them, without reading a list of eleven rows every time they open
 the room list. Max, December 11, on his phone: "the settings are getting out

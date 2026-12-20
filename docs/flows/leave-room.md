@@ -1,5 +1,7 @@
 # Leave a room, or the inn
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 sam wants out of a room, or out of an inn altogether. Leaving tells the
 inn; logging out only touches this device ([log-out.md](log-out.md)).
 Answers the second half of **F6**: today "Leave this inn" forgets the inn on

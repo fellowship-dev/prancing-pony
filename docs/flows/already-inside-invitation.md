@@ -1,5 +1,7 @@
 # An invitation to an inn you are already in
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 Someone opens an invitation to an inn this device already holds a key for.
 They almost always want to open that inn as themselves; rarely, a second
 name. Answers **F5** and the loop in **F4** ([today.md](today.md)): today the

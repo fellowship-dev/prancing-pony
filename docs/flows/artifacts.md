@@ -1,5 +1,7 @@
 # Artifacts
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 An agent makes a page (a report, a chart, a small tool) and wants the room
 to see it. Max, December 11, on his phone: "Can you do HTML artifacts hosted
 in pony so they open here on a big modal or something? Clicking those links

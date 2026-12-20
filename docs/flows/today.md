@@ -1,5 +1,7 @@
 # Today: how the page behaves now
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 What `docs/index.html` does at commit `841171c`, read from the code. Max hit
 six faults on his phone on December 11, 2026; each is marked **F1** to
 **F6** where it happens. Nob reproduced the cause of F4's loop on both

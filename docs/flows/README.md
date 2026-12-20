@@ -10,9 +10,12 @@ The proposals wait for Max's agreement. Nothing in "After" is built unless
 its state table says so.
 
 These files are the design records of December 11 and 12, with Max's
-rulings as numbered FL decisions. Several have been built since. The flows
-of the page as it is today, the ones flowchad mocks and walks, are in
-[`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+rulings as numbered FL decisions. Much of "After" has been built since, so a
+"Not built" mark here is as of then. The page as built is documented in
+[the handbook](../../openwiki/handbook/index.md); the flows flowchad mocks
+and walks are in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+These records are kept in the repository and not served on an inn's
+address (`docs/.assetsignore`).
 
 ## Words used in the charts
 

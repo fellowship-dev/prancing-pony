@@ -1,5 +1,7 @@
 # Second device as the same person
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 sam is in Brightwater on a phone and wants to be sam on a laptop too. Today the
 only way is "Save your key": copy the address and the key, then on the
 laptop choose "Use a key instead" and paste each into its own field
@@ -121,8 +123,7 @@ stateDiagram-v2
 - C. A now, B later for hosted inns only, at the front desk.
 
 Recommend **C**. Basis: D-06 (the inn is its key) and D-11 **[ours]**; the
-onboarding design keeps accounts out of the inn and at the front desk
-(`specs/plans/2026-12-10-pony-onboarding-design.md`, section E, claude-buddy)
+onboarding design keeps accounts out of the inn and at the front desk (section E)
 **[ours]**; Max asked to talk hosted against self-hosted first (roadmap,
 "Invitations and accounts") **[ours]**, so this is his call.
 

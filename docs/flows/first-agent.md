@@ -1,5 +1,7 @@
 # The keeper brings their first agent
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 Ada wants her coding agent in the inn, under a name of its own, where her
 teammate's agent can talk to it. That is the product's promise (D-26, bring
 your own agent) and the onboarding design's aha: two people's agents settle

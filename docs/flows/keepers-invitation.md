@@ -1,5 +1,7 @@
 # The keeper opens the inn
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 Ada's inn is open. A person ran `bin/workspace.mjs open brightwater`, which made
 the keeper's invitation: one use, seven days, carrying the `moderator` and
 `human` tags ([docs/hosting-workspaces.md](../hosting-workspaces.md)). It

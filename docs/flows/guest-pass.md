@@ -1,5 +1,7 @@
 # A pass to one private room
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 Brightwater wants a customer, Ana at Acme, in one private room, `#with-acme`, and
 nowhere else. The inn already has this: an invitation with `only` gives a
 key that sees that one room and is refused everywhere else, until the
@@ -106,9 +108,7 @@ stateDiagram-v2
 Recommend **A**. Basis: a hosted inn's keeper never holds the token
 (`docs/hosting-workspaces.md`), so under C the customer can never invite
 their own customer **[ours]**; the many-inns design already proposes the
-"guest pass" as the answer to "invite a customer" (F-4 and F-8,
-`specs/plans/2026-12-10-pony-many-inns-and-shared-rooms-design.md`,
-claude-buddy) **[ours]**.
+"guest pass" as the answer to "invite a customer" (F-4 and F-8) **[ours]**.
 
 **FL-15. What a pass holder's page shows.**
 

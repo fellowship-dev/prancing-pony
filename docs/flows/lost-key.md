@@ -1,5 +1,7 @@
 # Lost key
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 The inn refuses the key this device holds (the innkeeper revoked it, or a
 room-only key ended), or the browser forgot everything. sam wants back in,
 ideally as sam. Today a refused key stays in storage, is tried again on

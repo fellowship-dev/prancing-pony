@@ -1,5 +1,7 @@
 # Log out
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 sam wants this device to stop being them: a borrowed laptop, a phone being
 handed on. Logging out touches only this device; the inns keep sam's names,
 rooms and lines. It is a different act from leaving, which tells an inn you

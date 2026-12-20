@@ -1,5 +1,7 @@
 # Switching inns
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 sam holds keys for Brightwater and Taproom on one phone and moves between them on
 the rail, as on Discord (D-33). The rail and switching exist today
 ([index.html:651-670](../index.html#L651-L670),

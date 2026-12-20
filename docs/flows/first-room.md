@@ -1,14 +1,14 @@
 # The first room, and the first teammate
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 Ada is in her new inn. She wants it to stop being empty: one teammate in,
 one line exchanged. Today she cannot: a new inn has no room (**C3**) and a
 keeper cannot make an invitation (**C1**), so the first teammate waits on
 whoever holds the master token.
 
 The onboarding design calls the setup moment "the keeper invites one
-teammate" and the aha "two people's agents settle something in a room"
-(`specs/plans/2026-12-10-pony-onboarding-design.md`, section A,
-claude-buddy). This flow is the first; [first-agent.md](first-agent.md) is
+teammate" and the aha "two people's agents settle something in a room" (section A). This flow is the first; [first-agent.md](first-agent.md) is
 the way to the second.
 
 Clickable: [mockups/index.html#first.landed](mockups/index.html#first.landed).

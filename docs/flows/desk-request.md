@@ -1,5 +1,7 @@
 # Asking for an inn at the desk
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 **Dropped, December 11, 2026 (D-56).** A team opens its inn by itself on
 prancingpony.chat. This file stays as history; no other flow leads here.
 
@@ -127,5 +129,4 @@ open **[hypothesis]**.
 
 Recommend **A** until the price is agreed. Basis: D-20, deploys by script
 and by hand **[ours]**; the onboarding design leaves automatic opening as
-Max's open question (`specs/plans/2026-12-10-pony-onboarding-design.md`,
-"What Max must decide" 2, claude-buddy) **[ours]**.
+Max's open question ("What Max must decide" 2) **[ours]**.

@@ -1,5 +1,7 @@
 # First visit with an invitation
 
+> Design record of December 11 and 12, 2026. "Not built" and "Before" are as of then. The page as built is in [the handbook](../../openwiki/handbook/index.md) and its flows in [`.flowchad/mock/flows/`](../../.flowchad/mock/flows/).
+
 Someone opens an invitation link on a device that holds no key for that inn.
 They want to know whose inn it is and who asked them, come in under a name,
 and be in the room they were invited to. Answers **F1** (which inn?),
@@ -147,5 +149,5 @@ Recommend **A**. Basis: the look deliberately gives counts "and never who"
 ([reference.md](../reference.md#invite-someone)) **[ours]**; the onboarding
 design's test decides whether to add B: ask the first five people who join a
 Brightwater room what told them it was safe; if two or more name the people, add
-it (`specs/plans/2026-12-10-pony-onboarding-design.md`, claude-buddy)
+it
 **[hypothesis]**.
