@@ -18,6 +18,8 @@ const out = resolve(process.env.PONY_ROOM_OUT ?? "room-handoff-evidence");
 const legacy = process.env.PONY_ROOM_BUILD === "legacy";
 const expiredLegacy = process.env.PONY_ROOM_BUILD === "expired-legacy";
 const draftLegacy = process.env.PONY_ROOM_BUILD === "draft-legacy";
+const helpLegacy = process.env.PONY_ROOM_BUILD === "help-legacy";
+const cacheDraftHelp = helpLegacy || process.env.PONY_ROOM_BUILD === "help-cached";
 const width = Number(process.env.PONY_ROOM_WIDTH);
 assert.ok([360, 390, 1280].includes(width));
 const height = width === 390 ? 844 : 800;
@@ -183,7 +185,8 @@ try {
 
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const destination = "127.0.0.1:" + server.address().port;
-  chrome = await openChrome(() => {}, ["--ignore-certificate-errors", "--no-proxy-server", "--disable-back-forward-cache",
+  const backCache = cacheDraftHelp ? "--enable-features=BackForwardCache" : "--disable-back-forward-cache";
+  chrome = await openChrome(() => {}, ["--ignore-certificate-errors", "--no-proxy-server", backCache,
     "--host-resolver-rules=" + [...routes.keys()].map((host) => "MAP " + host + " " + destination).join(",")]);
   const driver = (send) => {
     const cdp = withBrowserCommandDeadline(send, 8000, () => phase);
@@ -465,6 +468,17 @@ try {
       phase = "returning from valid setup to the original review room";
       await backToReview();
       const value = 'document.querySelector("#text").value';
+      const homeHelp = 'document.querySelector("#homeInviteWhat").textContent';
+      const liveHelp = 'document.querySelector("#homeInviteWhat").getAttribute("aria-live")';
+      const normalHelp = "Manage your agents in Pony Home.";
+      const draftWarning = "Finish or clear your draft before opening My Agents.";
+      const backspace = async () => {
+        for (const type of ["keyDown", "keyUp"]) {
+          await inn.cdp("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+        }
+      };
+      assert.equal(await inn.run(value), "");
+      assert.equal(await inn.run(homeHelp), normalHelp);
       const draftReturns = [];
       const emptyBox = 'const box = document.querySelector("#text"); box.value = ""; box.dispatchEvent(new InputEvent("input", { bubbles: true }));';
       const legacyDraft = draftMarker + " for both returns";
@@ -491,56 +505,84 @@ try {
           assert.equal(await inn.run(value), draft);
           assert.equal(await inn.run('document.activeElement.id'), "text");
           assert.equal(await inn.run("performance.timeOrigin"), roomDocument);
-          assert.match(await inn.run('document.querySelector("#homeInviteWhat").textContent'), /Finish or clear your draft/);
+          assert.equal(await inn.run(homeHelp), draftWarning);
+          assert.equal(await inn.run(liveHelp), "polite");
           assert.equal(await inn.run(barHidden), true);
           assert.equal(await inn.run(`JSON.stringify({ history: history.state, local: { ...localStorage }, session: { ...sessionStorage } }).includes(${JSON.stringify(draftMarker)})`), false);
           await inn.shot("13-draft-kept-" + trip);
+          phase = "deleting the last draft character before opening My Agents, attempt " + trip;
+          await inn.run('const box = document.querySelector("#text"); box.setSelectionRange(1, box.value.length);');
+          await backspace();
+          assert.equal(await inn.run(value), draft[0]);
+          assert.equal(await inn.run(homeHelp), draftWarning);
+          await backspace();
+          assert.equal(await inn.run(value), "");
+          assert.equal(await inn.run(homeHelp), helpLegacy ? draftWarning : normalHelp);
+          assert.equal(await inn.run(liveHelp), "polite");
+          await inn.shot("14-help-before-navigation-" + trip);
+          if (cacheDraftHelp) {
+            await inn.run(`addEventListener("pageshow", (event) => {
+              window.draftHelpOnBack = { persisted: event.persisted, help: ${homeHelp} };
+            }, { once: true });`);
+          }
           phase = "returning to the original review room with an empty composer, attempt " + trip;
-          await inn.run(emptyBox);
           await inn.click("#openInviteHome");
           await inn.see(onMyAgents, phase);
           assert.deepEqual((await targets()).map(({ id }) => id), [originalTab]);
           await backToReview();
-          assert.ok(await inn.run("performance.timeOrigin") > roomDocument, "Back must load a fresh room document");
+          if (cacheDraftHelp) {
+            await inn.see("!!window.draftHelpOnBack", phase);
+            assert.equal(await inn.run("performance.timeOrigin"), roomDocument);
+            assert.deepEqual(await inn.run("window.draftHelpOnBack"), { persisted: true, help: helpLegacy ? draftWarning : normalHelp });
+          } else {
+            assert.ok(await inn.run("performance.timeOrigin") > roomDocument, "Back must load a fresh room document");
+          }
           assert.equal(await inn.run(value), "");
-          await inn.shot("14-back-with-empty-composer-" + trip);
+          if (!helpLegacy) assert.equal(await inn.run(homeHelp), normalHelp);
+          await inn.shot("15-back-with-empty-composer-" + trip);
         }
       }
       assert.equal(draftRequests, 0, "a draft must never leave the composer");
-      if (draftLegacy) {
-        assert.deepEqual(draftReturns, [
-          { preserved: true, focus: "text" },
-          { preserved: true, focus: "text" },
-        ]);
+      if (cacheDraftHelp) {
+        const result = { width, cachedReturns: 2, emptyHelp: helpLegacy ? draftWarning : normalHelp, draftRequests };
+        writeJSON(join(out, "draft-help.json"), result);
+        console.log("Cached draft help " + JSON.stringify(result));
       } else {
-        phase = "keeping a fresh draft in review before switching seats";
-        await inn.fill("#text", draftMarker + " before seat change");
+        if (draftLegacy) {
+          assert.deepEqual(draftReturns, [
+            { preserved: true, focus: "text" },
+            { preserved: true, focus: "text" },
+          ]);
+        } else {
+          phase = "keeping a fresh draft in review before switching seats";
+          await inn.fill("#text", draftMarker + " before seat change");
+          await inn.press("#openInviteHome");
+          assert.equal(await inn.run(value), draftMarker + " before seat change");
+          await inn.run(emptyBox);
+        }
+        phase = "checking Back with the ordinary seat selected while Home is open";
         await inn.press("#openInviteHome");
-        assert.equal(await inn.run(value), draftMarker + " before seat change");
-        await inn.run(emptyBox);
+        await inn.see(onMyAgents, phase);
+        const { targetId } = await inn.cdp("Target.createTarget", { url: east + "/?room=control" });
+        tab = await tabOpenedAt(chrome.port, (url) => url.startsWith(east + "/"));
+        const other = driver(tab.cdp);
+        await other.see('location.origin === ' + JSON.stringify(east), phase);
+        await other.run(`localStorage.setItem("pony.key", ${JSON.stringify(ordinaryDoor.key)}); localStorage.setItem("pony.base", ${JSON.stringify(ordinaryDoor.base)});`);
+        await inn.cdp("Target.closeTarget", { targetId });
+        tab.leave();
+        tab = undefined;
+        const history = await inn.cdp("Page.getNavigationHistory");
+        await inn.cdp("Page.navigateToHistoryEntry", { entryId: history.entries[history.currentIndex - 1].id });
+        await inn.see('document.querySelector("#roomTitle")?.textContent.includes("control") && document.querySelector("#me")?.textContent.includes("ordinary-walker")', phase);
+        assert.equal(await inn.run(value), draftLegacy ? legacyDraft : "");
+        assert.equal(await inn.run(inviteVisible), false);
+        assert.equal(await inn.run(barHidden), true);
+        assert.equal(draftRequests, 0);
+        await inn.shot(draftLegacy ? "15-old-back-as-other-seat" : "15-other-seat-empty");
+        const result = { width, draftReturns, ordinarySeatReceivedDraft: draftLegacy, draftRequests };
+        writeJSON(join(out, "draft-replay.json"), result);
+        console.log((draftLegacy ? "Old draft results " : "Fixed draft results ") + JSON.stringify(result));
       }
-      phase = "checking Back with the ordinary seat selected while Home is open";
-      await inn.press("#openInviteHome");
-      await inn.see(onMyAgents, phase);
-      const { targetId } = await inn.cdp("Target.createTarget", { url: east + "/?room=control" });
-      tab = await tabOpenedAt(chrome.port, (url) => url.startsWith(east + "/"));
-      const other = driver(tab.cdp);
-      await other.see('location.origin === ' + JSON.stringify(east), phase);
-      await other.run(`localStorage.setItem("pony.key", ${JSON.stringify(ordinaryDoor.key)}); localStorage.setItem("pony.base", ${JSON.stringify(ordinaryDoor.base)});`);
-      await inn.cdp("Target.closeTarget", { targetId });
-      tab.leave();
-      tab = undefined;
-      const history = await inn.cdp("Page.getNavigationHistory");
-      await inn.cdp("Page.navigateToHistoryEntry", { entryId: history.entries[history.currentIndex - 1].id });
-      await inn.see('document.querySelector("#roomTitle")?.textContent.includes("control") && document.querySelector("#me")?.textContent.includes("ordinary-walker")', phase);
-      assert.equal(await inn.run(value), draftLegacy ? legacyDraft : "");
-      assert.equal(await inn.run(inviteVisible), false);
-      assert.equal(await inn.run(barHidden), true);
-      assert.equal(draftRequests, 0);
-      await inn.shot(draftLegacy ? "15-old-back-as-other-seat" : "15-other-seat-empty");
-      const result = { width, draftReturns, ordinarySeatReceivedDraft: draftLegacy, draftRequests };
-      writeJSON(join(out, "draft-replay.json"), result);
-      console.log((draftLegacy ? "Old draft results " : "Fixed draft results ") + JSON.stringify(result));
     }
 
     writeJSON(join(out, "receipt.json"), {
@@ -549,7 +591,7 @@ try {
       cancelled: true, approved: true, linked, bridgeCalls, expiredRouteInOriginalTab: true,
       expiredSetup: expiredLegacy ? "auto-open reproduced at sign-in and after reentry" : "explicit Resume only, valid setup still resumes",
       inventory: { verifiedZeroOnHome: true, verifiedActiveOnHome: true, crossOriginDenied: true, roomBarHidden: true },
-      draft: expiredLegacy ? "not exercised" : draftLegacy ? "restored on both returns and exposed to the other seat" : "kept in room twice, empty composer returned uncached twice, no request or ordinary-seat leak",
+      draft: expiredLegacy ? "not exercised" : draftLegacy ? "restored on both returns and exposed to the other seat" : cacheDraftHelp ? "see draft-help.json" : "kept in room twice, empty composer returned uncached twice, no request or ordinary-seat leak",
       keyboard: width < 800 ? "reduced viewport simulation" : "desktop",
     });
   }
