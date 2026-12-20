@@ -156,11 +156,31 @@ try {
     await until(`!document.getElementById('app').hidden && ponyWalk.current === ${JSON.stringify(room)}`, "the room", 20000);
     await run("window.walkHeard = []; addEventListener('message', (event) => { if (event.data && event.data.walk) return walkHeard.push({ origin: event.origin, walk: event.data.walk }); walkHeard.push({ origin: event.origin, said: event.data }); })");
 
-    const notes = `walk-notes-${size.name}.html`, first = await leave(notes, QUIET(1)), second = await leave(notes, QUIET(2));
+    const notes = `walk-notes-v2-${size.name}.html`, first = await leave(notes, QUIET(1)), second = await leave(notes, QUIET(2));
     const firstMark = mark("first"), secondMark = mark("second");
     await sayCard(firstMark, first);
+    await until(`${cardWith(firstMark)}?.querySelector('.about').textContent.includes('v1 of 2')`, "the older copy's metadata", 8000);
+    await run(`(() => {
+      const fetchVersions = window.fetch;
+      window.fetch = (address, options) => {
+        const asked = new URL(address, location.href);
+        if (asked.pathname !== "/api/files/versions" || asked.searchParams.get("url") !== ${JSON.stringify(second)}) {
+          return fetchVersions(address, options);
+        }
+        window.fetch = fetchVersions;
+        return new Promise((release) => { window.releaseWalkVersions = release; })
+          .then(() => fetchVersions(address, options));
+      };
+    })()`);
     await sayCard(secondMark, second);
-    await soon(`${cardWith(secondMark)}.textContent.includes('v2') && ${cardWith(firstMark)}.textContent.includes('v1 of 2')`, 8000);
+    await until("typeof window.releaseWalkVersions === 'function'", "the newer copy's request held before fetching versions");
+    const placeholder = await run(`(() => {
+      const card = ${cardWith(secondMark)};
+      return card.querySelector('.title').textContent.includes('v2') && !card.querySelector('.about').textContent;
+    })()`);
+    check(size.name, "a filename containing v2 stays a placeholder while its metadata is pending", placeholder);
+    await run("window.releaseWalkVersions(); delete window.releaseWalkVersions");
+    await until(`${cardWith(secondMark)}?.querySelector('.about').textContent.includes('v2')`, "the newer copy's metadata", 8000);
     const cards = await run(`[${cardWith(firstMark)}, ${cardWith(secondMark)}].map((card) => ({ text: card.textContent, title: card.querySelector('.title').textContent, about: card.querySelector('.about').textContent, href: card.getAttribute('href'), focusable: card.tabIndex === 0, role: card.getAttribute('role'), w: Math.round(card.getBoundingClientRect().width) }))`);
     check(size.name, "a line that carries an .html file shows a card in place of the link: the page's title, its version and size, Tap to open, a button and no link to the file", cards[1].title === "Walk notes 2" && /v2 · \d+ B/.test(cards[1].about) && cards[1].text.includes("Tap to open") && cards[1].href === null && cards[1].focusable && cards[1].role === "button" && cards[1].w <= 320, JSON.stringify(cards[1]));
     check(size.name, "an older copy's card says which copy it is of how many: v1 of 2", cards[0].title === "Walk notes 1" && cards[0].about.includes("v1 of 2"), JSON.stringify(cards[0]));
