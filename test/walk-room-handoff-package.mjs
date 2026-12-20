@@ -19,6 +19,7 @@ const legacy = process.env.PONY_ROOM_BUILD === "legacy";
 const expiredLegacy = process.env.PONY_ROOM_BUILD === "expired-legacy";
 const draftLegacy = process.env.PONY_ROOM_BUILD === "draft-legacy";
 const helpLegacy = process.env.PONY_ROOM_BUILD === "help-legacy";
+const refreshLegacy = process.env.PONY_ROOM_BUILD === "refresh-legacy";
 const cacheDraftHelp = helpLegacy || process.env.PONY_ROOM_BUILD === "help-cached";
 const width = Number(process.env.PONY_ROOM_WIDTH);
 assert.ok([360, 390, 1280].includes(width));
@@ -480,13 +481,27 @@ try {
       assert.equal(await inn.run(value), "");
       assert.equal(await inn.run(homeHelp), normalHelp);
       const draftReturns = [];
+      const helpAfterRefresh = [];
+      const refreshRoom = () => inn.run(`new Promise((done) => {
+        const button = document.querySelector("#openInviteHome");
+        const updated = new MutationObserver(() => {
+          updated.disconnect();
+          done(${homeHelp});
+        });
+        updated.observe(button, { childList: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      })`);
       const emptyBox = 'const box = document.querySelector("#text"); box.value = ""; box.dispatchEvent(new InputEvent("input", { bubbles: true }));';
       const legacyDraft = draftMarker + " for both returns";
       if (draftLegacy) await inn.fill("#text", legacyDraft);
       for (let trip = 1; trip <= 2; trip++) {
         const draft = draftLegacy ? legacyDraft : draftMarker + " " + trip;
         phase = "typing a draft before Open My Agents, attempt " + trip;
-        if (!draftLegacy) await inn.fill("#text", draft);
+        if (!draftLegacy) {
+          await inn.cdp("Page.bringToFront");
+          assert.equal(await refreshRoom(), normalHelp);
+          await inn.fill("#text", draft);
+        }
         assert.equal(await inn.run(value), draft);
         await inn.run('document.querySelector("#text").focus()');
         assert.equal(await inn.run('document.activeElement.id'), "text");
@@ -509,6 +524,16 @@ try {
           assert.equal(await inn.run(liveHelp), "polite");
           assert.equal(await inn.run(barHidden), true);
           assert.equal(await inn.run(`JSON.stringify({ history: history.state, local: { ...localStorage }, session: { ...sessionStorage } }).includes(${JSON.stringify(draftMarker)})`), false);
+          phase = "refreshing the room with the blocked draft still present, attempt " + trip;
+          const afterRefresh = await refreshRoom();
+          assert.equal(afterRefresh, helpLegacy || refreshLegacy ? normalHelp : draftWarning);
+          assert.equal(await inn.run(value), draft);
+          assert.equal(await inn.run('document.activeElement.id'), "text");
+          helpAfterRefresh.push(afterRefresh);
+          if (helpLegacy || refreshLegacy) {
+            await inn.press("#openInviteHome");
+            assert.equal(await inn.run(homeHelp), draftWarning);
+          }
           await inn.shot("13-draft-kept-" + trip);
           phase = "deleting the last draft character before opening My Agents, attempt " + trip;
           await inn.run('(() => { const box = document.querySelector("#text"); box.setSelectionRange(1, box.value.length); })()');
@@ -543,6 +568,10 @@ try {
         }
       }
       assert.equal(draftRequests, 0, "a draft must never leave the composer");
+      if (!draftLegacy) {
+        writeJSON(join(out, "draft-refresh.json"), { width, helpAfterRefresh, draftRequests });
+        console.log("Draft help through room refresh " + JSON.stringify({ width, helpAfterRefresh }));
+      }
       if (cacheDraftHelp) {
         const result = { width, cachedReturns: 2, emptyHelp: helpLegacy ? draftWarning : normalHelp, draftRequests };
         writeJSON(join(out, "draft-help.json"), result);
