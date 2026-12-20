@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pony Artifacts Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..800;1,9..144,400..700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="../../../design/pony.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-sunken); color: var(--text); font-family: var(--font-text); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 16px; background: var(--surface-page); border-bottom: var(--line-hair) solid var(--border); min-width: 0; }
+.top h1 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); flex: 1 1 auto; min-width: 0; }
+.themes { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--surface-sunken); }
+.themes button { border: 0; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-sm); padding: 4px 12px; border-radius: var(--radius-pill); cursor: pointer; }
+.themes button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text); font-weight: var(--weight-semibold); box-shadow: var(--elevation-1) var(--shadow-tint); }
+.stage { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: var(--space-6); max-width: 1100px; margin: 0 auto; padding: var(--space-5) 16px var(--space-7); align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.phone { position: relative; width: 100%; max-width: 390px; height: 740px; margin: 0 auto; overflow: hidden; border: 8px solid var(--surface-night); border-radius: var(--radius-device-lg); background: var(--surface-page); color: var(--text); font-family: var(--font-text); box-shadow: var(--elevation-3) var(--shadow-tint); display: flex; flex-direction: column; }
+.panel { min-width: 0; display: grid; gap: var(--space-4); }
+.panel .id { font-family: var(--font-mono); font-size: var(--text-lg); color: var(--text-link); word-break: break-all; }
+.panel h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); }
+.panel p { margin: 0; color: var(--text-muted); max-width: 60ch; }
+.panel ol { margin: 0; padding-left: 1.4em; display: grid; gap: 2px; font-family: var(--font-mono); font-size: var(--text-sm); }
+.panel ol button { border: 0; background: none; padding: 2px 4px; color: var(--text-muted); font: inherit; cursor: pointer; text-align: left; border-radius: var(--radius-xs); }
+.panel ol button[aria-current="step"] { color: var(--text); background: var(--surface-selected); font-weight: var(--weight-bold); }
+.moves { display: grid; gap: var(--space-2); }
+.moves button { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; min-width: 0; text-align: left; padding: var(--space-2) var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); font: inherit; cursor: pointer; }
+.moves button:hover { background: var(--surface-hover); }
+.moves .by { flex: none; font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: var(--tracking-tag); color: var(--text-muted); width: 6.5em; }
+.moves .to { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); word-break: break-all; }
+.label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-tag); color: var(--text-muted); font-weight: var(--weight-bold); }
+.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ar-bar { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2); border-bottom: var(--line-hair) solid var(--border); background: var(--surface-page); }
+.ar-bar .ar-icon { width: 40px; height: 40px; display: grid; place-items: center; color: var(--text-muted); }
+.ar-bar b { flex: 1; min-width: 0; padding: 0 var(--space-2); font-size: var(--text-lg); }
+.ar-log { flex: 1; min-height: 0; overflow: hidden; padding: var(--space-3) 0; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-1); }
+.ar-foot { flex: none; padding: var(--space-2) var(--space-3) var(--space-3); background: var(--surface-page); }
+.ar-box { display: grid; gap: var(--space-1); padding: var(--space-2); border: var(--line-hair) solid var(--border); border-radius: var(--radius-xl); background: var(--surface-raised); box-shadow: var(--elevation-1) var(--shadow-tint); }
+.ar-text { min-height: 28px; padding: var(--space-1) var(--space-2); font-size: var(--text-base); color: var(--text); }
+.ar-text[data-empty] { color: var(--text-muted); }
+.ar-tools { display: flex; align-items: center; gap: var(--space-1); }
+.ar-tool { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--radius-round); background: none; color: var(--text-muted); }
+.ar-tool[data-kind="plus"] { border: var(--line-hair) solid var(--border); }
+.ar-gap { flex: 1; }
+.ar-send { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--radius-round); background: var(--accent); color: var(--text-on-accent); box-shadow: 0 2px 0 var(--accent-edge); cursor: pointer; }
+.ar-send:disabled { opacity: .4; box-shadow: none; cursor: default; }
+.ar-files { display: flex; gap: var(--space-2); padding: var(--space-1) var(--space-1) 0; }
+.ar-file { position: relative; flex: none; display: flex; align-items: center; gap: var(--space-2); width: 250px; padding: var(--space-2); border: var(--line-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface-page); }
+.ar-file__main { min-width: 0; display: grid; gap: 2px; font-size: var(--text-sm); }
+.ar-file__main b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-semibold); }
+.ar-file__main small { color: var(--text-muted); font-size: var(--text-xs); }
+.ar-file__x { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--text); color: var(--surface-page); }
+.ar-file__x .ic { width: 14px; height: 14px; stroke-width: 2.4; }
+.ar-glyph { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--surface-selected); color: var(--text-link); }
+.ar-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: center; width: 100%; max-width: 280px; margin-top: var(--space-2); padding: var(--space-3); border: var(--line-hair) solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--text); font: inherit; text-align: left; cursor: pointer; box-shadow: var(--elevation-1) var(--shadow-tint); }
+.ar-card:hover { background: var(--surface-hover); }
+.ar-card b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-semibold); }
+.ar-card small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.ar-card em { display: block; margin-top: 2px; color: var(--text-link); font-style: normal; font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.ar-card[data-gone] { opacity: .6; cursor: default; box-shadow: none; }
+.ar-card[data-gone] em { color: var(--text-muted); font-weight: var(--weight-regular); }
+.ar-sheet { position: absolute; inset: 24px 0 0; display: flex; flex-direction: column; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--surface-raised); box-shadow: var(--elevation-3) var(--shadow-tint); overflow: hidden; }
+.ar-sheet[data-full] { inset: 0; border-radius: 0; }
+.ar-shade { position: absolute; inset: 0; background: var(--surface-overlay); }
+.ar-head { flex: none; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2); border-bottom: var(--line-hair) solid var(--border); }
+.ar-head__title { flex: 1; min-width: 0; display: grid; }
+.ar-head__title b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-md); }
+.ar-ver { justify-self: start; border: 0; background: none; padding: 0; color: var(--text-link); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.ar-btn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--radius-round); background: none; color: var(--text-muted); cursor: pointer; }
+.ar-btn:hover { background: var(--surface-hover); color: var(--text); }
+.ar-made { flex: none; padding: 4px var(--space-3); background: var(--surface-sunken); color: var(--text-muted); font-size: var(--text-2xs); border-bottom: var(--line-hair) solid var(--border); }
+.ar-older { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--surface-note); color: var(--text); font-size: var(--text-sm); }
+.ar-older span { flex: 1; min-width: 0; }
+.ar-frame { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fbfaf7; color: #1d2430; font-family: Georgia, serif; }
+.ar-frame__in { height: 100%; overflow: hidden; padding: 20px 18px; display: grid; align-content: start; gap: 14px; }
+.ar-frame h3 { margin: 0; font-size: 22px; line-height: 1.2; }
+.ar-frame p { margin: 0; font-size: 14px; line-height: 1.5; color: #3b4556; }
+.ar-frame .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ar-frame .kpis div { padding: 10px; border-radius: 8px; background: #eef1f6; font-family: system-ui, sans-serif; }
+.ar-frame .kpis b { display: block; font-size: 20px; color: #1d4e89; }
+.ar-frame .kpis small { font-size: 11px; color: #5b6576; }
+.ar-frame .bars { display: flex; align-items: flex-end; gap: 6px; height: 110px; padding: 8px; border-radius: 8px; background: #eef1f6; }
+.ar-frame .bars span { flex: 1; border-radius: 3px 3px 0 0; background: #1d4e89; }
+.ar-frame a { color: #1d4e89; font-family: system-ui, sans-serif; font-size: 14px; cursor: pointer; }
+.ar-frame button { justify-self: start; padding: 8px 14px; border: 0; border-radius: 6px; background: #1d4e89; color: #fff; font: 14px system-ui, sans-serif; cursor: pointer; }
+.ar-spin { width: 28px; height: 28px; margin: 120px auto; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: ar-turn 1s linear infinite; }
+@keyframes ar-turn { to { transform: rotate(360deg); } }
+.ar-handle { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: var(--space-1); padding: 4px 10px; border: 0; border-radius: var(--radius-pill); background: var(--surface-overlay); color: var(--text-on-night); font: inherit; font-size: var(--text-2xs); cursor: pointer; }
+.ar-handle .ic { width: 14px; height: 14px; }
+.ar-notice { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-4); }
+.ar-pick { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--surface-raised); box-shadow: var(--elevation-3) var(--shadow-tint); padding: var(--space-2) var(--space-3) var(--space-5); }
+.ar-pick__grip { width: 40px; height: 4px; margin: 0 auto var(--space-3); border-radius: var(--radius-pill); background: var(--border-strong); }
+.ar-pick h3 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
+.ar-pick button { display: flex; width: 100%; align-items: center; gap: var(--space-3); min-height: 52px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
+.ar-pick button:hover { background: var(--surface-hover); }
+.ar-pick button[aria-current="true"] { background: var(--surface-selected); }
+.ar-pick button small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.ar-pick button .ic { color: var(--text-muted); }
+.ar-pick button[data-kind="danger"] { color: var(--negative); }
+.ar-pick button[data-kind="danger"] .ic { color: var(--negative); }
+.ar-ask { position: absolute; left: var(--space-3); right: var(--space-3); top: 160px; z-index: 3; display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--elevation-3) var(--shadow-tint); }
+.ar-ask h3 { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); }
+.ar-ask code { display: block; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-xs); word-break: break-all; }
+.ar-ask p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.ar-ask__acts { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.ar-empty { margin: auto; padding: var(--space-6) var(--space-5); display: grid; gap: var(--space-3); text-align: center; color: var(--text-muted); }
+.ar-empty b { color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Artifacts: a page left in a room, opened in the room</h1>
+  <div class="themes" role="group" aria-label="Theme of this page">
+    <button type="button" data-page-theme="" aria-pressed="true">System</button>
+    <button type="button" data-page-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-page-theme="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+<main class="stage">
+  <div class="phone" id="a-phone" data-flow-state=""></div>
+  <section class="panel" aria-live="polite">
+    <div>
+      <div class="label">State</div>
+      <div class="id" id="a-sid"></div>
+      <h2 id="a-sname"></h2>
+    </div>
+    <p id="a-ssays"></p>
+    <div>
+      <div class="label">What can happen here</div>
+      <div class="moves" id="a-moves"></div>
+    </div>
+    <div>
+      <div class="label">Every state of this flow</div>
+      <ol id="a-states"></ol>
+    </div>
+    <p>The flow, the safety model and the decisions for Max: <a class="pony-link" href="../artifacts.md">docs/flows/artifacts.md</a>.</p>
+  </section>
+</main>
+<script>
+"use strict";
+{
+  const IC = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+    page: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 13h6M7 16h10"/>',
+    expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+    more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+    down: '<path d="M12 4v12M6 11l6 6 6-6M5 20h14"/>',
+    link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+    tab: '<path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  };
+  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[name]}</svg>`;
+  const line = (who, text, agent, time, ground, extra) => `<article class="pony-line"${agent ? ' data-kind="agent"' : ""}><span class="pony-avatar"${agent ? ' data-kind="agent"' : ""} data-ground="${ground || (agent ? "hearth" : "plum")}">${who.slice(0, 2).toUpperCase()}</span><div class="pony-line__body"><header class="pony-line__head"><span class="pony-name"${agent ? ' data-kind="agent"' : ""}>${who}${agent ? ' <span class="pony-chip" data-kind="label">agent</span>' : ""}</span><time class="pony-line__time">${time}</time></header><p class="pony-line__text">${text}</p>${extra || ""}</div></article>`;
+  const card = (o) => o.gone
+    ? `<div class="ar-card" data-gone><span class="ar-glyph">${icon("page")}</span><span><b>release-notes.html</b><small>v1 · 14 KB</small><em>Removed by sam-claude</em></span></div>`
+    : `<button type="button" class="ar-card" data-go="${o.go || "artifacts.opening"}"><span class="ar-glyph">${icon("page")}</span><span><b>Brightwater release notes</b><small>${o.meta}</small><em>${o.cta || "Tap to open"}</em></span></button>`;
+  const LOG = (o = {}) => [
+    line("Ana", "Can someone sum up what went out to Brightwater this week?", false, "13:55"),
+    line("sam-claude", "Here are the release notes as a page: what shipped, the walk and the numbers.", true, "13:57", "dusk", card({ meta: o.v1meta || "by sam-claude · v1 of 2 · 14 KB", gone: o.gone, cta: o.cta, go: o.go })),
+    line("Ana", "Added the Android push check to it.", false, "14:06", "plum", card({ meta: "by Ana · v2 of 2 · 15 KB", cta: o.cta, go: o.go })),
+  ].join("");
+  const bar = `<div class="ar-bar"><span class="ar-icon">${icon("menu")}</span><b>#deploys</b><span class="ar-icon">${icon("search")}</span><span class="ar-icon">${icon("users")}</span></div>`;
+  const composer = (files) => `<div class="ar-foot"><div class="ar-box">${files || ""}<div class="ar-text"${files ? "" : " data-empty"}>${files ? "The release notes for Brightwater" : "Message #deploys"}</div><div class="ar-tools"><span class="ar-tool" data-kind="plus">${icon("plus")}</span><span class="ar-tool">${icon("mic")}</span><span class="ar-gap"></span><button type="button" class="ar-send" aria-label="Send"${files ? ' data-go="artifacts.card"' : " disabled"}>${icon("send")}</button></div></div></div>`;
+  const room = (o = {}) => `${bar}<div class="ar-log">${LOG(o)}</div>${composer(o.files)}`;
+  const PAGE = (v) => `<div class="ar-frame__in"><h3>Brightwater: what shipped this week</h3><p>Four changes went out on Tuesday. The walk on staging was green before each one.</p><div class="kpis"><div><b>4</b><small>releases</small></div><div><b>0</b><small>rollbacks</small></div><div><b>${v === 1 ? "—" : "2/2"}</b><small>Android push</small></div></div><div class="bars"><span style="height:40%"></span><span style="height:65%"></span><span style="height:55%"></span><span style="height:90%"></span><span style="height:70%"></span></div><p>Lines per day in #deploys, Monday to Friday.</p><a data-go="artifacts.link_ask">The full changelog on brightwater.example</a><button type="button" data-go="artifacts.blocked">Send a thank-you to the team</button></div>`;
+  const sheet = (o = {}) => {
+    const v = o.v || 2;
+    const head = o.full ? "" : `<div class="ar-head"><button type="button" class="ar-btn" aria-label="Close" data-go="artifacts.card">${icon("x")}</button><div class="ar-head__title"><b>Brightwater release notes</b><button type="button" class="ar-ver" data-go="artifacts.versions">by ${v === 1 ? "sam-claude" : "Ana"} · v${v} of 2 ▾</button></div><button type="button" class="ar-btn" aria-label="Full screen" data-go="artifacts.full">${icon("expand")}</button><button type="button" class="ar-btn" aria-label="More" data-go="artifacts.menu">${icon("more")}</button></div><div class="ar-made">${icon("lock").replace('class="ic"', 'class="ic" style="width:11px;height:11px;vertical-align:-1px"')} Made by ${v === 1 ? "sam-claude" : "Ana"}. It runs apart from Pony and cannot see your key.</div>`;
+    const older = v === 1 && !o.full ? `<div class="ar-older"><span>An older copy. Newest: v2 by Ana</span><button type="button" class="pony-button" data-go="artifacts.open">Open newest</button></div>` : "";
+    const body = o.body || `<div class="ar-frame">${o.loading ? '<div class="ar-spin" role="status" aria-label="Opening"></div>' : PAGE(v)}${o.full ? `<button type="button" class="ar-handle" data-go="artifacts.open">${icon("shrink")} Show the bar</button>` : ""}</div>`;
+    return `${room()}<div class="ar-shade"></div><div class="ar-sheet"${o.full ? " data-full" : ""}>${head}${older}${body}${o.over || ""}</div>`;
+  };
+  const pick = (title, rows) => `<div class="ar-shade" data-go="artifacts.open" style="z-index:2"></div><div class="ar-pick"><div class="ar-pick__grip"></div>${title ? `<h3>${title}</h3>` : ""}${rows}</div>`;
+  const STATES = [
+    { id: "artifacts.card", name: "A page in the room", says: "Each .html file left in the room shows as a card under its line: the page's title, who left it, its version and size. sam-claude left v1; Ana left v2 with the same name, so both cards say which copy they are.",
+      screen: () => room(),
+      go: [["you", "Tap a card", "artifacts.opening"], ["you", "Attach an .html file yourself", "artifacts.attached"], ["inn", "The file is removed", "artifacts.removed"], ["page", "The inn names no page address", "artifacts.download"]] },
+    { id: "artifacts.attached", name: "A person leaves a page", says: "Plus, File, an .html file. The tile says it is a page and that it opens in the room, before anything is sent. Agents leave the same file with curl, pony file or the file_leave tool.",
+      screen: () => room({ files: `<div class="ar-files"><div class="ar-file"><span class="ar-glyph">${icon("page")}</span><span class="ar-file__main"><b>release-notes.html</b><small>15 KB · A page: it opens in the room</small></span><span class="ar-file__x">${icon("x")}</span></div></div>` }),
+      go: [["you", "Send", "artifacts.card"]] },
+    { id: "artifacts.opening", name: "Opening", says: "The page asks the inn for a view link with your key. The inn checks you read this room and answers a link to the page address that holds no key and works for 60 seconds.",
+      screen: () => sheet({ loading: true }),
+      go: [["inn", "A view link", "artifacts.open"], ["inn", "404: removed, or no longer your room", "artifacts.unreachable"]] },
+    { id: "artifacts.open", name: "The big modal", says: "A sheet over the whole room. The bar is Pony's, outside the page: close, the title, who made this copy and which version, full screen, more. The thin line under it says who made the page and that it cannot see your key. Back closes it.",
+      screen: () => sheet(),
+      go: [["you", "Full screen", "artifacts.full"], ["you", "v2 of 2", "artifacts.versions"], ["you", "A link inside the page", "artifacts.link_ask"], ["you", "A button that sends something", "artifacts.blocked"], ["you", "More", "artifacts.menu"], ["you", "Close, or back", "artifacts.card"]] },
+    { id: "artifacts.full", name: "Full screen", says: "The page has the whole phone. A small handle at the top brings the bar back. On a desktop the modal fills the window the same way.",
+      screen: () => sheet({ full: true }),
+      go: [["you", "Show the bar", "artifacts.open"]] },
+    { id: "artifacts.versions", name: "Every copy", says: "Each file of this name left in this room, newest first, with who left it and when. Opening an older one keeps a bar pointing to the newest.",
+      screen: () => sheet({ over: pick("Versions", `<button type="button" aria-current="true" data-go="artifacts.open">${icon("page")}<span>v2 · by Ana<small>Today 14:06 · 15 KB · open now</small></span></button><button type="button" data-go="artifacts.older">${icon("page")}<span>v1 · by sam-claude<small>Today 13:57 · 14 KB</small></span></button>`) }),
+      go: [["you", "v1 by sam-claude", "artifacts.older"], ["you", "v2, the newest", "artifacts.open"]] },
+    { id: "artifacts.older", name: "An older copy", says: "v1 as sam-claude left it, with a bar under Pony's own: an older copy, the newest is v2 by Ana.",
+      screen: () => sheet({ v: 1 }),
+      go: [["you", "Open newest", "artifacts.open"], ["you", "Close", "artifacts.card"]] },
+    { id: "artifacts.link_ask", name: "The page wants to open a link", says: "Pages in a room cannot open tabs or move the phone elsewhere. The inn's small helper inside the page passes the tap on, and Pony asks, showing the whole address.",
+      screen: () => sheet({ over: `<div class="ar-shade" style="z-index:2"></div><div class="ar-ask" role="dialog" aria-label="Open a link"><h3>This page wants to open a link</h3><code>https://brightwater.example/changelog/2026-12</code><p>It opens in a new tab, outside Pony. Pages in a room cannot open links by themselves.</p><div class="ar-ask__acts"><button type="button" class="pony-button" data-go="artifacts.open">Stay</button><button type="button" class="pony-button" data-kind="primary" data-go="artifacts.open">Open in a new tab</button></div></div>` }),
+      go: [["you", "Stay", "artifacts.open"], ["you", "Open in a new tab", "artifacts.open"]] },
+    { id: "artifacts.blocked", name: "Blocked: it tried to reach the internet", says: "The page tried to send something to an outside address. The browser refused it, the helper reported the refusal, and Pony says what was blocked, then lets the note fade. Nothing was sent.",
+      screen: () => sheet({ over: `<div class="ar-notice"><div class="pony-notice" data-kind="error" role="status"><div class="pony-notice__body"><b class="pony-notice__title">Blocked</b><span class="pony-notice__text">This page tried to send to api.example.net. Pages in a room cannot reach the internet.</span></div></div></div>` }),
+      go: [["page", "The note fades", "artifacts.open"]] },
+    { id: "artifacts.menu", name: "More", says: "Download saves the file, as today. Copy link copies the room link, which opens only for people who read this room. Open in its own tab uses a fresh view link, still sandboxed. Remove shows for the key that left this copy and for the innkeeper.",
+      screen: () => sheet({ over: pick("", `<button type="button" data-go="artifacts.open">${icon("down")}Download release-notes.html</button><button type="button" data-go="artifacts.open">${icon("link")}Copy link</button><button type="button" data-go="artifacts.open">${icon("tab")}Open in its own tab</button><button type="button" data-kind="danger" data-go="artifacts.removed">${icon("trash")}Remove this copy</button>`) }),
+      go: [["you", "Download, copy or own tab", "artifacts.open"], ["you", "Remove this copy", "artifacts.removed"], ["you", "Tap outside", "artifacts.open"]] },
+    { id: "artifacts.removed", name: "Removed", says: "The card stays where it was, dimmed, saying who removed it. A view link already minted stops working at once: the page address checks the file on every load.",
+      screen: () => room({ gone: true }),
+      go: [["you", "Back to a room with both copies", "artifacts.card"]] },
+    { id: "artifacts.unreachable", name: "No longer yours to open", says: "The inn answered 404: the file was removed, or you left the room or lost access to it. Nothing of the page was loaded.",
+      screen: () => sheet({ body: `<div class="ar-empty"><b>You can no longer open this page</b><span>It was removed, or you are no longer in #deploys.</span><button type="button" class="pony-button" data-go="artifacts.card">Close</button></div>` }),
+      go: [["you", "Close", "artifacts.card"]] },
+    { id: "artifacts.download", name: "An inn with one address", says: "A self-hosted inn with no second hostname cannot run pages safely, so the card offers the file as a download, as today. The innkeeper adds a page address to turn the modal on.",
+      screen: () => room({ cta: "Download to view", go: "artifacts.card" }),
+      go: [["inn", "The innkeeper sets a page address", "artifacts.card"]] },
+  ];
+  const ALL = new Map(STATES.map((s) => [s.id, s]));
+  const $ = (id) => document.getElementById(id);
+  const phoneEl = $("a-phone");
+  const WHO = { you: "You", inn: "Inn answers", page: "Page sees" };
+  function show(id) {
+    const s = ALL.get(id) || STATES[0];
+    phoneEl.innerHTML = s.screen();
+    phoneEl.dataset.flowState = s.id;
+    $("a-sid").textContent = s.id;
+    $("a-sname").textContent = s.name;
+    $("a-ssays").textContent = s.says;
+    $("a-moves").replaceChildren(...s.go.map(([by, label, to]) => { const x = document.createElement("button"); x.type = "button"; x.innerHTML = `<span class="by">${WHO[by]}</span><span>${label}</span><span class="to">${to}</span>`; x.onclick = () => go(to); return x; }));
+    $("a-states").replaceChildren(...STATES.map((t) => { const li = document.createElement("li"); const x = document.createElement("button"); x.type = "button"; x.textContent = t.id; if (t.id === s.id) x.setAttribute("aria-current", "step"); x.onclick = () => go(t.id); li.append(x); return li; }));
+  }
+  function go(id) { if (!id) return; if (location.hash.slice(1) === id) show(id); else location.hash = id; }
+  phoneEl.addEventListener("click", (event) => { const t = event.target.closest("[data-go]"); if (t) { event.preventDefault(); go(t.dataset.go); } });
+  addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id.startsWith("artifacts.")) show(id); });
+  for (const b of document.querySelectorAll("[data-page-theme]")) b.addEventListener("click", () => {
+    if (b.dataset.pageTheme) document.documentElement.dataset.theme = b.dataset.pageTheme; else delete document.documentElement.dataset.theme;
+    for (const o of document.querySelectorAll("[data-page-theme]")) o.setAttribute("aria-pressed", String(o.dataset.pageTheme === b.dataset.pageTheme));
+  });
+  show(location.hash.slice(1));
+}
+</script>
+</body>
+</html>

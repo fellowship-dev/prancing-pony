@@ -1,1 +1,3 @@
 authorize.html
+flows/*
+!flows/composer.md
