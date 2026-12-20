@@ -6,8 +6,8 @@ proposed, side by side, before anything is built. Max, December 11, 2026:
 "Put them to backlog. Then we design the flows. Don't just wing it.
 Otherwise it turns into spaghetti."
 
-The proposals wait for Max's agreement. Nothing in "After" is built unless
-its state table says so.
+The proposals waited for Max's agreement, and each state table marked what
+was built at the time.
 
 These files are the design records of December 11 and 12, with Max's
 rulings as numbered FL decisions. Much of "After" has been built since, so a
