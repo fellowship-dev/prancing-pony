@@ -86,6 +86,7 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
         const scoped = expected.current && current?.id !== expected.current ? null : current;
         if (scoped) connectorEndpoint(scoped.endpoint, location.origin);
         if (view === "resume" && scoped?.restoreAgentId && scoped.phase !== "expired") expected.current = scoped.id;
+        if (view === "resume" && scoped?.phase === "expired" && expected.current !== scoped.id) setView("list");
         const owned = inventory.map((agent) => {
           const room = directRoom(rooms, agent.id);
           return room ? { ...agent, chatId: room.name } : agent;
@@ -119,7 +120,6 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   }, [view, cycle, onInventory]);
 
   const recoveryRemaining = useRecoveryRemaining(setup?.restoreAgentId ? setup.expiresAt : undefined);
-
   const signal = () => {
     if (!active.current || active.current.signal.aborted) throw new Error("Setup closed");
     return active.current.signal;
@@ -262,7 +262,10 @@ export function AgentConnections({ entry, invitedWorkspace, onChat, knownAgents,
   return <>
     {loading && (view === "list" || view === "resume") && <p class="home-content" role="status">Loading agent connections…</p>}
     {error && <p class="home-content" role="alert">Agent connections couldn’t load. <button type="button" onClick={refresh}>Try again</button></p>}
-    {view === "list" && setup && !setup.restoreAgentId && !expiredAgentSetup && <button class="home-content quiet" type="button" onClick={() => setView("resume")}>Resume setup for {setup.name}</button>}
+    {view === "list" && setup && !setup.restoreAgentId && !expiredAgentSetup && <button class="home-content quiet" type="button" onClick={() => {
+      expected.current = setup.id;
+      setView("resume");
+    }}>Resume setup for {setup.name}</button>}
     {view === "list" && reconnect && <section class="home-content home-agent-card" aria-label="Reconnect to Personal chats">
       <h3>Reconnect to Personal chats</h3>
       <p>Agent: {reconnect.name}</p><p>App: {reconnect.appName}</p><p>Workspace: Personal chats</p>

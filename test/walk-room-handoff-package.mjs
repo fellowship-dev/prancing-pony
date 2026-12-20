@@ -16,6 +16,7 @@ const stage = "https://app-stage.prancingpony.chat";
 const east = "https://review-east.pony.test";
 const out = resolve(process.env.PONY_ROOM_OUT ?? "room-handoff-evidence");
 const legacy = process.env.PONY_ROOM_BUILD === "legacy";
+const expiredLegacy = process.env.PONY_ROOM_BUILD === "expired-legacy";
 const width = Number(process.env.PONY_ROOM_WIDTH);
 assert.ok([360, 390, 1280].includes(width));
 const height = width === 390 ? 844 : 800;
@@ -226,6 +227,15 @@ try {
     await home.size();
     return home;
   }
+  async function signInFromBrowser(visitor, email) {
+    await visitor.see('!!document.querySelector("#home-sign-in-email")', phase);
+    await visitor.fill("#home-sign-in-email", email);
+    await visitor.click('form:has(#home-sign-in-email) button[type="submit"]');
+    await visitor.see('!!document.querySelector("#home-sign-in-code")', phase);
+    const code = /\b\d{6}\b/.exec(letters.at(-1).text)[0];
+    await visitor.fill("#home-sign-in-code", code);
+    await visitor.click('form:has(#home-sign-in-code) button[type="submit"]');
+  }
   async function reloadOriginal() {
     const before = await inn.run("performance.timeOrigin");
     await inn.cdp("Page.reload");
@@ -270,13 +280,7 @@ try {
 
   phase = "signing in to Home with zero agents";
   let home = await openHome();
-  await home.see('!!document.querySelector("#home-sign-in-email")', phase);
-  await home.fill("#home-sign-in-email", "room-walk@example.test");
-  await home.click('form:has(#home-sign-in-email) button[type="submit"]');
-  await home.see('!!document.querySelector("#home-sign-in-code")', phase);
-  const code = /\b\d{6}\b/.exec(letters.at(-1).text)[0];
-  await home.fill("#home-sign-in-code", code);
-  await home.click('form:has(#home-sign-in-code) button[type="submit"]');
+  await signInFromBrowser(home, "room-walk@example.test");
   await home.see('!!document.querySelector(' + JSON.stringify(bridgeLink) + ')', phase);
   await home.see('document.body.innerText.includes("Connect your first agent")', phase);
   assert.equal(await inn.run(barHidden), true);
@@ -377,20 +381,71 @@ try {
     await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
     assert.equal(await inn.run(barHidden), true);
     await inn.shot("08-expired-review-seat");
+
+    phase = "opening an expired review seat with saved Codex setup from a previous visit";
+    const email = "expired-room-walk@example.test";
+    const expiredOwner = await signIn(email, "203.0.113.61");
+    assert.equal((await call("account/profile", expiredOwner.cookie, { handle: "expired-room-owner" })).status, 200);
+    const started = await call("agents/start", expiredOwner.cookie, { runtime: "codex", name: "Expired Codex" });
+    assert.equal(started.status, 200);
+    const connectorCookie = started.headers.get("set-cookie").split(";")[0];
+    store.sql.exec("UPDATE connector_home_starts SET expires = ? WHERE accountId = ?", Date.now() - 1000, expiredOwner.accountId);
+    await inn.cdp("Network.deleteCookies", { name: "__Host-pony-home", url: stage });
+    const installedCookie = await inn.cdp("Network.setCookie", {
+      name: "__Host-pony-connector", value: connectorCookie.split("=")[1],
+      url: stage, secure: true, httpOnly: true, sameSite: "Lax",
+    });
+    assert.equal(installedCookie.success, true);
+
+    const onMyAgents = 'location.origin === ' + JSON.stringify(stage) + ' && document.body.innerText.includes("My Agents")';
+    const expiredDialog = 'document.querySelector("dialog[open]")?.innerText.includes("Approval link expired.")';
+    const findButton = (label) => `[...document.querySelectorAll('.home-agents button')].find(button =>
+      (button.getAttribute("aria-label") || button.textContent.trim()) === ${JSON.stringify(label)})`;
+    const connect = findButton("Connect an agent");
+    const resume = findButton("Resume setup for Expired Codex");
+    const expiredList = `!!(${connect}) && !!(${resume}) && !document.querySelector("dialog[open]")`;
     await inn.click("#openInviteHome");
-    await inn.see('location.origin === ' + JSON.stringify(stage) + ' && document.body.innerText.includes("My Agents")', phase);
+    await signInFromBrowser(inn, email);
+    await inn.see(onMyAgents, phase);
     assert.deepEqual((await targets()).map(({ id }) => id), [originalTab]);
     assert.equal(await inn.run("location.search"), "?pane=agents");
-    await inn.shot("09-home-after-expiry");
+    if (expiredLegacy) {
+      await inn.see(expiredDialog, phase);
+      await inn.shot("09-old-home-auto-opens-expired");
+    } else {
+      await inn.see(expiredList, phase);
+      await inn.shot("09-home-after-expiry");
+      await inn.run(`(${resume}).click()`);
+      await inn.see(expiredDialog, phase);
+      await inn.shot("10-explicit-resume-expired");
+    }
+    await inn.click('dialog[open] button[aria-label="Close setup"]');
+    await inn.see(expiredList, phase);
     const history = await inn.cdp("Page.getNavigationHistory");
     await inn.cdp("Page.navigateToHistoryEntry", { entryId: history.entries[history.currentIndex - 1].id });
     await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
+    await inn.click("#openInviteHome");
+    await inn.see(onMyAgents, phase);
+    await inn.see(expiredLegacy ? expiredDialog : expiredList, phase);
     assert.deepEqual((await targets()).map(({ id }) => id), [originalTab]);
+    await inn.shot(expiredLegacy ? "11-old-home-reopens-expired" : "11-home-after-close-back-reentry");
+
+    if (!expiredLegacy) {
+      phase = "valid Codex setup still resumes after reload";
+      const fresh = await call("agents/start", expiredOwner.cookie + "; " + connectorCookie, { runtime: "codex", name: "Valid Codex" });
+      assert.equal(fresh.status, 200);
+      const before = await inn.run("performance.timeOrigin");
+      await inn.cdp("Page.reload");
+      await inn.see(`performance.timeOrigin > ${before} && document.querySelector("dialog[open]")?.innerText.includes("Waiting for the agent app")`, phase);
+      assert.equal(await inn.run(expiredDialog), false);
+      await inn.shot("12-valid-setup-resumes");
+    }
 
     writeJSON(join(out, "receipt.json"), {
       width, source: readFileSync(join(packageDir, "source-sha"), "utf8").trim(), original: east + "/?room=review",
       ordinaryRoomHidden: true, roomTabsAfterReturn: 1, homeAfterReload: true, zeroAgentReview: true,
       cancelled: true, approved: true, linked, bridgeCalls, expiredRouteInOriginalTab: true,
+      expiredSetup: expiredLegacy ? "auto-open reproduced at sign-in and after reentry" : "explicit Resume only, valid setup still resumes",
       inventory: { verifiedZeroOnHome: true, verifiedActiveOnHome: true, crossOriginDenied: true, roomBarHidden: true },
       keyboard: width < 800 ? "reduced viewport simulation" : "desktop",
     });
