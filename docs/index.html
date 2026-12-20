@@ -172,6 +172,7 @@ const notices = new Notices({
 const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
 const roomInviteStorage = "pony.room-invite";
+const reviewHomeHelp = "Manage your agents in Pony Home.";
 let removeHomeInvite = () => {};
 let reviewHomeRoute = null;
 let reviewHomeTab;
@@ -186,13 +187,17 @@ function showReviewHome() {
   button.textContent = "Open My Agents";
   const help = $("homeInviteWhat");
   help.setAttribute("aria-live", "polite");
-  help.textContent = "Manage your agents in Pony Home.";
+  help.textContent = reviewHomeHelp;
   button.onclick = () => {
     if (reviewHomeTab && !reviewHomeTab.closed) {
       reviewHomeTab.focus();
       return;
     }
-    if (focusBox({ draftOnly: true })) {
+    if (focusBox({ draftOnly: true, onDraftCleared: () => {
+      if (reviewHomeRoute === route && showHomeInvite === showReviewHome && current.value === route.room) {
+        help.textContent = reviewHomeHelp;
+      }
+    } })) {
       help.textContent = "Finish or clear your draft before opening My Agents.";
       return;
     }

@@ -51,6 +51,10 @@ jobs:
             build: legacy
           - width: 390
             build: expired-legacy
+          - width: 390
+            build: help-legacy
+          - width: 390
+            build: help-cached
           - width: 360
             build: draft-legacy
           - width: 390
@@ -71,6 +75,7 @@ jobs:
             legacy) revision=4f87c1b71b8f108d58b8f2c1d746994f70c41923 ;;
             expired-legacy) revision=02d86897b08a91e0fc0dad65160b788ed335cc6b ;;
             draft-legacy) revision=fc57df79a5b4d22f97a9743f19cc7c8b24d80877 ;;
+            help-legacy) revision=f32a3ffd44ff8ba07068a1edf9006fc8472dbdee ;;
           esac
           if [ -n "${revision:-}" ]; then
             source="$RUNNER_TEMP/legacy-walk"
