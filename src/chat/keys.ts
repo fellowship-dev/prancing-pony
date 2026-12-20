@@ -366,6 +366,15 @@ function inviteHomeOrigin(env: Env): string | undefined {
   }
 }
 
+export async function reviewHomeRoute(env: Env, auth: Auth, origin: string | undefined) {
+  const home = inviteHomeOrigin(env);
+  if (!auth.only || auth.oauth || home !== "https://app-stage.prancingpony.chat" || !origin || origin === home) return;
+  try {
+    const route = await directory(env).roomHomeRoute(auth.label, origin, auth.only);
+    if (route) return { ...route, origin: home };
+  } catch {}
+}
+
 export async function redeemInvite(env: Env, body: Redemption, workspaceOrigin: string) {
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const keyHash = await sha256(key);
