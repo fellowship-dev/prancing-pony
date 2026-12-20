@@ -644,11 +644,17 @@ try {
         phase = "checking Back with the ordinary seat selected while Home is open";
         await inn.press("#openInviteHome");
         await inn.see(onMyAgents, phase);
-        const { targetId } = await inn.cdp("Target.createTarget", { url: east + "/?room=control" });
-        tab = await tabOpenedAt(chrome.port, (url) => url.startsWith(east + "/"));
+        const seatStorage = east + "/api/info";
+        const { targetId } = await inn.cdp("Target.createTarget", { url: seatStorage });
+        tab = await tabOpenedAt(chrome.port, (url) => url === seatStorage);
         const other = driver(tab.cdp);
-        await other.see('location.origin === ' + JSON.stringify(east), phase);
-        await other.run(`localStorage.setItem("pony.key", ${JSON.stringify(ordinaryDoor.key)}); localStorage.setItem("pony.base", ${JSON.stringify(ordinaryDoor.base)});`);
+        await other.see('location.href === ' + JSON.stringify(seatStorage), phase);
+        assert.equal(await other.run(`(() => {
+          const door = ${JSON.stringify(ordinaryDoor)};
+          localStorage.setItem("pony.key", door.key);
+          localStorage.setItem("pony.base", door.base);
+          return localStorage.getItem("pony.key") === door.key && localStorage.getItem("pony.base") === door.base;
+        })()`), true);
         await inn.cdp("Target.closeTarget", { targetId });
         tab.leave();
         tab = undefined;
