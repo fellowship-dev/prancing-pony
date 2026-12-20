@@ -18,6 +18,8 @@ const tools = signal<Tools>({ files: false, speech: false });
 let chooser: HTMLInputElement | null = null, form: HTMLFormElement | null = null, here = "";
 const refused = new Map<string, string>(), closings = new Map<string, number>();
 
+export const hasDraft = () => Boolean(theBox()?.value);
+
 export const offerTools = (files: boolean, speech: boolean) => { tools.value = { files, speech }; };
 
 const placeOf = (inn: string, room: string) => JSON.stringify([inn, room]);

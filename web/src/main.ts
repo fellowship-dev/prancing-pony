@@ -28,7 +28,7 @@ export { showMe } from "./menus/panel.tsx";
 export { answerOnThePhone, landOnList, onPhone, showView } from "./phone/phone.tsx";
 export { answerInTheLog, quoteOf, showLine } from "./lines/line.tsx";
 export { applyReaction, changeLine, clearLog, findInLog, forgetNotes, keepPinned, lineAt, missOne, pinned, showLines, tell, toBottom } from "./lines/log.tsx";
-export { answerInTheComposer, clearComposer, focusBox, forgetRoom, offerTools, startLine, takeBack } from "./composer/composer.tsx";
+export { answerInTheComposer, clearComposer, focusBox, forgetRoom, hasDraft, offerTools, startLine, takeBack } from "./composer/composer.tsx";
 export { archived, archivedHere, archivedWord, bridge, current, holdRooms, listRooms, markRooms, mentioned, noteAnswer, onTheList, people, rooms, showRooms, unmark, unread } from "./session.ts";
 export { carryOver, dropDoor, forgetEveryInn, forgetKept, hostOf, innAt, innHere, innFromPush, innToOpen, innsKept, keepDoor, keepInn, keepName, keepRedeemed, keepRoom, keepSeen, keptDoor, nameAt, newMark, pushScopeOf, roomAt, sameDoor, seenAt, store, upgradeToInns } from "./inns.ts";
 
