@@ -511,7 +511,7 @@ try {
           assert.equal(await inn.run(`JSON.stringify({ history: history.state, local: { ...localStorage }, session: { ...sessionStorage } }).includes(${JSON.stringify(draftMarker)})`), false);
           await inn.shot("13-draft-kept-" + trip);
           phase = "deleting the last draft character before opening My Agents, attempt " + trip;
-          await inn.run('const box = document.querySelector("#text"); box.setSelectionRange(1, box.value.length);');
+          await inn.run('(() => { const box = document.querySelector("#text"); box.setSelectionRange(1, box.value.length); })()');
           await backspace();
           assert.equal(await inn.run(value), draft[0]);
           assert.equal(await inn.run(homeHelp), draftWarning);
@@ -521,7 +521,7 @@ try {
           assert.equal(await inn.run(liveHelp), "polite");
           await inn.shot("14-help-before-navigation-" + trip);
           if (cacheDraftHelp) {
-            await inn.run(`addEventListener("pageshow", (event) => {
+            await inn.run(`window.draftHelpOnBack = undefined; addEventListener("pageshow", (event) => {
               window.draftHelpOnBack = { persisted: event.persisted, help: ${homeHelp} };
             }, { once: true });`);
           }
