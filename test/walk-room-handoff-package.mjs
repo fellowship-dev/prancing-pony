@@ -400,12 +400,23 @@ try {
     await entered("/__walk/expire", {}, null, 204);
     assert.deepEqual(await (await call("invite", owner.cookie)).json(), { selection: null });
     if (helpLegacy) {
-      // Replay the old clear/Back behavior separately from the explicit room refresh below.
+      // Only the old clear/Back replay controls incidental room-list responses.
       await inn.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `
         if (location.origin === ${JSON.stringify(east)}) {
-          addEventListener("visibilitychange", (event) => {
-            if (event.isTrusted && !document.hidden) event.stopImmediatePropagation();
-          }, true);
+          const send = fetch.bind(window);
+          window.fetch = async (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            if (url.origin !== location.origin || url.pathname !== "/api/rooms" || init?.method !== "GET") return send(input, init);
+            const requested = window.walkRequestedRoomRefresh;
+            const ignoreIncidentalRead = () => {
+              if (window.walkControlsRoomRefresh && !requested) throw new DOMException("The walk controls room refresh", "AbortError");
+            };
+            ignoreIncidentalRead();
+            const response = await send(input, init);
+            await response.clone().arrayBuffer();
+            ignoreIncidentalRead();
+            return response;
+          };
         }
       ` });
     }
@@ -492,6 +503,7 @@ try {
       assert.equal(await inn.run(homeHelp), normalHelp);
       const draftReturns = [];
       const helpAfterRefresh = [];
+      if (helpLegacy) await inn.run("window.walkControlsRoomRefresh = true");
       const refreshRoom = () => inn.run(`new Promise((done) => {
         const button = document.querySelector("#openInviteHome");
         const updated = new MutationObserver(() => {
@@ -499,7 +511,12 @@ try {
           done(${homeHelp});
         });
         updated.observe(button, { childList: true });
-        document.dispatchEvent(new Event("visibilitychange"));
+        window.walkRequestedRoomRefresh = true;
+        try {
+          document.dispatchEvent(new Event("visibilitychange"));
+        } finally {
+          window.walkRequestedRoomRefresh = false;
+        }
       })`);
       const emptyBox = 'const box = document.querySelector("#text"); box.value = ""; box.dispatchEvent(new InputEvent("input", { bubbles: true }));';
       const legacyDraft = draftMarker + " for both returns";
