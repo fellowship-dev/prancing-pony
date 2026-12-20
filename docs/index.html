@@ -184,10 +184,16 @@ function showReviewHome() {
   if (!visible) return;
   const button = $("openInviteHome");
   button.textContent = "Open My Agents";
-  $("homeInviteWhat").textContent = "Manage your agents in Pony Home.";
+  const help = $("homeInviteWhat");
+  help.setAttribute("aria-live", "polite");
+  help.textContent = "Manage your agents in Pony Home.";
   button.onclick = () => {
     if (reviewHomeTab && !reviewHomeTab.closed) {
       reviewHomeTab.focus();
+      return;
+    }
+    if (focusBox({ draftOnly: true })) {
+      help.textContent = "Finish or clear your draft before opening My Agents.";
       return;
     }
     const returnTo = new URL(location.href);
