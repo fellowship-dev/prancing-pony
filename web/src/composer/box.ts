@@ -30,7 +30,11 @@ export function grow() {
   held.style.height = Math.min(160, held.scrollHeight + 2) + "px";
 }
 
-export const focusBox = () => { if (held) held.focus(); };
+export function focusBox({ draftOnly = false } = {}) {
+  if (!held || (draftOnly && !held.value)) return false;
+  held.focus();
+  return true;
+}
 
 export function putInBox(text: string) {
   if (!held) return;
