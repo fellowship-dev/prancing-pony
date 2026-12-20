@@ -399,6 +399,16 @@ try {
     phase = "opening My Agents after receipt cleanup and a reload of the review seat";
     await entered("/__walk/expire", {}, null, 204);
     assert.deepEqual(await (await call("invite", owner.cookie)).json(), { selection: null });
+    if (helpLegacy) {
+      // Replay the old clear/Back behavior separately from the explicit room refresh below.
+      await inn.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `
+        if (location.origin === ${JSON.stringify(east)}) {
+          addEventListener("visibilitychange", (event) => {
+            if (event.isTrusted && !document.hidden) event.stopImmediatePropagation();
+          }, true);
+        }
+      ` });
+    }
     await reloadOriginal();
     await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
     assert.equal(await inn.run(barHidden), true);
