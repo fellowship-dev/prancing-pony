@@ -19,6 +19,7 @@ const legacy = process.env.PONY_ROOM_BUILD === "legacy";
 const expiredLegacy = process.env.PONY_ROOM_BUILD === "expired-legacy";
 const draftLegacy = process.env.PONY_ROOM_BUILD === "draft-legacy";
 const helpLegacy = process.env.PONY_ROOM_BUILD === "help-legacy";
+const refreshLegacy = process.env.PONY_ROOM_BUILD === "refresh-legacy";
 const cacheDraftHelp = helpLegacy || process.env.PONY_ROOM_BUILD === "help-cached";
 const width = Number(process.env.PONY_ROOM_WIDTH);
 assert.ok([360, 390, 1280].includes(width));
@@ -398,6 +399,27 @@ try {
     phase = "opening My Agents after receipt cleanup and a reload of the review seat";
     await entered("/__walk/expire", {}, null, 204);
     assert.deepEqual(await (await call("invite", owner.cookie)).json(), { selection: null });
+    if (helpLegacy) {
+      // Only the old clear/Back replay controls incidental room-list responses.
+      await inn.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `
+        if (location.origin === ${JSON.stringify(east)}) {
+          const send = fetch.bind(window);
+          window.fetch = async (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            if (url.origin !== location.origin || url.pathname !== "/api/rooms" || init?.method !== "GET") return send(input, init);
+            const requested = window.walkRequestedRoomRefresh;
+            const ignoreIncidentalRead = () => {
+              if (window.walkControlsRoomRefresh && !requested) throw new DOMException("The walk controls room refresh", "AbortError");
+            };
+            ignoreIncidentalRead();
+            const response = await send(input, init);
+            await response.clone().arrayBuffer();
+            ignoreIncidentalRead();
+            return response;
+          };
+        }
+      ` });
+    }
     await reloadOriginal();
     await inn.see(inRoom + ' && document.querySelector("#openInviteHome")?.textContent === "Open My Agents"', phase);
     assert.equal(await inn.run(barHidden), true);
@@ -480,18 +502,40 @@ try {
       assert.equal(await inn.run(value), "");
       assert.equal(await inn.run(homeHelp), normalHelp);
       const draftReturns = [];
+      const helpAfterRefresh = [];
+      if (helpLegacy) await inn.run("window.walkControlsRoomRefresh = true");
+      const refreshRoom = () => inn.run(`new Promise((done) => {
+        const button = document.querySelector("#openInviteHome");
+        const updated = new MutationObserver(() => {
+          updated.disconnect();
+          done(${homeHelp});
+        });
+        updated.observe(button, { childList: true });
+        window.walkRequestedRoomRefresh = true;
+        try {
+          document.dispatchEvent(new Event("visibilitychange"));
+        } finally {
+          window.walkRequestedRoomRefresh = false;
+        }
+      })`);
       const emptyBox = 'const box = document.querySelector("#text"); box.value = ""; box.dispatchEvent(new InputEvent("input", { bubbles: true }));';
       const legacyDraft = draftMarker + " for both returns";
       if (draftLegacy) await inn.fill("#text", legacyDraft);
       for (let trip = 1; trip <= 2; trip++) {
         const draft = draftLegacy ? legacyDraft : draftMarker + " " + trip;
         phase = "typing a draft before Open My Agents, attempt " + trip;
-        if (!draftLegacy) await inn.fill("#text", draft);
+        if (!draftLegacy) {
+          await inn.cdp("Page.bringToFront");
+          assert.equal(await refreshRoom(), normalHelp);
+          await inn.fill("#text", draft);
+        }
         assert.equal(await inn.run(value), draft);
         await inn.run('document.querySelector("#text").focus()');
         assert.equal(await inn.run('document.activeElement.id'), "text");
         const roomDocument = await inn.run("performance.timeOrigin");
-        await inn.press("#openInviteHome");
+        let immediateHelp;
+        if (helpLegacy) immediateHelp = await inn.run(`document.querySelector("#openInviteHome").click(); ${homeHelp}`, true);
+        else await inn.press("#openInviteHome");
 
         if (draftLegacy) {
           phase = "returning with Back after the old route left with a draft, attempt " + trip;
@@ -505,28 +549,61 @@ try {
           assert.equal(await inn.run(value), draft);
           assert.equal(await inn.run('document.activeElement.id'), "text");
           assert.equal(await inn.run("performance.timeOrigin"), roomDocument);
-          assert.equal(await inn.run(homeHelp), draftWarning);
+          assert.equal(helpLegacy ? immediateHelp : await inn.run(homeHelp), draftWarning);
           assert.equal(await inn.run(liveHelp), "polite");
           assert.equal(await inn.run(barHidden), true);
           assert.equal(await inn.run(`JSON.stringify({ history: history.state, local: { ...localStorage }, session: { ...sessionStorage } }).includes(${JSON.stringify(draftMarker)})`), false);
-          await inn.shot("13-draft-kept-" + trip);
-          phase = "deleting the last draft character before opening My Agents, attempt " + trip;
-          await inn.run('(() => { const box = document.querySelector("#text"); box.setSelectionRange(1, box.value.length); })()');
-          await backspace();
-          assert.equal(await inn.run(value), draft[0]);
-          assert.equal(await inn.run(homeHelp), draftWarning);
-          await backspace();
-          assert.equal(await inn.run(value), "");
-          assert.equal(await inn.run(homeHelp), helpLegacy ? draftWarning : normalHelp);
-          assert.equal(await inn.run(liveHelp), "polite");
-          await inn.shot("14-help-before-navigation-" + trip);
-          if (cacheDraftHelp) {
-            await inn.run(`window.draftHelpOnBack = undefined; addEventListener("pageshow", (event) => {
-              window.draftHelpOnBack = { persisted: event.persisted, help: ${homeHelp} };
-            }, { once: true });`);
+          phase = "refreshing the room with the blocked draft still present, attempt " + trip;
+          const afterRefresh = await refreshRoom();
+          assert.equal(afterRefresh, helpLegacy || refreshLegacy ? normalHelp : draftWarning);
+          assert.equal(await inn.run(value), draft);
+          assert.equal(await inn.run('document.activeElement.id'), "text");
+          helpAfterRefresh.push(afterRefresh);
+          const recordCachedReturn = `window.draftHelpOnBack = undefined; addEventListener("pageshow", (event) => {
+            window.draftHelpOnBack = { persisted: event.persisted, help: ${homeHelp} };
+          }, { once: true });`;
+          if (helpLegacy) {
+            phase = "replaying the archived clear-and-Back warning after a controlled refresh, attempt " + trip;
+            const oldHelp = await inn.run(`(() => {
+              const button = document.querySelector("#openInviteHome");
+              const box = document.querySelector("#text");
+              button.click();
+              const blocked = ${homeHelp};
+              box.setRangeText("", 1, box.value.length, "end");
+              box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+              const partial = { value: box.value, help: ${homeHelp} };
+              box.setRangeText("", 0, 1, "end");
+              box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+              const cleared = { value: box.value, help: ${homeHelp}, live: ${liveHelp} };
+              ${recordCachedReturn}
+              button.click();
+              return { blocked, partial, cleared };
+            })()`, true);
+            assert.deepEqual(oldHelp, {
+              blocked: draftWarning,
+              partial: { value: draft[0], help: draftWarning },
+              cleared: { value: "", help: draftWarning, live: "polite" },
+            });
+          } else {
+            if (refreshLegacy) {
+              await inn.press("#openInviteHome");
+              assert.equal(await inn.run(homeHelp), draftWarning);
+            }
+            await inn.shot("13-draft-kept-" + trip);
+            phase = "deleting the last draft character before opening My Agents, attempt " + trip;
+            await inn.run('(() => { const box = document.querySelector("#text"); box.setSelectionRange(1, box.value.length); })()');
+            await backspace();
+            assert.equal(await inn.run(value), draft[0]);
+            assert.equal(await inn.run(homeHelp), draftWarning);
+            await backspace();
+            assert.equal(await inn.run(value), "");
+            assert.equal(await inn.run(homeHelp), normalHelp);
+            assert.equal(await inn.run(liveHelp), "polite");
+            await inn.shot("14-help-before-navigation-" + trip);
+            if (cacheDraftHelp) await inn.run(recordCachedReturn);
+            phase = "returning to the original review room with an empty composer, attempt " + trip;
+            await inn.click("#openInviteHome");
           }
-          phase = "returning to the original review room with an empty composer, attempt " + trip;
-          await inn.click("#openInviteHome");
           await inn.see(onMyAgents, phase);
           assert.deepEqual((await targets()).map(({ id }) => id), [originalTab]);
           await backToReview();
@@ -543,6 +620,10 @@ try {
         }
       }
       assert.equal(draftRequests, 0, "a draft must never leave the composer");
+      if (!draftLegacy) {
+        writeJSON(join(out, "draft-refresh.json"), { width, helpAfterRefresh, draftRequests });
+        console.log("Draft help through room refresh " + JSON.stringify({ width, helpAfterRefresh }));
+      }
       if (cacheDraftHelp) {
         const result = { width, cachedReturns: 2, emptyHelp: helpLegacy ? draftWarning : normalHelp, draftRequests };
         writeJSON(join(out, "draft-help.json"), result);
@@ -563,11 +644,17 @@ try {
         phase = "checking Back with the ordinary seat selected while Home is open";
         await inn.press("#openInviteHome");
         await inn.see(onMyAgents, phase);
-        const { targetId } = await inn.cdp("Target.createTarget", { url: east + "/?room=control" });
-        tab = await tabOpenedAt(chrome.port, (url) => url.startsWith(east + "/"));
+        const seatStorage = east + "/api/info";
+        const { targetId } = await inn.cdp("Target.createTarget", { url: seatStorage });
+        tab = await tabOpenedAt(chrome.port, (url) => url === seatStorage);
         const other = driver(tab.cdp);
-        await other.see('location.origin === ' + JSON.stringify(east), phase);
-        await other.run(`localStorage.setItem("pony.key", ${JSON.stringify(ordinaryDoor.key)}); localStorage.setItem("pony.base", ${JSON.stringify(ordinaryDoor.base)});`);
+        await other.see('location.href === ' + JSON.stringify(seatStorage), phase);
+        assert.equal(await other.run(`(() => {
+          const door = ${JSON.stringify(ordinaryDoor)};
+          localStorage.setItem("pony.key", door.key);
+          localStorage.setItem("pony.base", door.base);
+          return localStorage.getItem("pony.key") === door.key && localStorage.getItem("pony.base") === door.base;
+        })()`), true);
         await inn.cdp("Target.closeTarget", { targetId });
         tab.leave();
         tab = undefined;

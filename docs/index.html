@@ -173,32 +173,42 @@ const { notify, drawNotify, forgetPushesOf, clearNotices } = notices;
 
 const roomInviteStorage = "pony.room-invite";
 const reviewHomeHelp = "Manage your agents in Pony Home.";
+const reviewDraftHelp = "Finish or clear your draft before opening My Agents.";
 let removeHomeInvite = () => {};
 let reviewHomeRoute = null;
 let reviewHomeTab;
+let reviewDraftBlocked = false;
 let showHomeInvite = showReviewHome;
 
 function showReviewHome() {
   const route = reviewHomeRoute;
   const visible = route && current.value === route.room;
   $("homeInvite").hidden = !visible;
-  if (!visible) return;
+  if (!visible) {
+    reviewDraftBlocked = false;
+    return;
+  }
+  const turn = innTurn;
   const button = $("openInviteHome");
   button.textContent = "Open My Agents";
   const help = $("homeInviteWhat");
   help.setAttribute("aria-live", "polite");
-  help.textContent = reviewHomeHelp;
+  const instruction = reviewDraftBlocked ? reviewDraftHelp : reviewHomeHelp;
+  if (help.textContent !== instruction) help.textContent = instruction;
   button.onclick = () => {
     if (reviewHomeTab && !reviewHomeTab.closed) {
       reviewHomeTab.focus();
       return;
     }
     if (focusBox({ draftOnly: true, onDraftCleared: () => {
-      if (reviewHomeRoute === route && showHomeInvite === showReviewHome && current.value === route.room) {
+      if (turn === innTurn && reviewHomeRoute?.room === route.room &&
+          showHomeInvite === showReviewHome && current.value === route.room) {
+        reviewDraftBlocked = false;
         help.textContent = reviewHomeHelp;
       }
     } })) {
-      help.textContent = "Finish or clear your draft before opening My Agents.";
+      reviewDraftBlocked = true;
+      if (help.textContent !== reviewDraftHelp) help.textContent = reviewDraftHelp;
       return;
     }
     const returnTo = new URL(location.href);
@@ -232,6 +242,7 @@ function offerHomeAfterInvite({ origin, receipt, expiresAt, room }) {
     keptRoomInvite({ origin, receipt, expiresAt, room, slot });
   }
   const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  reviewDraftBlocked = false;
   const button = $("openInviteHome");
   button.textContent = "Continue to The Prancing Pony";
   $("homeInviteWhat").textContent = "Adds this workspace to your Prancing Pony account. Opens in a new tab.";

@@ -129,6 +129,7 @@ try {
   }), service.edge);
   let walkNetwork = "203.0.113.9";
   let dropNextAccountAnswer = false;
+  let heldChatList;
   const existingStarts = [];
   let maskExistingStart = false;
   let callbackLocation;
@@ -150,6 +151,7 @@ try {
     if (headers.has("cookie")) browserCookie = headers.get("cookie");
     if (headers.get("origin") === new URL(canonical.address).origin) headers.set("origin", origin);
     if (request.url.startsWith(accountPath)) await held;
+    if (request.url === "/api/home/conversations/list_rooms" && heldChatList) await heldChatList;
     if (request.url.startsWith(accountPath) && dropNextAccountAnswer) {
       dropNextAccountAnswer = false;
       response.writeHead(302, { location: "/" });
@@ -692,9 +694,29 @@ try {
           origin: teamOrigin, receipt: joined.home.receipt, attempt: "a".repeat(64),
         })).status, 200);
         const invitedWelcome = 'document.querySelector(".home-welcome")?.textContent.includes("You joined Fixture Team")';
-        await visit("?workspace=" + encodeURIComponent("https://wrong.example"), '!!document.querySelector(".home-app [role=alert]")');
+        const wrongOrigin = "https://wrong.example";
+        const inviteAlert = `[...document.querySelectorAll("main [role=alert]")].some((alert) =>
+          alert.textContent.startsWith("The workspace invitation couldn’t open."))`;
+        const openingChats = `[...document.querySelectorAll("main [role=status]")].some((status) =>
+          status.textContent === "Opening your chats…")`;
+        const invitedContent = `document.querySelector("main").textContent.includes("Fixture Team") ||
+          !!document.querySelector('main a[href="${teamOrigin}/"]')`;
+        const chatList = Promise.withResolvers();
+        heldChatList = chatList.promise;
+        try {
+          await visit("?workspace=" + encodeURIComponent(wrongOrigin), `(${inviteAlert}) && (${openingChats})`);
+          assert.equal(await run(ready), false, "Pony welcome waits for chats even after the invitation is refused");
+          assert.equal(await run(invitedContent), false, "the mismatch exposes neither the workspace name nor its link while chats load");
+        } finally {
+          heldChatList = undefined;
+          chatList.resolve();
+        }
+        await until(`(${inviteAlert}) && (${ready}) && !(${openingChats})`);
         assert.equal(await run(invitedWelcome), false);
+        assert.equal(await run(invitedContent), false, "the settled mismatch exposes neither the workspace name nor its link");
+        assert.equal(await run('new URLSearchParams(location.search).get("workspace")'), wrongOrigin);
         await visit("?workspace=" + encodeURIComponent(teamOrigin), invitedWelcome);
+        assert.equal(await run(inviteAlert), false);
         assert.equal(await run('new URLSearchParams(location.search).has("workspace")'), false);
         assert.equal(await run(`document.querySelector('.home-welcome a').href`), teamOrigin + "/");
         await click("main", "Connect my agent");
