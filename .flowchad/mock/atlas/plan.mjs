@@ -6,7 +6,7 @@ export const title = 'The Prancing Pony on a phone';
 export const intro = 'Each screen is the Pony’s own page, built from its Preact components and style sheets at the ref named above it, around a made-up inn with made-up people. Pick any two refs to see side by side.';
 export const source = 'Made from The Prancing Pony’s own page and components (AGPL-3.0) and flowchad’s runtime (MIT). Source: github.com/fellowship-dev/prancing-pony, .flowchad/mock/.';
 
-export const order = ['door', 'rooms', 'phone', 'you'];
+export const order = ['door', 'rooms', 'onboarding', 'phone', 'you'];
 
 export const catchup = [
   'The phone version is on main switched off (D-89): a stranger’s page is as it was, and rooms shows it. ?phone=1 switches it on for one device, ?phone=0 off again.',

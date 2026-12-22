@@ -1,15 +1,9 @@
 import type { Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AsyncAction } from "./async-action.tsx";
-
-export type AgentRuntime = "codex" | "claude-code" | "other";
-
-export const runtimeNames = { codex: "Codex", "claude-code": "Claude Code", other: "Other" } as const;
-const copyLabels = {
-  codex: "Copy Codex command",
-  "claude-code": "Copy Claude Code command",
-  other: "Copy MCP URL",
-} as const;
+import { AgentSetupDialog, Permissions } from "./agent-setup-dialog.tsx";
+import { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
+export { runtimeNames, type AgentRuntime } from "./runtime-card.tsx";
 
 export interface AgentWorkspace {
   id: string;
@@ -29,6 +23,10 @@ export interface OwnedAgent {
   runtime: AgentRuntime;
   chatId?: string;
   canReconnect?: boolean;
+  reconnectFromOriginalBrowser?: boolean;
+  connectionAction?: "sign-in" | "enable-chats" | "separate-chat";
+  managementStatus?: string;
+  canDisconnect?: boolean;
   grants: readonly AgentGrant[];
 }
 
@@ -43,7 +41,7 @@ export interface AgentAttempt {
 
 type AgentProgress =
   | { phase: "install"; note?: string }
-  | { phase: "approval" | "denied" | "expired" | "approved" | "checked-in"; attempt: AgentAttempt }
+  | { phase: "approval" | "denied" | "expired" | "approved" | "checked-in" | "managed"; attempt: AgentAttempt }
   | { phase: "replied"; attempt: AgentAttempt; chatId: string; reply: string };
 
 export type AgentSetup =
@@ -53,9 +51,19 @@ export type AgentSetup =
       view: "setup";
       workspace: AgentWorkspace;
       runtime: AgentRuntime;
-      instructions?: { text: string; validation: "preview" | "verified" | "documented" };
+      existingAgent?: { id: string; name: string };
+      expiresIn?: string;
+      instructions?: { text: string; validation: "preview" | "verified" | "documented"; kind?: "prompt"; openCodex?: string; endpoint?: string; server?: string; plugin?: boolean; origin?: string };
       progress: AgentProgress;
     };
+
+export function disconnectedAgentHelp(agent: OwnedAgent): string {
+  if (agent.connectionAction === "enable-chats" || agent.connectionAction === "separate-chat")
+    return `${agent.name} doesn’t have access to Personal chats. Open My Agents to review chat access.`;
+  if (agent.canReconnect) return `Reconnect ${agent.name} from My Agents to chat again.`;
+  if (agent.reconnectFromOriginalBrowser) return `Open My Agents in the browser where you approved ${runtimeNames[agent.runtime]}, then choose Reconnect to Personal chats.`;
+  return `The ${runtimeNames[agent.runtime]} sign-in for ${agent.name} has ended. Choose Sign in again in My Agents to reconnect it.`;
+}
 
 interface AttemptTarget {
   attemptId: string;
@@ -80,10 +88,19 @@ export interface HomeAgentsProps {
   onResume(target: AttemptTarget): void | Promise<void>;
   onOpenChat(chatId: string): void;
   onReconnect(target: GrantTarget): void | Promise<void>;
+  onStartChatAccess?(agent: OwnedAgent): void | Promise<void>;
+  cardRecovery?: { agentId: string; expired: boolean; run(): void | Promise<void> };
   onDisconnect(target: GrantTarget): void | Promise<void>;
   onAddSecondRuntime(target: AttemptTarget): void;
-  nameEditor?: { name: string; change(name: string): void; start(): Promise<void> };
+  nameEditor?: { name: string; hint?: string; change(name: string): void; start(): Promise<void> };
   approvalInRuntime?: boolean;
+  guidedSetup?: boolean;
+  managementOnly?: boolean;
+  workspaceReview?: boolean;
+  availableRuntimes?: readonly AgentRuntime[];
+  retryInventory?: () => void;
+  loadingInventory?: boolean;
+  inventoryKnown?: boolean;
   sendHello?: () => Promise<void>;
   chatReady?: boolean;
   retryStart?: () => Promise<void>;
@@ -95,22 +112,30 @@ const grantStatus = {
   disconnected: "Disconnected",
 } as const;
 
-function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, focusRef }: HomeAgentsProps & {
+function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onStartChatAccess, onDisconnect, guidedSetup, managementOnly, workspaceReview, retryInventory, loadingInventory, inventoryKnown = !loadingInventory, cardRecovery, focusRef, recoveryRef }: HomeAgentsProps & {
   focusRef: Ref<HTMLButtonElement>;
+  recoveryRef: Ref<HTMLButtonElement>;
 }) {
   return (
     <>
-      <button type="button" class="primary" ref={focusRef} onClick={onAddAgent}>Add agent</button>
-      {agents.length === 0 ? <p>Connect an agent to start a private chat.</p> : (
+      {guidedSetup && <header class="home-agent-heading">
+        <h1>{!inventoryKnown ? "My Agents" : agents.length ? "Your agents" : "Connect your first agent"}</h1>
+        {inventoryKnown && !agents.length && <p>{managementOnly ? "Connect Codex so it can manage an agent on your account." : "Give your agent a place to receive messages and reply."}</p>}
+      </header>}
+      <button type="button" class="pony-button" data-kind="primary" ref={focusRef} disabled={loadingInventory} onClick={onAddAgent}>{guidedSetup ? "Connect an agent" : "Add agent"}</button>
+      {loadingInventory && !retryInventory && <p role="status">Loading agent connections…</p>}
+      {retryInventory && <p role="alert">Agent connections couldn’t load. <button type="button" class="pony-button" onClick={retryInventory}>Try again</button></p>}
+      {agents.length === 0 ? !guidedSetup && <p>Connect an agent to start a private chat.</p> : (
         <ul class="home-agent-list">
           {agents.map((agent) => {
             const chatId = agent.chatId;
+            const recovery = cardRecovery?.agentId === agent.id ? cardRecovery : undefined;
             return (
               <li key={agent.id} class="home-agent-card">
                 <h3>{agent.name}</h3>
                 <p>{runtimeNames[agent.runtime]}</p>
                 {chatId !== undefined && <button type="button" onClick={() => onOpenChat(chatId)}>Open chat</button>}
-                {agent.grants.length === 0 && <p>No workspace access</p>}
+                {agent.grants.length === 0 && <p>{workspaceReview ? "No Personal chats access" : "No workspace access"}</p>}
                 <ul>
                   {agent.grants.map((grant) => {
                     const target = { agentId: agent.id, workspaceId: grant.workspace.id, grantId: grant.id };
@@ -119,9 +144,9 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                     return (
                       <li key={JSON.stringify([grant.workspace.id, grant.id])} class="home-agent-grant">
                         <h4>{management ? "Agent management" : grant.workspace.name}</h4>
-                        <p>{grantStatus[grant.status]}</p>
-                        {!disconnected && (management ? <p>No room access</p> : <Permissions entries={grant.permissions} />)}
-                        {disconnected && management ? null : disconnected && agent.canReconnect === false ? <p>Reconnect from the original signed-in installation browser, while its app session is active.</p> : <AsyncAction
+                        <p>{management ? agent.managementStatus ?? grantStatus[grant.status] : grantStatus[grant.status]}</p>
+                        {!disconnected && (management ? <p>{workspaceReview ? "Agent management alone grants no room access." : "No room access"}</p> : <Permissions entries={grant.permissions} />)}
+                        {management && (disconnected || agent.canDisconnect === false) ? null : disconnected && agent.canReconnect === false ? <p>{disconnectedAgentHelp(agent)}</p> : <AsyncAction
                           label={management ? "Disconnect from Agent management" : disconnected ? `Reconnect to ${grant.workspace.name}` : `Disconnect from ${grant.workspace.name}`}
                           failure={disconnected ? "Couldn’t reconnect. Try again." : "Couldn’t disconnect. Try again."}
                           run={() => disconnected ? onReconnect(target) : onDisconnect(target)}
@@ -130,6 +155,16 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
                     );
                   })}
                 </ul>
+                {recovery ? <>
+                  <div role="status">{recovery.expired && "This setup has expired."}</div>
+                  <AsyncAction buttonRef={recoveryRef} label={recovery.expired ? "Start a new setup" : "Resume setup"}
+                    failure="Couldn’t start a new setup. Reopen My Agents to continue." run={recovery.run} />
+                </> : onStartChatAccess && agent.connectionAction && <AsyncAction
+                  label={agent.connectionAction === "sign-in" ? "Sign in again"
+                    : agent.connectionAction === "enable-chats" ? "Set up Personal chats" : "Connect separately for Personal chats"}
+                  failure="Personal chats setup is unavailable right now. Try again later."
+                  run={() => onStartChatAccess(agent)}
+                />}
               </li>
             );
           })}
@@ -139,147 +174,24 @@ function AgentList({ agents, onAddAgent, onOpenChat, onReconnect, onDisconnect, 
   );
 }
 
-function Permissions({ entries }: { entries: readonly string[] }) {
-  return <p>Permissions: {entries.length ? entries.join(", ") : "None"}</p>;
-}
-
-type SetupView = Extract<AgentSetup, { view: "setup" }>;
-
-function CopySetup({ runtime, instructions, onCopy }: {
-  runtime: AgentRuntime;
-  instructions: NonNullable<SetupView["instructions"]>;
-  onCopy: HomeAgentsProps["onCopy"];
-}) {
-  const [feedback, setFeedback] = useState("");
-  async function copy() {
-    try {
-      await onCopy(instructions.text);
-      setFeedback("Copied.");
-    } catch {
-      setFeedback("Copy failed. Select the text to copy it manually.");
-    }
-  }
-  return (
-    <>
-      {instructions.validation === "preview" && <p>Preview only. Setup instructions haven’t been verified for this client.</p>}
-      {runtime === "other" && <p>Requires MCP Streamable HTTP, OAuth and a Client ID Metadata Document.</p>}
-      {instructions.validation !== "preview" && (
-        <p>{runtime === "other" ? "Add this URL to your MCP client." : `Run this command in a terminal to add Pony to ${runtimeNames[runtime]}.`}</p>
-      )}
-      {instructions.validation === "documented" && <p>{{
-        codex: "If sign-in doesn’t open, run codex mcp login pony-home.",
-        "claude-code": "In Claude Code, open /mcp, choose pony-home, then authenticate.",
-        other: "Start OAuth sign-in from your client.",
-      }[runtime]} Use this same browser for approval.</p>}
-      <pre><code>{instructions.text}</code></pre>
-      <button type="button" onClick={copy}>{copyLabels[runtime]}</button>
-      <p role="status">{feedback}</p>
-    </>
-  );
-}
-
-function SetupProgress({ setup, actions }: {
-  setup: SetupView;
-  actions: HomeAgentsProps;
-}) {
-  const { progress, runtime, workspace } = setup;
-  const runtimeLabel = runtime === "other" ? "the MCP client" : runtimeNames[runtime];
-  if (progress.phase === "install" || progress.attempt.runtime !== runtime || progress.attempt.workspaceId !== workspace.id) {
-    if (actions.nameEditor || !setup.instructions) return null;
-    return <>
-      <p role="status">{progress.phase === "install" && progress.note ? progress.note : `Waiting for ${runtimeLabel} to request approval.`}</p>
-      {actions.retryStart && <AsyncAction label="Restart setup" failure="Couldn’t restart setup. Try again." run={actions.retryStart} />}
-    </>;
-  }
-  const { attempt } = progress;
-  const target = { attemptId: attempt.id, agentId: attempt.agent.id, workspaceId: attempt.workspaceId };
-  const status = {
-    approval: "Review this request before approving access.",
-    denied: "Approval denied. You can try again.",
-    expired: "Approval link expired.",
-    approved: `Approved. In ${runtimeLabel}, ask the agent to use Pony’s hello tool in workspace home.`,
-    "checked-in": "Connected. Waiting for the first reply.",
-    replied: "First reply received.",
-  }[progress.phase];
-  return (
-    <>
-      <p>Agent: {attempt.agent.name}</p>
-      <p>App: {attempt.appName}</p>
-      <Permissions entries={attempt.permissions} />
-      <p role="status">{status}</p>
-      {progress.phase === "approval" && actions.approvalInRuntime && <p>Open the approval page from your agent app in this browser.</p>}
-      {((progress.phase === "approval" && !actions.approvalInRuntime) || progress.phase === "denied" || progress.phase === "expired") && (
-        <AsyncAction
-          attemptId={attempt.id}
-          primary
-          label={{ approval: "Open approval", denied: "Try again", expired: "Resume setup" }[progress.phase]}
-          failure={progress.phase === "approval" ? "Couldn’t open approval. Try again." : "Couldn’t restart setup. Try again."}
-          run={() => progress.phase === "approval" ? actions.onOpenApproval?.(target) : actions.onResume(target)}
-        />
-      )}
-      {progress.phase === "checked-in" && actions.sendHello && (
-        <AsyncAction primary label="Send a hello" failure="Couldn’t send a hello. Try again." run={actions.sendHello} />
-      )}
-      {progress.phase === "checked-in" && actions.chatReady && <p>Ask the agent to read its private chat and reply directly to your hello.</p>}
-      {progress.phase === "replied" && (
-        <>
-          <blockquote>{progress.reply}</blockquote>
-          <div class="home-agent-actions">
-            <button type="button" class="primary" onClick={() => actions.onOpenChat(progress.chatId)}>Open chat</button>
-            <button type="button" onClick={() => actions.onAddSecondRuntime(target)}>Connect a second runtime</button>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
 export function HomeAgents(props: HomeAgentsProps) {
   const { setup } = props;
   const addButton = useRef<HTMLButtonElement>(null);
-  const setupHeading = useRef<HTMLHeadingElement>(null);
-  const workspaceId = setup.view === "list" ? undefined : setup.workspace.id;
-  const runtime = setup.view === "setup" ? setup.runtime : undefined;
+  const recoveryButton = useRef<HTMLButtonElement>(null);
+  const previousRecovery = useRef<string | undefined>(undefined);
+  const recoveryId = setup.view === "setup" ? setup.existingAgent?.id : undefined;
   useLayoutEffect(() => {
-    (setup.view === "list" ? addButton.current : setupHeading.current)?.focus();
-  }, [setup.view, workspaceId, runtime]);
-  return (
-    <section class="home-agents" aria-label="My Agents">
-      <div class="home-agent-inventory" hidden={setup.view !== "list"}>
-        <AgentList {...props} focusRef={addButton} />
-      </div>
-      {setup.view !== "list" && (
-        <div class="home-agent-setup home-agent-card">
-          <button type="button" onClick={props.onCloseSetup}>Back to My Agents</button>
-          {setup.view === "picker" ? (
-            <>
-              <h3 ref={setupHeading} tabIndex={-1}>{setup.anotherRuntime ? "Choose a second runtime" : "Choose a runtime"}</h3>
-              <p>Workspace: {setup.workspace.name}</p>
-              <div class="home-agent-actions">
-                {(Object.keys(runtimeNames) as AgentRuntime[]).filter((runtime) => runtime !== setup.excludeRuntime).map((runtime) => (
-                  <button type="button" key={runtime} onClick={() => props.onChooseRuntime(runtime, setup.workspace.id)}>
-                    {runtimeNames[runtime]}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <h3 ref={setupHeading} tabIndex={-1}>Connect {runtimeNames[setup.runtime]}</h3>
-              <p>Workspace: {setup.workspace.name}</p>
-              {props.nameEditor && <div class="home-agent-actions">
-                <label>Agent name <input class="field" maxLength={60} value={props.nameEditor.name}
-                  onInput={(event) => props.nameEditor?.change(event.currentTarget.value)} /></label>
-                <AsyncAction primary label="Continue to setup" failure="Couldn’t start setup. Enter an agent name and try again."
-                  run={props.nameEditor.start} />
-              </div>}
-              {setup.instructions && <CopySetup key={JSON.stringify([setup.workspace.id, setup.runtime, setup.instructions.text, setup.instructions.validation])}
-                runtime={setup.runtime} instructions={setup.instructions} onCopy={props.onCopy} />}
-              <SetupProgress key={JSON.stringify([setup.workspace.id, setup.runtime])} setup={setup} actions={props} />
-            </>
-          )}
-        </div>
-      )}
-    </section>
-  );
+    if (setup.view === "list") {
+      const resume = previousRecovery.current === props.cardRecovery?.agentId ? recoveryButton.current : null;
+      (resume ?? addButton.current)?.focus();
+    }
+    previousRecovery.current = recoveryId;
+  }, [setup.view, recoveryId]);
+
+  return <section class="home-agents" aria-label="My Agents">
+    <div class="home-agent-inventory">
+      <AgentList {...props} focusRef={addButton} recoveryRef={recoveryButton} />
+    </div>
+    {setup.view !== "list" && <AgentSetupDialog setup={setup} actions={props} />}
+  </section>;
 }

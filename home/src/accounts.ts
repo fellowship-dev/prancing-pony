@@ -211,6 +211,14 @@ export class HomeAccounts {
     return browser ? this.store.inviteSelection(await this.hash("browser", browser), Date.now(), selection) : null;
   }
 
+  async roomInviteAttempt(request: Request, workspace: string, origin: string, receiptHash: string): Promise<string | null> {
+    const principal = await this.authenticate(request);
+    const browser = browserOf(request);
+    return principal && browser
+      ? this.hash("room-invite", JSON.stringify([browser, principal.accountId, workspace, origin, receiptHash]))
+      : null;
+  }
+
   async workspaceLinkOwner(request: Request, origin: string): Promise<{ accountId: string; accountHash: string } | null> {
     const principal = await this.authenticate(request);
     if (!principal) return null;

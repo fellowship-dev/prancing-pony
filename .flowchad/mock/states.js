@@ -16,6 +16,11 @@ const replying = (see) => see.sees('#replying');
 const inRoom = (see) => !listOpen(see) && !youOpen(see) && see.sees('#log');
 
 export const regions = {
+  onboarding: {
+    'onboarding.profile': (see) => !!store.home && see.sees('#pony-profile-handle'),
+    'onboarding.agents': (see) => !!store.home && see.sees('.personal-heading, .home-agent-heading') && !see.sees('dialog[open]'),
+    'onboarding.picker': (see) => !!store.home && see.sees('.runtime-cards'),
+  },
   door: phone({ 'door.invitation': (see) => see.sees('#invite'), 'door.key': (see) => see.sees('#keyFields') }),
   rooms: phone({
     'rooms.list': (see) => !oneAtATime(see) && listOpen(see),

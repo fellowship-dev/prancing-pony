@@ -49,8 +49,16 @@ async function listenWith(answer, onUpgrade) {
 
 let answerAccount = () => new Response(null, { status: 503 });
 let answerInn = () => new Response(null, { status: 503 });
-const accountServer = await listenWith((path, how) => {
+let failWorkspaceRemoval = false;
+let workspaceListGate;
+const accountServer = await listenWith(async (path, how) => {
   asked.push(path);
+  if (path === "/api/home/account/workspaces/remove" && how.method === "POST" && failWorkspaceRemoval) {
+    return Response.json({ reason: "unreached" }, { status: 503 });
+  }
+  if (path === "/api/home/account/workspaces" && how.method === "GET" && workspaceListGate) {
+    if (await workspaceListGate) return new Response(null, { status: 503 });
+  }
   return answerAccount(path, how);
 }, (path) => asked.push(path + " (upgrade)"));
 const innServer = await listenWith((path, how) => answerInn(path, how), () => {});
@@ -82,7 +90,7 @@ const { cdp, close, port } = await openChrome(() => {}, ["--ignore-certificate-e
 let failed = null;
 try {
   mkdirSync(out, { recursive: true });
-  const driver = (talk) => {
+  const driver = (talk, suffix) => {
     const run = async (expression, userGesture = false) => {
       const reply = await talk("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture });
       if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
@@ -95,7 +103,17 @@ try {
       }
       throw new Error("The walk did not reach: " + what + ". The page shows: " + await run('document.body?.innerText.slice(0, 400) || ""').catch(() => "nothing"));
     };
-    const press = (words) => run(`[...document.querySelectorAll("button, a")].find((one) => one.textContent.trim() === ${JSON.stringify(words)}).click()`);
+    const control = (words) => `[...document.querySelectorAll("button, a")].find((one) => one.textContent.trim() === ${JSON.stringify(words)})`;
+    const press = (words) => run(`${control(words)}.click()`);
+    const enter = async (words) => {
+      await run(`${control(words)}.focus()`);
+      for (const type of ["keyDown", "keyUp"]) {
+        await talk("Input.dispatchKeyEvent", {
+          type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13,
+          ...(type === "keyDown" ? { text: "\r", unmodifiedText: "\r" } : {}),
+        });
+      }
+    };
     const type = async (selector, text) => {
       await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
       await talk("Input.insertText", { text });
@@ -104,20 +122,24 @@ try {
       await talk("Page.bringToFront");
       await run("document.fonts.ready.then(() => true)");
       const { data } = await talk("Page.captureScreenshot", { format: "png" });
-      writeFileSync(join(out, name + ".png"), Buffer.from(data, "base64"));
+      writeFileSync(join(out, name + suffix + ".png"), Buffer.from(data, "base64"));
     };
     const size = (width, height, mobile) => talk("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
     const fits = async (what) => assert.equal(await run("document.documentElement.scrollWidth <= innerWidth"), true, what + " fits the width");
-    return { run, until, press, type, shot, size, fits, go: (url) => talk("Page.navigate", { url }) };
+    return { run, until, press, enter, type, shot, size, fits, go: (url) => talk("Page.navigate", { url }) };
   };
-  const inn = driver(cdp);
   const mainText = 'document.querySelector("main").innerText';
   const shows = (words) => `${mainText}.includes(${JSON.stringify(words)})`;
 
-  for (const [width, height, mobile] of [[1280, 800, false], [390, 844, true]]) {
-    network = "203.0.113." + (mobile ? 31 : 30);
-    const name = "walker-" + width;
-    const handle = "walker" + width;
+  const widths = [[1280, 800, false], [390, 844, true]];
+  const removalCases = ["regular", "anyway", "gone"];
+  for (const [index, { removal, width, height, mobile }] of removalCases.flatMap((removal) =>
+    widths.map(([width, height, mobile]) => ({ removal, width, height, mobile }))).entries()) {
+    network = "203.0.113." + (30 + index);
+    const suffix = removal === "regular" ? "" : "-" + removal;
+    const inn = driver(cdp, suffix);
+    const name = "walker-" + width + suffix;
+    const handle = "walker" + width + suffix;
     const address = name + "@example.test";
     for (const origin of [innOrigin, accountOrigin]) await cdp("Storage.clearDataForOrigin", { origin, storageTypes: "all" });
     await cdp("Network.clearBrowserCookies");
@@ -144,7 +166,7 @@ try {
 
     await inn.run('document.querySelector("#openInviteHome").click()', true);
     const opened = await tabOpenedAt(port, (url) => url.startsWith(accountOrigin + "/home"));
-    const tab = driver(opened.cdp);
+    const tab = driver(opened.cdp, suffix);
     try {
       await tab.size(width, height, mobile);
       await tab.until('!!document.querySelector("#home-sign-in-email")', "sign-up in the new tab");
@@ -193,6 +215,70 @@ try {
       await tab.fits("the kept workspace");
       await tab.shot(`invite-5-kept-${width}`);
 
+      if (removal !== "regular") {
+        const anyway = removal === "anyway";
+        const workspaceInvites = edge.INN_TAPROOM_HOME;
+        const unlinkAccount = workspaceInvites.unlinkAccount;
+        const refresh = Promise.withResolvers();
+        const notice = anyway
+          ? "The Taproom is off your account. The workspace is told as soon as it can be reached."
+          : "The Taproom is no longer available here, so it has been removed from your account.";
+        const workspaceList = 'fetch("/api/home/account/workspaces").then((answer) => answer.json())';
+        const workspaceControls = '!!document.querySelector(".account-workspaces li, .account-workspaces button, .account-workspaces a, .account-workspaces h2")';
+        const atNotice = `document.activeElement === document.querySelector(".account-workspaces [role=status]") && document.activeElement.textContent === ${JSON.stringify(notice)}`;
+
+        await tab.enter("Remove from my account");
+        await tab.until('document.activeElement?.textContent === "Remove The Taproom from your account? You stay a member there. Adding it back needs a new invitation."',
+          "keyboard focus on the removal question and its membership terms");
+        try {
+          if (anyway) {
+            workspaceInvites.unlinkAccount = async () => { throw new Error("the fixture workspace did not answer"); };
+          } else {
+            team.HOME_INVITE_ORIGIN = "https://other.pony.test";
+          }
+
+          if (!anyway) workspaceListGate = refresh.promise;
+          await tab.enter("Remove The Taproom");
+          if (anyway) {
+            await tab.until(shows("We couldn’t reach The Taproom, so it is still on your account."), "the unreachable workspace");
+            assert.equal(await tab.run(kept), true, "the declined removal leaves the row");
+            assert.equal(await tab.run(shows("Removing it anyway takes it off your account now. The workspace is told as soon as it can be reached.")), true);
+            await tab.fits("the unreachable workspace");
+            await tab.shot(`invite-6-unreachable-${width}`);
+            workspaceListGate = refresh.promise;
+            await tab.enter("Remove from my account anyway");
+          }
+
+          await tab.until(shows(notice), `the ${removal} removal confirmation`);
+          assert.equal(await tab.run(kept), false, "the joined row is gone as soon as success appears");
+          assert.equal(await tab.run(workspaceControls), false, "no workspace controls or heading remain");
+          assert.equal(await tab.run('!!document.querySelector(".account-workspaces [role=alert]")'), false);
+          await tab.until(atNotice, "keyboard focus on the exact success notice");
+          await tab.fits("the removal confirmation");
+          await tab.shot(`invite-7-confirmed-${width}`);
+
+          assert.equal(edge.DIRECTORY.get("directory").pendingUnlinks([innOrigin]).some(({ holder }) => holder === name), true,
+            "the connector still owes the workspace a notification");
+          assert.equal(team.DIRECTORY.get("directory").keyIsAlive(name), true, "account removal leaves the workspace seat alive");
+
+          workspaceListGate = undefined;
+          refresh.resolve(false);
+          await tab.go(accountOrigin + "/home");
+          await tab.until(`${shows("Connect your first agent")} && !(${shows(notice)})`, "a fresh Home page after removal");
+          assert.deepEqual(await tab.run(workspaceList), { workspaces: [] }, "the account link stays gone after reload");
+          assert.equal(await tab.run(workspaceControls), false, "reload does not restore the workspace controls");
+          assert.equal(await tab.run(kept), false);
+          await tab.shot(`invite-8-reloaded-${width}`);
+          console.log(`ok ${width}×${height} ${removal} removal: exact copy, keyboard focus, no stale controls, persisted removal, queued notification and retained membership`);
+        } finally {
+          workspaceListGate = undefined;
+          refresh.resolve(false);
+          workspaceInvites.unlinkAccount = unlinkAccount;
+          team.HOME_INVITE_ORIGIN = accountOrigin;
+        }
+        continue;
+      }
+
       await signOut();
       await signIn("second-" + width + "@example.test");
       await profile("second" + width);
@@ -217,14 +303,55 @@ try {
       await tab.until('document.activeElement?.textContent.startsWith("Remove The Taproom from your account?")', "the cursor on the removal question");
       await tab.fits("the removal question");
       await tab.shot(`invite-8-remove-question-${width}`);
+      const removed = shows("The Taproom is off your account.");
+      failWorkspaceRemoval = true;
+      try {
+        await tab.press("Remove The Taproom");
+        await tab.until(shows("We couldn’t reach The Taproom, so it is still on your account."), "a failed removal");
+        assert.equal(await tab.run(kept), true, "a failed removal keeps the joined row");
+        assert.equal(await tab.run(removed), false);
+        assert.equal(await tab.run('[...document.querySelectorAll("button")].some((button) => button.textContent === "Remove from my account anyway")'), true);
+      } finally {
+        failWorkspaceRemoval = false;
+      }
       await tab.press("Keep it");
       await tab.until(`${kept} && !(${shows("Remove The Taproom from your account?")})`, "the workspace kept");
       await tab.press("Remove from my account");
       await tab.until(shows("Remove The Taproom from your account?"), "the removal question again");
-      await tab.press("Remove The Taproom");
-      await tab.until(shows("The Taproom is off your account."), "the workspace removed");
+      const refresh = Promise.withResolvers();
+      workspaceListGate = refresh.promise;
+      try {
+        await tab.press("Remove The Taproom");
+        await tab.until(removed, "the workspace removed");
+        assert.equal(await tab.run(kept), false, "removal success is shown only after the joined row is gone");
+        assert.equal(await tab.run('!!document.querySelector(".account-workspaces li")'), false);
+        await tab.fits("removal success");
+        await tab.shot(`invite-9-removed-${width}`);
+        refresh.resolve(true);
+        await tab.until(shows("Your workspaces couldn’t load."), "the list error after successful removal");
+        assert.equal(await tab.run(removed), true, "the list error keeps the removal confirmation");
+        assert.equal(await tab.run(kept), false, "a failed list reload cannot restore the removed row");
+        await tab.shot(`invite-10-removed-list-unavailable-${width}`);
+      } finally {
+        workspaceListGate = undefined;
+        refresh.resolve();
+      }
+
+      await tab.go(accountOrigin + "/home");
+      await tab.until(`${shows("Connect your first agent")} && !(${removed})`, "a fresh Home page after removal");
+      const workspaceList = 'fetch("/api/home/account/workspaces").then((answer) => answer.json())';
+      const workspaceHeading = '!!document.querySelector(".account-workspaces h2")';
+      assert.deepEqual(await tab.run(workspaceList), { workspaces: [] }, "removal persists across a full page reload");
+      assert.equal(await tab.run(workspaceHeading), false, "there is no workspace heading after the page reload");
+      assert.equal(await tab.run(kept), false);
+      await signOut();
+      await signIn(address);
+      await tab.until(shows("Connect your first agent"), "the account after signing in following removal");
+      assert.deepEqual(await tab.run(workspaceList), { workspaces: [] }, "removal persists after signing out and in");
+      assert.equal(await tab.run(workspaceHeading), false);
       assert.equal(await tab.run(kept), false);
       assert.equal(team.DIRECTORY.get("directory").keyIsAlive(name), true, "the person is still a member of the workspace");
+      console.log(`ok ${width}×${height} removal clears the row before refresh, survives a list 503 and reload, and preserves membership`);
 
       await tab.run("window.opener = null; true");
       await tab.go(accountOrigin + "/home?workspace=" + encodeURIComponent(innOrigin));
@@ -232,7 +359,7 @@ try {
       await tab.until(silent, "the words when the workspace's tab is gone");
       await tab.press("Check again");
       await tab.until(silent, "the same words after checking again");
-      await tab.shot(`invite-9-workspace-tab-gone-${width}`);
+      await tab.shot(`invite-11-workspace-tab-gone-${width}`);
     } finally {
       await opened.cdp("Page.close").catch(() => {});
       opened.leave();

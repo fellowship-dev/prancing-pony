@@ -3,21 +3,25 @@ import type { Ref } from "preact";
 interface WaitButtonProps {
   says: string;
   waits?: string;
-  look?: string;
+  kind?: "primary" | "ghost" | undefined;
+  wide?: boolean;
+  className?: string;
   submits?: boolean;
   waiting: boolean;
   blocked?: boolean;
   onPress?(): void;
+  buttonRef?: Ref<HTMLButtonElement> | undefined;
 }
 
 const ONE_MOMENT = "One moment…";
 
-export function WaitButton({ says, waits = ONE_MOMENT, look, submits, waiting, blocked, onPress }: WaitButtonProps) {
-  return <button type={submits ? "submit" : "button"} class={look ? look + " home-wait" : "home-wait"} disabled={blocked && !waiting}
+export function WaitButton({ says, waits = ONE_MOMENT, kind, wide, className, submits, waiting, blocked, onPress, buttonRef }: WaitButtonProps) {
+  return <button ref={buttonRef ?? null} type={submits ? "submit" : "button"} class={className ? "pony-button home-wait " + className : "pony-button home-wait"}
+    data-kind={kind} data-wide={wide ? "" : undefined} disabled={blocked && !waiting}
     aria-disabled={waiting || undefined} data-reserve={waiting ? says : waits} onClick={(event) => {
       if (waiting) event.preventDefault();
       else onPress?.();
-    }}>{waiting ? waits : says}</button>;
+    }}><span>{waiting ? waits : says}</span></button>;
 }
 
 export function WaitSaid({ waiting, says = ONE_MOMENT }: { waiting: boolean; says?: string }) {

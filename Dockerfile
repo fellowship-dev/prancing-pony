@@ -11,6 +11,7 @@ COPY wrangler.jsonc ./
 COPY src ./src
 COPY docs ./docs
 COPY web ./web
+COPY design ./design
 COPY bin/relay.mjs ./bin/relay.mjs
 COPY docker/start.sh /usr/local/bin/start-inn
 

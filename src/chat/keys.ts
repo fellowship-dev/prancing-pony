@@ -366,17 +366,27 @@ function inviteHomeOrigin(env: Env): string | undefined {
   }
 }
 
+export async function reviewHomeRoute(env: Env, auth: Auth, origin: string | undefined) {
+  const home = inviteHomeOrigin(env);
+  if (!auth.only || auth.oauth || home !== "https://app-stage.prancingpony.chat" || !origin || origin === home) return;
+  try {
+    const route = await directory(env).roomHomeRoute(auth.label, origin, auth.only);
+    if (route) return { ...route, origin: home };
+  } catch {}
+}
+
 export async function redeemInvite(env: Env, body: Redemption, workspaceOrigin: string) {
   const key = "pony_" + hex(crypto.getRandomValues(new Uint8Array(24)));
   const keyHash = await sha256(key);
   const { label, rooms, name, only, tags, homeEligible, ...paired } = await admitByInvitation(env, body, keyHash);
-  let home: { origin: string; receipt: string; expiresAt: number } | undefined;
-  const origin = body.continue_home === true && homeEligible && inviteHomeOrigin(env);
-  if (origin && origin !== workspaceOrigin && workspaceOrigin.startsWith("https://")) {
+  let home: { origin: string; receipt: string; expiresAt: number; room?: string } | undefined;
+  const origin = inviteHomeOrigin(env);
+  const room = origin === "https://app-stage.prancingpony.chat" && only && !tags?.includes("moderator") ? only : undefined;
+  if (body.continue_home === true && (homeEligible || room) && origin && origin !== workspaceOrigin && workspaceOrigin.startsWith("https://")) {
     const receipt = hex(crypto.getRandomValues(new Uint8Array(32)));
     try {
-      const expiresAt: number | null = await directory(env).keepHomeInviteReceipt(await sha256(receipt), keyHash, label, workspaceOrigin);
-      if (expiresAt) home = { origin, receipt, expiresAt };
+      const expiresAt: number | null = await directory(env).keepHomeInviteReceipt(await sha256(receipt), keyHash, label, workspaceOrigin, room);
+      if (expiresAt) home = { origin, receipt, expiresAt, ...(room && { room }) };
     } catch {
       // Admission already succeeded. An unavailable continuation must preserve the workspace entry.
     }

@@ -24,6 +24,29 @@ export async function servePage(pagePath, route) {
 
 export const LOCAL_NAMES = ["127.0.0.1", "localhost"];
 
+export class BrowserCommandTimeout extends Error {
+  constructor(method, context, timeoutMs) {
+    super(`${method} timed out after ${timeoutMs}ms during ${context}`);
+    this.name = "BrowserCommandTimeout";
+  }
+}
+
+export function withBrowserCommandDeadline(send, timeoutMs, context) {
+  return async (method, params) => {
+    const activeCheck = context();
+    const command = method.startsWith("Input.") && params?.type ? `${method} (${params.type})` : method;
+    let timer;
+    try {
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new BrowserCommandTimeout(command, activeCheck, timeoutMs)), timeoutMs);
+      });
+      return await Promise.race([send(method, params), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
 export async function pageAt(page) {
   if (/^https?:\/\//.test(page)) return { folder: null, address: page, close: () => {} };
   return servePage(page);

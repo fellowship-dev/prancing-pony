@@ -2,8 +2,9 @@ import type { ComponentChildren } from "preact";
 import { Glyph } from "../glyph.tsx";
 import type { Shape } from "../shapes.ts";
 
-export const startWorkspaceUrl = "https://prancingpony.chat/start";
-export const myAgentsUrl = "https://app.prancingpony.chat/home?pane=agents";
+const startWorkspaceUrl = "https://prancingpony.chat/start";
+const hostedHomeOrigin = "https://app.prancingpony.chat";
+export const myAgentsUrl = hostedHomeOrigin + "/home?pane=agents";
 
 export type HomeSection = "chats" | "friends" | "agents";
 
@@ -20,6 +21,7 @@ interface HomeSidebarProps {
   onSection(section: "friends" | "agents"): void;
   onChat?(id: string): void;
   onNewChat?(): void;
+  accountOnly?: boolean;
 }
 
 export function HomeRailButton({ active, onOpen, label = "The Prancing Pony" }: { active: boolean; onOpen(): void; label?: string }) {
@@ -28,6 +30,13 @@ export function HomeRailButton({ active, onOpen, label = "The Prancing Pony" }: 
       <img class="face" src="/icon.svg" alt="" />
     </button>
   );
+}
+
+export function StartWorkspaceRailLink() {
+  if (location.origin !== hostedHomeOrigin) return null;
+  return <a class="inn" href={startWorkspaceUrl} aria-label="Start a workspace" title="Start a workspace">
+    <span class="glyph" aria-hidden="true"><Glyph shape="plus" /></span>
+  </a>;
 }
 
 interface HomeRowProps {
@@ -48,15 +57,14 @@ function HomeRow({ name, shape, current, unread, onOpen }: HomeRowProps) {
   );
 }
 
-export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat }: HomeSidebarProps) {
+export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, onNewChat, accountOnly }: HomeSidebarProps) {
   return (
     <div class="scroll">
-      <HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
-      <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} />
-      <h2 class="label home-chats-heading">Chats</h2>
+      {!accountOnly && <><HomeRow name="Friends" shape="person" current={section === "friends"} onOpen={() => onSection("friends")} />
+      <HomeRow name="My Agents" shape="link" current={section === "agents"} onOpen={() => onSection("agents")} /></>}
+      {(onChat || onNewChat) && <h2 class="label home-chats-heading">Chats</h2>}
       {onNewChat && <HomeRow name="New chat" shape="plus" onOpen={onNewChat} />}
-      {chats?.length === 0 && <p class="label">{onChat ? "No chats yet" : "Chats aren’t open on this account."}</p>}
-      {!onChat && <a class="home-start-workspace" href={startWorkspaceUrl}>Start a workspace</a>}
+      {onChat && chats?.length === 0 && <p class="label">No chats yet</p>}
       {onChat && chats?.map(({ id, name, unread }) => (
         <HomeRow key={id} name={name} shape="lock" current={section === "chats" && id === selectedChat} unread={unread === true} onOpen={() => onChat(id)} />
       ))}
@@ -64,13 +72,13 @@ export function HomeSidebar({ section, chats, selectedChat, onSection, onChat, o
   );
 }
 
-export function PonyWelcome({ onConnect, children, intro = "This is your private welcome chat. Connect an agent to start a conversation." }: { onConnect(): void; intro?: string; children?: ComponentChildren }) {
+export function PonyWelcome({ onConnect, children, action = "Connect my agent", intro = "This is your private welcome chat. Connect an agent to start a conversation." }: { onConnect(): void; action?: string; intro?: string; children?: ComponentChildren }) {
   return (
     <section class="home-welcome">
       <h2>Welcome to The Prancing Pony</h2>
       <p>{intro}</p>
       {children}
-      <button type="button" class="primary" onClick={onConnect}>Connect my agent</button>
+      <button type="button" class="primary" onClick={onConnect}>{action}</button>
     </section>
   );
 }

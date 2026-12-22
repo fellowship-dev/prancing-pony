@@ -280,6 +280,16 @@ export class Directory extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS keys (
       hash TEXT PRIMARY KEY, label TEXT NOT NULL UNIQUE, rooms TEXT NOT NULL,
       created_at INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS room_home_routes (
+      holder TEXT PRIMARY KEY, issuance_hash TEXT NOT NULL, origin TEXT NOT NULL, room TEXT NOT NULL
+    )`);
+    if (env.HOME_INVITE_ORIGIN === "https://app-stage.prancingpony.chat") {
+      this.sql.exec(`INSERT OR IGNORE INTO room_home_routes (holder, issuance_hash, origin, room)
+        SELECT receipts.holder, receipts.issuance_hash, receipts.origin, pass.room
+        FROM home_invite_receipts AS receipts
+        JOIN keys ON keys.label = receipts.holder AND keys.hash = receipts.issuance_hash
+        JOIN room_keys AS pass ON pass.label = receipts.holder`);
+    }
     this.sql.exec("CREATE TABLE IF NOT EXISTS pints (holder TEXT PRIMARY KEY, balance INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pint_ledger (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -1030,6 +1040,36 @@ export class Directory extends DurableObject {
     });
   }
 
+  restoreHomeAgent(accountId: string, ownerHash: string, previous: string, installation: string, clientId: string, resource: string, expires: number): boolean {
+    if (this.env.HOME_STORAGE !== "true" || expires <= Date.now() || previous === installation) return false;
+    return this.ctx.storage.transactionSync(() => {
+      const owner = this.checkKey(ownerHash);
+      const enrolled = this.sql.exec("SELECT holder FROM home_holders WHERE account_id = ? AND key_hash = ?", accountId, ownerHash).toArray()[0];
+      if (!owner || enrolled?.holder !== owner.label || !this.mayAddAgentsUnderItsWing(owner) ||
+          this.hasLinkedHomeSeat(previous) || this.hasLinkedHomeSeat(installation)) return false;
+      const restored = this.homeAgentFor(installation);
+      if (restored) return restored.accountId === accountId && this.isUnderTheWingOf(owner.label, restored.holder);
+      const agent = this.homeAgentFor(previous);
+      if (!agent || agent.accountId !== accountId) return false;
+      const current = this.grantOf(agent.holder);
+      if (current) {
+        if (!this.isUnderTheWingOf(owner.label, agent.holder) || current.resource !== resource) return false;
+        this.endGrantTokens(agent.holder);
+        this.sql.exec("UPDATE oauth_grants SET client_id = ? WHERE label = ?", clientId, agent.holder);
+      } else {
+        // Management-only registrations reserve an agent ID but issue no room key.
+        if (this.admitAnAgentWithItsOwnName({ name: agent.holder, proposed: [], rooms: [] }).label !== agent.holder) return false;
+        if (!this.openGrant({ label: agent.holder, clientId, under: owner.label, resource })) throw new Error("Could not approve Personal chats.");
+      }
+      const accessHash = hashNobodyHolds();
+      if (!this.issueGrantTokens({ label: agent.holder, accessHash, refreshHash: hashNobodyHolds(),
+        accessExpiresAt: expires, refreshExpiresAt: expires })) throw new Error("Could not activate Personal chats.");
+      this.sql.exec("UPDATE home_agents SET installation = ?, key_hash = ?, first_call_at = NULL WHERE installation = ?",
+        installation, accessHash, previous);
+      return true;
+    });
+  }
+
   registerHomeAgent(accountId: string, installation: string, holder: string, name: string, runtime: string, uniqueName = false): boolean {
     if (this.env.HOME_STORAGE !== "true") return false;
     return this.ctx.storage.transactionSync(() => {
@@ -1340,14 +1380,35 @@ export class Directory extends DurableObject {
     return { label: row.label, rooms, homeEligible, name: numbered ? this.takeNextNameFrom(numbered.stem) : chosen || null, ...(cameWith ? { only: cameWith.room } : {}), ...(tags.length ? { tags } : {}) };
   }
 
-  keepHomeInviteReceipt(receiptHash: string, issuanceHash: string, holder: string, origin: string): number | null {
+  keepHomeInviteReceipt(receiptHash: string, issuanceHash: string, holder: string, origin: string, room?: string): number | null {
     const current = this.checkKey(issuanceHash);
-    if (!current || current.label !== holder || current.only || current.oauth || current.rooms.length) return null;
+    if (!current || current.label !== holder || current.oauth) return null;
+    if (room ? current.only !== room || this.roomIsOver(room) || "archived" in this.archivalOf(room)
+      : current.only || current.rooms.length) return null;
     const now = Date.now();
     const expiresAt = now + 20 * 60_000;
-    this.sql.exec("DELETE FROM home_invite_receipts WHERE expires_at <= ?", now);
-    this.sql.exec("INSERT INTO home_invite_receipts VALUES (?, ?, ?, ?, ?, NULL)", receiptHash, issuanceHash, holder, origin, expiresAt);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM home_invite_receipts WHERE expires_at <= ?", now);
+      this.sql.exec("INSERT INTO home_invite_receipts VALUES (?, ?, ?, ?, ?, NULL)", receiptHash, issuanceHash, holder, origin, expiresAt);
+      if (room) {
+        this.sql.exec("INSERT OR REPLACE INTO room_home_routes VALUES (?, ?, ?, ?)", holder, issuanceHash, origin, room);
+      }
+    });
     return expiresAt;
+  }
+
+  roomHomeRoute(holder: string, origin: string, room: string): { invitation_active: boolean } | null {
+    if (this.roomIsOver(room) || "archived" in this.archivalOf(room)) return null;
+    const route = this.sql.exec(`SELECT EXISTS(
+        SELECT 1 FROM home_invite_receipts AS invite
+        WHERE invite.holder = route.holder AND invite.issuance_hash = route.issuance_hash
+          AND invite.origin = route.origin AND invite.expires_at > ?
+      ) AS invitation_active
+      FROM room_home_routes AS route
+      JOIN keys ON keys.label = route.holder AND keys.hash = route.issuance_hash
+      JOIN room_keys AS pass ON pass.label = route.holder AND pass.room = route.room
+      WHERE route.holder = ? AND route.origin = ? AND route.room = ?`, Date.now(), holder, origin, room).toArray()[0];
+    return route ? { invitation_active: route.invitation_active === 1 } : null;
   }
 
   private personHoldingKey(issuanceHash: string, holder: string): KeyFound | null {
@@ -1370,8 +1431,8 @@ export class Directory extends DurableObject {
 
   private bindHomeInviteReceipt(receiptHash: string, attemptHash: string): boolean {
     return this.sql.exec(
-      "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ?", attemptHash, receiptHash,
-    ).rowsWritten === 1;
+      "UPDATE OR IGNORE home_invite_receipts SET attempt_hash = ? WHERE receipt_hash = ? RETURNING receipt_hash", attemptHash, receiptHash,
+    ).toArray().length === 1;
   }
 
   private homeMember(holder: string): HomeMember {
@@ -1385,6 +1446,22 @@ export class Directory extends DurableObject {
       if (receipt.attempt_hash === attemptHash) return true;
       if (alreadyBound) return false;
       return this.bindHomeInviteReceipt(receiptHash, attemptHash);
+    });
+  }
+
+  roomFromHomeInvite(receiptHash: string, attemptHash: string, origin: string, alreadyBound: boolean): string | null {
+    return this.ctx.storage.transactionSync(() => {
+      const receipt: HomeInviteReceipt | undefined = this.sql.exec(
+        "SELECT issuance_hash, holder, attempt_hash FROM home_invite_receipts WHERE receipt_hash = ? AND origin = ? AND expires_at > ?",
+        receiptHash, origin, Date.now(),
+      ).toArray()[0];
+      if (!receipt || (receipt.attempt_hash !== null && receipt.attempt_hash !== attemptHash)) return null;
+      const current = this.checkKey(receipt.issuance_hash);
+      const room = current?.only;
+      if (!room || current.label !== receipt.holder || current.oauth ||
+          this.roomIsOver(room) || "archived" in this.archivalOf(room)) return null;
+      if (receipt.attempt_hash === attemptHash || (!alreadyBound && this.bindHomeInviteReceipt(receiptHash, attemptHash))) return room;
+      return null;
     });
   }
 
@@ -2003,6 +2080,7 @@ export class Directory extends DurableObject {
     if (linked) this.forgetSeatLink(linked);
     this.sql.exec("DELETE FROM oauth_codes WHERE label = ?", label);
     this.sql.exec("DELETE FROM home_account_links WHERE holder = ?", label);
+    this.sql.exec("DELETE FROM room_home_routes WHERE holder = ?", label);
     this.endAgentsUnderTheWingOf(label);
     this.rememberTheLabelOfAKeyStillHeld(label);
     return this.sql.exec("DELETE FROM keys WHERE label = ?", label).rowsWritten > 0;

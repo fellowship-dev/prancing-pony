@@ -17,11 +17,19 @@ export const touch = pointsByTouch();
 export const typed = signal("");
 export const focused = signal(false);
 let held: HTMLTextAreaElement | null = null;
+let draftCleared: (() => void) | undefined;
 
 export const holdBox = (box: HTMLTextAreaElement | null) => { held = box; };
 export const theBox = () => held;
 
-export const readBox = () => { if (held) typed.value = held.value; };
+export function readBox() {
+  if (!held) return;
+  typed.value = held.value;
+  if (held.value || !draftCleared) return;
+  const cleared = draftCleared;
+  draftCleared = undefined;
+  cleared();
+}
 
 export function grow() {
   if (!held) return;
@@ -30,7 +38,12 @@ export function grow() {
   held.style.height = Math.min(160, held.scrollHeight + 2) + "px";
 }
 
-export const focusBox = () => { if (held) held.focus(); };
+export function focusBox({ draftOnly = false, onDraftCleared }: { draftOnly?: boolean; onDraftCleared?: () => void } = {}) {
+  if (!held || (draftOnly && !held.value)) return false;
+  if (onDraftCleared) draftCleared = onDraftCleared;
+  held.focus();
+  return true;
+}
 
 export function putInBox(text: string) {
   if (!held) return;

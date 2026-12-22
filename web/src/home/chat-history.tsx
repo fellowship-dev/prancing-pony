@@ -8,8 +8,9 @@ export interface Line {
   body: string;
 }
 
-export function ChatHistory({ chat, readMessages, sendMessage }: {
+export function ChatHistory({ chat, speakerNames, readMessages, sendMessage }: {
   chat: HomeChat;
+  speakerNames?: ReadonlyMap<string, string>;
   readMessages(room: string, signal: AbortSignal): Promise<Line[]>;
   sendMessage: SendHomeMessage;
 }) {
@@ -32,7 +33,7 @@ export function ChatHistory({ chat, readMessages, sendMessage }: {
   return <section class="home-content" aria-label={chat.name}>
     {failed ? <p role="alert">This conversation couldn’t load. <button class="quiet" type="button" onClick={refresh}>Try again</button></p> : lines === null ? <p role="status">Loading conversation…</p>
       : lines.length === 0 ? <p>No messages yet.</p>
-      : <ol class="home-history">{lines.map(({ seq, nick, body }) => <li key={seq}><strong>{nick}</strong><p>{body}</p></li>)}</ol>}
+      : <ol class="home-history">{lines.map(({ seq, nick, body }) => <li key={seq}><strong>{speakerNames?.get(nick) ?? (/^(?:agent|home)-[a-f0-9]+$/.test(nick) ? "Participant" : nick)}</strong><p>{body}</p></li>)}</ol>}
     {!failed && lines !== null && <button type="button" class="quiet" onClick={refresh}>Refresh messages</button>}
     <MessageComposer id="home-chat-message" ready={true} showMessage={true}
       resolveChat={() => chat} sendMessage={sendMessage} onSent={refresh} />

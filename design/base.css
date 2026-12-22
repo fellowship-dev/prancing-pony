@@ -154,10 +154,3 @@ kbd,
     background: var(--accent-soft);
   }
 }
-
-@keyframes pony-rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-}

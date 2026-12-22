@@ -10,6 +10,6 @@ export const mock = installMock({
   onPage: () => true,
   // Around the note and the earlier lines, not part of them. The phone version's steps
   // go through the whole page, so there nothing is around.
-  get chrome() { return store.phone ? null : '#inns, #rooms .row:not(#noteBtn), main > .head, #composer, #people, #log .msg, #replying, #pill, #suggest, #picker'; },
+  get chrome() { return store.phone || store.home ? null : '#inns, #rooms .row:not(#noteBtn), main > .head, #composer, #people, #log .msg, #replying, #pill, #suggest, #picker'; },
 });
-openInn(mock);
+if (!store.home) openInn(mock);

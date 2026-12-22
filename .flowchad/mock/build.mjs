@@ -45,13 +45,30 @@ const asServed = {
   setup(b) {
     b.onResolve({ filter: /^pony:page$/ }, () => ({ path: 'docs/index.html', namespace: 'page' }));
     b.onLoad({ filter: /.*/, namespace: 'page' }, () => ({ contents: script, loader: 'js', resolveDir: root }));
+    b.onResolve({ filter: /^pony:runtime-marks$/ }, () => ({ path: 'runtime-marks', namespace: 'runtime-marks' }));
+    b.onLoad({ filter: /.*/, namespace: 'runtime-marks' }, () => {
+      const dir = path.join(root, 'connector/assets/runtime-marks');
+      const images = fs.existsSync(dir) ? fs.readdirSync(dir).filter((file) => file.endsWith('.png')) : [];
+      const marks = Object.fromEntries(images.map((file) => [
+        '/app/runtime-marks/' + file,
+        'data:image/png;base64,' + fs.readFileSync(path.join(dir, file), 'base64'),
+      ]));
+      return { contents: 'export default ' + JSON.stringify(marks), loader: 'js' };
+    });
+    b.onResolve({ filter: /^pony:(home|account-mark|custom-runtime)$/ }, ({ path: name }) => ({
+      path: path.join(root, {
+        'pony:home': 'web/src/home/landing.tsx',
+        'pony:account-mark': 'docs/pony-horseshoe.svg',
+        'pony:custom-runtime': 'connector/assets/custom-runtime.webp',
+      }[name]),
+    }));
     b.onResolve({ filter: /^(\/app\/|@?preact(\/|$))/ }, ({ path: name }) => { const file = served(imports[name] || name); return file ? { path: file } : null; });
   },
 };
 fs.rmSync(out, { recursive: true, force: true });
 const { metafile } = await build({
   entryPoints: [{ in: path.join(here, 'entry.js'), out: 'app' }, { in: path.join(root, 'web/css/page.css'), out: 'app' }],
-  bundle: true, format: 'iife', jsx: 'automatic', jsxImportSource: 'preact', loader: { '.woff2': 'dataurl' },
+  bundle: true, format: 'iife', jsx: 'automatic', jsxImportSource: 'preact', loader: { '.woff2': 'dataurl', '.svg': 'dataurl', '.webp': 'dataurl' },
   plugins: [asServed], outdir: out, absWorkingDir: root, metafile: true, logLevel: 'warning',
 });
 fs.writeFileSync(path.join(out, 'app.html'), page);

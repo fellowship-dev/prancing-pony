@@ -668,6 +668,7 @@ test("verified Home consent links an existing connector without sharing its team
   const { start, finish } = sharedApproval(east, west, fixture);
   const first = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-first" });
   const second = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-second" });
+  const standalone = await finish(await start("west"), { invitation: (await west.invitation()).code, name: "team-standalone" });
   const letters = [];
   const home = makeEnv({
     HOME_ENABLED: "true", HOME_STORAGE: "true", HOME_ORIGIN: APP, HOME_ACCOUNT_KEY: "56".repeat(32),
@@ -698,6 +699,10 @@ test("verified Home consent links an existing connector without sharing its team
   const alice = await signIn("alice@example.test");
   const bob = await signIn("bob@example.test");
   const combined = (session, app) => session + "; " + app.cookie;
+  const standalonePage = await fixture.call("/workspaces?installation=" + standalone.installation, { cookie: standalone.cookie });
+  assert.equal(standalonePage.status, 200);
+  assert.match(await standalonePage.text(), /team-standalone/);
+  assert.deepEqual(JSON.parse(output(await fixture.tool(standalone.token, "list_workspaces"))).workspaces.map(({ id }) => id), ["west"]);
   const prepare = (session, app, name) => post(combined(session, app), "agents/prepare", {
     installation: app.installation, name, runtime: "other",
   });
@@ -733,6 +738,50 @@ test("verified Home consent links an existing connector without sharing its team
   assert.equal(identity.nick, agent.id);
   assert.equal((await list(alice))[0].grants[0].status, "connected");
   assert.equal((await list(alice))[0].firstReplyAt, null);
+
+  await t.test("a temporary Home ownership RPC failure preserves grants and refuses browser access", async () => {
+    const manager = "/workspaces?installation=" + first.installation;
+    const listed = async (app) => JSON.parse(output(await fixture.tool(app.token, "list_workspaces"))).workspaces;
+    const before = await Promise.all([listed(first), listed(standalone)]);
+    const add = await fixture.browserPost("/workspaces/connect", combined(alice, first), {
+      installation: first.installation, workspace: "east",
+    });
+    assert.equal(add.status, 303);
+    const state = new URL(add.headers.get("location")).searchParams.get("state");
+    const cancellation = "/workspaces/callback?" + new URLSearchParams({ state, iss: EAST, error: "access_denied" });
+    const ownership = t.mock.method(fixture.env.HOME_BROWSER, "workspaceInstallationOwners", async () => {
+      throw new Error("synthetic ownership service unavailable");
+    });
+    try {
+      for (const [cookie, app] of [[combined(alice, first), first], [combined(bob, first), first], [standalone.cookie, standalone]]) {
+        for (const path of ["/workspaces", "/workspaces?installation=" + app.installation]) {
+          const response = await fixture.call(path, { cookie });
+          assert.equal(response.status, 503);
+          const page = await response.text();
+          assert.doesNotMatch(page, /team-first|team-standalone|synthetic ownership service unavailable/);
+        }
+        for (const [action, workspace] of [["connect", "east"], ["revoke", "west"]]) {
+          assert.equal((await fixture.browserPost("/workspaces/" + action, cookie, {
+            installation: app.installation, workspace,
+          })).status, 503);
+        }
+      }
+      assert.equal((await fixture.call(cancellation, { cookie: combined(alice, first) })).status, 503);
+      assert.deepEqual(await Promise.all([listed(first), listed(standalone)]), before);
+    } finally {
+      ownership.mock.restore();
+    }
+    assert.equal((await fixture.call(manager, { cookie: combined(bob, first) })).status, 404);
+    assert.equal((await fixture.call(cancellation, { cookie: combined(bob, first) })).status, 400);
+    assert.equal((await fixture.call(cancellation, { cookie: combined(alice, first) })).status, 303);
+    assert.match(await (await fixture.call(manager, { cookie: combined(alice, first) })).text(), /team-first/);
+    assert.match(await (await fixture.call("/workspaces?installation=" + standalone.installation, { cookie: standalone.cookie })).text(), /team-standalone/);
+    assert.deepEqual(await Promise.all([listed(first), listed(standalone)]), before);
+    assert.equal((await fixture.browserPost("/workspaces/revoke", standalone.cookie, {
+      installation: standalone.installation, workspace: "west",
+    })).status, 303);
+    assert.deepEqual(await listed(standalone), []);
+  });
 
   assert.equal((await approveHome(alice, second, await attemptOf(await prepare(alice, second, "Second")))).status, 200);
   const other = (await list(alice)).find(({ id }) => id !== agent.id);
@@ -783,7 +832,7 @@ test("verified Home consent links an existing connector without sharing its team
   assert.equal(JSON.parse(output(await fixture.tool(first.token, "hello", { workspace: "home" }))).nick, agent.id);
   home.DIRECTORY.wakesAs(home.DIRECTORY.get("directory").constructor);
   assert.match(output(await fixture.tool(first.token, "read", { workspace: "home", room })), /Private reply/);
-  assert.equal((await fixture.browserPost("/workspaces/revoke", first.cookie, {
+  assert.equal((await fixture.browserPost("/workspaces/revoke", combined(alice, first), {
     installation: first.installation, workspace: "west",
   })).status, 303);
   assert.equal((await fixture.tool(first.token, "hello", { workspace: "west" })).isError, true);

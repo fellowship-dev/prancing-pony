@@ -1,0 +1,149 @@
+name: staging room handoff
+
+on:
+  pull_request:
+    paths: [.github/workflows/room-handoff.yml, src/**, connector/**, home/**, docs/**, web/**, test/**, wrangler.jsonc]
+
+permissions:
+  contents: read
+
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The old room route fails and the fixed route and standard control pass
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/pre-room" 7cb799f64bccbc3dddd9881d29799568c16f7597
+          cp test/home-invite-continuation.test.mjs "$RUNNER_TEMP/pre-room/test/"
+          cd "$RUNNER_TEMP/pre-room"
+          if node --import ./test/register.mjs --test --test-name-pattern 'staging binds a room pass' test/home-invite-continuation.test.mjs > "$RUNNER_TEMP/old.log" 2>&1; then
+            cat "$RUNNER_TEMP/old.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/old.log"
+          grep -F "+ undefined" "$RUNNER_TEMP/old.log"
+          grep -F -- "- 'review'" "$RUNNER_TEMP/old.log"
+          cd "$GITHUB_WORKSPACE"
+          node --import ./test/register.mjs --test test/home-invite-continuation.test.mjs test/owner-workspace-review.test.mjs
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - width: 360
+            build: fixed
+          - width: 390
+            build: fixed
+          - width: 1280
+            build: fixed
+          - width: 390
+            build: legacy
+          - width: 390
+            build: expired-legacy
+          - width: 390
+            build: help-legacy
+          - width: 390
+            build: help-cached
+          - width: 390
+            build: refresh-legacy
+          - width: 360
+            build: draft-legacy
+          - width: 390
+            build: draft-legacy
+          - width: 1280
+            build: draft-legacy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the browser source
+        env:
+          PONY_ROOM_BUILD: ${{ matrix.build }}
+        run: |
+          source="$GITHUB_WORKSPACE"
+          case "$PONY_ROOM_BUILD" in
+            legacy) revision=4f87c1b71b8f108d58b8f2c1d746994f70c41923 ;;
+            expired-legacy) revision=02d86897b08a91e0fc0dad65160b788ed335cc6b ;;
+            draft-legacy) revision=fc57df79a5b4d22f97a9743f19cc7c8b24d80877 ;;
+            help-legacy) revision=f32a3ffd44ff8ba07068a1edf9006fc8472dbdee ;;
+            refresh-legacy) revision=9f0a70c1285f02127032a3e32c6205e4006292aa ;;
+          esac
+          if [ -n "${revision:-}" ]; then
+            source="$RUNNER_TEMP/legacy-walk"
+            git worktree add --detach "$source" "$revision"
+            cp test/walk-room-handoff-package.mjs "$source/test/"
+          fi
+          echo "PONY_ROOM_SOURCE=$source" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+        working-directory: ${{ env.PONY_ROOM_SOURCE }}
+      - name: Package the inn Worker with its matching page assets
+        working-directory: ${{ env.PONY_ROOM_SOURCE }}
+        run: |
+          npm run build:home
+          mkdir -p "$RUNNER_TEMP/inn-package"
+          npx --no-install wrangler deploy --config wrangler.jsonc --dry-run --outdir "$RUNNER_TEMP/inn-output"
+          cp "$RUNNER_TEMP/inn-output/index.js" "$RUNNER_TEMP/inn-output/"*-authorize.html "$RUNNER_TEMP/inn-package/"
+          cp -a site "$RUNNER_TEMP/inn-package/site"
+          node --input-type=module - "$RUNNER_TEMP/inn-package" <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { join } from "node:path";
+          const packageDir = process.argv[2];
+          const worker = readFileSync(join(packageDir, "index.js"), "utf8");
+          const module = worker.match(/from ["']\.\/([a-zA-Z0-9_-]+-authorize\.html)["']/)?.[1];
+          assert.ok(module, "The packaged Worker must import its emitted authorization module.");
+          assert.match(readFileSync(join(packageDir, module), "utf8"), /id="approve"/);
+          JS
+          test -s "$RUNNER_TEMP/inn-package/index.js"
+          test -s "$RUNNER_TEMP/inn-package/site/index.html"
+          test -s "$RUNNER_TEMP/inn-package/site/app/main.js"
+          git rev-parse HEAD > "$RUNNER_TEMP/inn-package/source-sha"
+      - name: Replay Home return and reopen in the packaged room
+        working-directory: ${{ env.PONY_ROOM_SOURCE }}
+        env:
+          PONY_ROOM_BUILD: ${{ matrix.build }}
+          PONY_ROOM_OUT: ${{ github.workspace }}/room-handoff-evidence
+          PONY_ROOM_PACKAGE: ${{ runner.temp }}/inn-package
+          PONY_ROOM_WIDTH: ${{ matrix.width }}
+        run: |
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox "$@"\n' > chrome-here
+          chmod +x chrome-here
+          CHROME="$PWD/chrome-here" node --import ./test/register.mjs test/walk-room-handoff-package.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-handoff-${{ matrix.build }}-${{ matrix.width }}
+          path: |
+            room-handoff-evidence
+            ${{ runner.temp }}/inn-package/source-sha
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.width == 390 && matrix.build == 'fixed'
+        with:
+          name: staging-inn-browser-package
+          path: ${{ runner.temp }}/inn-package
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        if: matrix.width == 390 && matrix.build == 'fixed'
+        with:
+          name: staging-inn-browser-package
+          path: ${{ runner.temp }}/inn-package-readback
+      - name: Verify the uploaded inn package matches the browser-tested package
+        if: matrix.width == 390 && matrix.build == 'fixed'
+        run: diff -qr "$RUNNER_TEMP/inn-package" "$RUNNER_TEMP/inn-package-readback"

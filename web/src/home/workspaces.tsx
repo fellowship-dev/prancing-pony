@@ -57,6 +57,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   const [removing, setRemoving] = useState<string | null>(null);
   const [unreached, setUnreached] = useState(false);
   const [focus, setFocus] = useState<"" | "said" | "page" | "removal" | "row">("");
+  const listLoad = useRef<AbortController>(null);
   const question = useRef<HTMLHeadingElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
   const removal = useRef<HTMLParagraphElement>(null);
@@ -65,6 +66,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
 
   useEffect(() => {
     const load = new AbortController();
+    listLoad.current = load;
     setListFailed(false);
     void homeRequest<{ workspaces: KeptWorkspace[] }>(path, load.signal).then(({ workspaces }) => {
       if (!load.signal.aborted) setKept(Array.isArray(workspaces) ? workspaces : []);
@@ -150,6 +152,8 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
   const remove = (row: KeptWorkspace, anyway = false) => act(anyway ? "anyway" : "remove", async () => {
     const answer = await homeRequest<{ removed: boolean; pending?: boolean; reason?: string }>(path + "/remove", undefined,
       { workspace: row.workspace, holder: row.holder, ...(anyway ? { anyway: true } : {}) });
+    listLoad.current?.abort();
+    setKept((previous) => previous.filter((one) => rowKey(one) !== rowKey(row)));
     setRemoving(null);
     setUnreached(false);
     setNotice(answer.reason === "gone" ? row.name + " is no longer available here, so it has been removed from your account."
@@ -189,7 +193,7 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
       <p>You are <strong>{offer.workspace.as}</strong> in {offer.workspace.name}. It will be listed on this account{handle ? <>, <strong>@{handle}</strong></> : null}.</p>
       <p class="account-workspace-note">Nothing else changes. No agent joins, and you stay a member either way.</p>
       <div class="account-workspace-actions">
-        <WaitButton says={"Add " + offer.workspace.name + " to my account"} look="primary" waiting={doing === "add"} blocked={busy} onPress={() => void add()} />
+        <WaitButton says={"Add " + offer.workspace.name + " to my account"} kind="primary" wide waiting={doing === "add"} blocked={busy} onPress={() => void add()} />
         <button type="button" class="quiet" disabled={busy} onClick={close}>Don’t add it</button>
       </div>
     </div>}
@@ -204,8 +208,8 @@ export function AccountWorkspaces({ handle, listed = true }: { handle?: string |
           : <>{row.status === "unavailable" ? "We couldn’t check this workspace right now. " : ""}You joined <strong>{row.name}</strong> as <strong>{row.as}</strong>.</>}</p>
         {removing === rowKey(row) ? <div class="account-workspace-actions">
           <p ref={removal} tabIndex={-1}>Remove {row.name} from your account?{row.status === "left" ? "" : " You stay a member there. Adding it back needs a new invitation."}</p>
-          <WaitButton says={unreached ? "Try removing " + row.name + " again" : "Remove " + row.name} look="quiet" waiting={doing === "remove"} blocked={busy} onPress={() => void remove(row)} />
-          {unreached && <WaitButton says="Remove from my account anyway" look="quiet" waiting={doing === "anyway"} blocked={busy} onPress={() => void remove(row, true)} />}
+          <WaitButton says={unreached ? "Try removing " + row.name + " again" : "Remove " + row.name} kind="ghost" waiting={doing === "remove"} blocked={busy} onPress={() => void remove(row)} />
+          {unreached && <WaitButton says="Remove from my account anyway" kind="ghost" waiting={doing === "anyway"} blocked={busy} onPress={() => void remove(row, true)} />}
           <button type="button" class="quiet" disabled={busy} onClick={() => { setRemoving(null); setUnreached(false); setProblem(""); setFocus("row"); }}>Keep it</button>
           {unreached && <p class="account-workspace-note">Removing it anyway takes it off your account now. The workspace is told as soon as it can be reached.</p>}
         </div> : <div class="account-workspace-actions">
