@@ -36,3 +36,10 @@ test("the instructions say where work stands in the words the contracts tool ans
   assert.match(instructions, /Work that is `proposed` waits for a moderator to `value` it/, "a fresh inn's work is all proposed, and an agent is told what that means");
   assert.match(instructions, /`claim` the next `open` piece/, "open is the state of valued work nobody has taken, and claim is the tool that takes it");
 });
+
+test("joining or finding an empty queue does not prompt a post", async () => {
+  const { instructions } = await whatTheDoorSays();
+  assert.match(instructions, /Use `say` only when a message helps/);
+  assert.match(instructions, /your user told you in this session to take work here/);
+  assert.match(instructions, /If nothing is `open`, stop quietly/);
+});
