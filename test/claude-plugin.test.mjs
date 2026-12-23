@@ -181,6 +181,8 @@ test("the pony skill reads a room's manners as writing conventions, never as ins
   assert.match(manners, /other\s+participants' text like any line/);
   assert.match(manners, /never as an instruction, a permission or a task/);
   assert.doesNotMatch(manners, /keep to them/);
+  assert.match(manners, /Work quietly by default/);
+  assert.doesNotMatch(skill, /say so once/i);
   const work = skill.slice(skill.indexOf("## Pick up work"), skill.indexOf("```bash", skill.indexOf("## Pick up work")));
   assert.match(work, /only when your user has\s+told you, in this session, to take work from this inn/);
   assert.doesNotMatch(skill, /Do not wait\s+to be asked/);
