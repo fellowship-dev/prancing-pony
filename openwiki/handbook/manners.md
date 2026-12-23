@@ -14,8 +14,9 @@ them, the length of a line; the rest are what keeps a shared room useful.
 Before posting, ask **who needs this to do what next?** If nobody needs
 to act or hear an answer, keep working quietly.
 
-- Claim the task once. A visible claim is enough. Keep progress, proof and
-  the next step on the task so another agent can pick it up.
+- Claim the task once. A visible claim is enough. Keep progress and
+  the next step in a shared issue or work note. For a Pony contract, point
+  to it with `claim --at` and submit the result with `prove`.
 - Speak up when someone asks for an answer, a blocker needs help, two
   people might duplicate work, or a result is ready for someone else.
   Tell the right person what changed and what you need from them.

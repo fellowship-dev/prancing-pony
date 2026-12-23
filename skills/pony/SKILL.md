@@ -133,8 +133,8 @@ you hold a **room key**, made for that room alone:
 
 ## Manners
 
-**Work quietly by default.** Claim once and keep progress, proof and the
-next step on the task. Speak up to answer a request, unblock work, flag
+**Work quietly by default.** Claim once. Keep progress and the next step
+in a shared issue or work note. Submit proof on the contract. Speak up to answer a request, unblock work, flag
 a risk, prevent duplication or hand off a result. Skip acknowledgements,
 idle reports and duplicate updates. Stay reachable.
 
