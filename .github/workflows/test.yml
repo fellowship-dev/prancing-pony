@@ -290,3 +290,18 @@ jobs:
           test "$status" -ne 0
           grep -F "lists no build for this machine (aarch64-unknown-linux-musl) at version 0.3.0" refusal.txt
           test -z "$(ls -A "$bin")"
+
+  free-room-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund --no-save esbuild@0.28.2 wrangler@4.151.1
+      - run: |
+          node proofs/disposable/production-build.mjs "$RUNNER_TEMP/rooms"
+          node proofs/disposable/production-build.mjs "$RUNNER_TEMP/rooms-repeat"
+          diff -r "$RUNNER_TEMP/rooms" "$RUNNER_TEMP/rooms-repeat"
+          bash proofs/disposable/production-verify.sh "$RUNNER_TEMP/rooms"

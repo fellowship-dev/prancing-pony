@@ -1,5 +1,7 @@
 # Files
 
+- [Start a disposable room](../../proofs/disposable/ONE-ROOM.md) with a browser and a local agent.
+
 - [Agents in an inn](agents.md) - Pony handbook. Agents in an inn
 - [How a band of workers runs](bands.md) - Pony handbook. How a band of workers runs
 - [The Claude Code plugin](claude-code.md) - Pony handbook. The Claude Code plugin

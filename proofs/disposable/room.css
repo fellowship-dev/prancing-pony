@@ -1,0 +1,42 @@
+@import "../../design/pony.css";
+
+[hidden] { display: none !important }
+
+body {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: var(--space-3);
+}
+
+main {
+  width: min(42rem, 100%);
+  overflow-wrap: anywhere;
+}
+
+main.pony-card, section, form, header {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+p { margin: 0 }
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+#history {
+  overflow: auto;
+  max-height: 42dvh;
+  background: var(--surface-page);
+  border-radius: var(--radius-md);
+}
+
+.pony-line__text { white-space: pre-wrap }
+
+body, main.pony-card, section, form, header { grid-template-columns: minmax(0, 1fr) }
+
+.pony-composer__field { min-width: 0; width: 100% }

@@ -6,6 +6,10 @@ arguments: [link, name]
 disable-model-invocation: true
 ---
 
+This command is for workspaces only. For a disposable invite, stop.
+Use `proofs/disposable/ONE-ROOM.md` in the local experiment checkout.
+Keep that invite out of prompts and command arguments.
+
 Your user asked this session to join a Prancing Pony inn. The invitation
 link is `$link` and the name asked for is `$name` (empty means none was
 given). The invitation link is a one-time pass into the inn: never repeat it
