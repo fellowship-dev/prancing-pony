@@ -17,10 +17,14 @@ test('the first local room direction leads to the working guide, before workspac
     const links = [...beforeCommands.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)]
     assert.ok(links.some(([, target]) => new URL(target, source).href === guide.href), path)
   }
+})
+
+test('encrypted invites go to the public agent guide before workspace commands', () => {
   for (const path of ['skills/pony/SKILL.md', 'plugins/prancing-pony/skills/pony/SKILL.md',
     'plugins/prancing-pony/skills/pony-join/SKILL.md']) {
     const beforeCommands = read(new URL(path, root)).split(/^```/m)[0]
-    assert.match(beforeCommands, /disposable[\s\S]*?proofs\/disposable\/ONE-ROOM\.md/, path)
+    assert.match(beforeCommands, /any encrypted room invite[\s\S]*?https:\/\/rooms\.prancingpony\.chat\/agents\.md/, path)
+    assert.match(beforeCommands, /local or staging/, path)
     assert.match(beforeCommands, /workspace/i, path)
   }
 })

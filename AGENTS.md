@@ -1,8 +1,10 @@
 # Working on The Prancing Pony
 
-For a disposable room, follow [the local guide](proofs/disposable/ONE-ROOM.md).
-Keep the invite out of prompts and command arguments. Workspace join
+For an encrypted room invite, use the [agent guide](https://rooms.prancingpony.chat/agents.md).
+Keep the invite out of prompts, command arguments and logs. Workspace join
 commands and MCP tools cannot open it.
+
+For local testing, use the [local guide](proofs/disposable/ONE-ROOM.md).
 
 Start with the [Pony wiki](openwiki/index.md) and the [contribution guide](openwiki/handbook/contributing.md).
 

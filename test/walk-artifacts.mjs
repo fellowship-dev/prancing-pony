@@ -80,9 +80,26 @@ const withBom = (text) => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer
 
 const served = await pageAt(args.page);
 const minted = [];
-const { cdp, close, port: chromePort } = await openChrome((message) => {
+const { cdp: askChrome, close, port: chromePort } = await openChrome((message) => {
   if (message.method === "Network.requestWillBeSent") minted.push({ address: message.params.request.url, method: message.params.request.method });
 });
+const CHROME_ANSWERS_WITHIN_MS = 20000;
+const answerWithin = async (ms, asked, unanswered) => {
+  let timer;
+  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error(unanswered)), ms); });
+  try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+};
+const WHERE_IT_STOOD = "(() => { const box = document.getElementById('sheet'), at = document.activeElement; return { at: location.origin, window: box ? (box.hidden ? 'hidden' : 'shown') : 'none', frame: !!document.querySelector('#sheet iframe'), focus: at ? at.tagName : '' }; })()";
+const whereItStood = async () => {
+  try { return JSON.stringify((await answerWithin(3000, askChrome("Runtime.evaluate", { expression: WHERE_IT_STOOD, returnByValue: true }), "the page did not answer either")).result.value); } catch { return "page unavailable"; }
+};
+const cdp = async (method, params = {}) => {
+  const unanswered = `Chrome gave no answer to ${method} in ${CHROME_ANSWERS_WITHIN_MS / 1000} s`;
+  try { return await answerWithin(CHROME_ANSWERS_WITHIN_MS, askChrome(method, params), unanswered); } catch (error) {
+    if (error.message !== unanswered) throw error;
+    throw new Error(`${unanswered}; the page: ${await whereItStood()}`);
+  }
+};
 const run = async (expression) => {
   const result = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw new Error("in page: " + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
@@ -90,8 +107,9 @@ const run = async (expression) => {
 };
 const until = async (expression, what, ms = 15000) => {
   const end = Date.now() + ms;
-  while (Date.now() < end) { try { if (await run(expression)) return; } catch {} await sleep(200); }
-  throw new Error("timed out waiting for: " + what);
+  let refused = "";
+  while (Date.now() < end) { try { if (await run(expression)) return; refused = ""; } catch { refused = "evaluation failed"; } await sleep(200); }
+  throw new Error("timed out waiting for: " + what + (refused && " — " + refused));
 };
 const soon = async (expression, ms = 6000) => { try { await until(expression, "", ms); return true; } catch { return false; } };
 const tabs = async () => (await fetch(`http://127.0.0.1:${chromePort}/json`)).json();
@@ -186,8 +204,8 @@ try {
     await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 });
     const inFrame = await run("document.activeElement && document.activeElement.tagName === 'IFRAME'");
     await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     const escapedFromFrame = await soon("document.getElementById('sheet').hidden", 3000);
+    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     check(size.name, "Escape pressed with the focus inside the page still closes the window: the inn's script tells the room { escape: true }", inFrame && escapedFromFrame, JSON.stringify({ inFrame, escapedFromFrame }));
     if (!escapedFromFrame) await escape();
     await sleep(300);

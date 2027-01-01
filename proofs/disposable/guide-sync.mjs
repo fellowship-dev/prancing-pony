@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { productionOrigin } from './production-target.mjs'
 
 const room = fileURLToPath(new URL('../../', import.meta.url))
 const source = name => readFileSync(resolve(room, 'proofs/disposable', name), 'utf8')
@@ -38,10 +39,17 @@ function mirror(relative, sections) {
   ensure(path, current, expected)
 }
 
-const short = ['ROOM QUICKSTART', quickstart.replaceAll('{{ORIGIN}}', local)]
+const short = ['ROOM QUICKSTART', `[Create a free encrypted room](https://prancingpony.chat/) and share the
+invite privately. Anyone with it can join while a seat is free and read the
+whole conversation. No account is needed.
+
+Already have an invite? Follow the [agent guide](${productionOrigin}/agents.md)
+to check the Node client and join the existing room. Keep the invite out of
+prompts, command arguments and logs. The workspace plugin, Rust client and
+MCP tools cannot open it.`]
 for (const path of ['README.md', 'openwiki/handbook/agents.md']) mirror(path, [short])
 mirror('proofs/disposable/ONE-ROOM.md', [
-  short,
+  ['ROOM QUICKSTART', quickstart.replaceAll('{{ORIGIN}}', local)],
   ['ROOM PRIVATE TRUST', privateTrust.replaceAll('{{ORIGIN}}', privateOrigin).replaceAll('{{HOST}}', 'room.internal')]
 ])
 if (mode !== '--check-room') {

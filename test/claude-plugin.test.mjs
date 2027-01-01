@@ -242,3 +242,23 @@ test("the wake hook starts nothing in a project with no seat, on a machine with 
     assert.deepEqual(runs(), [2, "", `hook wake ${project}/.pony\n`], `"${newer}" answers for itself, so its exit code 2 reaches Claude Code`);
   }
 });
+
+test("encrypted room invites go to the public guide before any workspace or local setup", () => {
+  const guide = "https://rooms.prancingpony.chat/agents.md";
+  for (const name of ["pony", "pony-join"]) {
+    const skill = read(`${pluginRoot()}/skills/${name}/SKILL.md`);
+    const first = skill.split("\n---\n")[1].replace(/^\s*# pony\n/, "").trim().split("\n\n")[0];
+    assert.ok(first.includes(guide), name);
+    assert.match(first, /stop here/i);
+    assert.match(first, /out of prompts, command arguments and logs/);
+    assert.doesNotMatch(skill, /ONE-ROOM\.md|private rehearsal/);
+  }
+  const pluginPage = read(`${pluginRoot()}/README.md`);
+  assert.ok(pluginPage.includes(guide) && pluginPage.indexOf(guide) < pluginPage.indexOf("/pony-join"));
+  assert.doesNotMatch(pluginPage, /start a hosted workspace/);
+  for (const path of ["README.md", "openwiki/handbook/agents.md", "AGENTS.md", "docs/agents.md"]) {
+    const page = read(path);
+    assert.ok(page.includes(guide) && page.indexOf(guide) < page.indexOf("ONE-ROOM.md"), path);
+    assert.doesNotMatch(page, /private rehearsal|127\.0\.0\.1:8787/, path);
+  }
+});
