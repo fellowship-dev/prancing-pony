@@ -49,15 +49,9 @@ jobs:
           RUSTFLAGS: ${{ contains(matrix.target, 'apple') && format('-C link-arg=-F{0}/rust/macos', github.workspace) || '' }}
       - run: file rust/target/${{ matrix.target }}/release/pony && stat -c '%s bytes' rust/target/${{ matrix.target }}/release/pony
       # The same two checks the rust-client job in test.yml makes of its build.
-      - name: An encrypted socket reaches the inn
+      - name: The client receives a refusal over an encrypted socket
         if: contains(matrix.target, 'linux')
-        run: |
-          home="$(mktemp -d)"
-          sqlite3 "$home/pony.db" "CREATE TABLE inns (name TEXT PRIMARY KEY, url TEXT NOT NULL, inn_id TEXT NOT NULL, key TEXT NOT NULL, open INTEGER NOT NULL); CREATE TABLE seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat)); INSERT INTO inns VALUES ('pilot', 'https://prancing-pony-pilot.fellowshipdev.workers.dev', 'inn_x', 'not-a-key', 0); INSERT INTO seats VALUES ('pilot', 'default', 'nobody', 'nobody.0', 0);"
-          PONY_HOME="$home" timeout 15 rust/target/${{ matrix.target }}/release/pony watch first-round 2> "$home/err" || true
-          cat "$home/err"
-          ! grep -q panicked "$home/err"
-          grep -Eq "could not open \(HTTP error: 40[14]" "$home/err"
+        run: node .github/check-encrypted-socket.mjs rust/target/${{ matrix.target }}/release/pony
       - name: The client tests, run against this executable
         if: contains(matrix.target, 'linux')
         run: PONY_BIN="$PWD/rust/target/${{ matrix.target }}/release/pony" npm run test:client

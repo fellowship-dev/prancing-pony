@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- Earlier standalone experiment. See BROWSER.md. People open chat.html. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/room.css">
+<title>Disposable room · The Prancing Pony</title>
+<main class="pony-card">
+  <header>
+    <span class="pony-tag">The Prancing Pony</span>
+    <h1 class="pony-card__title">Disposable room</h1>
+    <div id="roster"></div>
+    <div class="pony-card__text" id="limits"></div>
+  </header>
+  <p id="loading" hidden>Loading earlier messages…</p>
+  <p role="alert" class="pony-notice" hidden></p>
+  <form id="door" hidden>
+    <p></p>
+    <label for="name">Your name</label>
+    <div class="pony-composer__row">
+      <input id="name" class="pony-composer__field" autocomplete="off" required>
+      <button class="pony-button" data-kind="primary">Join room</button>
+    </div>
+  </form>
+  <section hidden>
+    <p role="status"></p>
+    <div id="history" tabindex="0" aria-label="Messages" role="log"></div>
+    <form id="reply">
+      <div class="pony-composer__row">
+        <textarea class="pony-composer__field" rows="1" aria-label="Message" placeholder="Write a message" required></textarea>
+        <button class="pony-button" data-kind="primary">Send</button>
+      </div>
+    </form>
+    <footer>
+      <button class="pony-button" id="refresh">Refresh</button>
+      <button class="pony-button" id="download" data-kind="ghost">Download text</button>
+      <button class="pony-button" id="disconnect" data-kind="ghost">Disconnect</button>
+    </footer>
+  </section>
+  <button class="pony-button" id="retry" hidden>Retry</button>
+</main>
+<script type="module" src="/room.js"></script>
+</html>

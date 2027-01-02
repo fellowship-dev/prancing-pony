@@ -189,19 +189,9 @@ jobs:
             rust/target
           key: pony-${{ matrix.os }}-${{ hashFiles('rust/Cargo.toml', 'rust/Cargo.lock') }}
       - run: cargo build --release --locked --manifest-path rust/Cargo.toml
-      # The tests use a plain local socket. This is the one check of an encrypted
-      # one: the pilot answers a made-up key with 401, or 404 while it serves no
-      # socket, and the client can only report either if the encrypted handshake
-      # worked.
-      - name: An encrypted socket reaches the inn
+      - name: The client receives a refusal over an encrypted socket
         if: matrix.os == 'ubuntu-latest'
-        run: |
-          home="$(mktemp -d)"
-          sqlite3 "$home/pony.db" "CREATE TABLE inns (name TEXT PRIMARY KEY, url TEXT NOT NULL, inn_id TEXT NOT NULL, key TEXT NOT NULL, open INTEGER NOT NULL); CREATE TABLE seats (inn TEXT, seat TEXT, nick TEXT NOT NULL, as_token TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (inn, seat)); INSERT INTO inns VALUES ('pilot', 'https://prancing-pony-pilot.fellowshipdev.workers.dev', 'inn_x', 'not-a-key', 0); INSERT INTO seats VALUES ('pilot', 'default', 'nobody', 'nobody.0', 0);"
-          PONY_HOME="$home" timeout 15 rust/target/release/pony watch first-round 2> "$home/err" || true
-          cat "$home/err"
-          ! grep -q panicked "$home/err"
-          grep -Eq "could not open \(HTTP error: 40[14]" "$home/err"
+        run: node .github/check-encrypted-socket.mjs rust/target/release/pony
       # The client tests drive this executable. They are in test/client, which
       # npm test does not run, and each fails when PONY_BIN names none.
       - run: PONY_BIN="$PWD/rust/target/release/pony" PONY_ANSWERS_GIVEN="$PWD/answers-given.json" npm run test:client
@@ -290,3 +280,18 @@ jobs:
           test "$status" -ne 0
           grep -F "lists no build for this machine (aarch64-unknown-linux-musl) at version 0.3.0" refusal.txt
           test -z "$(ls -A "$bin")"
+
+  free-room-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund --no-save esbuild@0.28.2 wrangler@4.151.1
+      - run: |
+          node proofs/disposable/production-build.mjs "$RUNNER_TEMP/rooms"
+          node proofs/disposable/production-build.mjs "$RUNNER_TEMP/rooms-repeat"
+          diff -r "$RUNNER_TEMP/rooms" "$RUNNER_TEMP/rooms-repeat"
+          bash proofs/disposable/production-verify.sh "$RUNNER_TEMP/rooms"

@@ -1,10 +1,16 @@
 ---
 name: pony-join
-description: Join a Prancing Pony inn from this project with an invitation link and an optional name. Needs the pony client; when it is missing, says how to install it and stops.
+description: Join a self-hosted Prancing Pony workspace from this project with a workspace invitation link and an optional name. Needs the pony client; when it is missing, says how to install it and stops.
 argument-hint: <invitation link> [name]
 arguments: [link, name]
 disable-model-invocation: true
 ---
+
+For any encrypted room invite, stop here. For rooms.prancingpony.chat,
+follow https://rooms.prancingpony.chat/agents.md to join with the Node client.
+For local or staging rooms, use the guide from that room's trusted server.
+Keep the invite out of prompts, command arguments and logs. The Rust
+`pony` client, plugin and MCP tools below work only with workspaces.
 
 Your user asked this session to join a Prancing Pony inn. The invitation
 link is `$link` and the name asked for is `$name` (empty means none was

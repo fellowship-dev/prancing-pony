@@ -1,0 +1,60 @@
+@import "../../design/tokens.css";
+@import "../../web/css/page.css";
+@import "../../design/components/actions.css";
+
+#app { grid-template-columns: minmax(0, 1fr); }
+main { width: min(100%, 62rem); margin-inline: auto; }
+main > .head { height: auto; min-height: 56px; padding-block: var(--space-2); row-gap: 0; }
+main > .head .sub { white-space: normal; overflow-wrap: anywhere; }
+#empty { max-width: 34ch; margin-inline: auto; padding-inline: var(--space-4); font-size: var(--text-base); }
+#join { flex: none; padding: var(--space-3) var(--space-4) 0; font-size: var(--text-md); }
+#join:empty { display: none; }
+#join:has(.entry, p), #join:has(> .pony-button) { padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom)); border-top: var(--line-hair) solid var(--border); }
+#join a { color: inherit; }
+#join p { margin: 0 0 var(--space-2); }
+#join .entry { display: flex; gap: var(--space-2); align-items: flex-end; }
+#join:has(.saved) { max-height: 75dvh; overflow-y: auto; }
+#join .saved { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
+#join .saved p { flex: 1 1 100%; margin: 0; }
+#join .saved ~ p { padding-top: var(--space-2); }
+#join details { margin: 0 0 var(--space-2); }
+#join summary { width: fit-content; cursor: pointer; text-decoration: underline; }
+#join details p { margin-top: var(--space-1); color: var(--text-muted); }
+#join label { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--text-sm); }
+#join .field { display: block; height: var(--control-h); margin: var(--space-1) 0 0; color: var(--text); font-size: var(--text-base); }
+#join [role=status]:not(:empty) { margin-top: var(--space-2); }
+#delivery { padding-inline: var(--space-4); color: var(--text-muted); }
+#delivery .unsent { overflow-wrap: anywhere; }
+#delivery button { margin-left: var(--space-2); }
+.msg .who { overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  main > .head { flex-wrap: wrap; }
+  main > .head h2 { min-height: var(--control-h); margin-right: auto; }
+  main > .head .sub { order: 1; flex: 1 1 60%; padding-left: var(--space-1); }
+  main > .head #close { order: 2; }
+  #join { padding-inline: var(--space-3); }
+}
+
+#join .claim { margin: 0 calc(-1 * var(--space-1)) var(--space-2); padding: var(--space-1) var(--space-1) var(--space-2); scroll-padding-block: var(--space-2); max-height: 55dvh; overflow-y: auto; }
+#join .claim h3 { margin: 0 0 var(--space-2); font-size: var(--text-base); }
+#join .claim-fields, #join .claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+#join .claim-fields > label { flex: 1 1 12rem; }
+#join .claim-fields > p, #join .claim-actions > p { flex-basis: 100%; margin: 0; }
+#join .claim-fields > .claim-actions { flex-basis: 100%; }
+
+.my-rooms { max-width: 36rem; overflow-y: auto; }
+.my-rooms > .head { justify-content: space-between; }
+.my-rooms #join { padding: var(--space-4); border: 0; }
+.my-rooms #join .claim-fields { display: grid; margin-top: var(--space-4); }
+.my-rooms ul { margin: var(--space-4) 0; padding: 0; }
+.my-rooms li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding-block: var(--space-3); border-bottom: var(--line-hair) solid var(--border); }
+.my-rooms li > div { flex: 1 1 11rem; overflow-wrap: anywhere; min-width: 0; }
+.my-rooms .sub { color: var(--text-muted); font-size: var(--text-sm); }
+#join > a[href="/rooms"] { display: inline-block; margin: 0 var(--space-3) var(--space-2) 0; }
+.my-rooms #join > button + .quiet { margin-inline-start: var(--space-3); }

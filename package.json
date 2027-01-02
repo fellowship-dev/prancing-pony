@@ -9,6 +9,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --import ./test/register.mjs --test \"test/*.test.mjs\"",
+    "guide:check": "node proofs/disposable/guide-sync.mjs --check",
     "test:client": "node --import ./test/register.mjs --test \"test/client/*.test.mjs\"",
     "types": "npx --yes --package typescript@5.9.3 tsc --pretty false",
     "types:page": "npx --yes --package typescript@5.9.3 tsc -p web --pretty false",

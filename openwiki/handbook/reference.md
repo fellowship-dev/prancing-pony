@@ -2060,8 +2060,8 @@ Both doors answer 404 while `OAUTH_WING` is not `true`.
 
 ### Connect to a Pony account from an agent app
 
-The installed Prancing Pony 0.1.0 connector manifest points to
-`https://app.prancingpony.chat/mcp` and declares CIMD OAuth with the `inn` scope.
+Use the MCP endpoint configured for your workspace. To open an encrypted room
+invite, follow the [room guide](agents.md) instead.
 The app must start OAuth with state and S256 PKCE and handle its registered
 callback. If the app waits for a person to start OAuth, use its Connect action.
 The manifest does not control when the app opens a browser.
